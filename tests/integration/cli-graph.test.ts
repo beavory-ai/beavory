@@ -41,7 +41,9 @@ const waits = new Graph({ id: "waits", state: { v: last<number>() } })
     if (ctx.signal.aborted) reject(ctx.signal.reason);
     ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
   })).edge("a", END).start("a");
-export default new Tessar({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }] });
+const large = new Graph({ id: "large", state: { text: last<string>() } })
+  .node("a", () => ({ text: "x".repeat(1_000_000) })).edge("a", END).start("a");
+export default new Tessar({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }, { graph: large, store }] });
 `);
 });
 afterAll(async () => {
@@ -77,7 +79,7 @@ test("a failed run exits non-zero", async () => {
 
 test("list and draw work", async () => {
   const list = await tessar("list");
-  expect(list.stdout.trim().split(/\r?\n/)).toEqual(["approval  ask, done", "boom  a", "waits  a"]);
+  expect(list.stdout.trim().split(/\r?\n/)).toEqual(["approval  ask, done", "boom  a", "waits  a", "large  a"]);
   const draw = await tessar("draw", "approval");
   expect(draw.stdout).toMatch(/^flowchart/);
 }, 30000);
@@ -97,6 +99,27 @@ test("a stop request to the CLI process cancels the run and stores it", async ()
   const runs = await tessar("runs", "waits", "--status", "cancelled");
   expect(runs.stdout).toContain(`${runId}  cancelled`);
 }, 60000);
+
+test("large output is written in full before the process exits", async () => {
+  const run = await tessar("run", "large", "--input", "{}");
+  expect(run.code).toBe(0);
+  expect(run.stdout).toContain("x".repeat(1_000_000));
+  expect(run.stdout.trimEnd().endsWith("}")).toBe(true);
+}, 60000);
+
+test("bad arguments are reported without loading a project", async () => {
+  const empty = await mkdtemp(join(tmpdir(), "tessar-graph-empty-"));
+  try {
+    const child = spawn(process.execPath, [resolve("packages/cli/dist/bin.js"), "graph", "explode"], { cwd: empty, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (value) => { stderr += value; });
+    expect(await new Promise((resolve) => child.once("exit", resolve))).toBe(1);
+    expect(stderr).toContain("Unknown graph command: explode");
+    expect(stderr).not.toContain("src/index.ts");
+  } finally {
+    await rm(empty, { recursive: true, force: true, maxRetries: 5 });
+  }
+}, 30000);
 
 test("an unknown subcommand prints usage and exits 1", async () => {
   const result = await tessar("explode");

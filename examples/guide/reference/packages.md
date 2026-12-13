@@ -39,9 +39,9 @@ Pass your own connection to a backend. See [Persist conversations](../guides/sto
 
 | Package | Backend | Entries |
 | --- | --- | --- |
-| `@tessar/libsql` | libSQL | `.`, `./vector` |
-| `@tessar/postgresql` | PostgreSQL | `.`, `./vector` |
-| `@tessar/mongodb` | MongoDB | `.`, `./vector` |
+| `@tessar/libsql` | libSQL | `.`, `./vector`, `./graph` |
+| `@tessar/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
+| `@tessar/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
 
 The `./vector` entry adds vector and BM25 search.
 

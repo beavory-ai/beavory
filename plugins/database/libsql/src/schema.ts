@@ -43,3 +43,15 @@ export function createSchema(db: Database): void {
   );
   db.prepare(`INSERT INTO ${db.prefix}tessar_schema(id,version) VALUES(1,1) ON CONFLICT(id) DO NOTHING`).run();
 }
+
+export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+
+/** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
+export async function initializeGraphSchema(db: Database): Promise<void> {
+  const runs = `${db.prefix}tessar_${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}tessar_${GRAPH_TABLE.STEPS}`;
+  transaction(db, () => db.exec(`
+    CREATE TABLE IF NOT EXISTS ${runs}(graph_id TEXT NOT NULL,run_id TEXT NOT NULL,status TEXT NOT NULL,version INTEGER NOT NULL,created_at TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(graph_id,run_id));
+    CREATE INDEX IF NOT EXISTS ${runs}_page ON ${runs}(graph_id,created_at,run_id);
+    CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT NOT NULL,run_id TEXT NOT NULL,step_index INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
+  `));
+}

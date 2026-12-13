@@ -51,3 +51,5 @@ export {
   type RunGraphOptions,
   type ResumeGraphOptions,
 } from "./runner.js";
+export { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
+export { claimGraphRun, finishGraphRun, graphRunExists, graphRunNotFound, prepareGraphRun, stepGraphRun } from "./run-state.js";

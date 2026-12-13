@@ -142,6 +142,18 @@ for await (const event of runGraph(store, review, { text }, { scope: { userId: "
 const run = await store.get("review", runId, { scope: { userId: "u1" } });
 ```
 
+To keep runs in a database, use the graph store of a database package. It creates its own `tessar_graph_runs` and `tessar_graph_steps` tables the first time it opens:
+
+```ts
+import Database from "libsql";
+import { createLibsqlGraphStore } from "@tessar/libsql/graph";
+
+const database = new Database("./graph.db");
+const store = await createLibsqlGraphStore({ database });
+```
+
+For PostgreSQL use `createPostgresqlGraphStore({ pool, schema })` from `@tessar/postgresql/graph`; for MongoDB, `createMongoDBGraphStore({ database, namespace })` from `@tessar/mongodb/graph`. Each takes the same connection options as the package's storage backend. You own the connection: `store.close()` leaves it open. Install `@tessar/graph` beside the database package; it is an optional peer dependency.
+
 What the store records:
 
 - **Statuses.** A run is `running`, `suspended`, `completed`, `failed` or `cancelled`.

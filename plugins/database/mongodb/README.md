@@ -74,6 +74,10 @@ Each append is an atomic document insert. See
 [independent records](../../../examples/guide/guides/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 
+## Graph runs
+
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
+
 ## Independent vector storage
 
 `MongoDBVectorStore` from `@tessar/mongodb/vector` stores Content/Chunk records

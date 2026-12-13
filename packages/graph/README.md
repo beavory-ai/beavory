@@ -84,11 +84,17 @@ if (paused.status === "suspended")
 | A second concurrent resume | rejected with `GraphRunConflict` |
 | A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed, so nothing changes |
 
-`MemoryGraphStore` is an in-process store for tests and development.
+`MemoryGraphStore` is an in-process store for tests and development. Database stores:
+
+| Package entry | Factory |
+|---|---|
+| `@tessar/libsql/graph` | `createLibsqlGraphStore({ database, namespace? })` |
+| `@tessar/postgresql/graph` | `createPostgresqlGraphStore({ pool, schema? })` |
+| `@tessar/mongodb/graph` | `createMongoDBGraphStore({ database, namespace? })` |
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version`. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically; page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@tessar/graph/testing";

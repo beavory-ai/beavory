@@ -82,14 +82,14 @@ it("opens a validated borrowed facade without database I/O", () => {
     expect(() => openDatabase({ pool: f.pool, schema: schema as never })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
-it("uses repeatable read for reads and sorted schema-scoped locks for writes", async () => {
+it("uses repeatable read for reads, read committed and sorted schema-scoped locks for writes", async () => {
   const f = borrowedPool(), db = openDatabase({ pool: f.pool, schema: "custom" });
   await transaction(db, async () => 1);
   expect(f.query).toHaveBeenNthCalledWith(1, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   f.query.mockClear();
   await transaction(db, async () => 2, ["vector:z", "vector-schema", "vector:z"]);
   expect(f.query.mock.calls).toEqual([
-    ["BEGIN"],
+    ["BEGIN ISOLATION LEVEL READ COMMITTED"],
     ["SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["custom:vector-schema"]],
     ["SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["custom:vector:z"]],
     ["COMMIT"],
@@ -107,7 +107,7 @@ it("maps duplicate keys only at the state boundary after releasing the client", 
   expect(f.end).not.toHaveBeenCalled();
 });
 
-it.each(["BEGIN", "COMMIT"])("releases a client when %s fails", async command => {
+it.each(["BEGIN ISOLATION LEVEL READ COMMITTED", "COMMIT"])("releases a client when %s fails", async command => {
   const f = borrowedPool(), error = Error(command);
   f.query.mockImplementation(async (sql: string) => {
     if (sql === command) throw error;

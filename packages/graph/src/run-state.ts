@@ -51,7 +51,9 @@ export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRun
 }
 
 export const graphRunNotFound = (runId: string): never => graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);
-export const graphRunExists = (runId: string): never => graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, "Run already exists: " + runId);
+export const graphRunAlreadyExists = (runId: string): never => graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, "Run already exists: " + runId);
+export const graphStepAlreadyExists = (runId: string, index: number): never =>
+  graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Step ${index} is already stored for run ${runId}`, { index });
 
 function expectRun(run: GraphRun, version: number, status: GraphRunStatus): void {
   if (run.version !== version || run.status !== status)

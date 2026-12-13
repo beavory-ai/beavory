@@ -10,9 +10,9 @@ const schemas: string[] = [];
 const pools: Pool[] = [];
 const stores: GraphStore[] = [];
 
-async function open(schema = "tessar_test_" + randomUUID().replaceAll("-", "")) {
+async function open(schema = "tessar_test_" + randomUUID().replaceAll("-", ""), options?: string) {
   if (!schemas.includes(schema)) schemas.push(schema);
-  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000, ...(options ? { options } : {}) });
   pools.push(pool);
   const store = await createPostgresqlGraphStore({ pool, schema });
   stores.push(store);
@@ -41,6 +41,20 @@ describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST
     const run = await a.create({ graphId: "g", input: null });
     expect(await b.get("g", run.runId)).toBeNull();
     expect((await b.list({ graphId: "g" })).items).toEqual([]);
+  });
+
+  it("concurrent claims conflict cleanly when the server defaults to REPEATABLE READ", async () => {
+    const store = await open(undefined, "-c default_transaction_isolation=repeatable\\ read");
+    const run = await store.create({ graphId: "g", input: null });
+    const suspended = await store.finish("g", run.runId, run.version, { status: "suspended", state: {}, interrupts: [], checkpoint: { version: 1 } as never });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const fresh = attempt === 0 ? suspended : await store.finish("g", run.runId, (await store.get("g", run.runId))!.version,
+        { status: "suspended", state: {}, interrupts: [], checkpoint: { version: 1 } as never });
+      const results = await Promise.allSettled(Array.from({ length: 4 }, () => store.claim("g", run.runId, fresh.version)));
+      expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      for (const result of results.filter((result) => result.status === "rejected"))
+        expect((result as PromiseRejectedResult).reason).toMatchObject({ code: "GraphRunConflict" });
+    }
   });
 
   it("a reopened store sees earlier runs", async () => {

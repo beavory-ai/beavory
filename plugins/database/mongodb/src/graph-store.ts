@@ -1,7 +1,7 @@
 import { MongoServerError, type ClientSession, type Filter } from "mongodb";
 import { canonicalJson, limitOf, type Scope } from "@tessar/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunExists, graphRunNotFound, graphRunsBinding,
+  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
@@ -33,7 +33,7 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
           sortDate: run.createdAt, scopeTokens: scopeTokens(run.scope), body: canonicalJson(run),
         });
       } catch (error) {
-        if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) graphRunExists(run.runId);
+        if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) graphRunAlreadyExists(run.runId);
         throw error;
       }
       return run;
@@ -42,8 +42,10 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
       save(claimGraphRun(await find(graphId, runId, query?.scope, session) ?? graphRunNotFound(runId), version), session)),
     step: async (graphId, runId, version, entry) => transaction(db, async (session) => {
       const next = stepGraphRun(await find(graphId, runId, undefined, session) ?? graphRunNotFound(runId), version, entry);
+      const id = canonicalJson([graphId, runId, next.step.index]);
+      if (await steps.findOne({ _id: id }, { session, projection: { _id: 1 } })) graphStepAlreadyExists(runId, next.step.index);
       await steps.insertOne({
-        _id: canonicalJson([graphId, runId, next.step.index]), graphId, runId, index: next.step.index, body: canonicalJson(next.step),
+        _id: id, graphId, runId, index: next.step.index, body: canonicalJson(next.step),
       }, { session });
       return save(next.run, session);
     }),

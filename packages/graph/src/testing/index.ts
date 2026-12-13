@@ -59,6 +59,14 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       await expect(store.claim(GRAPH, suspended.runId, suspended.version - 1)).rejects.toEqual(code("GraphRunConflict"));
     }));
 
+    it("a step index that is already stored conflicts and changes nothing", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      const { version } = await store.step(GRAPH, run.runId, 1, step(0));
+      await expect(store.step(GRAPH, run.runId, version, step(0))).rejects.toEqual(code("GraphRunConflict"));
+      expect((await store.get(GRAPH, run.runId))!.version).toBe(version);
+      expect((await store.steps(GRAPH, run.runId)).items).toHaveLength(1);
+    }));
+
     it("claim requires suspended", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
       await expect(store.claim(GRAPH, run.runId, run.version)).rejects.toEqual(code("GraphRunConflict"));

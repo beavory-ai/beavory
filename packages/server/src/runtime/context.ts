@@ -15,6 +15,9 @@ export class RuntimeContext {
   readonly initialization: Promise<void>;
   private closing = false;
   private disposal?: Promise<void>;
+  // Graph runs are aborted on shutdown and awaited, so each is stored as cancelled before the developer closes its store.
+  private readonly graphRuns = new Set<Promise<unknown>>();
+  private readonly graphShutdown = new AbortController();
   constructor(options: TessarOptions<any>) {
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
@@ -39,9 +42,19 @@ export class RuntimeContext {
     await this.initialization;
     if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down");
   }
+  /** Runs a graph with the runtime's shutdown signal and keeps it until it settles. */
+  track<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
+    const result = run(this.graphShutdown.signal);
+    this.graphRuns.add(result);
+    void result.finally(() => this.graphRuns.delete(result)).catch(() => { });
+    return result;
+  }
   shutdown(): Promise<void> {
     this.closing = true;
     return this.disposal ??= (async () => {
+      this.graphShutdown.abort(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
+      await Promise.allSettled(this.graphRuns);
       await this.initialization.catch(() => { });
       this.hub.close();
       try { await this.registry.dispose(); }

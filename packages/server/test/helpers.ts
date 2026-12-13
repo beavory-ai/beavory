@@ -10,7 +10,7 @@ import type { TessarOptions } from "../src/index.js";
 
 export async function start<User = unknown>(options: TessarOptions<User> = {}, boot = startServer) {
   const tessar = new Tessar<User>({
-    ...(options.agents === undefined && options.controllers === undefined ? {
+    ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {
       controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "Hello" }]) }) })],
     } : {}),
     ...options, server: { port: 0, ...options.server }

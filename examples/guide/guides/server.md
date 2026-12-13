@@ -30,6 +30,8 @@ export default new Tessar({ agents: [assistant] });
 
 `new Tessar()` registers runtimes. It never opens a port. Registering `agents` does not create Controllers or Sessions.
 
+Graphs register beside them as `graphs: [{ graph, store }]`, which adds the `/api/graphs` routes. See [Serve graphs over HTTP](graph.md#6-serve-graphs-over-http).
+
 ## 3. Start the standalone host
 
 ```sh

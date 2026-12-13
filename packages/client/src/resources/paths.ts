@@ -1,5 +1,9 @@
 export const RESOURCE = {
   AGENTS: "agents",
+  GRAPHS: "graphs",
+  RUNS: "runs",
+  RUN: "run",
+  STEPS: "steps",
   SESSIONS: "sessions",
   THREADS: "threads",
   RECORDS: "records",

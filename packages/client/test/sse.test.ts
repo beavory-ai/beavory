@@ -74,3 +74,38 @@ test("reader failures keep their native identity", async () => {
   const stream = await clientFor(new Response(body, { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(failure);
 });
+
+const graphEvents = [
+  { type: "run.start", graphId: "g", runId: "r" },
+  { type: "step.start", step: 0, nodes: ["a"] },
+  { type: "node.event", step: 0, node: "a", data: { note: "hi" } },
+  { type: "node.end", step: 0, node: "a", update: { log: "a" } },
+  { type: "step.end", step: 0, state: { log: ["a"] } },
+  { type: "graph.completed", result: { status: "completed", state: { log: ["a"] }, steps: [] } },
+];
+const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
+  events.map((event, index) => `event: ${name(event)}\ndata: ${JSON.stringify(event)}\nid: ${index + 1}\n\n`).join("");
+
+test("graph event streams yield every event in order", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const events = [];
+  for await (const value of await client.getGraph("g").stream({ text: "hi" })) events.push(value);
+  expect(events).toEqual(graphEvents);
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(String(url)).toBe("http://test/api/graphs/g/stream");
+  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" } });
+  fetcher.mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+  const resumed = [];
+  for await (const value of await client.getGraph("g").runs.get("r").resumeStream({ "0:a": true })) resumed.push(value);
+  expect(resumed).toHaveLength(graphEvents.length);
+  expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/runs/r/resume/stream");
+});
+
+test("a graph event with a mismatched or unknown type is rejected", async () => {
+  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }])]) {
+    const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+    const stream = await client.getGraph("g").stream({});
+    await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });
+  }
+});

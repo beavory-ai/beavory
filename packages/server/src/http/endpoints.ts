@@ -6,6 +6,7 @@ import { controllerId, registerSessions } from "./routes/sessions.js";
 import { registerThreads } from "./routes/threads.js";
 import { registerRecords } from "./routes/records.js";
 import { registerState } from "./routes/state.js";
+import { registerGraphs } from "./routes/graphs.js";
 import { EndpointRouter, type Endpoint, type EndpointRequest, type EndpointResult } from "./endpoint.js";
 
 export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
@@ -15,6 +16,7 @@ export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
   registerThreads(router, () => runtime.registry, () => runtime.sessions);
   registerRecords(router, () => runtime.registry);
   registerState(router, () => runtime.registry, () => runtime.sessions, runtime.hub);
+  registerGraphs(router, () => runtime.registry, run => runtime.track(run));
   return router.routes;
 }
 

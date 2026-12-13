@@ -1,6 +1,6 @@
 import type { Scope } from "@tessar/core";
 import { HTTP_STATUS } from "./protocol.js";
-import type { StateSubscription } from "./sse.js";
+import type { EventSubscription, StateSubscription } from "./sse.js";
 
 const METHOD = { GET: "GET", POST: "POST", PUT: "PUT", PATCH: "PATCH", DELETE: "DELETE" } as const;
 
@@ -15,7 +15,8 @@ export interface EndpointRequest {
 
 export type EndpointResult =
   | { status: number; payload: unknown }
-  | { subscribe: StateSubscription };
+  | { subscribe: StateSubscription }
+  | { events: EventSubscription };
 
 export interface Endpoint {
   readonly method: typeof METHOD[keyof typeof METHOD];

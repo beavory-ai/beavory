@@ -77,6 +77,7 @@ export function registerFastifyApi(
           queries: () => Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, Array.isArray(value) ? value : [value]])),
         });
         if ("subscribe" in result) return { stream: request.method === HEAD_METHOD ? null : transport.open(result.subscribe, () => { reply.raw.destroy(); }) };
+        if ("events" in result) return { stream: request.method === HEAD_METHOD ? null : transport.openEvents(result.events, () => { reply.raw.destroy(); }) };
         return result;
       });
       if ("stream" in response) return reply.headers(SSE_HEADERS).send(response.stream ?? undefined);

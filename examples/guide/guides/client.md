@@ -115,6 +115,22 @@ try {
 
 A successful request can still report a failed run: check `state.status` and `state.error`. The client never retries or replays input, so after a failed mutation inspect state, queue or history before resending.
 
+## 6. Run a graph
+
+`getGraph(id)` returns a local handle for a graph registered on the server:
+
+```ts
+const review = client.getGraph("review");
+const run = await review.run({ text: "Refund order 42" });
+if (run.status === "suspended") {
+  const done = await review.runs.get(run.runId).resume({ [run.interrupts[0]!.id]: { ok: true } });
+  console.log(done.status, done.state);
+}
+for await (const event of await review.stream({ text: "Another ticket" })) console.log(event.type);
+```
+
+A failed run resolves with `status: "failed"` and `error`. Leaving a graph stream does not cancel the run: read it later with `review.runs.get(runId).info()`.
+
 ## Check it works
 
 Run the Session snippet against your server. You should see state snapshots print, ending with a completed status and the assistant text in `payload.state`.

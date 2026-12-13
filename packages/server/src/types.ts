@@ -23,8 +23,31 @@ export interface TessarServerOptions<App> {
   prefix?: string;
   openapiPath?: string;
 }
+/** What the server reads from a `@tessar/graph` Graph; structural so the server needs `@tessar/graph` only when graphs are registered. */
+export interface ServerGraphDescription {
+  id: string;
+  nodes: string[];
+  mermaid: string;
+  inputSchema: Record<string, unknown> | null;
+  interruptions: { id: string; version: number; responseSchema: Record<string, unknown> }[];
+}
+export interface ServerGraph {
+  readonly id: string;
+  describe(): ServerGraphDescription;
+}
+type StoreMethod = (...args: any[]) => Promise<unknown>;
+/** The `GraphStore` methods of `@tessar/graph`; the store stays developer-owned and is never closed by Tessar. */
+export interface ServerGraphStore {
+  create: StoreMethod; claim: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
+  list: StoreMethod; steps: StoreMethod; delete: StoreMethod; close: StoreMethod;
+}
+export interface GraphRegistration {
+  graph: ServerGraph;
+  store: ServerGraphStore;
+}
 export interface TessarOptions<User = unknown> {
   agents?: readonly Agent[];
   controllers?: readonly Controller[];
+  graphs?: readonly GraphRegistration[];
   server?: ServerOptions<User>;
 }

@@ -8,8 +8,8 @@ import { snapshotAuth } from "./http/access.js";
 export class Tessar<User = unknown> {
   readonly server: Readonly<NonNullable<TessarOptions<User>["server"]>>;
   constructor(options: TessarOptions<User>) {
-    fields(options, ["agents", "controllers", "server"]);
-    for (const list of [options.agents, options.controllers])
+    fields(options, ["agents", "controllers", "graphs", "server"]);
+    for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
     const config = options.server ?? {};
     fields(config, ["hostname", "port", "prefix", "openapiPath", "auth", "fastifyOptions", "configure"]);

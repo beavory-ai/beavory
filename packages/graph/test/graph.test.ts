@@ -12,6 +12,17 @@ const approval = defineNodeInterruption({
 });
 
 describe("Graph definition", () => {
+  it("describe returns what a playground needs", () => {
+    const inputSchema = { type: "object", properties: { v: { type: "number" } } };
+    const graph = new Graph({ id: "g", state: shape(), input: { jsonSchema: inputSchema, parse: (value) => value as { v?: number } } })
+      .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
+    expect(graph.describe()).toEqual({
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputSchema,
+      interruptions: [{ id: "approve", version: 1, responseSchema: { type: "boolean" } }],
+    });
+    expect(new Graph({ id: "h", state: shape() }).describe().inputSchema).toBeNull();
+  });
+
   it("rejects duplicate node names", () => {
     expect(() => new Graph({ id: "g", state: shape() }).node("a", noop).node("a" as never, noop)).toThrow(invalid);
   });

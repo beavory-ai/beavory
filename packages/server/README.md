@@ -184,6 +184,7 @@ reconnect restores the current handle without replaying failed input.
 | Thread suffix | PATCH Thread `{ title }` (rename); DELETE Thread, `?permanent=true` purges an already deleted Thread; POST `/fork`; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |
 | `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId` |
+| `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream`; GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/resume`, `/resume/stream` |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept
 `status`, `limit` and `cursor`, with the SDK's existing bounds and cursor binding.

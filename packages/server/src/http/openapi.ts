@@ -5,6 +5,9 @@ const object: Schema = { type: "object", additionalProperties: true };
 const string: Schema = { type: "string" };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
+const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
+const GRAPH_RESUME = /^\/api\/graphs\/:graphId\/runs\/:runId\/resume(\/stream)?$/;
+const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/(stream|runs\/:runId\/resume\/stream)$/;
 const shape = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required, additionalProperties: false });
 
 const schemas: Record<string, Schema> = {
@@ -39,6 +42,8 @@ const schemas: Record<string, Schema> = {
 
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
+  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object }, ["input"]);
+  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object }, ["answers"]);
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
     input: ref("Input"), options: shape({
       id: string, model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, scope: object, context: object, limits: object,
@@ -61,15 +66,17 @@ function requestSchema(path: string, method: string): Schema | undefined {
   return undefined;
 }
 
-function success(path: string, method: string): { status: number; schema?: Schema; streaming?: boolean } {
+function success(path: string, method: string): { status: number; schema?: Schema; streaming?: boolean; events?: boolean } {
+  if (GRAPH_STREAM.test(path)) return { status: 200, streaming: true, events: true };
+  if (GRAPH_RUN.test(path) || GRAPH_RESUME.test(path)) return { status: 200, schema: object };
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/(stream|resume)$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
   if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(close|abort|signals)$/.test(path)) return { status: 204 };
   if (method === "POST") return { status: /\/(follow-up|resume|recover)$/.test(path) ? 202 : /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
-  if (path === "/api/agents" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };
-  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace)$/.test(path)) return { status: 200, schema: ref("Page") };
+  if (path === "/api/agents" || path === "/api/graphs" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };
+  if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
 
@@ -84,6 +91,8 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       const paged = success(route.path, route.method).schema?.$ref === "#/components/schemas/Page";
       const query = [...(paged ? ["limit", "cursor"] : []),
       ...(/\/api\/agents\/:agentId\/(sessions|records\/:namespace(?:\/:recordId)?)$/.test(route.path) ? ["scope"] : []),
+      ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) ? ["scope"] : []),
+      ...(route.path === "/api/graphs/:graphId/runs" ? ["status"] : []),
       ...(route.path.endsWith("/history") ? ["atCheckpointId"] : []),
       ...(/\/(streams|turns|model-attempts|tool-executions|interrupts)$/.test(route.path) ? ["status"] : [])];
       for (const name of query) parameters.push({
@@ -91,6 +100,8 @@ export function openapiDocument(routes: readonly { path: string; method: string 
         ...(name === "scope" ? { description: "JSON-encoded scope object" } : {})
       });
     }
+    if (route.method === "DELETE" && route.path === "/api/graphs/:graphId/runs/:runId")
+      parameters.push({ name: "scope", in: "query", required: false, schema: string, description: "JSON-encoded scope object" });
     if (route.method === "DELETE" && route.path.endsWith("/:threadId")) parameters.push({
       name: "permanent", in: "query", required: false, schema: { type: "boolean" },
       description: "true purges a thread that was already soft-deleted; otherwise the thread is soft-deleted",
@@ -98,7 +109,8 @@ export function openapiDocument(routes: readonly { path: string; method: string 
     const result = success(route.path, route.method);
     const responses: Record<string, unknown> = {
       [result.status]: {
-        description: result.streaming ? "SSE state.changed snapshots; disconnect detaches the viewer without aborting execution" : result.status === 204 ? "No content" : "Success",
+        description: result.events ? "SSE graph events in order, each named by its type; disconnect detaches the viewer without cancelling the run"
+          : result.streaming ? "SSE state.changed snapshots; disconnect detaches the viewer without aborting execution" : result.status === 204 ? "No content" : "Success",
         ...(result.streaming ? { content: { "text/event-stream": { schema: string } } } : result.schema ? { content: { "application/json": { schema: result.schema } } } : {})
       }
     };

@@ -160,7 +160,34 @@ What the store records:
 - **Failures.** A failed run is stored with its error, and the stream ends with a `graph.failed` event instead of throwing.
 - **Bad answers.** An answer that fails `parse` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
 
-## 6. Check it works
+## 6. Serve graphs over HTTP
+
+Register each graph with its store on the `Tessar` runtime:
+
+```ts
+import { Tessar } from "@tessar/server";
+
+export default new Tessar({ graphs: [{ graph: review, store }] });
+```
+
+This adds `/api/graphs` routes: run or stream a graph, list its runs, read a run's steps, resume and delete. Runs are created and read in the caller's scope. The [HTTP API reference](../reference/http-api.md#graphs) lists every route.
+
+- **Checkpoints stay on the server.** Clients see a run's `interrupts` and answer them by id.
+- **A failed run is a result.** It answers 200 with `status: "failed"`, and a stream ends with `graph.failed`.
+- **Disconnecting does not cancel a run.** It finishes and is stored. `Tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`. It never closes your stores.
+
+From a client:
+
+```ts
+import { TessarClient } from "@tessar/client";
+
+const client = new TessarClient({ baseURL: "http://localhost:4117" });
+const run = await client.getGraph("review").run({ text });
+if (run.status === "suspended")
+  await client.getGraph("review").runs.get(run.runId).resume({ [run.interrupts[0]!.id]: { ok: true } });
+```
+
+## 7. Check it works
 
 ```sh
 npx tsx review.ts
@@ -172,4 +199,5 @@ Print `review.toMermaid()` and paste the output into a Markdown file or [mermaid
 
 - [Agents](../concepts/agents.md) explains what a node can call.
 - [Persist conversations](storage.md) covers the database backends.
+- [Call a server from a client](client.md) covers the rest of `@tessar/client`.
 - The [package README](../../../packages/graph/README.md) documents the store contract and its conformance suite.

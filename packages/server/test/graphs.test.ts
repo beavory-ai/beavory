@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
-import { start } from "./helpers.js";
+import { start, startServer } from "./helpers.js";
 
 const linear = (id = "linear") => new Graph({ id, state: { v: last<number>() } })
   .node("a", () => ({ v: 1 })).edge("a", END).start("a");
@@ -26,6 +26,8 @@ describe("graph registration", () => {
     const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
     expect(() => new Tessar({ graphs: [{ graph: linear(), store }, { graph: linear(), store }] })).toThrow(invalid);
     expect(() => new Tessar({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
+    // Only what the HTTP descriptor reads: the runner's methods are missing, so the first run would be a 500.
+    expect(() => new Tessar({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
     const { steps: _steps, ...partial } = { create: 1, claim: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
     const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
     expect(() => new Tessar({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
@@ -197,6 +199,9 @@ describe("graph routes", () => {
     expect(first.type).toBe("run.start");
     controller.abort();
     await reader.cancel().catch(() => undefined);
+    // Give the server time to see the disconnect: a run cancelled by it would be stored cancelled by now.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect((await call(`/api/graphs/slow/runs/${first.runId}`)).data.status).toBe("running");
     release();
     await expect.poll(async () => (await call(`/api/graphs/slow/runs/${first.runId}`)).data.status, { timeout: 2000 }).toBe("completed");
   });
@@ -259,6 +264,26 @@ describe("graph routes", () => {
     expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: expect.any(String) } });
     expect(JSON.stringify(events)).not.toContain("disk gone");
     error.mockRestore();
+  });
+
+  it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {
+    const store = new MemoryGraphStore();
+    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => {
+        if (ctx.signal.aborted) reject(ctx.signal.reason);
+        ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
+      }))
+      .edge("a", END).start("a");
+    const tessar = new Tessar({ graphs: [{ graph, store }], server: { port: 0 } });
+    const host = await startServer(tessar);
+    hosts.push(host);
+    const pending = fetch(host.url + "/api/graphs/waits/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    await tessar.shutdown();
+    const response = await pending;
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: { code: "Disposed" } });
+    expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 
   it("shutdown during a stream stores the run cancelled without logging an error", async () => {

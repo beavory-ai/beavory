@@ -36,6 +36,7 @@
         "./plugins/database/libsql/src/index.ts"
       ],
       "@tessar/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
+      "@tessar/libsql/graph": ["./plugins/database/libsql/src/graph.ts"],
       "@tessar/openai": [
         "./packages/openai/src/index.ts"
       ],
@@ -45,10 +46,12 @@
       "@tessar/postgresql": [
         "./plugins/database/postgresql/src/index.ts"
       ],
+      "@tessar/postgresql/graph": ["./plugins/database/postgresql/src/graph.ts"],
       "@tessar/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
       "@tessar/mongodb": [
         "./plugins/database/mongodb/src/index.ts"
       ],
+      "@tessar/mongodb/graph": ["./plugins/database/mongodb/src/graph.ts"],
       "@tessar/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
     }
   },

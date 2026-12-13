@@ -123,3 +123,24 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     pieces,
   };
 }
+
+export const GRAPH_COLLECTION = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+const NAMESPACE_EXISTS = 48;
+
+/** Graph run collections; created on demand by the graph store, so state-only applications never get them. */
+export async function initializeGraphSchema({ database: db, prefix }: Database): Promise<{ runs: Collection<Row>; steps: Collection<Row> }> {
+  const hello = await db.command({ hello: 1 });
+  if (!hello.setName && hello.msg !== "isdbgrid")
+    fail(INVALID_CONFIGURATION, "MongoDB storage requires a replica set or sharded deployment supporting transactions");
+  const runs = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.RUNS}`),
+    steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
+  // Collections must exist before transactions write to them.
+  for (const collection of [runs, steps]) {
+    try { await db.createCollection(collection.collectionName); }
+    catch (error) { if (!(error instanceof MongoServerError && error.code === NAMESPACE_EXISTS)) throw error; }
+  }
+  await runs.createIndex({ graphId: 1, sortDate: -1, runId: -1 });
+  await runs.createIndex({ graphId: 1, scopeTokens: 1, sortDate: -1, runId: -1 });
+  await steps.createIndex({ graphId: 1, runId: 1, index: 1 });
+  return { runs, steps };
+}

@@ -1,0 +1,51 @@
+import { randomUUID } from "node:crypto";
+import { Pool } from "pg";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GraphStore } from "@tessar/graph";
+import { graphStoreConformance } from "@tessar/graph/testing";
+import { createPostgresqlGraphStore } from "../src/graph.js";
+
+const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
+const schemas: string[] = [];
+const pools: Pool[] = [];
+const stores: GraphStore[] = [];
+
+async function open(schema = "tessar_test_" + randomUUID().replaceAll("-", "")) {
+  if (!schemas.includes(schema)) schemas.push(schema);
+  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+  pools.push(pool);
+  const store = await createPostgresqlGraphStore({ pool, schema });
+  stores.push(store);
+  return store;
+}
+
+afterEach(async () => {
+  await Promise.all(stores.splice(0).map((store) => store.close()));
+  const admin = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+  try {
+    for (const schema of schemas.splice(0)) {
+      if (!/^tessar_test_[0-9a-f]{32}$/.test(schema)) throw Error("Unsafe test schema cleanup");
+      await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    }
+  } finally {
+    await Promise.all([...pools.splice(0), admin].map((pool) => pool.end()));
+  }
+});
+
+describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST_POSTGRES_URL)", () => {
+  graphStoreConformance("postgresql graph store", () => open());
+
+  it("schemas isolate graph stores", async () => {
+    const a = await open();
+    const b = await open();
+    const run = await a.create({ graphId: "g", input: null });
+    expect(await b.get("g", run.runId)).toBeNull();
+    expect((await b.list({ graphId: "g" })).items).toEqual([]);
+  });
+
+  it("a reopened store sees earlier runs", async () => {
+    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const run = await (await open(schema)).create({ graphId: "g", input: { a: 1 } });
+    expect(await (await open(schema)).get("g", run.runId)).toMatchObject({ status: "running", input: { a: 1 } });
+  });
+});

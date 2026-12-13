@@ -74,6 +74,10 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 Record data has the same native JSONB limits as other stored state; PostgreSQL
 rejects U+0000 and invalid Unicode surrogate strings, preserving its driver error.
 
+## Graph runs
+
+`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
+
 ## Independent vector storage
 
 `PostgresqlVectorStore` is available from `@tessar/postgresql/vector` independently

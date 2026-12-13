@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ErrorInfo, JsonObject } from "@tessar/core";
+import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
+import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
 import type { GraphStore } from "../store.js";
 
@@ -121,6 +122,37 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(second.nextCursor).toBeNull();
       expect((await store.list({ graphId: GRAPH, status: "suspended" })).items.map((run) => run.runId)).toEqual([newer.runId]);
       await expect(store.list({ graphId: "other", cursor: first.nextCursor! })).rejects.toThrow();
+    }));
+
+    it("list pages without gaps when runs share a millisecond", withStore(async (store) => {
+      const created = await Promise.all([0, 1, 2, 3, 4].map(() => store.create({ graphId: GRAPH, input: null })));
+      const seen: string[] = [];
+      let cursor: string | undefined;
+      do {
+        const page = await store.list({ graphId: GRAPH, limit: 2, cursor });
+        seen.push(...page.items.map((run) => run.runId));
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor);
+      const newestFirst = [...created].sort((a, b) => a.createdAt === b.createdAt ? (a.runId < b.runId ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1);
+      expect(seen).toEqual(newestFirst.map((run) => run.runId));
+    }));
+
+    it("compare-and-set checks status as well as version", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      const done = await store.finish(GRAPH, run.runId, run.version, { status: "completed", state: {} });
+      await expect(store.step(GRAPH, run.runId, done.version, step(0))).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.finish(GRAPH, run.runId, done.version, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.claim(GRAPH, run.runId, done.version)).rejects.toEqual(code("GraphRunConflict"));
+    }));
+
+    it("a cursor whose position was rewritten is rejected with InvalidCursor", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      const runs = (after: unknown) => encodeCursor({ v: 1, binding: graphRunsBinding({ graphId: GRAPH }), after });
+      const steps = (after: unknown) => encodeCursor({ v: 1, binding: graphStepsBinding(GRAPH, run.runId), after });
+      for (const after of [{ $ne: null }, ["a"], [1, 2], "x"])
+        await expect(store.list({ graphId: GRAPH, cursor: runs(after) })).rejects.toEqual(code("InvalidCursor"));
+      for (const after of [{ $gt: 0 }, -1, 1.5, "0"])
+        await expect(store.steps(GRAPH, run.runId, { cursor: steps(after) })).rejects.toEqual(code("InvalidCursor"));
     }));
 
     it("list rejects limit 0 and 201", withStore(async (store) => {

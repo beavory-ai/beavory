@@ -172,6 +172,10 @@ try {
 
 Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` needs a `namespace` and defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, use `tessar.storage.records` after the `ready` hook fires.
 
+## Store graph runs
+
+Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](graph.md#5-store-runs).
+
 ## Next steps
 
 - [Trace executions](opentelemetry.md) and keep turn numbering across restarts with a storage backend.

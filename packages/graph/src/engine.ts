@@ -1,0 +1,217 @@
+import { assertJson, deepFreeze, type JsonObject } from "@tessar/core";
+import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
+import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type RunOptions, type StepEntry } from "./events.js";
+import type { GraphDefinition, NodeContext } from "./graph.js";
+import { interruptionKey, Suspend } from "./interruption.js";
+import { mergeStep } from "./state.js";
+
+export const DEFAULT_MAX_STEPS = 25;
+export const CHECKPOINT_VERSION = 1;
+
+/** Progress between supersteps: everything a run needs to continue. */
+export interface Cursor {
+  state: Record<string, unknown>;
+  step: number;
+  active: string[];
+  joins: Set<string>[];
+}
+type Settled = { node: string; value?: unknown; error?: unknown; failed: boolean };
+type Event = GraphEvent<any>;
+/** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
+export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
+
+export function checkMaxSteps(options: RunOptions = {}): number {
+  const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
+  if (!Number.isInteger(maxSteps) || maxSteps < 1)
+    throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID, "maxSteps must be a positive integer");
+  return maxSteps;
+}
+
+export async function* execute(
+  definition: GraphDefinition,
+  cursor: Cursor,
+  options: RunOptions = {},
+  resumed?: readonly Resumed[],
+): AsyncGenerator<Event, void> {
+  const maxSteps = checkMaxSteps(options);
+  // State is frozen once per step, so nodes and event consumers share it without copying or mutating it.
+  cursor.state = deepFreeze(cursor.state);
+  const steps: StepEntry<any>[] = [];
+  const failRun = (code: GraphErrorCode, message: string, details: Record<string, unknown> = {}, cause?: unknown): never => {
+    throw new TessarGraphError(code, message, {
+      details: { ...details, step: cursor.step, state: cursor.state, steps },
+      ...(cause === undefined ? {} : { cause }),
+    });
+  };
+  let pending = resumed;
+  while (true) {
+    let settled: Settled[];
+    if (pending) {
+      settled = [];
+      for (const entry of pending) {
+        if (!("resolve" in entry)) { settled.push({ node: entry.node, value: entry.value, failed: false }); continue; }
+        let value: unknown;
+        try { value = entry.resolve(); }
+        catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Resolving node ${entry.node} failed`, { node: entry.node }, error); }
+        if (!isUpdate(value)) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${entry.node} resolved to a non-object update`, { node: entry.node });
+        settled.push({ node: entry.node, value: deepFreeze(value ?? {}), failed: false });
+        yield { type: GRAPH_EVENT.NODE_END, step: cursor.step, node: entry.node, update: (value ?? {}) as Record<string, unknown> };
+      }
+      pending = undefined;
+    } else {
+      if (!cursor.active.length) {
+        if (cursor.joins.some((join) => join.size)) failRun(GRAPH_ERROR_CODE.JOIN_INCOMPLETE, "A join never received all its sources");
+        yield { type: GRAPH_EVENT.COMPLETED, result: { status: "completed", state: cursor.state, steps } };
+        return;
+      }
+      if (cursor.step >= maxSteps) failRun(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`);
+      options.signal?.throwIfAborted();
+      yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
+      settled = yield* runStep(definition, cursor, options.signal);
+      if (options.signal?.aborted) throw options.signal.reason;
+      const failure = settled.find((entry) => entry.failed);
+      if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
+      if (settled.some((entry) => entry.value instanceof Suspend)) {
+        const result = suspension(definition, cursor, settled, failRun);
+        yield { type: GRAPH_EVENT.SUSPENDED, result: { status: "suspended", state: cursor.state, steps, ...result } };
+        return;
+      }
+    }
+    const updates = settled.map((entry) => [entry.node, (entry.value ?? {}) as object] as const);
+    try { cursor.state = deepFreeze(mergeStep(definition.reducers, cursor.state, updates)); }
+    catch (error) {
+      if (TessarGraphError.isInstance(error)) failRun(error.code as GraphErrorCode, error.message, error.details);
+      else failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, "A state reducer failed", {}, error);
+    }
+    steps.push({ index: cursor.step, nodes: [...cursor.active], updates: Object.fromEntries(updates) as Record<string, Record<string, unknown>>, state: cursor.state });
+    yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };
+    cursor.active = route(definition, cursor, cursor.active, failRun);
+    cursor.step++;
+  }
+}
+
+/** Runs the active nodes concurrently, yielding their events live. Results come back in definition order. */
+async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSignal?: AbortSignal): AsyncGenerator<Event, Settled[]> {
+  const controller = new AbortController();
+  const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
+  const snapshot = cursor.state;
+  const queue: Event[] = [];
+  let wake = () => {};
+  const push = (event: Event) => { queue.push(event); wake(); };
+  const results = new Map<string, Settled>();
+  const tasks = cursor.active.map((node) => {
+    let done = false;
+    const ctx: NodeContext = {
+      signal,
+      step: cursor.step,
+      emit: (data) => { if (!done) push({ type: GRAPH_EVENT.NODE_EVENT, step: cursor.step, node, data }); },
+      suspend: (interruption, payload) => new Suspend(interruption, payload),
+    };
+    return Promise.resolve()
+      .then(() => definition.nodes.get(node)!(snapshot, ctx))
+      .then(
+        (value) => {
+          if (!(value instanceof Suspend) && !isUpdate(value))
+            throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} returned a non-object update`);
+          done = true;
+          results.set(node, { node, value: value instanceof Suspend ? value : deepFreeze(value ?? {}), failed: false });
+          if (value instanceof Suspend) wake();
+          else push({ type: GRAPH_EVENT.NODE_END, step: cursor.step, node, update: value ?? {} });
+        },
+      )
+      .catch((error) => {
+        done = true;
+        results.set(node, { node, error, failed: true });
+        controller.abort(error);
+        wake();
+      });
+  });
+  try {
+    while (true) {
+      while (queue.length) yield queue.shift()!;
+      if (results.size === tasks.length) break;
+      await new Promise<void>((resolve) => { wake = resolve; });
+    }
+  } finally {
+    if (results.size < tasks.length) {
+      controller.abort();
+      await Promise.allSettled(tasks);
+    }
+  }
+  return cursor.active.map((node) => results.get(node)!);
+}
+
+function route(
+  definition: GraphDefinition,
+  cursor: Cursor,
+  completed: readonly string[],
+  failRun: (code: GraphErrorCode, message: string, details?: Record<string, unknown>, cause?: unknown) => never,
+): string[] {
+  const next = new Set<string>();
+  for (const node of completed) {
+    for (const edge of definition.edges) {
+      if (edge.from !== node) continue;
+      if (edge.kind === "plain") { edge.to.forEach((target) => next.add(target)); continue; }
+      let chosen: string | readonly string[];
+      try { chosen = edge.route(cursor.state); }
+      catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Route from ${node} failed`, { node, phase: "route" }, error); }
+      for (const target of typeof chosen === "string" ? [chosen] : chosen) {
+        if (!edge.targets.includes(target))
+          failRun(GRAPH_ERROR_CODE.UNKNOWN_NODE, `Route from ${node} returned an undeclared target: ${String(target)}`, { node });
+        next.add(target);
+      }
+    }
+    definition.joins.forEach((join, index) => { if (join.sources.includes(node)) cursor.joins[index]!.add(node); });
+  }
+  definition.joins.forEach((join, index) => {
+    if (join.sources.every((source) => cursor.joins[index]!.has(source))) {
+      next.add(join.to);
+      cursor.joins[index]!.clear();
+    }
+  });
+  // END is never a node name, so filtering by known nodes also drops it.
+  return [...definition.nodes.keys()].filter((node) => next.has(node));
+}
+
+const isUpdate = (value: unknown) => value === undefined || (typeof value === "object" && value !== null && !Array.isArray(value));
+
+function suspension(
+  definition: GraphDefinition,
+  cursor: Cursor,
+  settled: readonly Settled[],
+  failRun: (code: GraphErrorCode, message: string, details?: Record<string, unknown>) => never,
+): { interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint } {
+  const interrupts: GraphInterrupt[] = [];
+  const updates: Record<string, JsonObject> = {};
+  for (const entry of settled) {
+    if (!(entry.value instanceof Suspend)) { updates[entry.node] = (entry.value ?? {}) as JsonObject; continue; }
+    const { definition: interruption, payload } = entry.value;
+    if (definition.interruptions.get(interruptionKey(interruption.id, interruption.version)) !== interruption)
+      failRun(GRAPH_ERROR_CODE.INVALID, `Node ${entry.node} suspended with an unregistered interruption: ${interruption.id}`, { node: entry.node });
+    interrupts.push({
+      id: `${cursor.step}:${entry.node}`,
+      node: entry.node,
+      interruption: { id: interruption.id, version: interruption.version },
+      payload,
+    });
+  }
+  const checkpoint = withoutUndefined({
+    version: CHECKPOINT_VERSION,
+    graphId: definition.id,
+    step: cursor.step,
+    state: cursor.state,
+    joins: cursor.joins.map((join) => [...join]),
+    pending: { nodes: [...cursor.active], updates, suspended: interrupts },
+  }) as GraphCheckpoint;
+  try { assertJson(checkpoint); }
+  catch (error) { failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, "Suspended state, updates and payloads must be JSON: " + (error as Error).message); }
+  return { interrupts, checkpoint: structuredClone(checkpoint) };
+}
+
+/** Unset fields (such as an unwritten `last`) are `undefined`, which JSON drops; anything else non-JSON still fails. */
+export function withoutUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutUndefined);
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).map(([key, item]) => [key, withoutUndefined(item)]));
+  return value;
+}

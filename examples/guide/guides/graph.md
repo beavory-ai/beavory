@@ -1,0 +1,163 @@
+---
+title: Build workflows with graphs
+description: Wire Agents and plain TypeScript steps into a graph with typed state, branches, parallel steps and pauses for a person, then store each run with @tessar/graph.
+---
+
+# Build workflows with graphs
+
+Goal: run a business workflow as a graph of steps. Some steps call an Agent, others are plain code, and a step can wait for a person's answer.
+
+Prerequisites: Node.js 24.22.1 or newer. A graph needs no Agent, Controller or Session; a step calls them the same way any code does.
+
+## 1. Install
+
+```sh
+npm install @tessar/core @tessar/graph
+```
+
+## 2. Define a graph
+
+A graph has typed state, nodes and edges. Each state field has a reducer that says how updates merge:
+
+- `last()` replaces the value;
+- `append()` adds to a list;
+- `reduce(fn, initial)` merges the value your own way.
+
+A node is an async function. It receives the state and returns the fields it changes. Save as `review.ts`:
+
+```ts
+import { append, END, Graph, last } from "@tessar/graph";
+
+const PII = /\b\d{3}-\d{2}-\d{4}\b/;
+
+export const review = new Graph({
+  id: "review",
+  state: {
+    text: last<string>(),
+    findings: append<string>(),
+    route: last<"human" | "auto">(),
+  },
+})
+  .node("checkPii", (s) => (PII.test(s.text!) ? { findings: "pii" } : {}))
+  .node("checkLength", (s) => (s.text!.length > 2000 ? { findings: "long" } : {}))
+  .node("decide", (s) => ({ route: s.findings.length ? "human" : "auto" }))
+  .node("publish", () => ({}))
+  .edge(["checkPii", "checkLength"], "decide")
+  .edge("decide", (s) => (s.route === "auto" ? "publish" : END), ["publish", END])
+  .edge("publish", END)
+  .start(["checkPii", "checkLength"]);
+```
+
+How the graph runs:
+
+- **Steps.** It runs in steps. Every node that is ready runs at the same time on the same state. Their updates then merge in the order the nodes were defined, so the result never depends on which node finished first.
+- **Fan-out.** An edge to an array of nodes runs those nodes in parallel. `start(["checkPii", "checkLength"])` does the same for the first step.
+- **Fan-in.** `edge(["checkPii", "checkLength"], "decide")` waits until both sources have finished, however many steps each branch takes.
+- **Conditional edges.** A conditional edge lists every node it may route to, here `["publish", END]`. The list lets the graph check the route while it runs and draw it.
+- **Loops.** An edge may point back to an earlier node. `maxSteps` (default 25) stops a runaway loop.
+- **Name checks.** Node names are checked by TypeScript, so a typo in an edge does not compile.
+- **Write conflicts.** Two nodes that write the same `last()` field in one step fail the run with `GraphStateConflict`. Use `append()` or `reduce()` for fields that parallel nodes share.
+
+To call an Agent, call it inside a node:
+
+```ts
+.node("summarize", async (s, ctx) => {
+  const result = await agent.generate(s.text!, { signal: ctx.signal });
+  return { summary: result.text };
+})
+```
+
+## 3. Run and stream
+
+```ts
+const result = await review.run({ text: "Call me at 123-45-6789" });
+console.log(result.status, result.state.findings); // "completed" [ "pii" ]
+
+for await (const event of review.stream({ text: "Short note" })) {
+  console.log(event.type);
+}
+```
+
+`stream()` yields these events:
+
+- `step.start`
+- `node.end`
+- `node.event`
+- `step.end`
+- finally `graph.completed` or `graph.suspended`
+
+A node can forward live data, such as an Agent's stream events, with `ctx.emit(data)`; it arrives as `node.event`. When a node throws, the run fails with `GraphNodeFailed` and the original error as `cause`.
+
+## 4. Wait for a person
+
+A node suspends the graph by returning `ctx.suspend(...)`. Define what the answer looks like, and how the answer becomes a state update:
+
+```ts
+import { defineNodeInterruption } from "@tessar/graph";
+
+const approval = defineNodeInterruption({
+  id: "review:approve",
+  version: 1,
+  response: { jsonSchema: { type: "object" }, parse: (value) => value as { ok: boolean } },
+  resolve: (answer) => ({ route: answer.ok ? "auto" : "human" }),
+});
+
+graph
+  .node("approve", (s, ctx) => ctx.suspend(approval, { findings: s.findings }))
+  .interruption(approval);
+
+const paused = await graph.run(input);
+if (paused.status === "suspended") {
+  const [interrupt] = paused.interrupts; // { id: "2:approve", node: "approve", payload: {...} }
+  const done = await graph.resume(paused.checkpoint, { [interrupt.id]: { ok: true } });
+}
+```
+
+How resuming works:
+
+- **The node does not run again.** The answer is parsed with `response.parse`, then `resolve` turns it into that node's update, and the graph continues.
+- **Side effects happen once.** Code that must run after the answer belongs in the next node, so side effects never run twice.
+- **Parallel steps.** If other nodes ran in the same step, their results are kept in the checkpoint.
+
+A checkpoint is plain JSON that holds the whole state. Store it yourself, or use a store (next section). Never accept a checkpoint from a client: anyone who can edit it can change the state.
+
+## 5. Store runs
+
+`runGraph` and `resumeGraph` save each run in a `GraphStore`:
+
+- they save after every step;
+- they keep the checkpoint on the server side;
+- they reject a second resume of the same run.
+
+`MemoryGraphStore` keeps runs in memory, for tests and development.
+
+```ts
+import { MemoryGraphStore, resumeGraph, runGraph } from "@tessar/graph";
+
+const store = new MemoryGraphStore();
+let runId = "";
+for await (const event of runGraph(store, review, { text }, { scope: { userId: "u1" } })) {
+  if (event.type === "run.start") runId = event.runId;
+}
+const run = await store.get("review", runId, { scope: { userId: "u1" } });
+```
+
+What the store records:
+
+- **Statuses.** A run is `running`, `suspended`, `completed`, `failed` or `cancelled`.
+- **Failures.** A failed run is stored with its error, and the stream ends with a `graph.failed` event instead of throwing.
+- **Bad answers.** An answer that fails `parse` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
+
+## 6. Check it works
+
+```sh
+npx tsx review.ts
+```
+
+Print `review.toMermaid()` and paste the output into a Markdown file or [mermaid.live](https://mermaid.live) to see the graph. Solid arrows are fixed edges, and dashed arrows are conditional routes.
+
+## Next steps
+
+- [Agents](../concepts/agents.md) explains what a node can call.
+- [Persist conversations](storage.md) covers the database backends.
+- The [package README](../../../packages/graph/README.md) documents the store contract and its conformance suite.

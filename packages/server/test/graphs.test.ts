@@ -249,10 +249,8 @@ describe("graph routes", () => {
 
   it("a stream that breaks after run.start ends with a safe graph.failed", async () => {
     class BrokenStore extends MemoryGraphStore {
-      override async finish(...args: Parameters<MemoryGraphStore["finish"]>): ReturnType<MemoryGraphStore["finish"]> {
-        if (args[3].status === "completed") throw new Error("disk gone");
-        return super.finish(...args);
-      }
+      // Refuses every outcome, so the runner cannot store a failure either and the stream itself breaks.
+      override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("disk gone"); }
     }
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { url } = await serve([{ graph: linear("broken"), store: new BrokenStore() }]);

@@ -158,6 +158,7 @@ What the store records:
 
 - **Statuses.** A run is `running`, `suspended`, `completed`, `failed` or `cancelled`.
 - **Failures.** A failed run is stored with its error, and the stream ends with a `graph.failed` event instead of throwing.
+- **Outcomes the store refuses.** If the store cannot save a run's final state or checkpoint, for example one larger than the database accepts, the run is stored as `failed` with the store's error. If the store cannot save even that, the error is thrown and the run stays `running`.
 - **Bad answers.** An answer that fails `parse` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
 
 ## 6. Serve graphs over HTTP

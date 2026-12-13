@@ -144,3 +144,14 @@ test("unserializable events are dropped and the stream continues", async () => {
   expect(warn).toHaveBeenCalledTimes(1);
   warn.mockRestore();
 });
+
+test("openEvents on a closed transport detaches the viewer so the producer drops its events", async () => {
+  const transport = new SseTransport();
+  transport.close();
+  const unsubscribe = vi.fn();
+  const subscribe = vi.fn(() => unsubscribe);
+  const reader = transport.openEvents(subscribe).getReader();
+  expect((await reader.read()).done).toBe(true);
+  expect(subscribe).toHaveBeenCalledTimes(1);
+  expect(unsubscribe).toHaveBeenCalledTimes(1);
+});

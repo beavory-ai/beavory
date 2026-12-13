@@ -3,6 +3,8 @@ import { invalid } from "./validation.js";
 import type { GraphRegistration, TessarOptions } from "../types.js";
 
 const GRAPH_STORE_METHODS = ["create", "claim", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
+/** `describe` for HTTP descriptors; the rest are what `@tessar/graph`'s runGraph/resumeGraph call. */
+const GRAPH_METHODS = ["describe", "parseInput", "streamParsed", "resumeParsed", "parseAnswers"] as const;
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();
@@ -29,7 +31,7 @@ export class RuntimeRegistry {
     }
     for (const registration of options.graphs ?? []) {
       const { graph, store } = registration ?? {};
-      if (!graph || typeof graph.id !== "string" || !graph.id.trim() || typeof graph.describe !== "function" ||
+      if (!graph || typeof graph.id !== "string" || !graph.id.trim() || GRAPH_METHODS.some(method => typeof (graph as unknown as Record<string, unknown>)[method] !== "function") ||
         !store || GRAPH_STORE_METHODS.some(method => typeof store[method] !== "function") || this.graphs.has(graph.id))
         invalid("Duplicate or invalid graph registration");
       this.graphs.set(graph.id, { graph, store });

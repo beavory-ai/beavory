@@ -78,6 +78,8 @@ export class SseTransport {
   }
   /** Every event is sent in order, as `event: <type>` with the event itself as JSON data. */
   openEvents(subscribe: EventSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {
+    // No viewer will read a closed transport: detach at once so the producer drops events instead of buffering them.
+    if (this.closed) subscribe(() => { }, () => { })();
     return this.connect(subscribe, disconnect, write => new EventQueueWriter(async event => {
       let data: string;
       try { data = JSON.stringify(event); }

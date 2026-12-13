@@ -53,6 +53,8 @@ export interface GraphOptions<R extends StateShape> {
 type Events<R extends StateShape> = GraphEvent<StateOf<R>, UpdateOf<R>>;
 const RESERVED = new Set<string>([END, START]);
 const SAFE_MERMAID_ID = /^[A-Za-z0-9_-]+$/;
+/** Lowercase `end` closes a Mermaid block, so it cannot be a node id. */
+const MERMAID_KEYWORD = "end";
 
 export class Graph<R extends StateShape, N extends string = never> {
   readonly id: string;
@@ -106,7 +108,8 @@ export class Graph<R extends StateShape, N extends string = never> {
     return this;
   }
 
-  interruption(definition: NodeInterruption<any, any, any>): this {
+  /** Registers a resumable interruption; its `resolve` returns an update of this graph's state. */
+  interruption(definition: NodeInterruption<any, any, UpdateOf<R>>): this {
     const key = interruptionKey(definition.id, definition.version);
     if (this.#interruptions.has(key)) graphError(GRAPH_ERROR_CODE.INVALID, "Duplicate interruption: " + key);
     this.#interruptions.set(key, definition);
@@ -233,7 +236,16 @@ export class Graph<R extends StateShape, N extends string = never> {
   /** Mermaid flowchart text: solid arrows for plain edges, dashed for each conditional target. */
   toMermaid(): string {
     const names = [...this.#nodes.keys()];
-    const ids = new Map(names.map((name, index) => [name, SAFE_MERMAID_ID.test(name) ? name : `node_${index}`]));
+    const safe = (name: string) => SAFE_MERMAID_ID.test(name) && name !== MERMAID_KEYWORD;
+    // Names usable as ids keep them; generated ids skip every id already taken, so no two declarations share one.
+    const used = new Set<string>([START, END, ...names.filter(safe)]);
+    const unique = (base: string) => {
+      let candidate = base;
+      for (let suffix = 1; used.has(candidate); suffix++) candidate = `${base}_${suffix}`;
+      used.add(candidate);
+      return candidate;
+    };
+    const ids = new Map(names.map((name, index) => [name, safe(name) ? name : unique(`node_${index}`)]));
     const id = (name: string) => ids.get(name) ?? name;
     const lines = ["flowchart TD", `  ${START}((start))`, `  ${END}((end))`];
     for (const name of names) lines.push(`  ${id(name)}["${name.replaceAll('"', "#quot;")}"]`);
@@ -242,7 +254,7 @@ export class Graph<R extends StateShape, N extends string = never> {
       if (edge.kind === "plain") for (const to of edge.to) lines.push(`  ${id(edge.from)} --> ${id(to)}`);
       else for (const to of edge.targets) lines.push(`  ${id(edge.from)} -.-> ${id(to)}`);
     this.#joins.forEach((join, index) => {
-      const junction = `join_${index}`;
+      const junction = unique(`join_${index}`);
       lines.push(`  ${junction}(( ))`);
       for (const source of join.sources) lines.push(`  ${id(source)} --> ${junction}`);
       lines.push(`  ${junction} --> ${id(join.to)}`);

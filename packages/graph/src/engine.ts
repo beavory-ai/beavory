@@ -15,7 +15,7 @@ export interface Cursor {
   active: string[];
   joins: Set<string>[];
 }
-type Settled = { node: string; value?: unknown; error?: unknown; failed: boolean };
+type Settled = { node: string; value?: unknown; error?: unknown; failed: boolean; invalid?: boolean };
 type Event = GraphEvent<any>;
 /** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
 export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
@@ -54,8 +54,9 @@ export async function* execute(
         try { value = entry.resolve(); }
         catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Resolving node ${entry.node} failed`, { node: entry.node }, error); }
         if (!isUpdate(value)) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${entry.node} resolved to a non-object update`, { node: entry.node });
-        settled.push({ node: entry.node, value: deepFreeze(value ?? {}), failed: false });
-        yield { type: GRAPH_EVENT.NODE_END, step: cursor.step, node: entry.node, update: (value ?? {}) as Record<string, unknown> };
+        const update = toUpdate(value);
+        settled.push({ node: entry.node, value: update, failed: false });
+        yield { type: GRAPH_EVENT.NODE_END, step: cursor.step, node: entry.node, update };
       }
       pending = undefined;
     } else {
@@ -70,6 +71,7 @@ export async function* execute(
       settled = yield* runStep(definition, cursor, options.signal);
       if (options.signal?.aborted) throw options.signal.reason;
       const failure = settled.find((entry) => entry.failed);
+      if (failure?.invalid) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${failure.node} returned a non-object update`, { node: failure.node });
       if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
       if (settled.some((entry) => entry.value instanceof Suspend)) {
         const result = suspension(definition, cursor, settled, failRun);
@@ -107,24 +109,30 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       emit: (data) => { if (!done) push({ type: GRAPH_EVENT.NODE_EVENT, step: cursor.step, node, data }); },
       suspend: (interruption, payload) => new Suspend(interruption, payload),
     };
+    const fail = (error: unknown, invalid = false) => {
+      done = true;
+      results.set(node, { node, error, failed: true, invalid });
+      controller.abort(error);
+      wake();
+    };
     return Promise.resolve()
       .then(() => definition.nodes.get(node)!(snapshot, ctx))
       .then(
         (value) => {
           if (!(value instanceof Suspend) && !isUpdate(value))
-            throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} returned a non-object update`);
+            return fail(new TessarGraphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} returned a non-object update`), true);
           done = true;
-          results.set(node, { node, value: value instanceof Suspend ? value : deepFreeze(value ?? {}), failed: false });
-          if (value instanceof Suspend) wake();
-          else push({ type: GRAPH_EVENT.NODE_END, step: cursor.step, node, update: value ?? {} });
+          if (value instanceof Suspend) {
+            results.set(node, { node, value, failed: false });
+            wake();
+            return;
+          }
+          const update = toUpdate(value);
+          results.set(node, { node, value: update, failed: false });
+          push({ type: GRAPH_EVENT.NODE_END, step: cursor.step, node, update });
         },
       )
-      .catch((error) => {
-        done = true;
-        results.set(node, { node, error, failed: true });
-        controller.abort(error);
-        wake();
-      });
+      .catch((error) => fail(error));
   });
   try {
     while (true) {
@@ -174,6 +182,9 @@ function route(
 }
 
 const isUpdate = (value: unknown) => value === undefined || (typeof value === "object" && value !== null && !Array.isArray(value));
+/** A field set to `undefined` is no write, as a stored step or a checkpoint's pending update (JSON) would replay it. */
+const toUpdate = (value: unknown): Record<string, unknown> =>
+  deepFreeze(Object.fromEntries(Object.entries(value ?? {}).filter(([, item]) => item !== undefined)));
 
 function suspension(
   definition: GraphDefinition,

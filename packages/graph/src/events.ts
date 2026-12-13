@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "@tessar/core";
+import type { CHECKPOINT_VERSION } from "./engine.js";
 
 export const GRAPH_EVENT = {
   STEP_START: "step.start",
@@ -23,7 +24,7 @@ export interface GraphInterrupt {
   payload: JsonValue;
 }
 export interface GraphCheckpoint {
-  version: 1;
+  version: typeof CHECKPOINT_VERSION;
   graphId: string;
   step: number;
   state: JsonObject;

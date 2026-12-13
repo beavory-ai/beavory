@@ -216,6 +216,21 @@ describe("superstep engine", () => {
     expect(aborted).toBe(true);
   });
 
+  it("a node returning a non-object update fails with GraphInvalidUpdate", async () => {
+    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+      .node("a", () => 42 as never).edge("a", END).start("a");
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphInvalidUpdate", details: { node: "a", step: 0 } });
+  });
+
+  it("a field set to undefined is not a write", async () => {
+    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+      .node("a", () => ({ n: undefined })).node("b", () => ({ n: 2 }))
+      .edge("a", END).edge("b", END).start(["a", "b"]);
+    const result = await graph.run({ n: 1 });
+    expect(result.state).toEqual({ n: 2 });
+    expect(result.steps[0]!.updates).toEqual({ a: {}, b: { n: 2 } });
+  });
+
   it("a throwing reducer fails with GraphInvalidUpdate and keeps the cause", async () => {
     const cause = new Error("reducer");
     const graph = new Graph({ id: "g", state: { v: reduce((_a: number, _b: number): number => { throw cause; }, 0) } })

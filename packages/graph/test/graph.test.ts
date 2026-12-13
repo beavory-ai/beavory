@@ -108,4 +108,17 @@ describe("toMermaid", () => {
       "b --> join_0", "c --> join_0", "join_0 --> d", "d --> __end__"])
       expect(text).toContain(line);
   });
+
+  it("gives every node and junction its own id, even when names look like generated ids", () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("join_0", noop).node("a b", noop).node("node_1", noop).node("end", noop)
+      .edge(["join_0", "a b"], "node_1").edge("node_1", "end").edge("end", END).start(["join_0", "a b"]);
+    const lines = graph.toMermaid().split("\n").slice(1);
+    const declared = lines.map((line) => line.trim().match(/^([^\s([]+)[[(]/)?.[1]).filter(Boolean);
+    expect(declared).toHaveLength(4 + 1 + 2);
+    expect(new Set(declared).size).toBe(declared.length);
+    // "end" is a Mermaid keyword and breaks the flowchart when used as an id.
+    expect(declared).not.toContain("end");
+    expect(lines.find((line) => line.endsWith('["end"]'))).toMatch(/^  \S+\["end"\]$/);
+  });
 });

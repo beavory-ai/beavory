@@ -179,6 +179,49 @@ handles text and JSON in tool results.
   call ID, filename and MIME type. Verify original Word and Excel attachments
   with a compatible provider.
 
+## TD-008 — CLI development workflow
+
+**Status:** deferred (2026-12-13), after the graph CLI commands. **Scope:**
+`@tessar/cli` commands for building and running a project locally. Production
+build and start remain TD-006.
+
+### Gap
+
+- `tessar new` creates `src/main.ts`, which runs one prompt. It creates no
+  `src/index.ts` default `Tessar` export and does not add `@tessar/server`, so
+  `tessar dev` does not run on a new project until the developer adds both.
+- `tessar dev` loads the project once. It does not watch files or reload, so
+  every change needs a manual restart.
+- `@tessar/core/plugin` `PluginManager` can discover, install, update and
+  remove plugins, but the CLI has no command for it. Only a test fixture
+  application uses it.
+- No command talks to a registered Agent from the terminal, for example an
+  interactive chat with `tessar chat <agentId>`.
+- No command inspects stored Sessions, Threads or history. Graph runs gain
+  `tessar graph runs`; Agents have no equivalent.
+- Generators cover agent, tool, controller, session and plugin. There is no
+  `graph` generator.
+- There is no command to export the OpenAPI document to a file, and no
+  environment check (Node version, `.env` variables, selected backend).
+
+### Direction
+
+- Make `tessar new` produce a project that `tessar dev` runs as created, with
+  the `src/index.ts` export and the server dependency, while keeping the
+  one-prompt starter.
+- Add reload to `tessar dev`. A reload must shut down the previous runtime
+  (`Tessar.shutdown()`, bounded) before loading changed source.
+- Expose `PluginManager` through CLI commands, keeping its existing directory
+  and npm rules.
+- Load the project the same way `tessar dev` and `tessar graph` do, so chat,
+  stored-state inspection and OpenAPI export use the developer's registered
+  runtime and storage in-process.
+- Add a `graph` generator that follows the existing generator rules: kebab-case
+  names, a `src/graphs` destination, never overwriting files.
+
+Start with the `new` and `dev` gaps: they block a developer's first run. The
+other commands need a concrete use case before they are designed.
+
 ## Boundaries
 
 Preserve the minimal core and the "anything are plugin" direction. Server,

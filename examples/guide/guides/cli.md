@@ -55,6 +55,10 @@ A generated Session factory receives an initialized Controller and optional `Ses
 
 To serve the project over HTTP, export a `Tessar` runtime from `src/index.ts` and run `npx @tessar/cli dev`. See [Serve agents over HTTP](server.md).
 
+## 6. Run graphs
+
+`tessar graph` lists, runs, resumes and draws the graphs registered in `src/index.ts`. See [Run graphs from the CLI](graph.md#7-run-graphs-from-the-cli).
+
 ## Next steps
 
 - The [CLI README](../../../packages/cli/README.md) documents plugin templates and lifecycle responsibilities.

@@ -152,3 +152,29 @@ the child runner, which loads the application's self-host entry from `@tessar/se
 `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
+
+## Graphs
+
+`tessar graph` loads the default `Tessar` export of `src/index.ts`, like `tessar dev`,
+and runs its registered graphs in-process. The project installs `@tessar/graph`;
+the CLI uses the project's copy.
+
+```sh
+tessar graph list
+tessar graph run <graphId> --input <json> [--input-file <path>]
+tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+tessar graph runs <graphId> [--status <status>]
+tessar graph draw <graphId> [-o <file>]
+```
+
+`run` and `resume` print step and node events live. A suspended run prints its
+`runId`, each interrupt's id and payload, and the `resume` command. `--answer`
+applies to the single pending interrupt; `--interrupt <id>` names it explicitly.
+A resume answers every pending interrupt, so with several, pass one JSON object
+keyed by interrupt id. `draw` prints Mermaid, or
+writes it to the `-o` file.
+
+Agent nodes spend real tokens. `resume` and `runs` run in a new process, so they
+need a persistent graph store; runs in `MemoryGraphStore` end with the process.
+A failed run or an error exits with status 1. The command exits when it is done,
+even if the project keeps database connections open.

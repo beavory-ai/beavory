@@ -1,0 +1,37 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { TessarCLIError, CLI_ERROR_CODE } from "../errors.js";
+import { graphCommand, type GraphRunner } from "../graph/command.js";
+import { loadProject, PROJECT_MODULE, type Project } from "./project.js";
+
+const FAILED_EXIT_CODE = 1;
+const controller = new AbortController();
+const stop = (reason: string) => { if (!controller.signal.aborted) controller.abort(new Error("Stopped by " + reason)); };
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop(signal));
+// The CLI process forwards its own stop signals as a "shutdown" message, and its exit disconnects this process.
+process.on("message", message => { if (message === "shutdown") stop("shutdown"); });
+process.once("disconnect", () => stop("disconnect"));
+
+const loadRunner = (): Promise<GraphRunner> => import(PROJECT_MODULE.GRAPH).catch((error: NodeJS.ErrnoException) => {
+  if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
+  throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Install @tessar/graph in this project to run graphs", { cause: error });
+});
+
+let code = FAILED_EXIT_CODE;
+let project: Project | undefined;
+try {
+  project = await loadProject();
+  code = await graphCommand(project.tessar, loadRunner, process.argv.slice(2), {
+    print: line => { console.log(line); },
+    readFile: path => readFile(path, "utf8"),
+    writeFile: (path, text) => writeFile(path, text),
+    signal: controller.signal,
+  });
+} catch (error) {
+  console.error(`tessar: ${error instanceof Error ? error.message : String(error)}`);
+} finally {
+  try { await project?.tessar.shutdown(); }
+  catch (error) { console.error(`tessar: ${error instanceof Error ? error.message : String(error)}`); code = FAILED_EXIT_CODE; }
+  project?.dispose();
+}
+// Tessar never closes developer-owned stores, so an open database connection would keep the process alive.
+process.exit(code);

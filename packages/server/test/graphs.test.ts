@@ -13,6 +13,14 @@ describe("graph registration", () => {
     expect(() => new Tessar({ graphs: [{ graph: linear(), store: new MemoryGraphStore() }] })).not.toThrow();
   });
 
+  it("Tessar exposes registered graphs", () => {
+    const store = new MemoryGraphStore();
+    const tessar = new Tessar({ graphs: [{ graph: linear("a"), store }, { graph: linear("b"), store }] });
+    expect(tessar.listGraphs().map(({ graph }) => graph.id)).toEqual(["a", "b"]);
+    expect(tessar.getGraph("b").store).toBe(store);
+    expect(() => tessar.getGraph("c")).toThrow(expect.objectContaining({ code: "GraphNotFound", message: "Graph not found: c" }));
+  });
+
   it("duplicate or malformed graph registrations are rejected", () => {
     const store = new MemoryGraphStore();
     const invalid = expect.objectContaining({ code: "InvalidConfiguration" });

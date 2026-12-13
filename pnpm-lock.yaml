@@ -120,6 +120,9 @@ importers:
         specifier: workspace:^
         version: link:../core
     devDependencies:
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@tessar/libsql':
         specifier: workspace:*
         version: link:../../plugins/database/libsql
@@ -132,6 +135,9 @@ importers:
       '@tessar/postgresql':
         specifier: workspace:*
         version: link:../../plugins/database/postgresql
+      '@tessar/server':
+        specifier: workspace:*
+        version: link:../server
 
   packages/client: {}
 

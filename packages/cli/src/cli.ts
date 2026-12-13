@@ -5,13 +5,24 @@ import type { ScaffoldMetadata } from "./scaffolding/templates.js";
 import { ProjectWizard } from "./scaffolding/project-wizard.js";
 import type { ProjectOptions } from "./scaffolding/project-options.js";
 import { CLI_ERROR_CODE, TessarCLIError } from "./errors.js";
-import { runDev } from "./commands/dev.js";
+import { runDev, spawnRunner } from "./commands/dev.js";
+
+const GRAPH_COMMAND = "graph";
+const GRAPH_RUNNER = "graph-runner.js";
 
 const help = `Usage:
   tessar new <name>
   tessar dev
   tessar generate <agent|tool|controller|session|plugin> <name>
   tessar g <agent|tool|controller|session|plugin> <name>
+  tessar graph list
+  tessar graph run <graphId> --input <json> [--input-file <path>]
+  tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+  tessar graph runs <graphId> [--status <status>]
+  tessar graph draw <graphId> [-o <file>]
+
+graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
+real tokens. resume and runs need a persistent graph store. A failed run exits 1.
 
 new asks about Controller, Session and storage before creating files.
 Answer the prompts or pipe answers on stdin; cancel/EOF creates nothing.
@@ -34,7 +45,8 @@ export class TessarCLI {
     private readonly chooseProject: (name: string) => Promise<ProjectOptions | null> = (name) => new ProjectWizard().run(name),
   ) { }
 
-  async run(args: readonly string[]): Promise<void> {
+  /** Resolves to an exit code when the command sets one (graph commands). */
+  async run(args: readonly string[]): Promise<number | void> {
     if (args.length === 0 || (args.length === 1 && ["--help", "-h"].includes(args[0]!))) {
       this.print(help);
       return;
@@ -43,6 +55,8 @@ export class TessarCLI {
       this.print(this.version);
       return;
     }
+    // Graph options are parsed by the graph command itself, in the project process.
+    if (args[0] === GRAPH_COMMAND) return spawnRunner(this.cwd, GRAPH_RUNNER, args.slice(1));
     const { positionals, values } = parseArgs({
       args: [...args], allowPositionals: true,
       options: { type: { type: "string" }, event: { type: "string" } },

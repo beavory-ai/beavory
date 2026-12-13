@@ -78,6 +78,7 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 | --- | --- |
 | `AgentNotFound` | No agent with that id is registered. |
 | `ControllerNotFound` | No Controller with that id is registered. |
+| `GraphNotFound` | No graph with that id is registered. |
 | `SessionsNotSupported` | The agent has no Controller, so sessions, threads and records are unavailable. |
 | `Unauthorized`, `Forbidden` | The auth provider or `authorize` callback rejected the request. |
 | `InvalidAuthResult` | An auth provider returned an unusable result. |

@@ -135,4 +135,21 @@ describe("node suspend and resume", () => {
       types.push(event.type + (event.type === "node.end" ? ":" + event.node : ""));
     expect(types).toEqual(["node.end:approve", "step.end", "step.start", "node.end:refund", "step.end", "graph.completed"]);
   });
+
+  it("a resolution that is not an object fails with GraphInvalidUpdate, as on a run", async () => {
+    const bad = defineNodeInterruption({ id: "bad", version: 1, response: { jsonSchema: {}, parse: (value) => value }, resolve: () => 42 as never });
+    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+      .node("a", (_s, ctx) => ctx.suspend(bad, null)).edge("a", END).interruption(bad).start("a");
+    const { checkpoint } = (await graph.run({})) as SuspendedResult<any>;
+    await expect(graph.resume(checkpoint, { "0:a": 1 })).rejects.toMatchObject({ code: "GraphInvalidUpdate", details: { node: "a" } });
+  });
+
+  it("a field set to undefined beside a suspended node is not a write on resume either", async () => {
+    const graph = new Graph({ id: "g", state: { approved: last<boolean>(), n: last<number>() } })
+      .node("clear", () => ({ n: undefined })).node("approve", (_s, ctx) => ctx.suspend(approval, {}))
+      .edge("clear", END).edge("approve", END).interruption(approval).start(["clear", "approve"]);
+    const { checkpoint } = (await graph.run({ n: 1 })) as SuspendedResult<any>;
+    const resumed = await graph.resume(checkpoint, { "0:approve": { ok: true } });
+    expect(resumed.state).toEqual({ approved: true, n: 1 });
+  });
 });

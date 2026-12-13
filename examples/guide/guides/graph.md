@@ -23,7 +23,7 @@ A graph has typed state, nodes and edges. Each state field has a reducer that sa
 - `append()` adds to a list;
 - `reduce(fn, initial)` merges the value your own way.
 
-A node is an async function. It receives the state and returns the fields it changes. Save as `review.ts`:
+A node is an async function. It receives the state and returns the fields it changes. A field set to `undefined` is not a write, and an update that is not an object fails the run with `GraphInvalidUpdate`. Save as `review.ts`:
 
 ```ts
 import { append, END, Graph, last } from "@tessar/graph";

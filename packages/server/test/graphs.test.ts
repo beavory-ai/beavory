@@ -279,3 +279,83 @@ describe("graph routes", () => {
     error.mockRestore();
   });
 });
+
+type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; type: string; text: string }>;
+/** The same graph flow on every adapter, mounted under a prefix. */
+async function exerciseGraphRoutes(call: Call, base: string) {
+  const described = await call("GET", base + "/api/graphs/approval");
+  expect(described.status, described.text).toBe(200);
+  expect(JSON.parse(described.text).links.runs).toBe(base + "/api/graphs/approval/runs");
+  const run = JSON.parse((await call("POST", base + "/api/graphs/approval/run", { input: {} })).text);
+  expect(run).toMatchObject({ status: "suspended" });
+  expect(run).not.toHaveProperty("checkpoint");
+  const resumed = await call("POST", `${base}/api/graphs/approval/runs/${run.runId}/resume`, { answers: { "0:ask": { ok: true } } });
+  expect(JSON.parse(resumed.text)).toMatchObject({ status: "completed", state: { approved: true, log: ["yes"] } });
+  const streamed = await call("POST", base + "/api/graphs/approval/stream", { input: {} });
+  expect(streamed.type).toContain("text/event-stream");
+  const events = parseEvents(streamed.text);
+  expect(events.map((event) => event.type)).toEqual(["run.start", "step.start", "graph.suspended"]);
+  expect(streamed.text).not.toContain("checkpoint");
+  const read = await call("GET", `${base}/api/graphs/approval/runs/${events[0].runId}`);
+  expect(JSON.parse(read.text)).toMatchObject({ status: "suspended" });
+}
+
+describe("graph routes on application adapters", () => {
+  const cleanup: (() => Promise<void>)[] = [];
+  afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
+  const runtime = () => {
+    const tessar = new Tessar({ graphs: [{ graph: approvalGraph(), store: new MemoryGraphStore() }] });
+    cleanup.push(() => tessar.shutdown());
+    return tessar;
+  };
+
+  it("Hono", async () => {
+    const { Hono } = await import("hono");
+    const { TessarServer } = await import("../src/framework/hono.js");
+    const app = new Hono();
+    const server = new TessarServer({ app, tessar: runtime(), prefix: "/tessar" });
+    cleanup.push(() => server.shutdown());
+    await server.init();
+    await exerciseGraphRoutes(async (method, path, body) => {
+      const response = await app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+      return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+    }, "/tessar");
+  });
+
+  it.each([true, false])("Express (body already parsed: %s)", async (parsed) => {
+    const { default: express } = await import("express");
+    const { TessarServer } = await import("../src/framework/express.js");
+    const app = express();
+    if (parsed) app.use(express.json());
+    const server = new TessarServer({ app, tessar: runtime(), prefix: "/tessar" });
+    cleanup.push(() => server.shutdown());
+    await server.init();
+    const listener = app.listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => listener.once("listening", resolve));
+    cleanup.push(() => new Promise<void>((resolve) => { listener.closeAllConnections(); listener.close(() => resolve()); }));
+    const address = listener.address();
+    if (!address || typeof address === "string") throw Error("No port");
+    await exerciseGraphRoutes(async (method, path, body) => {
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
+      return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+    }, "/tessar");
+  });
+
+  it("Fastify, mounted inside a prefixed plugin", async () => {
+    const { default: fastify } = await import("fastify");
+    const { TessarServer } = await import("../src/framework/fastify.js");
+    const app = fastify();
+    const tessar = runtime();
+    app.register(async (scope) => {
+      const server = new TessarServer({ app: scope, tessar, prefix: "/tessar" });
+      cleanup.push(() => server.shutdown());
+      await server.init();
+    }, { prefix: "/v1" });
+    cleanup.push(() => app.close());
+    await app.ready();
+    await exerciseGraphRoutes(async (method, path, body) => {
+      const response = await app.inject({ method: method as "GET", url: path, ...(body === undefined ? {} : { payload: body as object }) });
+      return { status: response.statusCode, type: String(response.headers["content-type"] ?? ""), text: response.body };
+    }, "/v1/tessar");
+  });
+});

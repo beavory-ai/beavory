@@ -18,6 +18,11 @@ const PROJECT_SPECIFIER: Record<string, string> = {
   [PROJECT_MODULE.GRAPH]: "@tessar/graph",
 };
 
+/** The package a CLI module name stands for; own keys only, so names like "constructor" pass through. */
+export function projectSpecifier(specifier: string): string | undefined {
+  return Object.hasOwn(PROJECT_SPECIFIER, specifier) ? PROJECT_SPECIFIER[specifier] : undefined;
+}
+
 export interface Project {
   tessar: Tessar;
   /** Removes the resolve hooks. */
@@ -30,7 +35,7 @@ export async function loadProject(): Promise<Project> {
   // Source projects follow the repository's ESM .js import convention.
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      const project = PROJECT_SPECIFIER[specifier];
+      const project = projectSpecifier(specifier);
       if (project) return next(project, { ...context, parentURL: entry.href });
       try { return next(specifier, context); }
       catch (error) {

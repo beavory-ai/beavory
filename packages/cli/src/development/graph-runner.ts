@@ -1,9 +1,8 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { TessarCLIError, CLI_ERROR_CODE } from "../errors.js";
-import { graphCommand, type GraphRunner } from "../graph/command.js";
+import { FAILED_EXIT_CODE, graphCommand, parseGraphCommand, type GraphRunner } from "../graph/command.js";
 import { loadProject, PROJECT_MODULE, type Project } from "./project.js";
 
-const FAILED_EXIT_CODE = 1;
 const controller = new AbortController();
 const stop = (reason: string) => { if (!controller.signal.aborted) controller.abort(new Error("Stopped by " + reason)); };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop(signal));
@@ -18,7 +17,10 @@ const loadRunner = (): Promise<GraphRunner> => import(PROJECT_MODULE.GRAPH).catc
 
 let code = FAILED_EXIT_CODE;
 let project: Project | undefined;
+const flushed = (stream: NodeJS.WriteStream) => new Promise<void>(resolve => { stream.write("", () => resolve()); });
 try {
+  // Usage errors are reported before the project loads, so they never open its connections.
+  parseGraphCommand(process.argv.slice(2));
   project = await loadProject();
   code = await graphCommand(project.tessar, loadRunner, process.argv.slice(2), {
     print: line => { console.log(line); },
@@ -33,5 +35,7 @@ try {
   catch (error) { console.error(`tessar: ${error instanceof Error ? error.message : String(error)}`); code = FAILED_EXIT_CODE; }
   project?.dispose();
 }
+// Output written to pipes and terminals can still be queued; exit only once it is flushed.
+await Promise.all([flushed(process.stdout), flushed(process.stderr)]);
 // Tessar never closes developer-owned stores, so an open database connection would keep the process alive.
 process.exit(code);

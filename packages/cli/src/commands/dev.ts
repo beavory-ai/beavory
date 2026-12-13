@@ -18,7 +18,9 @@ export function spawnRunner(cwd: string, script: string, args: readonly string[]
   });
 }
 
+const DEV_RUNNER = "runner.js";
+
 export async function runDev(cwd: string): Promise<void> {
-  if (await spawnRunner(cwd, "runner.js") !== 0)
+  if (await spawnRunner(cwd, DEV_RUNNER) !== 0)
     throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Development server exited unsuccessfully");
 }

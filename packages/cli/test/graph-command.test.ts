@@ -6,7 +6,8 @@ import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, run
 import { Tessar } from "@tessar/server";
 import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
-import { graphCommand, type GraphIO } from "../src/graph/command.js";
+import { graphCommand, parseGraphCommand, type GraphIO } from "../src/graph/command.js";
+import { projectSpecifier } from "../src/development/project.js";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
@@ -200,6 +201,40 @@ describe("tessar graph", () => {
     expect(lines).toContain("completed");
     await expect(command("run", "linear", "--input", "{}", "--input-file", file)).rejects.toMatchObject({ code: "InvalidArguments" });
     await expect(command("run", "linear")).rejects.toMatchObject({ code: "InvalidArguments" });
+  });
+
+  it("argument errors keep the specific parser message with the usage", () => {
+    expect(() => parseGraphCommand(["run", "linear", "--bogus"])).toThrow(expect.objectContaining({
+      code: "InvalidArguments", message: expect.stringMatching(/--bogus[\s\S]*Usage: tessar graph run/),
+    }));
+  });
+
+  it("arguments are checked without a project", () => {
+    expect(() => parseGraphCommand([])).toThrow(expect.objectContaining({ code: "InvalidArguments", message: expect.stringContaining("Usage: tessar graph list") }));
+    expect(() => parseGraphCommand(["runs", "g", "--status", "done"])).toThrow(expect.objectContaining({ code: "InvalidArguments" }));
+    expect(parseGraphCommand(["run", "g", "--input", "{}"])).toMatchObject({ subcommand: "run", positionals: ["g"] });
+  });
+
+  it("a keyed answer for a single interrupt is not wrapped again", async () => {
+    const { command, lines } = setup([approvalGraph()]);
+    await command("run", "approval", "--input", "{}");
+    const runId = runIdOf(lines);
+    expect(await command("resume", "approval", runId, "--answer", '{"0:ask":{"ok":true}}')).toBe(0);
+    expect(JSON.parse(lines.at(-1)!)).toEqual({ approved: true, log: ["yes"] });
+  });
+
+  it("a command stopped before it starts creates no run", async () => {
+    const { tessar, store, io } = setup([linear()]);
+    const controller = new AbortController();
+    controller.abort(new Error("Stopped by SIGINT"));
+    await expect(graphCommand(tessar, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toThrow("Stopped by SIGINT");
+    expect((await store.list({ graphId: "linear" })).items).toEqual([]);
+  });
+
+  it("only the CLI's own module names map to project packages", () => {
+    expect(projectSpecifier("tessar:graph")).toBe("@tessar/graph");
+    expect(projectSpecifier("constructor")).toBeUndefined();
+    expect(projectSpecifier("toString")).toBeUndefined();
   });
 
   it("an unknown graph or subcommand is an error", async () => {

@@ -70,9 +70,20 @@ async function* persist<S, U>(
   // The step being run: a resumed step starts with the stored updates of its non-suspended nodes.
   let nodes = resumed ? [...resumed.nodes] : [];
   let updates: Record<string, unknown> = resumed ? { ...resumed.updates } : {};
-  const finish = async (outcome: GraphRunOutcome) => {
+  /** Stores the outcome; resolves to the error stored instead when the store refused the outcome but accepted a failure. */
+  const finish = async (outcome: GraphRunOutcome): Promise<ErrorInfo | undefined> => {
     finished = true;
-    version = (await store.finish(graphId, runId, version, outcome)).version;
+    try {
+      version = (await store.finish(graphId, runId, version, outcome)).version;
+      return undefined;
+    } catch (error) {
+      if (outcome.status === GRAPH_RUN_STATUS.FAILED) throw error;
+      // A store can refuse a large final state or checkpoint yet accept a small failure, so the run does not stay running.
+      const info = runError(error);
+      try { version = (await store.finish(graphId, runId, version, { status: GRAPH_RUN_STATUS.FAILED, error: info })).version; }
+      catch { throw error; }
+      return info;
+    }
   };
   try {
     yield { type: GRAPH_RUNNER_EVENT.RUN_START, graphId, runId };
@@ -81,11 +92,12 @@ async function* persist<S, U>(
       else if (event.type === GRAPH_EVENT.NODE_END) updates[event.node] = event.update;
       else if (event.type === GRAPH_EVENT.STEP_END)
         version = (await store.step(graphId, runId, version, jsonOf({ index: event.step, nodes, updates, state: event.state }))).version;
-      else if (event.type === GRAPH_EVENT.SUSPENDED) {
-        const { state, interrupts, checkpoint } = event.result;
-        await finish({ status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(state), interrupts, checkpoint });
-      } else if (event.type === GRAPH_EVENT.COMPLETED)
-        await finish({ status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(event.result.state) });
+      else if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.COMPLETED) {
+        const failure = await finish(event.type === GRAPH_EVENT.SUSPENDED
+          ? { status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(event.result.state), interrupts: event.result.interrupts, checkpoint: event.result.checkpoint }
+          : { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(event.result.state) });
+        if (failure) { yield { type: GRAPH_RUNNER_EVENT.FAILED, error: failure }; return; }
+      }
       yield event;
     }
   } catch (error) {

@@ -131,6 +131,29 @@ describe("store-backed runner", () => {
     expect((await store.get("approval", suspendedId))!.status).toBe("cancelled");
   });
 
+  it("an outcome the store cannot save is stored as failed instead of left running", async () => {
+    // For example a final state or checkpoint larger than the database accepts.
+    class LimitedStore extends MemoryGraphStore {
+      override async finish(...args: Parameters<MemoryGraphStore["finish"]>): ReturnType<MemoryGraphStore["finish"]> {
+        if (args[3].status !== "failed") throw new Error("document too large");
+        return super.finish(...args);
+      }
+    }
+    const store = new LimitedStore();
+    const events = await collect(runGraph(store, linear(), {}));
+    expect(events.at(-1)).toEqual({ type: "graph.failed", error: expect.objectContaining({ message: "document too large" }) });
+    expect(events.map((event) => event.type)).not.toContain("graph.completed");
+    const [run] = (await store.list({ graphId: "linear" })).items;
+    expect(run).toMatchObject({ status: "failed", error: { message: "document too large" } });
+  });
+
+  it("a store that cannot save any outcome rethrows its error", async () => {
+    class DownStore extends MemoryGraphStore {
+      override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("connection lost"); }
+    }
+    await expect(collect(runGraph(new DownStore(), linear(), {}))).rejects.toThrow("connection lost");
+  });
+
   it("an invalid graph or maxSteps creates no run", async () => {
     const store = new MemoryGraphStore();
     await expect(collect(runGraph(store, linear(), {}, { maxSteps: 0 }))).rejects.toEqual(code("GraphInvalid"));

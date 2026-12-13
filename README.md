@@ -140,6 +140,7 @@ public SDK and credentials you supply.
 | [OpenTelemetry](examples/guide/guides/opentelemetry.md)    | Trace model calls, tools, retries and resumed executions           |
 | [Storage](examples/guide/guides/storage.md)                 | SQLite, PostgreSQL, MongoDB and restoring conversations            |
 | [Server](examples/guide/guides/server.md)                   | Standalone HTTP APIs, independent Sessions and shared Thread SSE    |
+| [Graphs](examples/guide/guides/graph.md)                    | Workflows with typed state, parallel steps, suspend/resume and stored runs |
 
 ## Packages
 
@@ -148,18 +149,19 @@ Install the packages your application uses:
 | Package                                               | Provides                                                                       |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
 | [`@tessar/core`](packages/core/README.md)             | Agent execution, sessions, messages, tools, hooks, state and in-memory storage |
-| [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate` |
+| [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, `tessar dev` and `tessar graph` |
 | [`@tessar/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
 | [`@tessar/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
 | [`@tessar/core/plugin`](examples/guide/concepts/plugins-and-hooks.md) | Optional Node entry for plugin discovery, loading and npm management |
 | [`@tessar/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
 | [`@tessar/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
 | [`@tessar/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
+| [`@tessar/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
 | [`@tessar/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |
-| [`@tessar/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search                 |
-| [`@tessar/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE and Express/Hono adapters |
-| [`@tessar/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence                                                         |
-| [`@tessar/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence                                                            |
+| [`@tessar/libsql`](plugins/database/libsql/README.md)         | State/checkpoint storage using a borrowed libSQL database; optional `/vector` entry for vector/BM25 search and `/graph` entry for graph runs |
+| [`@tessar/server`](packages/server/README.md)         | Runtime registration, standalone HTTP/SSE, Express/Hono/Fastify adapters and graph routes |
+| [`@tessar/postgresql`](plugins/database/postgresql/README.md) | PostgreSQL persistence; optional `/vector` and `/graph` entries                 |
+| [`@tessar/mongodb`](plugins/database/mongodb/README.md)       | MongoDB persistence; optional `/vector` and `/graph` entries                    |
 
 Tessar is an early **0.x** SDK; APIs can change between releases. To work on Tessar
 itself, see [Contributing](CONTRIBUTING.md).

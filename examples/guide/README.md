@@ -25,6 +25,7 @@ Guides for building CLI agents and embedding agents in applications. They are al
 - [Persist conversations](guides/storage.md)
 - [Scaffold a project with the CLI](guides/cli.md)
 - [Retrieve with RAG](guides/rag.md)
+- [Build workflows with graphs](guides/graph.md)
 - [Trace executions with OpenTelemetry](guides/opentelemetry.md)
 - [Make decisions with TypeSafe](guides/typesafe.md)
 - [Give an agent workspace tools](guides/workspace-tools.md)

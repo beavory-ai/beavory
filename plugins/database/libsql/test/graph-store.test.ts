@@ -23,12 +23,21 @@ it("persists runs across reopen", async () => {
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filename = join(directory, "graph.db");
   let runId = "";
-  for await (const event of runGraph(await createLibsqlGraphStore({ database: createTestDatabase(filename) }), graph, {}))
+  const first = createTestDatabase(filename);
+  for await (const event of runGraph(await createLibsqlGraphStore({ database: first }), graph, {}))
     if (event.type === "run.start") runId = event.runId;
+  first.close();
   const reopened = await createLibsqlGraphStore({ database: createTestDatabase(filename) });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "suspended" });
   for await (const _event of resumeGraph(reopened, graph, runId, { "0:ask": { ok: true } }));
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "completed", state: { approved: true } });
+});
+
+it("listing runs by status uses an index", async () => {
+  const database = createTestDatabase(":memory:");
+  await createLibsqlGraphStore({ database });
+  const plan = database.prepare("EXPLAIN QUERY PLAN SELECT body FROM tessar_graph_runs WHERE graph_id=? AND status=? ORDER BY created_at DESC,run_id DESC").all("g", "suspended") as { detail: string }[];
+  expect(plan.map((row) => row.detail).join("\n")).toMatch(/USING (COVERING )?INDEX \S*status/);
 });
 
 it("namespaces isolate graph stores", async () => {

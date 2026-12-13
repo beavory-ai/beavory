@@ -57,6 +57,15 @@ describe.skipIf(!connectionString)("PostgreSQL graph store (requires TESSAR_TEST
     }
   });
 
+  it("listing runs by status has an index", async () => {
+    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    await open(schema);
+    const admin = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
+    pools.push(admin);
+    const { rows } = await admin.query("SELECT indexdef FROM pg_indexes WHERE schemaname=$1", [schema]);
+    expect(rows.map((row) => row.indexdef).join("\n")).toMatch(/\(graph_id, status, created_at, run_id\)/);
+  });
+
   it("a reopened store sees earlier runs", async () => {
     const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
     const run = await (await open(schema)).create({ graphId: "g", input: { a: 1 } });

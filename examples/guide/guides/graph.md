@@ -187,7 +187,25 @@ if (run.status === "suspended")
   await client.getGraph("review").runs.get(run.runId).resume({ [run.interrupts[0]!.id]: { ok: true } });
 ```
 
-## 7. Check it works
+## 7. Run graphs from the CLI
+
+Like `tessar dev`, the CLI loads the default `Tessar` export of `src/index.ts` and runs its registered graphs in-process:
+
+```sh
+npx @tessar/cli graph list
+npx @tessar/cli graph run review --input '{"text":"Refund order 42"}'
+npx @tessar/cli graph resume review <runId> --answer '{"ok":true}'
+npx @tessar/cli graph runs review --status suspended
+npx @tessar/cli graph draw review -o review.mmd
+```
+
+- **Live output.** `run` and `resume` print each step and node as it runs. A suspended run prints its `runId`, each interrupt's id and payload, and the `resume` command to answer it.
+- **Answers.** `--answer` applies to the single pending interrupt; `--interrupt <id>` names it explicitly. A resume answers every pending interrupt, so with several, pass one JSON object keyed by interrupt id.
+- **Real side effects.** Graphs run in-process, so Agent nodes spend real tokens.
+- **A persistent store.** `resume` and `runs` run in a new process, so they need a persistent `GraphStore`. Runs in `MemoryGraphStore` end with the process.
+- **Exit codes.** A failed run or an error exits with 1.
+
+## 8. Check it works
 
 ```sh
 npx tsx review.ts

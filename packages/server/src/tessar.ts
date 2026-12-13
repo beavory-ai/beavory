@@ -2,7 +2,7 @@ import type { Agent, Controller } from "@tessar/core";
 import { fields, invalid } from "./runtime/validation.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "./errors.js";
 import { createRuntime, runtimeFor } from "./runtime/context.js";
-import type { TessarOptions } from "./types.js";
+import type { GraphRegistration, TessarOptions } from "./types.js";
 import { snapshotAuth } from "./http/access.js";
 
 export class Tessar<User = unknown> {
@@ -33,5 +33,11 @@ export class Tessar<User = unknown> {
     if (!controller) throw new TessarServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
     return controller;
   }
+  getGraph(id: string): GraphRegistration {
+    const registration = runtimeFor(this).registry.graphs.get(id);
+    if (!registration) throw new TessarServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
+    return registration;
+  }
+  listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
   shutdown(): Promise<void> { return runtimeFor(this).shutdown(); }
 }

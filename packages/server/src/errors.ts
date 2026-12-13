@@ -4,6 +4,7 @@ export const SERVER_ERROR_CODE = {
   DISPOSED: "Disposed",
   AGENT_NOT_FOUND: "AgentNotFound",
   CONTROLLER_NOT_FOUND: "ControllerNotFound",
+  GRAPH_NOT_FOUND: "GraphNotFound",
   SESSIONS_NOT_SUPPORTED: "SessionsNotSupported",
   UNAUTHORIZED: "Unauthorized",
   FORBIDDEN: "Forbidden",

@@ -1,3 +1,4 @@
+import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { MongoServerError, type Collection } from "mongodb";
 import {
   canonicalJson,
@@ -29,7 +30,7 @@ export function createRecordStore(collection: Collection<Row>): RecordStore {
           body: canonicalJson(value),
         });
       } catch (error) {
-        if (error instanceof MongoServerError && error.code === 11000)
+        if (error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY)
           fail("RegistrationConflict", "Record ID already exists in namespace");
         throw error;
       }

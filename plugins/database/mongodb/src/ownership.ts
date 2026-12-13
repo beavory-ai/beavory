@@ -1,3 +1,4 @@
+import { MONGO_ERROR_CODE } from "./error-codes.js";
 import {
   MongoServerError,
   type Collection,
@@ -43,7 +44,7 @@ export async function ensureThread(
       { upsert: true },
     );
   } catch (error) {
-    if (!(error instanceof MongoServerError && error.code === 11000))
+    if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY))
       throw error;
   }
 }

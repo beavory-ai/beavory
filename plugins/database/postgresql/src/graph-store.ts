@@ -14,7 +14,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
   const db = openDatabase(options);
   await initializeGraphSchema(db);
   const runs = db.table(GRAPH_TABLE.RUNS), steps = db.table(GRAPH_TABLE.STEPS);
-  const find = async (client: PoolClient, graphId: string, runId: string, scope?: Scope) => {
+  const find = async (client: Pick<PoolClient, "query">, graphId: string, runId: string, scope?: Scope) => {
     const values: unknown[] = [graphId, runId];
     const where = scopeFilter(scope, values);
     const { rows } = await client.query(`SELECT body FROM ${runs} WHERE graph_id=$1 AND run_id=$2 AND ${where}`, values);
@@ -48,7 +48,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
     }),
     finish: async (graphId, runId, version, outcome) => write(graphId, runId, async (client) =>
       save(client, finishGraphRun(await find(client, graphId, runId) ?? graphRunNotFound(runId), version, outcome))),
-    get: async (graphId, runId, query) => transaction(db, (client) => find(client, graphId, runId, query?.scope)),
+    get: async (graphId, runId, query) => find(db.pool, graphId, runId, query?.scope),
     list: async (query) => {
       const limit = limitOf(query.limit);
       const binding = graphRunsBinding(query);

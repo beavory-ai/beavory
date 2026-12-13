@@ -38,6 +38,27 @@ afterEach(async () => {
 describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", () => {
   graphStoreConformance("mongodb graph store", () => open());
 
+  it("listing runs by status has an index", async () => {
+    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    await open(name);
+    const indexes = await clients.at(-1)!.db(name).collection("tessar_graph_runs").indexes();
+    expect(indexes.map((index) => Object.keys(index.key).join(","))).toContain("graphId,status,sortDate,runId");
+  });
+
+  it("collections a developer created with a non-simple collation are rejected", async () => {
+    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    databases.push(name);
+    const client = new MongoClient(uri!);
+    clients.push(client);
+    await client.connect();
+    for (const collection of ["tessar_graph_runs", "tessar_graph_steps"])
+      await client.db(name).createCollection(collection, { collation: { locale: "en", strength: 2 } });
+    // Their unique _id index would treat run ids "R" and "r" as the same run.
+    await expect(open(name)).rejects.toMatchObject({
+      code: "InvalidConfiguration", message: expect.stringContaining("tessar_graph_runs must use the simple collation"),
+    });
+  });
+
   it("namespaces isolate graph stores", async () => {
     const name = "tessar_test_" + randomUUID().replaceAll("-", "");
     const a = await open(name, "a");

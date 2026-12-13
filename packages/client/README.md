@@ -34,15 +34,19 @@ Each direct Agent call starts its own execution with a new Thread. For a continu
 
 | Resource | Methods |
 | --- | --- |
-| Client | listAgents, getAgent |
+| Client | listAgents, getAgent, listGraphs, getGraph |
 | Agent | info, listTool, generate, stream, resume, sendSignal, abort; sessions.create/get/list; records.append/get/list |
 | Session | info, close, followUp, resume, recover, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
+| Graph | info, run, stream; runs.get/list |
+| Graph run | info, steps, resume, resumeStream, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
 All network operations accept an optional `signal`, combined with domain options where present. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
 
 ## Streams and errors
+
+`await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `run.start`. Leaving it does not cancel the run.
 
 `await agent.stream(...)`, `await agent.resume(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 

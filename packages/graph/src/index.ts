@@ -15,6 +15,7 @@ export {
   END,
   START,
   type End,
+  type GraphDescription,
   type GraphOptions,
   type NodeContext,
   type NodeFn,

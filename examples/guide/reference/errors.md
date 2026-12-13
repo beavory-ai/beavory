@@ -89,11 +89,11 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. Errors with 
 
 | Status | Codes |
 | --- | --- |
-| 400 | `InvalidRequest`, `InvalidConfiguration`, `InvalidCursor`, `InvalidData`, `InvalidEvent`, `InvalidMessage`, `InvalidResumeResponse`, `InvalidUsage`, `SchemaIncompatible`, `UnknownTool`, `UnsupportedBoundary`, `UnsupportedModelSelection`, `UnsupportedOption` |
+| 400 | `InvalidRequest`, `InvalidConfiguration`, `InvalidCursor`, `InvalidData`, `InvalidEvent`, `InvalidMessage`, `InvalidResumeResponse`, `InvalidUsage`, `SchemaIncompatible`, `UnknownTool`, `UnsupportedBoundary`, `UnsupportedModelSelection`, `UnsupportedOption`, `GraphInvalidInput`, `GraphInvalidResume` |
 | 401 | `Unauthorized` |
 | 403 | `Forbidden` |
-| 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound` |
-| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint` |
+| 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
+| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict` |
 | 413 | `PayloadTooLarge` (body over 16 MiB) |
 | 429 | `InputQueueFull` |
 | 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |

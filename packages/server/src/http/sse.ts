@@ -36,10 +36,60 @@ export class LatestStateWriter {
   }
 }
 
+export interface WireEvent { type: string; [key: string]: unknown }
+export type EventSubscription = (push: (event: WireEvent) => void, end: () => void) => () => void;
+
+/** Writes every event in push order; the ordered counterpart of LatestStateWriter. */
+export class EventQueueWriter {
+  // shortcut: unbounded per viewer, upgrade to a bounded queue if graphs emit high-volume node.event streams.
+  private readonly queue: WireEvent[] = [];
+  private writing = false;
+  private ending = false;
+  private stopped = false;
+  private resolve!: () => void;
+  readonly done = new Promise<void>(resolve => { this.resolve = resolve; });
+  constructor(private readonly write: (event: WireEvent) => Promise<void>) { }
+  push(event: WireEvent): void {
+    if (this.stopped || this.ending) return;
+    this.queue.push(event);
+    void this.flush();
+  }
+  end(): void { this.ending = true; void this.flush(); }
+  cancel(): void { this.stopped = true; this.queue.length = 0; this.resolve(); }
+  private async flush(): Promise<void> {
+    if (this.writing || this.stopped) return;
+    this.writing = true;
+    try {
+      while (this.queue.length && !this.stopped) await this.write(this.queue.shift()!);
+      if (this.ending) this.cancel();
+    } catch { this.cancel(); }
+    finally { this.writing = false; }
+  }
+}
+
+interface Writer<E> { push(event: E): void; end(): void; cancel(): void; readonly done: Promise<void> }
+
 export class SseTransport {
   private readonly connections = new Set<() => void>();
   private closed = false;
   open(subscribe: StateSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {
+    return this.connect(subscribe, disconnect, write => new LatestStateWriter(event =>
+      write(stateChanged, JSON.stringify({ ...event, payload: { state: safeState(event.payload.state) } }))));
+  }
+  /** Every event is sent in order, as `event: <type>` with the event itself as JSON data. */
+  openEvents(subscribe: EventSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {
+    return this.connect(subscribe, disconnect, write => new EventQueueWriter(async event => {
+      let data: string;
+      try { data = JSON.stringify(event); }
+      catch { console.warn("Dropped an SSE event that is not JSON-serializable", event.type); return; }
+      await write(event.type, data);
+    }));
+  }
+  private connect<E>(
+    subscribe: (push: (event: E) => void, end: () => void) => () => void,
+    disconnect: (() => void) | undefined,
+    writer: (write: (type: string, data: string) => Promise<void>) => Writer<E>,
+  ): ReadableStream<Uint8Array> {
     if (this.closed) return new ReadableStream({ start(stream) { stream.close(); } });
     let controller!: TransformStreamDefaultController<Uint8Array>;
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>({
@@ -47,18 +97,17 @@ export class SseTransport {
     });
     const sink = writable.getWriter();
     let sequence = 0;
-    const writer = new LatestStateWriter(event => {
-      const data = JSON.stringify({ ...event, payload: { state: safeState(event.payload.state) } });
-      return sink.write(encoder.encode(`event: ${stateChanged}\ndata: ${data}\nid: ${++sequence}\n\n`));
+    const events = writer(async (type, data) => {
+      await sink.write(encoder.encode(`event: ${type}\ndata: ${data}\nid: ${++sequence}\n\n`));
     });
-    const terminate = () => { writer.cancel(); controller.terminate(); };
+    const terminate = () => { events.cancel(); controller.terminate(); };
     const stop = () => { terminate(); disconnect?.(); };
     this.connections.add(stop);
-    void sink.closed.catch(() => writer.cancel());
+    void sink.closed.catch(() => events.cancel());
     let unsubscribe: (() => void) | undefined;
-    try { unsubscribe = subscribe(event => writer.push(event), () => writer.end()); }
+    try { unsubscribe = subscribe(event => events.push(event), () => events.end()); }
     catch (error) { this.connections.delete(stop); terminate(); throw error; }
-    void writer.done.then(async () => {
+    void events.done.then(async () => {
       this.connections.delete(stop);
       unsubscribe();
       await sink.close().catch(() => { });

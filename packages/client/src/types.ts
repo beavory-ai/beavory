@@ -4,7 +4,7 @@ import type {
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   QueuedInputReceipt, ExecutionReceipt, SendSignalOptions, UsageSummary,
-  MessageData,
+  MessageData, ErrorInfo, GraphInterrupt, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
 import type { RequestOptions } from "./transport.js";
 
@@ -91,3 +91,29 @@ export type InterruptData = Serialized<InterruptRecord>;
 export type RecordData = Serialized<StoredRecord>;
 export type InputReceipt = Serialized<QueuedInputReceipt>;
 export type ContinuationReceipt = Serialized<ExecutionReceipt>;
+
+export type GraphRunData = Serialized<GraphRun>;
+export type GraphStepData = Serialized<GraphStepRecord>;
+export type GraphInterruptData = Serialized<GraphInterrupt>;
+export type { GraphRunStatus };
+export interface GraphInfo {
+  id: string;
+  nodes: readonly string[];
+  mermaid: string;
+  inputSchema: JsonObject | null;
+  interruptions: readonly { id: string; version: number; responseSchema: JsonObject }[];
+  links: { runs: string };
+}
+export interface GraphRunOptions extends RequestOptions { scope?: Scope }
+export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
+export interface GraphStepEntry { index: number; nodes: readonly string[]; updates: Readonly<Record<string, JsonObject>>; state: JsonObject }
+/** Graph stream events in the order the server sends them; `run.start` is first and carries the run's id. */
+export type GraphStreamEvent =
+  | { type: "run.start"; graphId: string; runId: string }
+  | { type: "step.start"; step: number; nodes: readonly string[] }
+  | { type: "node.event"; step: number; node: string; data: JsonValue }
+  | { type: "node.end"; step: number; node: string; update: JsonObject }
+  | { type: "step.end"; step: number; state: JsonObject }
+  | { type: "graph.suspended"; result: { status: "suspended"; state: JsonObject; steps: readonly GraphStepEntry[]; interrupts: readonly GraphInterruptData[] } }
+  | { type: "graph.completed"; result: { status: "completed"; state: JsonObject; steps: readonly GraphStepEntry[] } }
+  | { type: "graph.failed"; error: ErrorInfo };

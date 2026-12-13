@@ -1,10 +1,10 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { start } from "./helpers.js";
 import type { Tessar } from "../src/index.js";
 import { EventEnvelope, stateChanged, type RuntimeState } from "@tessar/core";
-import { LatestStateWriter } from "../src/http/sse.js";
+import { LatestStateWriter, SseTransport } from "../src/http/sse.js";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
@@ -109,4 +109,38 @@ test("provider failure details are safe in state GET, execution records and SSE"
   await expect.poll(async () => (await host.request(s + "/state")).data.status).toBe("failed");
   expect(JSON.stringify((await host.request(s + "/state")).data)).not.toContain("sentinel secret credential");
   expect(JSON.stringify((await host.request(s + "/threads/" + thread.id + "/streams")).data)).not.toContain("sentinel secret credential");
+});
+
+async function readBlocks(stream: ReadableStream<Uint8Array>) {
+  const text = await new Response(stream).text();
+  return text.split("\n\n").filter(Boolean).map(block => Object.fromEntries(block.split("\n").map(line => {
+    const colon = line.indexOf(": ");
+    return [line.slice(0, colon), line.slice(colon + 2)];
+  })));
+}
+
+test("openEvents delivers every event in order", async () => {
+  const transport = new SseTransport();
+  const stream = transport.openEvents((push, end) => {
+    for (let index = 1; index <= 50; index++) push({ type: "tick", index });
+    end();
+    return () => { };
+  });
+  const blocks = await readBlocks(stream);
+  expect(blocks.map(block => block.event)).toEqual(Array(50).fill("tick"));
+  expect(blocks.map(block => Number(block.id))).toEqual(Array.from({ length: 50 }, (_value, index) => index + 1));
+  expect(blocks.map(block => JSON.parse(block.data!).index)).toEqual(Array.from({ length: 50 }, (_value, index) => index + 1));
+});
+
+test("unserializable events are dropped and the stream continues", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+  const transport = new SseTransport();
+  const stream = transport.openEvents((push, end) => {
+    push({ type: "a" }); push({ type: "b", data: 1n }); push({ type: "c" });
+    end();
+    return () => { };
+  });
+  expect((await readBlocks(stream)).map(block => block.event)).toEqual(["a", "c"]);
+  expect(warn).toHaveBeenCalledTimes(1);
+  warn.mockRestore();
 });

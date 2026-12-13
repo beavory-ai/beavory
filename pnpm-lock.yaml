@@ -225,6 +225,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6

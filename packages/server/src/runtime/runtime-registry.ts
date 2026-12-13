@@ -1,12 +1,15 @@
 import { Agent, Controller, type RecordStore } from "@tessar/core";
 import { invalid } from "./validation.js";
-import type { TessarOptions } from "../types.js";
+import type { GraphRegistration, TessarOptions } from "../types.js";
+
+const GRAPH_STORE_METHODS = ["create", "claim", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();
   readonly controllers = new Map<string, Controller>();
   readonly agentControllers = new Map<string, string>();
   readonly records = new Map<string, RecordStore>();
+  readonly graphs = new Map<string, GraphRegistration>();
   private readonly independentAgents: readonly Agent[];
 
   constructor(options: TessarOptions<any>) {
@@ -24,7 +27,14 @@ export class RuntimeRegistry {
         invalid("Duplicate or invalid Agent registration");
       this.agents.set(agent.id, agent);
     }
-    if (!this.agents.size) invalid("Register at least one Agent or Controller");
+    for (const registration of options.graphs ?? []) {
+      const { graph, store } = registration ?? {};
+      if (!graph || typeof graph.id !== "string" || !graph.id.trim() || typeof graph.describe !== "function" ||
+        !store || GRAPH_STORE_METHODS.some(method => typeof store[method] !== "function") || this.graphs.has(graph.id))
+        invalid("Duplicate or invalid graph registration");
+      this.graphs.set(graph.id, { graph, store });
+    }
+    if (!this.agents.size && !this.graphs.size) invalid("Register at least one Agent, Controller or graph");
   }
 
   async dispose(): Promise<void> {

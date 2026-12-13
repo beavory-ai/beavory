@@ -66,6 +66,34 @@ test("handles are local and all runtime methods map to the existing routes", asy
   expect((await session.thread.switch("t")).id).toBe("created");
 });
 
+test("graph handles are local and map to the graph routes", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ runId: "r", items: [], nextCursor: "next" }));
+  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const graph = client.getGraph("g");
+  const run = graph.runs.get("r");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect([graph.id, run.id]).toEqual(["g", "r"]);
+  const G = "/api/graphs/g", R = G + "/runs/r";
+  const cases: [() => Promise<unknown>, string, string, unknown?][] = [
+    [() => client.listGraphs(), "GET", "/api/graphs"],
+    [() => graph.info(), "GET", G],
+    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, scope: { project: "p" } }],
+    [() => graph.runs.list({ status: "suspended", limit: 2 }), "GET", G + "/runs?status=suspended&limit=2"],
+    [() => run.info(), "GET", R],
+    [() => run.steps({ limit: 2, cursor: "next" }), "GET", R + "/steps?limit=2&cursor=next"],
+    [() => run.resume({ "0:a": 1 }), "POST", R + "/resume", { answers: { "0:a": 1 } }],
+    [() => run.delete(), "DELETE", R],
+  ];
+  for (const [call, method, path, body] of cases) {
+    fetcher.mockClear();
+    await call();
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url), path).toBe("http://test" + path);
+    expect(init!.method, path).toBe(method);
+    expect(init!.body === undefined ? undefined : JSON.parse(String(init!.body)), path).toEqual(body);
+  }
+});
+
 test("request cancellation is never serialized into execution/domain bodies", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");

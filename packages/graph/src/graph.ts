@@ -1,9 +1,18 @@
-import { requireId, type InputDefinition, type JsonValue } from "@tessar/core";
+import { requireId, type InputDefinition, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, execute, type Resumed } from "./engine.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphResult, type RunOptions } from "./events.js";
 import { interruptionKey, type NodeInterruption, type Suspend } from "./interruption.js";
 import { initialState, type StateOf, type StateShape, type UpdateOf } from "./state.js";
+
+/** What a client needs to show a graph, start it and answer its interruptions. */
+export interface GraphDescription {
+  id: string;
+  nodes: string[];
+  mermaid: string;
+  inputSchema: JsonObject | null;
+  interruptions: { id: string; version: number; responseSchema: JsonObject }[];
+}
 
 export const END = "__end__";
 export const START = "__start__";
@@ -106,6 +115,16 @@ export class Graph<R extends StateShape, N extends string = never> {
 
   nodes(): readonly string[] {
     return [...this.#nodes.keys()];
+  }
+
+  describe(): GraphDescription {
+    return {
+      id: this.id,
+      nodes: [...this.#nodes.keys()],
+      mermaid: this.toMermaid(),
+      inputSchema: this.#input?.jsonSchema ?? null,
+      interruptions: [...this.#interruptions.values()].map(({ id, version, response }) => ({ id, version, responseSchema: response.jsonSchema })),
+    };
   }
 
   parseInput(input: unknown): Partial<StateOf<R>> {

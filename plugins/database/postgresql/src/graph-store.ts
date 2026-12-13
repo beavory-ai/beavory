@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunExists, graphRunNotFound, graphRunsBinding,
+  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
@@ -34,12 +34,14 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       const { rowCount } = await db.pool.query(
         `INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
         [run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run)]);
-      return rowCount ? run : graphRunExists(run.runId);
+      return rowCount ? run : graphRunAlreadyExists(run.runId);
     },
     claim: async (graphId, runId, version, query) => write(graphId, runId, async (client) =>
       save(client, claimGraphRun(await find(client, graphId, runId, query?.scope) ?? graphRunNotFound(runId), version))),
     step: async (graphId, runId, version, entry) => write(graphId, runId, async (client) => {
       const next = stepGraphRun(await find(client, graphId, runId) ?? graphRunNotFound(runId), version, entry);
+      const stored = await client.query(`SELECT 1 FROM ${steps} WHERE graph_id=$1 AND run_id=$2 AND step_index=$3`, [graphId, runId, next.step.index]);
+      if (stored.rowCount) graphStepAlreadyExists(runId, next.step.index);
       await client.query(`INSERT INTO ${steps}(graph_id,run_id,step_index,body) VALUES($1,$2,$3,$4)`,
         [graphId, runId, next.step.index, canonicalJson(next.step)]);
       return save(client, next.run);

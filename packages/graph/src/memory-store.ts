@@ -1,7 +1,7 @@
 import { limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
 import { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 import type { StepEntry } from "./events.js";
-import { claimGraphRun, finishGraphRun, graphRunExists, graphRunNotFound, prepareGraphRun, stepGraphRun } from "./run-state.js";
+import { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
 import type { CreateGraphRun, GraphRun, GraphRunOutcome, GraphRunsQuery, GraphStepRecord, GraphStore } from "./store.js";
 
 /** In-process GraphStore for tests and development; runs are lost when the process exits. */
@@ -12,7 +12,7 @@ export class MemoryGraphStore implements GraphStore {
   async create(run: CreateGraphRun): Promise<GraphRun> {
     const stored = prepareGraphRun(run);
     const key = keyOf(stored.graphId, stored.runId);
-    if (this.#runs.has(key)) graphRunExists(stored.runId);
+    if (this.#runs.has(key)) graphRunAlreadyExists(stored.runId);
     this.#runs.set(key, stored);
     this.#steps.set(key, []);
     return stored;
@@ -24,7 +24,9 @@ export class MemoryGraphStore implements GraphStore {
 
   async step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun> {
     const next = stepGraphRun(this.#find(graphId, runId) ?? graphRunNotFound(runId), version, step);
-    this.#steps.get(keyOf(graphId, runId))!.push(next.step);
+    const stored = this.#steps.get(keyOf(graphId, runId))!;
+    if (stored.some(({ index }) => index === next.step.index)) graphStepAlreadyExists(runId, next.step.index);
+    stored.push(next.step);
     return this.#save(next.run);
   }
 

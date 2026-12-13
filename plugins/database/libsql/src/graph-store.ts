@@ -1,6 +1,6 @@
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunExists, graphRunNotFound, graphRunsBinding,
+  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
@@ -29,12 +29,14 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       const run = prepareGraphRun(input);
       const result = db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
         .run(run.graphId, run.runId, run.status, run.version, run.createdAt, canonicalJson(run));
-      return result.changes ? run : graphRunExists(run.runId);
+      return result.changes ? run : graphRunAlreadyExists(run.runId);
     },
     claim: async (graphId, runId, version, query) =>
       transaction(db, () => save(claimGraphRun(find(graphId, runId, query?.scope) ?? graphRunNotFound(runId), version))),
     step: async (graphId, runId, version, entry) => transaction(db, () => {
       const next = stepGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version, entry);
+      if (db.prepare(`SELECT 1 FROM ${steps} WHERE graph_id=? AND run_id=? AND step_index=?`).get(graphId, runId, next.step.index))
+        graphStepAlreadyExists(runId, next.step.index);
       db.prepare(`INSERT INTO ${steps}(graph_id,run_id,step_index,body) VALUES(?,?,?,?)`)
         .run(graphId, runId, next.step.index, canonicalJson(next.step));
       return save(next.run);

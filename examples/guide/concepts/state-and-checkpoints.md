@@ -25,7 +25,7 @@ const failedTools = await thread.listToolExecutions({ status: "failed" });
 console.log(history.items.length, checkpoints.items.length, failedTools.items.length);
 ```
 
-List methods return `{ items, nextCursor }` and accept `status`, `limit` and `cursor`. `thread.listStreams()`, `listTurns()`, `listModelAttempts()` and `listInterrupts()` follow the same pattern. Plugins observe commits with the `checkpoint.committed` event.
+List methods return `{ items, nextCursor }` and accept `limit` and `cursor`. The execution lists `listStreams()`, `listTurns()`, `listModelAttempts()` and `listToolExecutions()` also accept a `status`; `listInterrupts()` accepts `pending`, `resolved` or `cancelled`. Plugins observe commits with the `checkpoint.committed` event.
 
 Snapshots from `state.changed` are not checkpoints. They are transient render projections and never written to storage; see [streaming](streaming.md).
 
@@ -72,6 +72,8 @@ class TurnCounterPlugin implements Plugin {
 ```
 
 `migrate(value, fromVersion)` upgrades stored data when `schemaVersion` changes. State is available at supported transform and decision boundaries and at lifecycle events such as `turn.start`.
+
+`context.state.withOwner({ type: "stream" | "turn", id })` scopes state to one Stream or Turn. That state is dropped from the final checkpoint when its Stream ends; only Thread-owned state carries into later Streams.
 
 Small state that belongs to an Agent or Session rather than a Thread uses `context.state.owned({ type, id })` with explicit compare-and-set. It has its own lifetime: it is not atomic with a Thread checkpoint and a fork does not rewind it. Indexed queries or atomic job claims belong in plugin-owned storage.
 

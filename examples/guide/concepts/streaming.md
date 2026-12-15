@@ -33,7 +33,7 @@ Checking `event.type` narrows the payload. A Session emits the same events throu
 A run with one tool call looks like this:
 
 ```text
-input.received -> stream.started
+stream.started -> input.received
   turn.start (0)
     model.start -> text/reasoning start, delta, end + tool.call start, end -> model.end
     tool.start -> tool.end

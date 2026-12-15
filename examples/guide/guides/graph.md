@@ -65,7 +65,11 @@ To call an Agent, call it inside a node:
 ```ts
 .node("summarize", async (s, ctx) => {
   const result = await agent.generate(s.text!, { signal: ctx.signal });
-  return { summary: result.text };
+  const summary = result.output
+    .flatMap(message => message.content)
+    .flatMap(part => (part.type === "text" ? [part.text] : []))
+    .join("");
+  return { findings: [summary] };
 })
 ```
 

@@ -14,7 +14,7 @@ Install only what your application uses. Core stays minimal; everything else is 
 | `@tessar/core` | Agents, Controllers, Sessions, messages, tools, hooks, state, checkpoints and in-memory storage. | `.`, `./tool`, `./plugin` (Node plugin discovery and npm management), `./testing`, `./testing/storage-conformance` |
 | `@tessar/server` | Runtime registration, HTTP and SSE APIs, and application adapters. See [HTTP API](http-api.md). | `.`, `./self-host`, `./fastify`, `./express`, `./hono` |
 | `@tessar/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../guides/client.md). | `.` |
-| `@tessar/cli` | `tessar new`, `tessar generate`, `tessar dev`, `tessar server` and `tessar graph`. See [Scaffold a project with the CLI](../guides/cli.md). | binary |
+| `@tessar/cli` | `tessar new`, `tessar generate` and `tessar graph`. See [Scaffold a project with the CLI](../guides/cli.md). | binary |
 
 ## Models and tools
 

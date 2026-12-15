@@ -34,11 +34,17 @@ Graphs register beside them as `graphs: [{ graph, store }]`, which adds the `/ap
 
 ## 3. Start the standalone host
 
-```sh
-npx @tessar/cli server
+```ts
+// src/server.ts
+import { startSelfHost } from "@tessar/server/self-host";
+import tessar from "./index.js";
+
+const server = await startSelfHost(tessar);
+console.log(`Tessar listening at ${server.url}`);
+process.once("SIGINT", () => void server.shutdown());
 ```
 
-The CLI loads the default export, reads an optional `.env`, registers the routes on Fastify and listens on `127.0.0.1:4117`. It restarts the server when `src/` or `.env` changes.
+`startSelfHost` registers the routes on Fastify and listens on `127.0.0.1:4117`. Build and run it like any Node program, for example `npm run build && node --env-file=.env dist/server.js`. `server.shutdown()` closes HTTP and shuts the runtime down.
 
 Configure hosting with `server: { hostname, port, prefix, openapiPath, auth, fastifyOptions, configure }`. Defaults are `127.0.0.1`, `4117`, an empty prefix and `/openapi.json`. Use `fastifyOptions` for Fastify constructor settings, and `configure(app)` to add routes, hooks and plugins before listening:
 

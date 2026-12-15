@@ -181,47 +181,48 @@ handles text and JSON in tool results.
 
 ## TD-008 — CLI development workflow
 
-**Status:** partly done (2026-12-15). **Scope:** `@tessar/cli` commands for
-building and running a project locally. Production build and start remain TD-006.
+**Status:** decided (2026-12-15). **Scope:** `@tessar/cli`. Production build and
+start remain TD-006.
 
-The CLI is a development tool: it creates, generates and runs a project. It never
-adds packages to a project; when something is missing it prints what to install.
+The CLI is a development tool. It creates projects (`tessar new`), generates files
+(`tessar generate`, including `graph`) and runs registered graphs
+(`tessar graph`). It never adds packages to a project; when something is missing
+it prints what to install.
 
-### Done
+### Decided
 
-- `tessar dev [file]` runs `src/main.ts`, or the given file, as a plain script,
-  and runs it again when `src/` or `.env` changes. It needs no server package, so
-  it works for terminal agents.
-- `tessar server` serves the default `Tessar` export of `src/index.ts`. It took
-  this role from `tessar dev`, and restarts on the same changes. A restart sends
-  the runner a shutdown request and kills it after 5 seconds.
-- `tessar new` adds a `dev` script (`npx @tessar/cli dev`), so a new project runs
-  with `npm run dev` as created. Its dependencies are unchanged.
-- `tessar generate graph <name>` writes `src/graphs/<name>.ts` and prints the
-  `@tessar/graph` install command and registration line.
+- **The CLI does not run or serve a project.**
+  - The old `tessar dev`, which started the standalone server, is removed.
+  - A short-lived `tessar server`, and a `tessar dev` script runner with reload,
+    were built and then removed.
 
-### Moved to the playground
+  Running belongs to the developer:
+  - `npm start` for scripts;
+  - `startSelfHost(tessar)` from `@tessar/server/self-host`, or an adapter, for
+    HTTP/SSE.
 
-Talking to a registered Agent (for example a chat) and inspecting stored
-Sessions, Threads or history do not belong in the CLI. They belong to a future
-playground that `tessar server` will open. It will never be a project dependency,
-because production does not need it. Whether it is a hosted UI or ships inside the
-CLI is still open.
+  Integrations consume the HTTP/SSE API and build their own UI.
+- **A future `tessar dev` will open a playground** for looking at agents and runs.
+  Chat and inspecting stored Sessions, Threads or history belong there, not in CLI
+  commands.
+  - The playground must never be a project dependency, because production does
+    not need it.
+  - Whether it is a hosted UI or ships inside the CLI is open.
+- **`tessar new` adds no `dev` script and no package.** `tessar generate graph`
+  prints the `@tessar/graph` install command and the registration line.
 
 ### Gap
 
-- `@tessar/core/plugin` `PluginManager` can discover, install, update and
-  remove plugins, but the CLI has no command for it.
+- The playground and the `tessar dev` that opens it.
+- `@tessar/core/plugin` `PluginManager` can discover, install, update and remove
+  plugins, but the CLI has no command for it.
 - There is no command to export the OpenAPI document to a file, and no
-  environment check (Node version, `.env` variables, selected backend).
-- `tessar dev` and `tessar server` do not watch `package.json` or
-  `node_modules`. A dependency change needs a manual restart.
+  environment check.
 
 ### Direction
 
-Design these commands when a concrete use case appears. Plugin commands must keep
-`PluginManager`'s existing directory and npm rules, and must not add packages
-without the developer running the install.
+Design the playground first; it decides what `tessar dev` does. Design the other
+commands when a concrete use case appears, without adding packages to a project.
 
 ## Boundaries
 

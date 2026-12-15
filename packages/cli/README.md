@@ -1,6 +1,6 @@
 # @tessar/cli
 
-Create Tessar projects and project-local TypeScript files, and run them while you develop: `tessar dev` runs a script, `tessar server` serves your runtime, and both restart on changes. The CLI is a development tool; it never adds packages to your project. Requires Node.js 24.22.1 or newer.
+Create Tessar projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. Requires Node.js 24.22.1 or newer.
 
 CLI validation and scaffolding errors use `TessarCLIError`, extending core's
 `TessarError`. Core is installed as a runtime dependency of the CLI. Native
@@ -27,8 +27,7 @@ npm install
 ```
 
 Without a global installation, use `npx @tessar/cli new my-agent` or
-`npx @tessar/cli g <kind> <name>`. New projects get a `dev` script
-(`npx @tessar/cli dev`), so `npm run dev` works without installing the CLI.
+`npx @tessar/cli g <kind> <name>`.
 
 `tessar g graph <name>` writes `src/graphs/<name>.ts`. It does not install
 `@tessar/graph` or register the graph; it prints the install command and the line
@@ -136,50 +135,30 @@ after installing a CLI tarball into an isolated prefix. Project composition live
 separately from the prompt flow in `ProjectWizard`, so new choices can be added
 alongside their own templates as the SDK grows.
 
-## Develop with reload
+## Running a project
 
-`tessar dev [file]` runs `src/main.ts`, or the given file, as a plain script. It
-reads optional `.env` and handles TypeScript source and relative `.js` imports. No
-server package is needed, so it suits terminal agents.
+The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
+serve your runtime over HTTP/SSE, start it from your own code with
+`startSelfHost(tessar)` from `@tessar/server/self-host`, or mount it in your app
+with an adapter. See the [server guide](../../examples/guide/guides/server.md).
+A future `tessar dev` will open a playground for looking at agents and runs.
 
-`tessar server` serves the default `Tessar` export of `src/index.ts`. Install
-`@tessar/server` in the application first; the CLI resolves server packages from
-the project and starts HTTP/SSE on Fastify. If `@tessar/server` is missing, it
-prints the install command. Configure native Fastify options, routes, hooks or
-plugins as shown in the [server guide](../../examples/guide/guides/server.md). Use
-a matching `@tessar/server` version with this CLI. Application integrations use
-their backend's normal command rather than this CLI command.
-
-Both commands watch `src/` and `.env`:
-
-- **On a change,** the running process gets a shutdown request. If it has not
-  stopped after 5 seconds it is killed, and a new process starts. Work in
-  progress is interrupted the same way Ctrl+C interrupts it.
-- **Ignored paths:** changes to `package.json` or `node_modules` need a manual
-  restart.
-- **A process that ends by itself** (a script that finished, a syntax error, a
-  failed start) does not end the command. It prints `Finished. Waiting for
-  changes…` or the exit code, and runs again on the next change.
-- **SIGINT/SIGTERM** stop the command.
-
-**0.x change:** `tessar dev` used to start the server. Use `tessar server` for
-that now.
+**0.x change:** `tessar dev` used to start the standalone server. Start it from
+your code instead.
 
 ## Source organization
 
 `src/bin.ts` is the executable entry; `src/cli.ts` parses arguments and dispatches
-commands. `commands/` contains the new, generate, dev and server handlers.
-`commands/watch.ts` owns the watch-and-restart loop; `commands/runner.ts` starts
-the child runners. `development/` owns those runners: `script-runner.ts` for
-`dev`, `server-runner.ts` (the application's self-host entry from
-`@tessar/server`) for `server`, and `graph-runner.ts` for `graph`.
+commands. `commands/` contains the new and generate handlers, and `runner.ts`,
+which starts the child runner. `development/` owns that runner, `graph-runner.ts`,
+and `project.ts`, which loads the project's default `Tessar` export.
 `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
 
 ## Graphs
 
-`tessar graph` loads the default `Tessar` export of `src/index.ts`, like `tessar server`,
+`tessar graph` loads the default `Tessar` export of `src/index.ts`
 and runs its registered graphs in-process. The project installs `@tessar/graph`;
 the CLI uses the project's copy.
 

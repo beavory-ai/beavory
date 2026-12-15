@@ -47,7 +47,7 @@ Clients send `Authorization: Bearer <token>`. `JwtAuth` needs HS256, a secret of
 
 `authorize` and `scope` are optional:
 
-- `authorize` returns a boolean. A missing identity answers 401, a denied request 403. Provider failures and invalid results fail closed with 500.
+- `authorize` returns a boolean. A missing identity answers 401, a denied request 403. Provider failures, such as an unreachable JWKS endpoint for `GoogleAuth` or `ClerkAuth`, and invalid results fail closed with 500.
 - `scope` adds server-owned fields to runtime operations. Clients may narrow a scope but cannot override it. Lists filter before pagination, and another scope's resources answer 404. Without `scope`, authenticated users share the runtime's data.
 
 Authentication is checked when an SSE request opens. It does not revalidate the token while the stream stays open.

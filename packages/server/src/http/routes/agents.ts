@@ -1,7 +1,7 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { EventEnvelope, stateChanged, stream as streamEvents, errorInfo, errorFromInfo, type Agent, type StreamEvent } from "@tessar/core";
 import { agentDescriptor } from "../descriptors.js";
-import { body, required, bad, safeError, validateFields, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS, wireModel } from "../protocol.js";
+import { body, query, required, bad, safeError, validateFields, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS, wireModel } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { StateEvent, StateSubscription } from "../sse.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
@@ -17,11 +17,11 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   const getAgent = (c: EndpointRequest) => required(runtimes().agents.get(c.param(ROUTE_PARAM.AGENT_ID)!));
   const describe = (c: EndpointRequest, agent: Agent) => agentDescriptor(agent, runtimes().agentControllers.has(agent.id)
     ? c.prefix + AGENTS_PATH + "/" + encodeURIComponent(agent.id) + SESSIONS_SEGMENT : undefined);
-  app.get(AGENTS_PATH, c => json([...runtimes().agents.values()].map(agent => describe(c, agent))));
-  app.get(AGENT_PATH, c => json(describe(c, getAgent(c))));
-  app.get(AGENT_PATH + "/tools", c => json(getAgent(c).listTool().map(tool => ({
+  app.get(AGENTS_PATH, c => { query(c, []); return json([...runtimes().agents.values()].map(agent => describe(c, agent))); });
+  app.get(AGENT_PATH, c => { query(c, []); return json(describe(c, getAgent(c))); });
+  app.get(AGENT_PATH + "/tools", c => { query(c, []); return json(getAgent(c).listTool().map(tool => ({
     name: tool.name, description: tool.description, inputSchema: tool.jsonSchema,
-  }))));
+  }))); });
   app.post(AGENT_PATH + "/generate", async c => {
     const { input, options } = await executionBody(c);
     const agent = getAgent(c);

@@ -218,6 +218,13 @@ change its persisted status; a Session can still read its actual state/result.
 Pending input capacity errors return HTTP 429 with code `InputQueueFull`; rejected
 input is not admitted. Tessar shutdown clears cached handles and ends Session viewers.
 
+The Session handle cache and the live state behind `/state/stream` belong to one
+process. With several processes or replicas behind a load balancer, route every
+`/api/agents/:agentId/sessions/:sessionId/...` request, including its SSE, to the
+same process (sticky routing by Session ID), and send Agent abort requests to the
+process running that execution. Other processes do not see its live state changes;
+only persisted data is shared, through your storage backend.
+
 Built-in JSON endpoints limit request bodies to 16 MiB of UTF-8 bytes and return
 HTTP 413 with code `PayloadTooLarge` above that limit. Streaming reads enforce the
 limit even without Content-Length or when its value understates the body size.

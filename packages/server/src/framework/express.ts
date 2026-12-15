@@ -3,11 +3,15 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { TessarServerAdapter } from "./server-adapter.js";
+import { TessarServerError } from "../errors.js";
+import { HTTP_ERROR_CODE, HTTP_STATUS } from "../http/protocol.js";
 import type { TessarRequestHandler } from "../types.js";
 
 const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 const CONTENT_LENGTH = "content-length";
 const CONTENT_ENCODING = "content-encoding";
+// Only the pathname is read before dispatch, so any valid base works for the route check.
+const PATH_BASE = "http://localhost";
 
 async function dispatch(request: ExpressRequest, response: ExpressResponse, url: URL, handler: TessarRequestHandler): Promise<void> {
   const connection = new AbortController();
@@ -19,8 +23,8 @@ async function dispatch(request: ExpressRequest, response: ExpressResponse, url:
   }
   let body: BodyInit | null = null;
   if (!BODYLESS_METHODS.has(request.method)) {
-    if (request.body !== undefined) {
-      // The application has already consumed the native stream.
+    // body-parser 1.x leaves {} on req.body for content types it skips; only a read stream holds a parsed body.
+    if (request.body !== undefined && request.readableDidRead) {
       headers.delete(CONTENT_LENGTH);
       headers.delete(CONTENT_ENCODING);
       body = Buffer.isBuffer(request.body) ? new Uint8Array(request.body) : JSON.stringify(request.body);
@@ -43,8 +47,13 @@ async function dispatch(request: ExpressRequest, response: ExpressResponse, url:
 export class TessarServer extends TessarServerAdapter<Express> {
   protected registerHandler(handler: TessarRequestHandler): void {
     this.app.use((request, response, next) => {
-      const url = new URL(request.url, `${request.protocol}://${request.get("host") ?? "localhost"}`);
-      if (!this.accepts(url.pathname)) return next();
+      if (!this.accepts(new URL(request.url, PATH_BASE).pathname)) return next();
+      let url: URL;
+      try { url = new URL(request.url, `${request.protocol}://${request.get("host") ?? "localhost"}`); }
+      catch {
+        response.status(HTTP_STATUS.BAD_REQUEST).json({ error: new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, "Invalid Host header").toJSON() });
+        return;
+      }
       void dispatch(request, response, url, handler).catch(next);
     });
   }

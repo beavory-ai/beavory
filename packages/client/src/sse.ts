@@ -68,17 +68,24 @@ class StreamReader<T> implements AsyncIterable<T> {
   }
   private async *decode(): AsyncGenerator<T> {
     const decoder = new TextDecoder();
-    let line = "", event = "", data: string[] = [], skipLF = false;
+    const lineBreak = /\r\n?|\n/g;
+    let buffer = "", event = "", data: string[] = [], skipLF = false;
     try {
       while (true) {
         this.signal?.throwIfAborted();
         const { value, done } = await this.reader.read();
         this.signal?.throwIfAborted();
-        const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
-        for (const character of text) {
-          if (skipLF && character === "\n") { skipLF = false; continue; }
-          skipLF = character === "\r";
-          if (character !== "\r" && character !== "\n") { line += character; continue; }
+        let text = done ? decoder.decode() : decoder.decode(value, { stream: true });
+        // A CR that ended the previous chunk already ended its line; skip the LF of a split CRLF.
+        if (skipLF && text) { skipLF = false; if (text[0] === "\n") text = text.slice(1); }
+        // The carried-over partial line has no line break: scan only the new text.
+        lineBreak.lastIndex = buffer.length;
+        buffer += text;
+        let start = 0;
+        for (let match = lineBreak.exec(buffer); match; match = lineBreak.exec(buffer)) {
+          const line = buffer.slice(start, match.index);
+          start = lineBreak.lastIndex;
+          skipLF = match[0] === "\r" && start === buffer.length;
           if (!line) {
             const value = data.length ? this.parse(event, data.join("\n")) : undefined;
             if (value !== undefined) yield value;
@@ -91,8 +98,8 @@ class StreamReader<T> implements AsyncIterable<T> {
             if (field === SSE_FIELD.EVENT) event = content;
             else if (field === SSE_FIELD.DATA) data.push(content);
           }
-          line = "";
         }
+        buffer = buffer.slice(start);
         if (done) return;
       }
     } finally { await this.stop(); }

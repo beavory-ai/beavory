@@ -33,7 +33,9 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     return json(await controller(c).listSessions(options));
   });
   const get = (c: EndpointRequest) => sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
-  app.get(SESSION_PATH, async c => json(sessionDescriptor(await get(c))));
+  /** For GET routes that take no query parameters. */
+  const read = (c: EndpointRequest) => { query(c, []); return get(c); };
+  app.get(SESSION_PATH, async c => json(sessionDescriptor(await read(c))));
   app.post(SESSION_PATH + "/close", async c => { await sessions().close(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope); return noContent(); });
   app.post(SESSION_PATH + "/follow-up", async c => {
     const value = await body(c, ["input"]);
@@ -55,11 +57,11 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     await (await get(c)).abort(reason); return noContent();
   });
   app.get(SESSION_PATH + "/queue", async c => {
-    const session = await get(c);
+    const session = await read(c);
     return json({ count: session.followUp.count(), isEmpty: session.followUp.isEmpty() });
   });
-  app.get(SESSION_PATH + "/model", async c => json((await get(c)).model.info()));
-  app.get(SESSION_PATH + "/models", async c => json((await get(c)).model.list()));
+  app.get(SESSION_PATH + "/model", async c => json((await read(c)).model.info()));
+  app.get(SESSION_PATH + "/models", async c => json((await read(c)).model.list()));
   app.put(SESSION_PATH + "/model", async c => {
     const value = await body(c, ["modelId", "options"]);
     if (typeof value.modelId !== "string") bad("modelId is required");

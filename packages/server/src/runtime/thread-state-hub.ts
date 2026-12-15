@@ -64,7 +64,8 @@ export class ThreadStateHub {
     for (const slot of this.sessions.values()) {
       if (slot.controllerId === event.controllerId && slot.session.thread.getId() === event.threadId) this.publish(slot);
     }
-    this.prune();
+    // state.changed arrives per token and never ends a view; lifecycle, deletion and removal release views.
+    if (event.type !== stateChanged) this.prune();
   }
 
   attach(controllerId: string, session: Session): void {
@@ -81,7 +82,7 @@ export class ThreadStateHub {
         if (!event.payload.state.error) slot.localError = undefined;
         else if (view && (event.streamId !== view.streamId || (view.handleId && event.handleId !== view.handleId)))
           slot.localError = event.payload.state.error;
-        this.publish(slot); this.prune();
+        this.publish(slot);
         if (session.isDisposed()) this.remove(session);
       }
     });

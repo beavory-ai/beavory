@@ -21,6 +21,9 @@ try {
   registerSourceHooks(file);
   await import(file.href);
 } catch (error) {
-  console.error(error);
+  // A syntax error's stack is Node's loader internals: keep the location, the source line and the message.
+  if (error instanceof SyntaxError && error.stack)
+    console.error(error.stack.split(/\n\s+at /)[0]!.replaceAll(pathToFileURL(process.cwd()).href + "/", "").trimEnd());
+  else console.error(error);
   process.exitCode = 1;
 }

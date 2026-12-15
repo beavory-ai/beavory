@@ -12,6 +12,7 @@ import { CommitCoordinator } from "../state/commit.js";
 import type { Scope } from "../state/schema.js";
 import { normalizeScope } from "../state/scope.js";
 import { InputCapacity } from "../helpers/input-capacity.js";
+import { LEASE_TTL_MS } from "../state/lease.js";
 
 const ALREADY_TERMINAL = "AlreadyTerminal";
 
@@ -262,7 +263,7 @@ async function acceptSuspended(
   const lease = await backend.ownership.acquire({
     threadId: box.threadId,
     ownerToken: context.ids.next("owner"),
-    ttlMs: 30000,
+    ttlMs: LEASE_TTL_MS,
   });
   try {
     const head = await backend.threads.get(box.threadId);

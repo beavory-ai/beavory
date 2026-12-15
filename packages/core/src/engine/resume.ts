@@ -22,6 +22,7 @@ import type { InterruptionDefinition } from "./interrupt.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
 import { ExecutionPhase, type InterruptRecord } from "../state/schema.js";
+import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
 
@@ -186,7 +187,7 @@ export async function restoreFrame(
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
-    ttlMs: 30000,
+    ttlMs: LEASE_TTL_MS,
   });
   try {
     const records = await loadRecords(execution, request.threadId, request.streamId);
@@ -319,7 +320,7 @@ async function prepareResumeFrame(
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
-    ttlMs: 30000,
+    ttlMs: LEASE_TTL_MS,
   });
   try {
     const { interrupt, decision, value } = await validateResume(

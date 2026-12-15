@@ -42,7 +42,10 @@ Publication is transactional and uses resource-scoped PostgreSQL advisory locks
 to coordinate processes. Lease expiry uses PostgreSQL time; fencing tokens survive
 release and thread purge. Message and execution changes use indexed revision
 intervals, so unchanged history is not copied into each checkpoint. Reads that
-hydrate multiple rows share a repeatable-read snapshot.
+hydrate multiple rows share a repeatable-read snapshot; single-statement reads run
+directly on the pool. Successful publication removes its staging and any of the
+Thread's batches staged against an older revision, which can never publish.
+Thread and Session scope filters use GIN indexes on the stored scope.
 
 Run the repository's `pnpm test:storage` with `TESSAR_TEST_POSTGRES_URL` in the
 environment or ignored `.env.storage`. Tests create unique `tessar_test_*` schemas

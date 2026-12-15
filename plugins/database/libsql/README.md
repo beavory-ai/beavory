@@ -279,8 +279,9 @@ and scopes all indexes and metadata. Namespaces must match
 
 Messages and trace records have revision intervals instead of one copy per
 checkpoint. Public checkpoints still hydrate complete logical history. Successful
-publication removes staging; receipt fingerprints continue rejecting a changed
-payload with the same commit ID. Session selection writes use transactional CAS.
+publication removes its staging and any of the Thread's batches staged against an
+older revision, which can never publish; receipt fingerprints continue rejecting a
+changed payload with the same published commit ID. Session selection writes use transactional CAS.
 There is no `agents` table.
 
 History and record pages use bounded SQL queries and indexed parent/date/ID

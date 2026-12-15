@@ -16,7 +16,6 @@ import {
   type ThreadInfo,
   type RecordKind,
   type RecordTypes,
-  type RecordEntry,
   type PluginStateSnapshot,
 } from "@tessar/core";
 import { initializeSchema, recordTables } from "./schema.js";
@@ -67,10 +66,15 @@ export async function createLibsqlBackend(
       .get(id) as
     | { thread_id: string; revision: number; body: string }
     | undefined;
-  const records = (kind: RecordKind, threadId: string, cp?: string) => {
+  const checkKind = (kind: RecordKind) => {
+    if (!recordTables.includes(kind))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
+  };
+  const records = (kind: RecordKind, threadId: string, cp?: string, id?: string) => {
+    checkKind(kind);
     const row = checkpointRow(cp ?? head(threadId)?.currentCheckpointId ?? "");
     return row && row.thread_id === threadId
-      ? readVersions<any>(db, kind, threadId, row.revision)
+      ? readVersions<any>(db, kind, threadId, row.revision, id)
       : [];
   };
   const ownerKey = (
@@ -149,10 +153,11 @@ export async function createLibsqlBackend(
               .get(id, databaseNow(db))
           )
             fail("ThreadBusy", "Thread has active execution or ownership");
+          // `+id` drops TEXT affinity so SQLite can use the json_extract expression index.
           if (
             db
               .prepare(
-                `SELECT 1 FROM ${db.prefix}tessar_threads WHERE json_extract(body,'$.parentThreadId')=? OR json_extract(body,'$.sourceCheckpointId') IN (SELECT id FROM ${db.prefix}tessar_checkpoints WHERE thread_id=?) LIMIT 1`,
+                `SELECT 1 FROM ${db.prefix}tessar_threads WHERE json_extract(body,'$.parentThreadId')=? OR json_extract(body,'$.sourceCheckpointId') IN (SELECT +id FROM ${db.prefix}tessar_checkpoints WHERE thread_id=?) LIMIT 1`,
               )
               .get(id, id)
           )
@@ -218,8 +223,7 @@ export async function createLibsqlBackend(
     },
     executions: {
       page: async (kind, threadId, query) => transaction(db, () => {
-        if (!recordTables.includes(kind))
-          fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
+        checkKind(kind);
         const cp = checkpointRow(
           query.atCheckpointId ?? head(threadId)?.currentCheckpointId ?? "",
         );
@@ -256,26 +260,23 @@ export async function createLibsqlBackend(
         id: string,
         query?: { threadId?: string; atCheckpointId?: string },
       ) => transaction(db, () => {
-        if (!recordTables.includes(kind))
-          fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
+        checkKind(kind);
         if (query?.threadId)
-          return (records(kind, query.threadId, query.atCheckpointId).find(
-            (r: any) => r.id === id,
-          ) ?? null) as RecordTypes[K] | null;
+          return (records(kind, query.threadId, query.atCheckpointId, id)[0] ??
+            null) as RecordTypes[K] | null;
         if (query?.atCheckpointId) {
           const row = checkpointRow(query.atCheckpointId);
           return (
             row
-              ? (records(kind, row.thread_id, query.atCheckpointId).find(
-                (r) => r.id === id,
-              ) ?? null)
+              ? (records(kind, row.thread_id, query.atCheckpointId, id)[0] ?? null)
               : null
           ) as RecordTypes[K] | null;
         }
+        // CROSS JOIN keeps SQLite on the record ID index instead of looping over every live Thread.
         return getJson<RecordTypes[K]>(
           `SELECT r.body FROM ${db.prefix}tessar_` +
           kind +
-          ` r JOIN ${db.prefix}tessar_threads t ON r.thread_id=t.id WHERE r.id=? AND r.to_revision IS NULL AND t.deleted=0`,
+          ` r CROSS JOIN ${db.prefix}tessar_threads t ON r.thread_id=t.id WHERE r.id=? AND r.to_revision IS NULL AND t.deleted=0`,
           id,
         );
       }, "read"),
@@ -394,22 +395,27 @@ export async function createLibsqlBackend(
             fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
           if (checkpointRow(cp.id))
             fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
-          const merged = new Map<string, RecordEntry>();
-          for (const kind of recordTables)
-            for (const data of records(kind, batch.threadId))
-              merged.set(kind + ":" + data.id, {
-                kind,
-                id: data.id,
-                threadId: batch.threadId,
-                data,
-              } as RecordEntry);
-          for (const entry of batch.records)
-            merged.set(entry.kind + ":" + entry.id, entry);
-          if (cp.execution && !merged.has("streams:" + cp.execution.streamId))
+          // Look up only the records the checkpoint references, not every current record.
+          const referenced = <K extends RecordKind>(kind: K, id: string) => {
+            const entry = batch.records.find(
+              (record) => record.kind === kind && record.id === id,
+            );
+            return entry
+              ? (entry.data as RecordTypes[K])
+              : getJson<RecordTypes[K]>(
+                `SELECT body FROM ${db.prefix}tessar_${kind} WHERE thread_id=? AND id=? AND to_revision IS NULL`,
+                cp.threadId,
+                id,
+              );
+          };
+          const stream = cp.execution
+            ? referenced("streams", cp.execution.streamId)
+            : null;
+          if (cp.execution && !stream)
             fail(ERROR_CODE.COMMIT_CONFLICT, "Missing stream reference");
           if (
             cp.execution?.pendingInterruptId &&
-            !merged.has("interrupts:" + cp.execution.pendingInterruptId)
+            !referenced("interrupts", cp.execution.pendingInterruptId)
           )
             fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
           writeCheckpoint(db, cp);
@@ -426,10 +432,6 @@ export async function createLibsqlBackend(
                   body: canonicalJson(entry.data),
                 })),
             );
-          const stream = cp.execution
-            ? (merged.get("streams:" + cp.execution.streamId)
-              ?.data as RecordTypes["streams"])
-            : null;
           const info = buildThreadInfo(batch, old, stream);
           db.prepare(
             `INSERT INTO ${db.prefix}tessar_threads VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
@@ -479,9 +481,10 @@ export async function createLibsqlBackend(
             ),
             cp.threadId,
           );
-          db.prepare(`DELETE FROM ${db.prefix}tessar_staging WHERE id=?`).run(
-            batch.commitId,
-          );
+          // Also drop this Thread's batches staged against older revisions: they can never publish.
+          db.prepare(
+            `DELETE FROM ${db.prefix}tessar_staging WHERE json_extract(body,'$.threadId')=? AND json_extract(body,'$.expectedRevision')<?`,
+          ).run(batch.threadId, cp.revision);
           assertOwnership(db, request.lease);
           return receipt;
         }),

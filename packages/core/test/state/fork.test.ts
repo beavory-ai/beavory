@@ -53,3 +53,24 @@ it("rejects unsafe current checkpoints and conflicting or non-boundary selectors
   ).rejects.toThrow();
   await backend.close();
 });
+it("forks at the first checkpoint ending with a message without hydrating every checkpoint", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend),
+    forks = new ForkService(backend);
+  const message = (id: string) => MessageCodec.encode(new HumanMessage(id, { id }));
+  const source = await threads.create({ messages: [message("m1")] });
+  const append = (id: string) => threads.mutate(source.id, (cp) => ({
+    ...cp, state: { ...cp.state, messages: [...cp.state.messages, message(id)] },
+  }));
+  await append("m2");
+  const atM2 = (await backend.threads.get(source.id))!.currentCheckpointId;
+  await threads.rename(source.id, "still ends with m2");
+  await append("m3");
+  backend.checkpoints.list = () => Promise.reject(new Error("fork must not load every checkpoint"));
+  const fork = await forks.fork(source.id, { atMessageId: "m2" });
+  expect(fork.sourceCheckpointId).toBe(atM2);
+  expect((await backend.checkpoints.get(fork.currentCheckpointId))!.state.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
+  expect((await forks.fork(source.id, { atMessageId: "m1" })).sourceCheckpointId).toBe(source.currentCheckpointId);
+  await expect(forks.fork(source.id, { atMessageId: "missing" })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+  await backend.close();
+});

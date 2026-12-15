@@ -1,5 +1,8 @@
 import { storageTransaction } from "./transaction.js";
 import type { PoolClient } from "pg";
+
+/** Single-statement reads run on the pool; a statement already sees one snapshot. */
+type Queryable = Pick<PoolClient, "query">;
 import {
   canonicalJson,
   buildThreadInfo,
@@ -49,14 +52,14 @@ export async function createPostgresqlBackend(
     table = db.table;
   await initializeSchema(db);
   const get = async <T>(
-    client: PoolClient,
+    client: Queryable,
     sql: string,
     values: unknown[],
   ): Promise<T | null> => {
     const { rows } = await client.query(sql, values);
     return rows[0] ? (immutable(rows[0].body) as T) : null;
   };
-  const head = (client: PoolClient, id: string) =>
+  const head = (client: Queryable, id: string) =>
     get<ThreadInfo>(
       client,
       `SELECT body FROM ${table("threads")} WHERE id=$1`,
@@ -77,6 +80,7 @@ export async function createPostgresqlBackend(
     kind: K,
     threadId: string,
     checkpointId?: string,
+    id?: string,
   ): Promise<RecordTypes[K][]> => {
     checkKind(kind);
     const cp = await checkpoint(
@@ -84,7 +88,7 @@ export async function createPostgresqlBackend(
       checkpointId ?? (await head(client, threadId))?.currentCheckpointId ?? "",
     );
     return cp?.threadId === threadId
-      ? readVersions<RecordTypes[K]>(db, client, kind, threadId, cp.revision)
+      ? readVersions<RecordTypes[K]>(db, client, kind, threadId, cp.revision, id)
       : [];
   };
   const ownerKey = (
@@ -104,28 +108,26 @@ export async function createPostgresqlBackend(
     },
     close: async () => { },
     sessions: {
-      get: (id, query = {}) =>
-        storageTransaction(db, async (client) => {
-          const value = await get<SessionRecord>(
-            client,
-            `SELECT body FROM ${table("sessions")} WHERE id=$1`,
-            [id],
-          );
-          return value && matchesScope(value.scope, query.scope) ? value : null;
-        }),
-      page: (query) =>
-        storageTransaction(db, async (client) => {
-          const values: unknown[] = [query.agentId];
-          return page<SessionRecord>(
-            client,
-            table("sessions"),
-            "agent_id=$1 AND " + scopeFilter(query.scope, values),
-            values,
-            query,
-            canonicalJson({ agentId: query.agentId, scope: query.scope ?? {} }),
-            "created_at",
-          );
-        }),
+      get: async (id, query = {}) => {
+        const value = await get<SessionRecord>(
+          db.pool,
+          `SELECT body FROM ${table("sessions")} WHERE id=$1`,
+          [id],
+        );
+        return value && matchesScope(value.scope, query.scope) ? value : null;
+      },
+      page: async (query) => {
+        const values: unknown[] = [query.agentId];
+        return page<SessionRecord>(
+          db.pool,
+          table("sessions"),
+          "agent_id=$1 AND " + scopeFilter(query.scope, values),
+          values,
+          query,
+          canonicalJson({ agentId: query.agentId, scope: query.scope ?? {} }),
+          "created_at",
+        );
+      },
       compareAndSet: async (value, expected) => {
         value = immutable(value);
         return storageTransaction(db,
@@ -166,13 +168,11 @@ export async function createPostgresqlBackend(
       },
     },
     ownedState: {
-      get: (key) =>
-        storageTransaction(db, (client) =>
-          get<PluginStateSnapshot>(
-            client,
-            `SELECT body FROM ${table("owned_states")} WHERE owner_key=$1`,
-            [ownerKey(key)],
-          ),
+      get: async (key) =>
+        get<PluginStateSnapshot>(
+          db.pool,
+          `SELECT body FROM ${table("owned_states")} WHERE owner_key=$1`,
+          [ownerKey(key)],
         ),
       compareAndSet: async (state, expected) => {
         state = immutable(state);
@@ -204,37 +204,34 @@ export async function createPostgresqlBackend(
       },
     },
     threads: {
-      get: (id, options) =>
-        storageTransaction(db, async (client) => {
-          const value = await head(client, id);
-          return value && (!value.deleted || options?.includeDeleted)
-            ? value
-            : null;
-        }),
-      page: (query) =>
-        storageTransaction(db, async (client) => {
-          const values: unknown[] = [];
-          return page<ThreadInfo>(
-            client,
-            table("threads"),
-            "deleted=FALSE AND " + scopeFilter(query.scope, values),
+      get: async (id, options) => {
+        const value = await head(db.pool, id);
+        return value && (!value.deleted || options?.includeDeleted)
+          ? value
+          : null;
+      },
+      page: async (query) => {
+        const values: unknown[] = [];
+        return page<ThreadInfo>(
+          db.pool,
+          table("threads"),
+          "deleted=FALSE AND " + scopeFilter(query.scope, values),
+          values,
+          query,
+          canonicalJson(query.scope ?? {}),
+          "created_at",
+        );
+      },
+      list: async (query = {}) => {
+        const values: unknown[] = [],
+          where = scopeFilter(query.scope, values);
+        return (
+          await db.pool.query(
+            `SELECT body FROM ${table("threads")} WHERE deleted=FALSE AND ${where} ORDER BY created_at,id COLLATE "C"`,
             values,
-            query,
-            canonicalJson(query.scope ?? {}),
-            "created_at",
-          );
-        }),
-      list: (query = {}) =>
-        storageTransaction(db, async (client) => {
-          const values: unknown[] = [],
-            where = scopeFilter(query.scope, values);
-          return (
-            await client.query(
-              `SELECT body FROM ${table("threads")} WHERE deleted=FALSE AND ${where} ORDER BY created_at,id COLLATE "C"`,
-              values,
-            )
-          ).rows.map((row) => immutable(row.body) as ThreadInfo);
-        }),
+          )
+        ).rows.map((row) => immutable(row.body) as ThreadInfo);
+      },
       purge: (id, query = {}) =>
         storageTransaction(db,
           async (client) => {
@@ -288,27 +285,25 @@ export async function createPostgresqlBackend(
           );
           return Promise.all(rows.map((row) => hydrate(db, client, row.body)));
         }),
-      page: (threadId, options) =>
-        storageTransaction(db, (client) =>
-          page(
-            client,
-            table("checkpoints"),
-            "thread_id=$1",
-            [threadId],
-            options,
-            "checkpoints:" + threadId,
-            "created_at",
-            (row) => ({
-              id: row.id,
-              threadId,
-              revision: row.revision,
-              createdAt: row.created_at,
-              cause: row.cause,
-              forkable: row.forkable,
-              unsafeReason: row.unsafe_reason,
-            }),
-            "id,revision,created_at,cause,forkable,unsafe_reason",
-          ),
+      page: async (threadId, options) =>
+        page(
+          db.pool,
+          table("checkpoints"),
+          "thread_id=$1",
+          [threadId],
+          options,
+          "checkpoints:" + threadId,
+          "created_at",
+          (row) => ({
+            id: row.id,
+            threadId,
+            revision: row.revision,
+            createdAt: row.created_at,
+            cause: row.cause,
+            forkable: row.forkable,
+            unsafeReason: row.unsafe_reason,
+          }),
+          "id,revision,created_at,cause,forkable,unsafe_reason",
         ),
       history: (threadId, options, query = {}) =>
         storageTransaction(db, async (client) => {
@@ -366,9 +361,7 @@ export async function createPostgresqlBackend(
           const threadId = query?.threadId ?? cp?.threadId;
           if (threadId)
             return (
-              (
-                await records(client, kind, threadId, query?.atCheckpointId)
-              ).find((record) => record.id === id) ?? null
+              (await records(client, kind, threadId, query?.atCheckpointId, id))[0] ?? null
             );
           if (query?.atCheckpointId) return null;
           return get<RecordTypes[K]>(
@@ -441,23 +434,19 @@ export async function createPostgresqlBackend(
           ["commit:" + batch.commitId],
         );
       },
-      lookupCommit: (id) =>
-        storageTransaction(db, (client) =>
-          get<CommitReceipt>(
-            client,
-            `SELECT body FROM ${table("commits")} WHERE id=$1`,
-            [id],
-          ),
+      lookupCommit: async (id) =>
+        get<CommitReceipt>(
+          db.pool,
+          `SELECT body FROM ${table("commits")} WHERE id=$1`,
+          [id],
         ),
       publish: async (request) => {
         request = immutable(request);
         // Staged payloads cannot change; discover the source to lock both fork threads in order.
-        const staged = await storageTransaction(db, (client) =>
-          get<CommitBatch>(
-            client,
-            `SELECT body FROM ${table("staging")} WHERE id=$1`,
-            [request.commitId],
-          ),
+        const staged = await get<CommitBatch>(
+          db.pool,
+          `SELECT body FROM ${table("staging")} WHERE id=$1`,
+          [request.commitId],
         );
         return storageTransaction(db,
           async (client) => {
@@ -572,9 +561,11 @@ export async function createPostgresqlBackend(
               `INSERT INTO ${table("commits")}(id,thread_id,body,fingerprint) SELECT id,thread_id,$2::jsonb,fingerprint FROM ${table("staging")} WHERE id=$1`,
               [batch.commitId, canonicalJson(receipt)],
             );
-            await client.query(`DELETE FROM ${table("staging")} WHERE id=$1`, [
-              batch.commitId,
-            ]);
+            // Also drop this Thread's batches staged against older revisions: they can never publish.
+            await client.query(
+              `DELETE FROM ${table("staging")} WHERE thread_id=$1 AND (body->>'expectedRevision')::int<$2`,
+              [batch.threadId, cp.revision],
+            );
             return receipt;
           },
           [

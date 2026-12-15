@@ -5,6 +5,8 @@ import { ThreadService } from "../state/threads.js";
 import type { RecordEntry } from "../state/schema.js";
 import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
+import { MessageCodec } from "../messages/codec.js";
+import { HumanMessage } from "../messages/message.js";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
 export function initialBatch(threadId = "t1"): CommitBatch {
@@ -502,6 +504,97 @@ export function storageConformance(
             lease: old,
           }),
         ).rejects.toMatchObject({ code: "OwnershipLost" });
+      } finally {
+        await backend.close();
+      }
+    });
+    it("rejects U+0000 in messages and records with typed errors on every backend", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const message = initialBatch();
+        message.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("a\u0000b", { id: "m" }))];
+        await expect(new CommitCoordinator(backend).commit(message, lease)).rejects.toMatchObject({ code: "InvalidMessage" });
+        const metadata = initialBatch();
+        metadata.checkpoint.state.metadata = { "k\u0000": "v" };
+        await expect(new CommitCoordinator(backend).commit(metadata, lease)).rejects.toMatchObject({ code: "InvalidData" });
+        expect(await backend.threads.get("t1")).toBeNull();
+        const literal = initialBatch();
+        literal.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("\\u0000", { id: "m" }))];
+        await new CommitCoordinator(backend).commit(literal, lease);
+        expect((await backend.checkpoints.get("cp-t1"))!.state.messages[0]!.content).toEqual([{ type: "text", text: "\\u0000" }]);
+      } finally {
+        await backend.close();
+      }
+    });
+    it("discards staged batches of a Thread once its revision has moved past them", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const loser = { ...initialBatch(), commitId: "loser" };
+        loser.checkpoint = { ...loser.checkpoint, id: "cp-loser" };
+        await backend.commits.stage(loser);
+        await new CommitCoordinator(backend).commit(initialBatch(), lease);
+        await expect(backend.commits.publish({ commitId: "loser", threadId: "t1", expectedRevision: 0, lease }))
+          .rejects.toMatchObject({ code: "CommitConflict" });
+        // The stale payload is gone, so its never-published commitId no longer pins a fingerprint.
+        const reused = { ...loser, expectedRevision: 1 };
+        reused.checkpoint = { ...loser.checkpoint, parentCheckpointId: "cp-t1", revision: 2 };
+        await expect(new CommitCoordinator(backend).commit(reused, lease)).resolves.toMatchObject({ revision: 2 });
+      } finally {
+        await backend.close();
+      }
+    });
+    it("publishes one of two different commits racing on the same expected revision", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = initialBatch();
+        await new CommitCoordinator(backend).commit(first, lease);
+        const candidate = (suffix: string): CommitBatch => ({
+          ...first, commitId: "commit-" + suffix, expectedRevision: 1,
+          checkpoint: { ...first.checkpoint, id: "cp-" + suffix, parentCheckpointId: first.checkpoint.id, revision: 2 },
+        });
+        const results = await Promise.allSettled(["a", "b"].map((suffix) =>
+          new CommitCoordinator(backend).commit(candidate(suffix), lease)));
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "CommitConflict" } });
+        expect((await backend.checkpoints.list("t1")).map((cp) => cp.revision)).toEqual([1, 2]);
+      } finally {
+        await backend.close();
+      }
+    });
+    it("lets another owner take over an expired lease and fences the old owner", async () => {
+      const backend = await factory();
+      try {
+        const old = await backend.ownership.acquire({ threadId: "t1", ownerToken: "old", ttlMs: 300 });
+        await expect(backend.ownership.acquire({ threadId: "t1", ownerToken: "new", ttlMs: 60000 }))
+          .rejects.toMatchObject({ code: "OwnerActive" });
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        const current = await backend.ownership.acquire({ threadId: "t1", ownerToken: "new", ttlMs: 60000 });
+        expect(current.fencingToken).toBeGreaterThan(old.fencingToken);
+        await expect(backend.ownership.renew(old, 60000)).rejects.toMatchObject({ code: "OwnershipLost" });
+        await expect(new CommitCoordinator(backend).commit(initialBatch(), old)).rejects.toMatchObject({ code: "OwnershipLost" });
+        expect(await backend.threads.get("t1")).toBeNull();
+        await expect(new CommitCoordinator(backend).commit(initialBatch(), current)).resolves.toMatchObject({ revision: 1 });
+      } finally {
+        await backend.close();
+      }
+    });
+    it("refuses to purge a Thread that is not deleted or still has a live lease", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend);
+        const thread = await threads.create({ scope: { userId: "u" } });
+        await expect(backend.threads.purge(thread.id)).rejects.toMatchObject({ code: "ThreadNotDeleted" });
+        await threads.delete(thread.id);
+        const lease = await backend.ownership.acquire({ threadId: thread.id, ownerToken: "owner", ttlMs: 60000 });
+        await expect(backend.threads.purge(thread.id)).rejects.toMatchObject({ code: "ThreadBusy" });
+        expect(await backend.threads.get(thread.id, { includeDeleted: true })).not.toBeNull();
+        await backend.ownership.release(lease);
+        await backend.threads.purge(thread.id);
+        expect(await backend.threads.get(thread.id, { includeDeleted: true })).toBeNull();
+        await expect(backend.threads.purge("missing-thread")).rejects.toMatchObject({ code: "ThreadNotFound" });
       } finally {
         await backend.close();
       }

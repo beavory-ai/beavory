@@ -82,14 +82,18 @@ new OTLPAdapter({
 });
 ```
 
-Instantiate only the destinations you use. Langfuse needs both keys and Laminar its project key. `OTLPAdapter` can also read the native `OTEL_EXPORTER_OTLP_*` variables. Set `realtime: true` on the plugin to export each finished observation immediately instead of batching; it applies to every adapter.
+Instantiate only the destinations you use. Langfuse needs both keys and Laminar its project key. `OTLPAdapter` can also read the native `OTEL_EXPORTER_OTLP_*` variables. Set `realtime: true` on the plugin to export each finished observation immediately instead of batching; it applies to every adapter. Set `content: false` to keep prompts, instructions, messages, tool arguments and tool results out of every destination; spans keep their structure, identity, timing, usage and errors.
 
 ## Group Session conversations
 
 Each Agent call or Session follow-up creates its own trace. For Sessions, Langfuse and Laminar group traces by Thread ID; the Session ID stays in metadata. Direct Agent calls have no grouping. Model retries appear as separate generation spans within a turn.
 
 ```ts
-const session = await controller.createSession({ threadId: "support-chat" });
+const session = await controller.createSession();
+const threadId = "support-chat";
+// With persistent storage the Thread exists after the first run, so switch to it.
+if (await session.thread.get(threadId)) await session.thread.switch(threadId);
+else await session.thread.create({ id: threadId });
 
 async function ask(text: string): Promise<void> {
   let unsubscribe = () => {};

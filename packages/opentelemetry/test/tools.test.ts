@@ -113,3 +113,39 @@ it("maps sequential tool calls, structured results and definitions without movin
   // Display mappings must never mutate the requests seen by the provider.
   expect(decode(final, "tessar.input")).toEqual(harness.provider.calls.at(-1));
 });
+
+it("exports no prompt, response or tool content when content is false", async () => {
+  const spans: ReadableSpan[] = [];
+  class Raw extends OTLPAdapter {
+    override createExporter(): SpanExporter {
+      return {
+        export: (batch, done) => { spans.push(...batch); done({ code: 0 }); },
+        async shutdown() {},
+      };
+    }
+  }
+  const lookup = createTool({
+    name: "lookup",
+    description: "Look up a record",
+    schema: z.object({ id: z.string() }),
+    execute: () => ({ record: "SECRET-RESULT" }),
+  });
+  const h = await AgentHarness.create({
+    instructions: "SECRET-INSTRUCTIONS",
+    tools: { lookup },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolCallId: "c1", name: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
+      ])) } },
+      { text: "SECRET-ANSWER" },
+    ],
+    plugins: [new OpenTelemetryPlugin({ realtime: true, content: false, adapters: [new Raw()] })],
+  });
+  try {
+    expect((await h.agent.generate("SECRET-INPUT")).status).toBe("completed");
+  } finally { await h.dispose(); }
+  expect(spans.map((span) => span.attributes["gen_ai.operation.name"]))
+    .toEqual(expect.arrayContaining(["invoke_agent", "chat", "execute_tool"]));
+  expect(spans.find((span) => span.name === "lookup")!.attributes["gen_ai.tool.call.id"]).toBe("c1");
+  expect(JSON.stringify(spans.map((span) => span.attributes))).not.toContain("SECRET");
+});

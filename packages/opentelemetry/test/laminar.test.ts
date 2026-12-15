@@ -101,3 +101,26 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
   expect(read(tool, "lmnr.span.output")).toEqual({ temperature: 30 });
   expect(read(models[0]!, "tessar.output").content[0].type).toBe("reasoning");
 });
+
+it("maps spans whose JSON attributes were cut by attribute length limits", async () => {
+  const { LangfuseAdapter } = await import("../src/index.js");
+  const cut = '{"role":"user","content":[{"ty';
+  const adapters = [new CaptureLaminar(), new LangfuseAdapter({ publicKey: "pk", secretKey: "sk", prompt: { name: "p", version: 1 } })];
+  for (const adapter of adapters)
+    for (const type of ["agent", "generation"]) {
+      const span = {
+        name: type,
+        attributes: {
+          "tessar.observation.type": type,
+          "tessar.input": cut,
+          "tessar.output": cut,
+          "tessar.usage": cut,
+          "tessar.instructions": cut,
+          "tessar.metadata.purpose": cut,
+        },
+        spanContext: () => ({ traceId: "1".repeat(32), spanId: "1".repeat(16), traceFlags: 1 }),
+      } as unknown as ReadableSpan;
+      const mapped = (adapter as unknown as { mapSpan(span: ReadableSpan): ReadableSpan }).mapSpan(span);
+      expect(mapped.attributes["tessar.input"]).toBe(cut);
+    }
+});

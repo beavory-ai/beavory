@@ -16,6 +16,11 @@ export interface OpenTelemetryOptions {
   traceName?: string;
   /** Application-defined tags propagated to every observation. */
   tags?: readonly string[];
+  /**
+   * Export prompts, instructions, messages, tool arguments and tool results.
+   * Defaults to true; false keeps only structure, identity, timing, usage and errors.
+   */
+  content?: boolean;
 }
 
 export type ObservationType = "agent" | "span" | "generation" | "tool";

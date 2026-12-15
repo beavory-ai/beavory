@@ -1,4 +1,4 @@
-import type { Attributes } from "@opentelemetry/api";
+import type { AttributeValue, Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import type { MessageData, ModelRequest, ModelUsage } from "@tessar/core";
 import { mappedSpan, readJson } from "../attributes.js";
@@ -65,9 +65,11 @@ export class LaminarAdapter extends OTLPAdapter {
         attributes["trace.name"] = span.attributes["tessar.trace.name"];
       for (const [key, value] of Object.entries(span.attributes)) {
         if (!key.startsWith("tessar.metadata.")) continue;
-        const parsed = typeof value === "string" ? JSON.parse(value) : value;
+        let parsed: unknown = value;
+        // Keep text that an attribute length limit left as invalid JSON.
+        try { if (typeof value === "string") parsed = JSON.parse(value); } catch { }
         if (parsed !== null && parsed !== undefined)
-          attributes[key.replace("tessar.metadata.", "lmnr.association.properties.metadata.")] = typeof parsed === "object" ? JSON.stringify(parsed) : parsed;
+          attributes[key.replace("tessar.metadata.", "lmnr.association.properties.metadata.")] = typeof parsed === "object" ? JSON.stringify(parsed) : (parsed as AttributeValue);
       }
     }
 

@@ -326,7 +326,7 @@ fn publish(
         if write.permissions.is_some() {
             fs::rename(&temp, &write.target)
         } else {
-            fs::hard_link(&temp, &write.target)
+            create_new(&temp, &write.target, &write.text, |from, to| fs::hard_link(from, to))
         }
         .map_err(Failure::from)
     });
@@ -341,6 +341,41 @@ fn publish(
         result?;
     }
     Ok(())
+}
+
+/// Windows reports a filesystem without hard links (FAT, exFAT) with these codes.
+#[cfg(windows)]
+const NO_HARD_LINKS: [i32; 2] = [1 /* ERROR_INVALID_FUNCTION */, 50 /* ERROR_NOT_SUPPORTED */];
+#[cfg(not(windows))]
+const NO_HARD_LINKS: [i32; 0] = [];
+
+/// Creates `target` without replacing a file created meanwhile. A hard link
+/// publishes the staged file atomically; filesystems without hard links get an
+/// exclusive create instead, which readers may briefly see partly written.
+fn create_new(
+    temp: &Path,
+    target: &Path,
+    text: &str,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match link(temp, target) {
+        Err(error)
+            if matches!(error.kind(), ErrorKind::Unsupported | ErrorKind::PermissionDenied)
+                || error.raw_os_error().is_some_and(|code| NO_HARD_LINKS.contains(&code)) =>
+        {
+            let written = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(target)?
+                .write_all(text.as_bytes());
+            if written.is_err() {
+                // Do not leave a partly written new file behind.
+                let _ = fs::remove_file(target);
+            }
+            written
+        }
+        result => result,
+    }
 }
 
 fn reserved_windows_component(part: &str) -> bool {
@@ -737,6 +772,25 @@ three
         assert_eq!(fs::read_to_string(&target)?, "before");
         fs::remove_file(&target)?;
         fs::remove_dir(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn creates_new_files_without_hard_links_and_never_replaces() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "tessar-workspace-native-link-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory)?;
+        let (temp, target) = (directory.join("temp"), directory.join("new.ts"));
+        fs::write(&temp, "new")?;
+        let unsupported = |_: &Path, _: &Path| Err(std::io::Error::from(ErrorKind::Unsupported));
+        create_new(&temp, &target, "new", unsupported)?;
+        assert_eq!(fs::read_to_string(&target)?, "new");
+        let error = create_new(&temp, &target, "other", unsupported).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&target)?, "new");
+        fs::remove_dir_all(directory)?;
         Ok(())
     }
 }

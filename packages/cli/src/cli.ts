@@ -13,8 +13,8 @@ const GRAPH_RUNNER = "graph-runner.js";
 const help = `Usage:
   tessar new <name>
   tessar dev
-  tessar generate <agent|tool|controller|session|plugin> <name>
-  tessar g <agent|tool|controller|session|plugin> <name>
+  tessar generate <agent|tool|controller|session|plugin|graph> <name>
+  tessar g <agent|tool|controller|session|plugin|graph> <name>
   tessar graph list
   tessar graph run <graphId> --input <json> [--input-file <path>]
   tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
@@ -32,7 +32,7 @@ Plugin options:
   --event <event>  Required for hook, e.g. context.prepare or tool.before
 
 Names use lowercase kebab-case. Generated files go into src/agents, src/tools,
-src/controllers, src/sessions or src/plugins. Existing files are never overwritten.
+src/controllers, src/sessions, src/plugins or src/graphs. Existing files are never overwritten.
   --help, -h      Show help
   --version, -v   Show version`;
 

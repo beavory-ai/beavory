@@ -21,13 +21,14 @@ export default new Tessar({ agents: [assistant] });
 ```
 
 ```sh
-npx @tessar/cli dev
+npx @tessar/cli server
 ```
 
 The CLI loads that default export, reads the project's optional `.env`, registers
 the HTTP routes on Fastify and listens on `127.0.0.1:4117`. It supports local TypeScript files with
-ESM `.js` imports through Node's type transformation. There is no watch/reload,
-path-alias resolution, JSX compilation or playground in this release.
+ESM `.js` imports through Node's type transformation, and restarts when `src/` or
+`.env` changes. There is no path-alias resolution, JSX compilation or playground in
+this release.
 
 `new Tessar()` registers and begins initializing runtimes; it does not open a port.
 Register arrays of Agents, Controllers, or both. Independent Agents stay independent;

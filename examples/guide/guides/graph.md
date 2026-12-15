@@ -23,6 +23,8 @@ A graph has typed state, nodes and edges. Each state field has a reducer that sa
 - `append()` adds to a list;
 - `reduce(fn, initial)` merges the value your own way.
 
+To start from a file, run `npx @tessar/cli g graph review`. It writes a small graph to `src/graphs/review.ts`, and prints the line that registers it in `src/index.ts`.
+
 A node is an async function. It receives the state and returns the fields it changes. A field set to `undefined` is not a write, and an update that is not an object fails the run with `GraphInvalidUpdate`. Save as `review.ts`:
 
 ```ts
@@ -190,7 +192,7 @@ if (run.status === "suspended")
 
 ## 7. Run graphs from the CLI
 
-Like `tessar dev`, the CLI loads the default `Tessar` export of `src/index.ts` and runs its registered graphs in-process:
+Like `tessar server`, the CLI loads the default `Tessar` export of `src/index.ts` and runs its registered graphs in-process:
 
 ```sh
 npx @tessar/cli graph list

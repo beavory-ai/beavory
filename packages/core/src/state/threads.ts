@@ -22,6 +22,7 @@ import type {
 import type { StorageBackend } from "./storage-ports.js";
 import { CommitCoordinator, canonicalJson } from "./commit.js";
 import { matchesScope, normalizeScope } from "./scope.js";
+import { LEASE_TTL_MS } from "./lease.js";
 export interface CreateThreadOptions {
   id?: string;
   title?: string;
@@ -49,7 +50,7 @@ export class ThreadService {
     const lease = await this.backend.ownership.acquire({
       threadId: id,
       ownerToken: this.ids.next("owner"),
-      ttlMs: 30000,
+      ttlMs: LEASE_TTL_MS,
     });
     try {
       const cp: Checkpoint = {
@@ -108,7 +109,7 @@ export class ThreadService {
     const lease = await this.backend.ownership.acquire({
       threadId: id,
       ownerToken: this.ids.next("owner"),
-      ttlMs: 30000,
+      ttlMs: LEASE_TTL_MS,
     });
     try {
       const cp = (await this.backend.checkpoints.get(

@@ -16,7 +16,7 @@ const SUBCOMMAND = { LIST: "list", RUN: "run", RESUME: "resume", RUNS: "runs", D
 type Subcommand = (typeof SUBCOMMAND)[keyof typeof SUBCOMMAND];
 const USAGE = {
   [SUBCOMMAND.LIST]: "Usage: tessar graph list",
-  [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> --input <json> [--input-file <path>]",
+  [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> (--input <json> | --input-file <path>)",
   [SUBCOMMAND.RESUME]: "Usage: tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
   [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>]",
   [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",

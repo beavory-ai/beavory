@@ -15,7 +15,7 @@ const help = `Usage:
   tessar generate <agent|tool|controller|session|plugin|graph> <name>
   tessar g <agent|tool|controller|session|plugin|graph> <name>
   tessar graph list
-  tessar graph run <graphId> --input <json> [--input-file <path>]
+  tessar graph run <graphId> (--input <json> | --input-file <path>)
   tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
   tessar graph runs <graphId> [--status <status>]
   tessar graph draw <graphId> [-o <file>]

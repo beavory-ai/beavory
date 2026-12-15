@@ -246,3 +246,14 @@ it("handles large input at the minimum chunk budget", () => {
   expect(chunks.length).toBe(350000);
   expect(chunks.at(-1)!.position.end).toBe(350000);
 });
+
+it("packs token units without re-measuring the whole window for every unit", () => {
+  const text = "漢字かな交じり文。".repeat(4_000);
+  let measured = 0;
+  const tokenizer = { count: (value: string) => { measured += value.length; return value.length; } };
+  const options = { strategy: "character" as const, maxSize: 4_000, overlap: 400 };
+  const tokens = new rag.DocumentSplitter({ ...options, unit: "tokens", tokenizer }).chunk(content(text));
+  expect(tokens).toEqual(new rag.DocumentSplitter(options).chunk(content(text)));
+  // One code-point check per unit plus a logarithmic search per chunk.
+  expect(measured).toBeLessThan(text.length * 100);
+});

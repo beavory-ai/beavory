@@ -74,6 +74,36 @@ export function chunkSpans(
         : refine(whole);
 }
 
+/**
+ * Farthest index from `from` toward `limit` (exclusive) for which `ok` holds,
+ * given that it holds at `from` and stops holding once it fails. Galloping
+ * keeps token measures logarithmic in the window instead of one per unit.
+ */
+function farthest(
+  from: number,
+  limit: number,
+  ok: (index: number) => boolean,
+): number {
+  const step = limit > from ? 1 : -1;
+  let good = from;
+  let bad = limit;
+  for (let distance = 1; ; distance *= 2) {
+    const probe = from + step * distance;
+    if ((probe - limit) * step >= 0) break;
+    if (!ok(probe)) {
+      bad = probe;
+      break;
+    }
+    good = probe;
+  }
+  while (Math.abs(bad - good) > 1) {
+    const middle = good + step * Math.floor(Math.abs(bad - good) / 2);
+    if (ok(middle)) good = middle;
+    else bad = middle;
+  }
+  return good;
+}
+
 function pack(
   units: Span[],
   maxSize: number,
@@ -83,28 +113,26 @@ function pack(
   if (!units.length) return [];
   const chunks: Span[] = [];
   let first = 0;
+  // units[first..next] always fits: each unit fits alone.
   let next = 0;
-  while (next < units.length) {
-    if (measure(units[first]!.start, units[next]!.end) <= maxSize) {
-      next++;
-      continue;
-    }
-    const end = units[next - 1]!.end;
-    chunks.push({ start: units[first]!.start, end });
-    let retained = next;
-    while (
-      retained > first &&
-      measure(units[retained - 1]!.start, end) <= overlap
-    )
-      retained--;
-    // Reduce retained overlap until at least the next new unit fits.
-    while (
-      retained < next &&
-      measure(units[retained]!.start, units[next]!.end) > maxSize
-    )
-      retained++;
-    first = retained;
+  for (;;) {
+    const start = units[first]!.start;
+    const last = farthest(
+      next,
+      units.length,
+      (index) => measure(start, units[index]!.end) <= maxSize,
+    );
+    const end = units[last]!.end;
+    chunks.push({ start, end });
+    if (last === units.length - 1) return chunks;
+    next = last + 1;
+    // Retain the longest overlap tail that still lets the next unit fit.
+    first = farthest(
+      next,
+      first - 1,
+      (index) =>
+        measure(units[index]!.start, end) <= overlap &&
+        measure(units[index]!.start, units[next]!.end) <= maxSize,
+    );
   }
-  chunks.push({ start: units[first]!.start, end: units[next - 1]!.end });
-  return chunks;
 }

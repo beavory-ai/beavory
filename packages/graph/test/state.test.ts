@@ -35,6 +35,12 @@ describe("state reducers", () => {
       .toThrow(expect.objectContaining({ code: "GraphInvalidUpdate" }));
   });
 
+  it("inherited object keys are unknown update keys", () => {
+    for (const key of ["constructor", "toString", "__proto__"])
+      expect(() => mergeStep({ a: last<number>() }, { a: 0 }, [["x", JSON.parse(`{"${key}":1}`)]]))
+        .toThrow(expect.objectContaining({ code: "GraphInvalidUpdate" }));
+  });
+
   it("initialState rejects unknown keys and non-JSON values", () => {
     expect(() => initialState({ a: last<number>() }, { z: 1 } as never))
       .toThrow(expect.objectContaining({ code: "GraphInvalidInput" }));

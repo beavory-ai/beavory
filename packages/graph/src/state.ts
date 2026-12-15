@@ -52,7 +52,7 @@ export function mergeStep<R extends StateShape>(
   const writers = new Map<string, string>();
   for (const [node, update] of updates)
     for (const key of Object.keys(update)) {
-      const reducer = reducers[key];
+      const reducer = Object.hasOwn(reducers, key) ? reducers[key] : undefined;
       if (!reducer) graphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} wrote unknown state field: ${key}`, { node });
       const other = writers.get(key);
       if (reducer.kind === "last" && other !== undefined)

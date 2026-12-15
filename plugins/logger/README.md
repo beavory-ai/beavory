@@ -44,8 +44,8 @@ const logger = new LoggerPlugin({
 ```
 
 `level` defaults to `info`. Thresholds are `debug < info < warn < error`.
-Debug includes input messages, text/reasoning deltas, tool progress and model
-usage; info includes lifecycle events and model responses. Suspension is warn;
+Debug includes input messages, model requests, text/reasoning deltas, tool
+progress and model usage; info includes lifecycle events and model responses. Suspension is warn;
 events carrying an error are error. Filtering happens before transport delivery.
 Omitting `transports` uses ConsoleTransport; `transports: []` disables output.
 

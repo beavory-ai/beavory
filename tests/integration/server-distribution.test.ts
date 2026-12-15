@@ -43,7 +43,8 @@ test("server tarball installs independently and public declarations compile", as
     const manifest = JSON.parse(await readFile(join(project, "node_modules/@tessar/server/package.json"), "utf8"));
     expect(manifest.peerDependencies["@tessar/core"]).not.toContain("workspace:");
     expect(manifest.exports["./standalone"]).toBeUndefined();
-    for (const adapter of ["./hono", "./express", "./fastify", "./self-host"]) {
+    expect(manifest.exports["./self-host"]).toBeUndefined();
+    for (const adapter of ["./hono", "./express", "./fastify"]) {
       expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].import))).toBe(true);
       expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].types))).toBe(true);
     }
@@ -63,7 +64,7 @@ import { Tessar, TessarServerAdapter } from "@tessar/server";
 import Fastify from "fastify";
 import { TessarServer as FastifyServer } from "@tessar/server/fastify";
 import type { TessarRequestHandler } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{port:0,
+const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{
   auth: { provider: new ApiKeyAuth({ key: "packed-key", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
 class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
   protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
@@ -89,13 +90,12 @@ await tessar.shutdown();
 import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Tessar } from "@tessar/server";
-import { startSelfHost } from "@tessar/server/self-host";
 const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new ScriptedProvider([]) })],
-  server: { port: 0, configure(app) {
+  server: { configure(app) {
     app.register(async plugin => { plugin.get("/health", async () => ({ status: "fastify" })); });
   } },
 });
-const server = await startSelfHost(tessar);
+const server = await tessar.listen(0);
 console.log("Tessar listening at " + server.url);
 process.once("message", () => void server.shutdown());
 `);

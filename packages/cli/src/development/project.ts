@@ -9,12 +9,10 @@ import { TessarCLIError, CLI_ERROR_CODE } from "../errors.js";
 /** Modules resolved from the project, so the CLI uses the project's own installed versions. */
 export const PROJECT_MODULE = {
   RUNTIME: "tessar:runtime",
-  SELF_HOST: "tessar:self-host",
   GRAPH: "tessar:graph",
 } as const;
 const PROJECT_SPECIFIER: Record<string, string> = {
   [PROJECT_MODULE.RUNTIME]: "@tessar/server",
-  [PROJECT_MODULE.SELF_HOST]: "@tessar/server/self-host",
   [PROJECT_MODULE.GRAPH]: "@tessar/graph",
 };
 

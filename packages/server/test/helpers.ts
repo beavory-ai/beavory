@@ -13,7 +13,7 @@ export async function start<User = unknown>(options: TessarOptions<User> = {}, b
     ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {
       controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "Hello" }]) }) })],
     } : {}),
-    ...options, server: { port: 0, ...options.server }
+    ...options
   });
   const server = await boot(tessar);
   const { url } = server;
@@ -47,7 +47,7 @@ export async function startServer(tessar: Tessar<any>, configure?: (app: Hono) =
   try {
     adapter = new TessarServer({ app, tessar });
     await adapter.init();
-    listener.listen(tessar.server.port ?? 0, hostname);
+    listener.listen(0, hostname);
     await once(listener, "listening");
     const address = listener.address();
     if (!address || typeof address === "string") throw Error("Expected a TCP listener");

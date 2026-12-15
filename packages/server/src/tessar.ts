@@ -4,6 +4,11 @@ import { TessarServerError, SERVER_ERROR_CODE } from "./errors.js";
 import { createRuntime, runtimeFor } from "./runtime/context.js";
 import type { GraphRegistration, TessarOptions } from "./types.js";
 import { snapshotAuth } from "./http/access.js";
+import type { SelfHost } from "./framework/self-host.js";
+
+const DEFAULT_HOSTNAME = "127.0.0.1";
+const DEFAULT_PORT = 4117;
+const MAX_PORT = 65535;
 
 export class Tessar<User = unknown> {
   readonly server: Readonly<NonNullable<TessarOptions<User>["server"]>>;
@@ -12,10 +17,8 @@ export class Tessar<User = unknown> {
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
     const config = options.server ?? {};
-    fields(config, ["hostname", "port", "prefix", "openapiPath", "auth", "fastifyOptions", "configure"]);
+    fields(config, ["prefix", "openapiPath", "auth", "fastifyOptions", "configure"]);
     const auth = snapshotAuth(config.auth);
-    if (config.hostname !== undefined && (typeof config.hostname !== "string" || !config.hostname.trim()) ||
-      config.port !== undefined && (!Number.isInteger(config.port) || config.port < 0 || config.port > 65535)) invalid("Invalid listening address");
     if (config.configure !== undefined && typeof config.configure !== "function") invalid("Expected server.configure to be a function");
     if (config.fastifyOptions !== undefined && (!config.fastifyOptions || typeof config.fastifyOptions !== "object" || Array.isArray(config.fastifyOptions)))
       invalid("Expected server.fastifyOptions to be an object");
@@ -40,4 +43,11 @@ export class Tessar<User = unknown> {
   }
   listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
   shutdown(): Promise<void> { return runtimeFor(this).shutdown(); }
+  /** Serves the runtime standalone on Fastify. To serve it inside an existing app, use an adapter instead. */
+  async listen(port = DEFAULT_PORT, hostname = DEFAULT_HOSTNAME): Promise<SelfHost> {
+    if (typeof hostname !== "string" || !hostname.trim() || !Number.isInteger(port) || port < 0 || port > MAX_PORT)
+      invalid("Invalid listening address");
+    const { startSelfHost } = await import("./framework/self-host.js");
+    return startSelfHost(this, port, hostname);
+  }
 }

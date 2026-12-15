@@ -22,16 +22,15 @@ export default new Tessar({ agents: [assistant] });
 
 ```ts
 // src/server.ts
-import { startSelfHost } from "@tessar/server/self-host";
 import tessar from "./index.js";
 
-const server = await startSelfHost(tessar);
+const server = await tessar.listen(); // or tessar.listen(8080, "0.0.0.0")
 console.log(`Tessar listening at ${server.url}`);
 process.once("SIGINT", () => void server.shutdown());
 ```
 
-`startSelfHost` registers the HTTP routes on Fastify and listens on
-`127.0.0.1:4117`. Build and run it like any Node program. There is no playground in
+`tessar.listen(port?, hostname?)` registers the HTTP routes on Fastify and listens
+on `127.0.0.1:4117` by default; port `0` selects a free port. Build and run it like any Node program. There is no playground in
 this release.
 
 `new Tessar()` registers and begins initializing runtimes; it does not open a port.
@@ -52,10 +51,11 @@ them; Session, Thread and records APIs require one and otherwise answer 404
 queues, persisted conversation history or model selection from an implicit host.
 `tessar.shutdown()` disposes explicit Controllers and shuts down independent Agents.
 
-Optional self-host configuration contains `hostname`, `port`, `prefix`,
-`openapiPath`, `auth`, `fastifyOptions` and `configure`. Port defaults to `4117`. `port: 0`
-selects a free port. The CLI handles SIGINT/SIGTERM, stops HTTP/SSE, then calls
-`tessar.shutdown()`. Startup failures print the original exception and exit nonzero.
+Optional `server` configuration contains `prefix`, `openapiPath`, `auth`,
+`fastifyOptions` and `configure`; adapters read the first three. The listening
+address belongs to `listen()`. `server.shutdown()` stops HTTP/SSE, then calls
+`tessar.shutdown()`. A failed `listen()` rejects with the original error after
+shutting the runtime down.
 Borrowed database connections remain developer-owned.
 
 ```ts
@@ -78,12 +78,14 @@ export default new Tessar({
 listening in the configured prefix and accepts native routes, plugins, hooks,
 schemas, decorators and error handlers. A hook added directly to `app` applies
 to built-in endpoints below that scope. Registered plugins use Fastify's own
-encapsulation rules. Install the Fastify plugins your project uses. The CLI
-owns listening and shutdown. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
+encapsulation rules. Install the Fastify plugins your project uses. `listen()`
+owns listening; the `shutdown()` it returns closes it. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
 
 Move old self-host `server.routes` and `server.middlewares` into `configure`,
 using Fastify route and hook signatures. Existing applications register custom
-routes and middleware with their framework.
+routes and middleware with their framework. Move `server.hostname` and
+`server.port` to `tessar.listen(port, hostname)`; the `@tessar/server/self-host`
+entry and `startSelfHost` are removed.
 
 ## Existing applications
 

@@ -12,7 +12,10 @@ process.once("disconnect", () => process.exit(0));
 // After the listeners: the IPC channel must not keep a finished script alive.
 process.channel?.unref();
 
-const file = pathToFileURL(resolve(process.argv[2]!));
+// The script sees the argv it would see under `node <file>`: the starter sends argv.slice(2) to the model as its prompt.
+const [entry] = process.argv.splice(2, 1);
+process.argv[1] = resolve(entry!);
+const file = pathToFileURL(process.argv[1]);
 try {
   if (existsSync(resolve(".env"))) loadEnvFile(resolve(".env"));
   registerSourceHooks(file);

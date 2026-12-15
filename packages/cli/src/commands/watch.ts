@@ -1,5 +1,5 @@
 import { existsSync, watch, type FSWatcher } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import type { ChildProcess } from "node:child_process";
 import { startRunner } from "./runner.js";
 
@@ -14,9 +14,10 @@ const ENV_FILE = ".env";
 /**
  * Runs a development script in a child process and restarts it when `src/` or `.env` changes.
  * A child that exits by itself leaves the loop waiting for the next change.
+ * `files` are watched too, for an entry outside `src/`.
  * Resolves after SIGINT, SIGTERM, an IPC "shutdown" message or a disconnect, once the child has stopped.
  */
-export function runWatched(cwd: string, script: string, args: readonly string[], print: (message: string) => void): Promise<void> {
+export function runWatched(cwd: string, script: string, args: readonly string[], print: (message: string) => void, files: readonly string[] = []): Promise<void> {
   return new Promise(resolve => {
     let child: { process: ChildProcess; exited: Promise<void>; expected: boolean } | undefined;
     let restarting: Promise<void> | undefined;
@@ -45,7 +46,8 @@ export function runWatched(cwd: string, script: string, args: readonly string[],
       if (!current) return;
       current.expected = true;
       if (current.process.connected) current.process.send(SHUTDOWN_MESSAGE, () => { });
-      const kill = setTimeout(() => current.process.kill(), RELOAD_SHUTDOWN_TIMEOUT_MS);
+      // SIGKILL: the server runner handles SIGTERM itself, so a plain kill() would not end it on POSIX.
+      const kill = setTimeout(() => current.process.kill("SIGKILL"), RELOAD_SHUTDOWN_TIMEOUT_MS);
       await current.exited;
       clearTimeout(kill);
     };
@@ -77,6 +79,11 @@ export function runWatched(cwd: string, script: string, args: readonly string[],
         if (file) changed(`${SOURCE_DIRECTORY}/${file.replaceAll("\\", "/")}`);
       }));
     watchers.push(watch(cwd, (_event, file) => { if (file === ENV_FILE) changed(ENV_FILE); }));
+    // A file's directory, not the file: editors that save by renaming would end a watch on the file itself.
+    for (const path of files)
+      watchers.push(watch(dirname(path), (_event, file) => {
+        if (file === basename(path)) changed(relative(cwd, path).replaceAll("\\", "/"));
+      }));
 
     const stop = async () => {
       if (stopping) return;

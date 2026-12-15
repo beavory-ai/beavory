@@ -43,6 +43,16 @@ test("tessar dev runs src/main.ts with .env and .js imports, then waits", async 
   } finally { await host.stop(); await remove(root); }
 }, 20000);
 
+test("tessar dev passes no extra arguments to the script", async () => {
+  // The starter src/main.ts sends process.argv.slice(2) to the model as the prompt.
+  const root = await project();
+  await writeFile(join(root, "src/main.ts"), `console.log("ARGS " + JSON.stringify(process.argv.slice(2)) + " " + process.argv[1]!.endsWith("main.ts"));\n`);
+  const host = launch(root);
+  try {
+    await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain("ARGS [] true");
+  } finally { await host.stop(); await remove(root); }
+}, 20000);
+
 test("tessar dev reruns once after several quick edits", async () => {
   const root = await project();
   const host = launch(root);
@@ -68,7 +78,7 @@ test("tessar dev waits after a syntax error and runs again once fixed", async ()
   } finally { await host.stop(); await remove(root); }
 }, 20000);
 
-test("tessar dev runs a given file and still watches src/", async () => {
+test("tessar dev runs a given file outside src/ and reruns when it or src/ changes", async () => {
   const root = await project();
   await mkdir(join(root, "scripts"));
   await writeFile(join(root, "scripts/other.ts"), `import { message } from "../src/message.js";\nconsole.log("OTHER " + message);\n`);
@@ -77,6 +87,8 @@ test("tessar dev runs a given file and still watches src/", async () => {
     await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain("OTHER one");
     await writeFile(join(root, "src/message.ts"), `export const message = "two";\n`);
     await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain("OTHER two");
+    await writeFile(join(root, "scripts/other.ts"), `console.log("CHANGED OTHER");\n`);
+    await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain("CHANGED OTHER");
   } finally { await host.stop(); await remove(root); }
 }, 20000);
 

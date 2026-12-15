@@ -20,7 +20,7 @@ import type {
   PluginStateSnapshot,
 } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
-import { CommitCoordinator } from "./commit.js";
+import { CommitCoordinator, canonicalJson } from "./commit.js";
 import { matchesScope, normalizeScope } from "./scope.js";
 export interface CreateThreadOptions {
   id?: string;
@@ -116,8 +116,8 @@ export class ThreadService {
       ))!;
       const transformed = transform(cp);
       if (
-        JSON.stringify(transformed.state.scope) !==
-        JSON.stringify(cp.state.scope)
+        canonicalJson(transformed.state.scope) !==
+        canonicalJson(cp.state.scope)
       )
         fail("ThreadScopeMismatch", "Scope cannot be changed");
       const next = {

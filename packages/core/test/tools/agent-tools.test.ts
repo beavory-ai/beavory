@@ -784,3 +784,37 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
     await harness.dispose();
   }
 });
+it("rejects non-JSON progress in emit and contains failing tool.update hooks", async () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  let emitError: unknown;
+  const harness = await AgentHarness.create({
+    tools: {
+      work: createTool({
+        name: "work", description: "Work", schema: z.object({}),
+        execute: async (_input, context) => {
+          try { context.emit({ at: new Date() } as never); } catch (error) { emitError = error; }
+          context.emit({ step: 1 });
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return "done";
+        },
+      }),
+    },
+    modelScripts: [response(1), { text: "ok" }],
+    plugins: [{ id: "broken-progress", setup(tessar) {
+      tessar.hook(toolHooks.update, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
+    } }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "scripted", modelId: "test" } });
+    await harness.collect(stream);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(emitError).toBeInstanceOf(Error);
+    expect(unhandled).toEqual([]);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    await harness.dispose();
+  }
+});

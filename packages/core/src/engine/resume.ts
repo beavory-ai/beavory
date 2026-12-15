@@ -277,17 +277,18 @@ export async function prepareResume(
   sink: Attachment,
   registry: RegistryLease,
 ): Promise<ExecutionFrame> {
-  const existing = execution.resumeAdmissions.get(request.interruptId);
-  if (existing) {
-    await existing;
-    fail("AlreadyResumed", "Another response was already committed");
-  }
+  let existing: Promise<ExecutionFrame> | undefined;
+  // A failed admission leaves the interrupt pending, so the next caller re-validates.
+  while ((existing = execution.resumeAdmissions.get(request.interruptId)))
+    if (await existing.then(() => true, () => false))
+      fail("AlreadyResumed", "Another response was already committed");
   const pending = prepareResumeFrame(execution, request, sink, registry);
   execution.resumeAdmissions.set(request.interruptId, pending);
   try {
     return await pending;
   } finally {
-    execution.resumeAdmissions.delete(request.interruptId);
+    if (execution.resumeAdmissions.get(request.interruptId) === pending)
+      execution.resumeAdmissions.delete(request.interruptId);
   }
 }
 

@@ -31,6 +31,8 @@ const isEntry = (name: string) =>
 const missing = (error: unknown) =>
   (error as NodeJS.ErrnoException).code === "ENOENT";
 const execute = promisify(execFile);
+/** `npm pack --json` lists every file; the 1 MiB default rejects large packages. */
+const NPM_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
 const packageName =
   /^(@[a-z0-9._-]+\/[a-z0-9._-]+|[a-z0-9][a-z0-9._-]*)(?:@.+)?$/i;
 function validName(name: string): void {
@@ -268,6 +270,7 @@ export class PluginManager {
         await execute(process.execPath, [cli, ...parameters], {
           cwd: this.npmDirectory,
           windowsHide: true,
+          maxBuffer: NPM_MAX_BUFFER_BYTES,
         })
       ).stdout;
     } else
@@ -275,6 +278,7 @@ export class PluginManager {
         await execute("npm", parameters, {
           cwd: this.npmDirectory,
           windowsHide: true,
+          maxBuffer: NPM_MAX_BUFFER_BYTES,
         })
       ).stdout;
   }
@@ -377,9 +381,10 @@ export class PluginManager {
       validName(name);
       const before = await this.manifest();
       const config = await this.configuration();
-      if (!config.packages?.includes(name) || !before.dependencies?.[name])
+      if (!config.packages?.includes(name))
         throw Error("Not an installed plugin: " + name);
-      await this.npm(["uninstall", name]);
+      // A dependency already missing from npm must not keep a stale entry forever.
+      if (before.dependencies?.[name]) await this.npm(["uninstall", name]);
       config.packages = (config.packages ?? []).filter(
         (value) => value !== name,
       );

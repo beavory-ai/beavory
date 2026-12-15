@@ -285,3 +285,19 @@ it("installs, updates and removes a real local npm plugin without activating hel
     });
   }
 }, 30000);
+
+it("removes a configured plugin whose npm dependency is already gone", async () => {
+  const { PluginManager } = await import("../../src/plugins/node/plugin-manager.js");
+  const root = await mkdtemp(join(tmpdir(), "tessar-plugin-remove-"));
+  const manager = new PluginManager({ directory: root });
+  try {
+    await file(root, "plugins.json", JSON.stringify({ packages: ["ghost-plugin"] }));
+    await file(root, "npm/package.json", JSON.stringify({ dependencies: {} }));
+    await manager.remove("ghost-plugin");
+    expect(await manager.discover()).toEqual([]);
+    await expect(manager.remove("ghost-plugin")).rejects.toThrow(/Not an installed plugin/);
+  } finally {
+    manager.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});

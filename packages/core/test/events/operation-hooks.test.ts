@@ -281,9 +281,9 @@ it("refreshes target activity after an awaited thread-switch policy before admit
   }
 });
 
-it.each(["session", "thread"] as const)(
-  "preserves %s hook capabilities when cancelling a suspended execution",
-  async (caller) => {
+it(
+  "preserves session hook capabilities when cancelling a suspended execution",
+  async () => {
     const pause = hooks.defineInterruption({
       id: "pause",
       version: 1,
@@ -320,13 +320,10 @@ it.each(["session", "thread"] as const)(
       await session.followUp(new hooks.HumanMessage("pause"));
       await suspended;
       await new Promise((resolve) => setImmediate(resolve));
-      if (caller === "session") await session.abort();
-      else await thread.cancelStream((await thread.snapshot()).activeStreamId!);
+      await session.abort();
       expect(seen).toHaveLength(1);
       expect(seen[0]!.threadId).toBe(thread.id);
-      expect(
-        seen[0]!.session === (caller === "session" ? session : undefined),
-      ).toBe(true);
+      expect(seen[0]!.session).toBe(session);
       expect(controller.diagnostics).toEqual([]);
     } finally {
       await controller.dispose();

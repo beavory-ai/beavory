@@ -10,6 +10,7 @@ import {
   stream,
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
+import { EventEnvelope } from "../src/events/definition.js";
 import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { fixture } from "./test-fixture.js";
 import { z } from "zod";
@@ -458,4 +459,22 @@ it("makes state notifications available to plugins with the Session handle", asy
   } finally {
     await controller.dispose();
   }
+});
+
+it("shares one frozen draft between currentMessage and messages without re-cloning", () => {
+  const view = new StateView();
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  const consume = (chunk: ReturnType<typeof start>) => {
+    const { type, ...payload } = chunk;
+    return view.consume(new EventEnvelope(type, { ...payload, ...part }, {}) as never);
+  };
+  consume(start("answer"));
+  const first = consume(partDelta("answer", "Hel"))!;
+  const next = consume(partDelta("answer", "lo"))!;
+  expect(next.currentMessage).toBe(next.messages.at(-1));
+  expect(Object.isFrozen(next.currentMessage)).toBe(true);
+  expect(text(first)).toEqual(["Hel"]);
+  expect(text(next)).toEqual(["Hello"]);
+  const session = new StateView();
+  expect(session.update({ ...next, queuedInputs: 1 }).currentMessage).toBe(next.currentMessage);
 });

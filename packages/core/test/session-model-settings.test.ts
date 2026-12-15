@@ -68,3 +68,28 @@ it("persists current model options before separate option/model notifications an
     await controller.dispose();
   }
 });
+
+it("authorizes a model switch before creating the target model handle", async () => {
+  const scripted = new ScriptedProvider([{ text: "answer" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model: { providerId: "scripted", modelId: "test" } });
+  const controller = new Controller({
+    id: crypto.randomUUID(),
+    agent,
+    plugins: [{
+      id: "models",
+      setup(tessar) {
+        tessar.models.register({ id: "scripted", create: (modelId) => scripted.withModel(modelId) });
+        tessar.hook("session.model.before-change", () => ({ decision: "deny" as const }));
+      },
+    }],
+  });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    await expect(session.model.switch("denied-model")).rejects.toMatchObject({ code: "OperationDenied" });
+    const handles = (controller as unknown as { modelRegistry: { handles: Map<string, unknown> } }).modelRegistry.handles;
+    expect([...handles.keys()].some((key) => key.includes("denied-model"))).toBe(false);
+  } finally {
+    await controller.dispose();
+  }
+});

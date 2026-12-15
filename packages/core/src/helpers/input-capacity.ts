@@ -8,7 +8,7 @@ const encoder = new TextEncoder();
 function full(): never { fail(INPUT_QUEUE_FULL, "Pending input capacity exceeded"); }
 
 /** Inspect data properties without invoking caller getters before the normal codec snapshot. */
-export function assertInputSize(value: unknown, remaining = MAX_PENDING_INPUT_BYTES): void {
+function assertInputSize(value: unknown, remaining: number): void {
   const parents = new Set<object>();
   const text = (value: string) => {
     if (value.length > remaining) full();

@@ -405,21 +405,21 @@ export class Session {
             providerId: modelId.slice(0, slash),
             modelId: modelId.slice(slash + 1),
           };
-    const selected = this.controller.sessionModel(ref),
-      next = selected.model;
+    const selected = this.controller.sessionAdapter(ref);
     const effective =
       options === undefined
         ? selected.stored.options
         : snapshotModelOptions({ ...selected.stored.options, ...options });
     const payload = immutable({
       previous,
-      model: next.ref,
+      model: selected.stored.ref,
       ...(this.record.selectedModel.options !== undefined
         ? { previousOptions: this.record.selectedModel.options }
         : {}),
       ...(effective !== undefined ? { options: effective } : {}),
     });
-    const modelChanged = canonicalJson(previous) !== canonicalJson(next.ref);
+    const modelChanged =
+      canonicalJson(previous) !== canonicalJson(selected.stored.ref);
     const optionsChanged =
       canonicalJson(this.record.selectedModel.options ?? null) !==
       canonicalJson(effective ?? null);
@@ -430,6 +430,7 @@ export class Session {
       this.context(),
     );
     this.check();
+    const next = this.controller.sessionModel(selected.adapter).model;
     await this.persist({
       selectedModel: {
         ...selected.stored,

@@ -55,8 +55,8 @@ queues, persisted conversation history or model selection from an implicit host.
 Optional `server` configuration contains `prefix`, `openapiPath`, `auth`,
 `fastifyOptions` and `configure`; adapters read the first three. The listening
 address belongs to `listen()`. `server.shutdown()` stops HTTP/SSE, then calls
-`tessar.shutdown()`. A failed `listen()` rejects with the original error after
-shutting the runtime down.
+`tessar.shutdown()`. A failed `listen()`, such as a port in use, rejects with
+the original error and keeps the runtime, so you can call `listen()` again.
 Borrowed database connections remain developer-owned.
 
 ```ts

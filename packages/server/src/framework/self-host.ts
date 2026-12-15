@@ -39,7 +39,9 @@ export async function startSelfHost(tessar: Tessar<any>, port: number, hostname:
     const url = await app.listen({ host: hostname, port });
     return { url, shutdown };
   } catch (error) {
-    await shutdown().catch(cleanup => console.error(cleanup));
+    // Close only what this call opened: the runtime stays usable, so listen() can run again.
+    transport.close();
+    await app?.close().catch(cleanup => console.error(cleanup));
     throw error;
   }
 }

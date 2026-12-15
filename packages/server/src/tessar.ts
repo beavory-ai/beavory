@@ -48,10 +48,15 @@ export class Tessar<User = unknown> {
   async listen(port = DEFAULT_PORT, hostname = DEFAULT_HOSTNAME): Promise<SelfHost> {
     if (typeof hostname !== "string" || !hostname.trim() || !Number.isInteger(port) || port < 0 || port > MAX_PORT)
       invalid("Invalid listening address");
-    // One standalone host per runtime: its shutdown() also shuts the runtime down.
+    // One standalone host per runtime: its shutdown() also shuts the runtime down. A failed start frees the slot.
     if (this.listening) throw new TessarServerError(SERVER_ERROR_CODE.ALREADY_LISTENING, "Tessar is already listening; listen() runs once");
     this.listening = true;
-    const { startSelfHost } = await import("./framework/self-host.js");
-    return startSelfHost(this, port, hostname);
+    try {
+      const { startSelfHost } = await import("./framework/self-host.js");
+      return await startSelfHost(this, port, hostname);
+    } catch (error) {
+      this.listening = false;
+      throw error;
+    }
   }
 }

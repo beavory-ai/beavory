@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { request as httpRequest } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import type { AddressInfo } from "node:net";
 import { connect } from "node:http2";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
@@ -19,6 +20,23 @@ test("listen() takes the listening address, serves the runtime and runs once", a
     expect(host.value.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
     expect(await fetch(host.value.url + "/api/agents").then(response => response.json())).toMatchObject([{ id: "assistant" }]);
   } finally { await host.value.shutdown(); }
+});
+
+test("a failed listen() keeps the runtime, so listen() can run again", async () => {
+  const busy = createServer();
+  await new Promise<void>(resolve => busy.listen(0, "127.0.0.1", resolve));
+  const { port } = busy.address() as AddressInfo;
+  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "still here" }]) })] });
+  try {
+    await expect(tessar.listen(port)).rejects.toMatchObject({ code: "EADDRINUSE" });
+    const host = await tessar.listen(0);
+    try {
+      const result = await fetch(host.url + "/api/agents/assistant/generate", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "hi" }),
+      });
+      expect(await result.json()).toMatchObject({ status: "completed" });
+    } finally { await host.shutdown(); }
+  } finally { busy.close(); }
 });
 
 test("serves Fastify plugins and Tessar routes in the configured prefix", async () => {

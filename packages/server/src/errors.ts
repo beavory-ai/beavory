@@ -9,6 +9,7 @@ export const SERVER_ERROR_CODE = {
   UNAUTHORIZED: "Unauthorized",
   FORBIDDEN: "Forbidden",
   INVALID_AUTH_RESULT: "InvalidAuthResult",
+  ALREADY_LISTENING: "AlreadyListening",
 } as const;
 
 export class TessarServerError extends TessarError {

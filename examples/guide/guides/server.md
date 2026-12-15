@@ -43,7 +43,7 @@ console.log(`Tessar listening at ${server.url}`);
 process.once("SIGINT", () => void server.shutdown());
 ```
 
-`tessar.listen(port?, hostname?)` registers the routes on Fastify and listens on `127.0.0.1:4117` by default; port `0` picks a free port. Build and run it like any Node program, for example `npm run build && node --env-file=.env dist/server.js`. `server.shutdown()` closes HTTP and shuts the runtime down.
+`tessar.listen(port?, hostname?)` registers the routes on Fastify and listens on `127.0.0.1:4117` by default; port `0` picks a free port. Call it once per runtime. Build and run it like any Node program, for example `npm run build && node --env-file=.env dist/server.js`. `server.shutdown()` closes HTTP and shuts the runtime down.
 
 Configure the rest with `server: { prefix, openapiPath, auth, fastifyOptions, configure }`. Defaults are an empty prefix and `/openapi.json`. Use `fastifyOptions` for Fastify constructor settings, and `configure(app)` to add routes, hooks and plugins before listening:
 

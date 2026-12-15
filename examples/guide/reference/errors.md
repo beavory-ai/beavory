@@ -83,6 +83,7 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 | `Unauthorized`, `Forbidden` | The auth provider or `authorize` callback rejected the request. |
 | `InvalidAuthResult` | An auth provider returned an unusable result. |
 | `Disposed` | The runtime has shut down. |
+| `AlreadyListening` | `tessar.listen()` was called a second time on the same runtime. |
 
 ## HTTP status mapping
 

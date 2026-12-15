@@ -99,8 +99,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     return { events };
   };
 
-  app.get(GRAPHS_PATH, c => json([...runtimes().graphs.values()].map(({ graph }) => describe(c, graph))));
-  app.get(GRAPH_PATH, c => json(describe(c, registration(c).graph)));
+  app.get(GRAPHS_PATH, c => { query(c, []); return json([...runtimes().graphs.values()].map(({ graph }) => describe(c, graph))); });
+  app.get(GRAPH_PATH, c => { query(c, []); return json(describe(c, registration(c).graph)); });
   app.post(GRAPH_PATH + "/run", async c => {
     const { input, scope } = await runBody(c);
     const { graph, store } = registration(c);

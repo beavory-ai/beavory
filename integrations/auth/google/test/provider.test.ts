@@ -19,3 +19,10 @@ test("Google verifies provider JWKS, audience and issuer without installing a Go
   expect(await auth.authenticate(request("broken"))).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+test("Google fails closed when its JWKS endpoint is unavailable instead of rejecting the user", async () => {
+  const request = new Request("http://test", { headers: { authorization: "Bearer " + await token() } });
+  for (const response of [new Response("down", { status: 503 }), new Response("not json"), Response.json({ keys: "broken" })]) {
+    const auth = new GoogleAuth({ clientId: "web-client", fetch: async () => response });
+    await expect(auth.authenticate(request)).rejects.toThrow();
+  }
+});

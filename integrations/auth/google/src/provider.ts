@@ -4,6 +4,8 @@ import { TessarServerError, type AuthProvider } from "@tessar/server";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const AUTHORIZATION_HEADER = "authorization";
 const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
+// An unreachable or malformed JWKS is a provider failure (500), not a rejected token (401).
+const PROVIDER_FAILURE_CODES = new Set([errors.JOSEError.code, errors.JWKSInvalid.code, errors.JWKSTimeout.code]);
 const GOOGLE_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const JWT_ALGORITHM = "RS256";
@@ -25,6 +27,6 @@ export class GoogleAuth implements AuthProvider<GoogleUser> {
     try {
       const { payload } = await jwtVerify(token, this.keys, { algorithms: [JWT_ALGORITHM], requiredClaims: REQUIRED_CLAIMS, issuer: GOOGLE_ISSUERS, audience: this.clientId });
       return typeof payload.sub === "string" && payload.sub.trim() ? payload as GoogleUser : null;
-    } catch (error) { if (error instanceof errors.JOSEError) return null; throw error; }
+    } catch (error) { if (error instanceof errors.JOSEError && !PROVIDER_FAILURE_CODES.has(error.code)) return null; throw error; }
   }
 }

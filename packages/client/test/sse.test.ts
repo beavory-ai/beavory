@@ -20,6 +20,16 @@ test.each(["\n", "\r\n", "\r"])("parses fragmented UTF-8 and %j line endings wit
   expect(events).toEqual([event, event]);
 });
 
+test("parses whole frames in one chunk and a CRLF split across chunks, even with an empty chunk between", async () => {
+  const crlf = frame.replaceAll("\n", "\r\n");
+  const chunks = [crlf + crlf.slice(0, -1), "", "\n" + crlf.slice(0, 7), crlf.slice(7)];
+  const body = new ReadableStream<Uint8Array>({ start(c) { for (const chunk of chunks) c.enqueue(new TextEncoder().encode(chunk)); c.close(); } });
+  const stream = await clientFor(new Response(body, { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hello");
+  const events = [];
+  for await (const value of stream) events.push(value);
+  expect(events).toEqual([event, event, event]);
+});
+
 test("all streaming endpoints are eager and use JSON input without serializing signal", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } }));
   const client = new TessarClient({ baseURL: "http://test", headers: { authorization: "token" }, credentials: "include", fetch: fetcher });

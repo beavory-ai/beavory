@@ -120,6 +120,8 @@ await fetch(`${sessionPath}/follow-up`, {
 
 Open the state stream before submitting input. Follow-up returns a receipt, not the answer; the answer arrives as state. Reconnecting never resubmits input. Persisted unfinished work needs an explicit `POST .../resume` or `.../recover`, and `POST .../abort` cancels the running execution. See [State and checkpoints](../concepts/state-and-checkpoints.md) for what survives a restart.
 
+Session handles and their live state are held in the process that serves them. If you run several processes or replicas, route all requests for one Session, including `/state/stream`, to the same process (sticky routing by Session ID). Other processes share only what is persisted in storage, not live state changes.
+
 ## 6. Embed in an existing app
 
 Use the same runtime with an adapter. The application owns listening, middleware and auth:

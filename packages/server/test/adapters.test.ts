@@ -6,6 +6,7 @@ import { Tessar } from "../src/index.js";
 import { TessarServer } from "../src/framework/hono.js";
 import express from "express";
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { TessarServer as ExpressServer } from "../src/framework/express.js";
 import { TessarServerAdapter, type TessarRequestHandler } from "../src/index.js";
 
@@ -135,4 +136,42 @@ test("adapter initialization preserves the original plugin failure and releases 
   await expect(adapter.init()).rejects.toBe(failure);
   await adapter.shutdown();
   expect(controller.isReady()).toBe(false);
+});
+
+async function expressHost(configure: (app: ReturnType<typeof express>) => void = () => { }) {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "express answer" }]) });
+  const tessar = new Tessar({ agents: [agent] }); cleanup.push(() => tessar.shutdown());
+  const app = express(); configure(app);
+  const adapter = new ExpressServer({ app, tessar, prefix: "/tessar" });
+  cleanup.push(() => adapter.shutdown());
+  await adapter.init();
+  app.get("/business", (_, response) => { response.json({ business: true }); });
+  const listener = app.listen(0, "127.0.0.1");
+  await new Promise<void>(resolve => listener.once("listening", resolve));
+  cleanup.push(() => new Promise<void>((resolve, reject) => { listener.close(error => error ? reject(error) : resolve()); listener.closeAllConnections(); }));
+  const address = listener.address(); if (!address || typeof address === "string") throw Error("No port");
+  return { agent, port: address.port, url: `http://127.0.0.1:${address.port}` };
+}
+
+test("Express passes non-Tessar routes through and answers 400 to Tessar routes when the Host header is malformed", async () => {
+  const { port } = await expressHost();
+  const status = (path: string) => new Promise<number>((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => socket.end(`GET ${path} HTTP/1.1\r\nHost: a b\r\nConnection: close\r\n\r\n`));
+    let text = "";
+    socket.setEncoding("utf8").on("data", chunk => { text += chunk; }).once("error", reject)
+      .once("end", () => resolve(Number(/^HTTP\/1\.1 (\d+)/.exec(text)?.[1])));
+  });
+  expect(await status("/business")).toBe(200);
+  expect(await status("/tessar/api/agents")).toBe(400);
+});
+
+test("Express streams the request when middleware left a placeholder body without reading it", async () => {
+  // body-parser 1.x (Express 4) sets req.body to {} for a content type it does not parse and leaves the stream unread.
+  const { agent, url } = await expressHost(app => app.use((request, _, next) => { request.body ??= {}; next(); }));
+  const response = await fetch(`${url}/tessar/api/agents/${agent.id}/generate`, {
+    method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ input: "hello" }),
+  });
+  const text = await response.text();
+  expect(response.status, text).toBe(200);
+  expect(text).toContain("express answer");
 });

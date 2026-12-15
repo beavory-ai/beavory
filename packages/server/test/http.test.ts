@@ -110,3 +110,14 @@ test("invalidated and explicitly closed Session subscriptions end, and reconnect
   expect(next.done).toBe(true);
   await external.dispose();
 });
+
+test("GET routes without query parameters reject unknown ones with 400", async () => {
+  const host = await start(); server = host.server;
+  const { request } = host;
+  const { data: [agent] } = await request("/api/agents");
+  const c = `/api/agents/${agent.id}`;
+  const s = c + "/sessions/" + (await request(c + "/sessions", "POST", {})).data.id;
+  const t = s + "/threads/" + (await request(s + "/threads", "POST", {})).data.id;
+  for (const path of ["/api/agents", c, c + "/tools", s, s + "/queue", s + "/model", s + "/models", s + "/state", s + "/state/stream", t, t + "/snapshot"])
+    expect((await request(path + "?unknown=1")).status, path).toBe(400);
+});

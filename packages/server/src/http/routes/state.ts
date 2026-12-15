@@ -4,14 +4,16 @@ import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
 import { controllerId as controllerOf, SESSION_PATH } from "./sessions.js";
-import { safeState, ROUTE_PARAM } from "../protocol.js";
+import { query, safeState, ROUTE_PARAM } from "../protocol.js";
 
 export function registerState(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, hub: ThreadStateHub) {
   app.get(SESSION_PATH + "/state", async c => {
+    query(c, []);
     const controllerId = controllerOf(runtimes(), c);
     return json(safeState(await hub.getSnapshot(controllerId, await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope))));
   });
   app.get(SESSION_PATH + "/state/stream", async c => {
+    query(c, []);
     const controllerId = controllerOf(runtimes(), c);
     const session = await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
     await hub.getSnapshot(controllerId, session);

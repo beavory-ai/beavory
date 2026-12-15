@@ -19,6 +19,8 @@ async function host(model = new ScriptedProvider([]), plugins: Plugin[] = []) {
   const base = "/api/agents/" + controller.agent.id + "/sessions";
   return {
     tessar, controller, handles, request, base,
+    /** Waits for eviction that runs after responses. */
+    flush: () => runtimeFor(tessar).sessions.prune(),
     async create(options: Record<string, unknown> = {}) {
       const response = await request(base, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ threadId: crypto.randomUUID(), ...options }) });
       expect(response.status).toBe(201);
@@ -34,7 +36,8 @@ test("evicts old idle handles while preserving stored Session selection", async 
   try {
     const first = await h.create(); const selected = first.thread.getId();
     for (let index = 0; index < 100; index++) await h.create();
-    expect(first.isDisposed()).toBe(true);
+    // Eviction runs after the response.
+    await vi.waitFor(() => expect(first.isDisposed()).toBe(true));
     const response = await h.request(h.base + "/" + first.id);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ selectedThreadId: selected, disposed: false });
@@ -45,7 +48,7 @@ test("also bounds idle cache bytes when the number of handles is small", async (
   const h = await host();
   try {
     const large = await h.create({ metadata: { padding: "x".repeat(9 * 1024 * 1024) } });
-    expect(large.isDisposed()).toBe(true);
+    await vi.waitFor(() => expect(large.isDisposed()).toBe(true));
     expect((await h.controller.listSessions()).items).toHaveLength(1);
   } finally { await h.close(); }
 });
@@ -69,6 +72,7 @@ test("keeps pending interruptions available through cache pressure", async () =>
     });
     await vi.waitFor(() => expect(session.state.get().status).toBe("suspended"));
     for (let index = 0; index < 100; index++) await h.create();
+    await h.flush();
     expect(session.isDisposed()).toBe(false);
     const result = await h.request(h.base + "/" + session.id + "/resume", {
       method: "POST", headers: { "content-type": "application/json" },
@@ -88,6 +92,7 @@ test("keeps a Session pinned until its HTTP handler finishes", async () => {
     const request = h.request(h.base + "/" + first.id + "/threads");
     await reached.promise;
     for (let index = 0; index < 101; index++) await h.create();
+    await h.flush();
     expect(first.isDisposed()).toBe(false);
     gate.resolve(); expect((await request).status).toBe(200);
   } finally { gate.resolve(); await h.close(); }
@@ -101,10 +106,11 @@ test("does not evict SSE viewers and permits eviction after disconnection", asyn
     response = await h.request(h.base + "/" + first.id + "/state/stream");
     expect(response.status).toBe(200);
     for (let index = 0; index < 101; index++) await h.create();
+    await h.flush();
     expect(first.isDisposed()).toBe(false);
     await response.body!.cancel();
     await h.create();
-    expect(first.isDisposed()).toBe(true);
+    await vi.waitFor(() => expect(first.isDisposed()).toBe(true));
   } finally { await response?.body?.cancel().catch(() => { }); await h.close(); }
 });
 
@@ -133,6 +139,7 @@ test("evicts a completed Session only after its active work ends", async () => {
     });
     await vi.waitFor(() => expect(model.calls).toHaveLength(1));
     for (let index = 0; index < 100; index++) await h.create();
+    await h.flush();
     expect(first.isDisposed()).toBe(false);
     gate.resolve();
     await vi.waitFor(() => expect(first.isDisposed()).toBe(true));
@@ -164,4 +171,19 @@ test("Tessar shutdown ends Session viewers before the HTTP adapter shuts down", 
     try { await vi.waitFor(() => expect(ended).toBe(true)); }
     finally { await reader.cancel(); await done; }
   } finally { await reader?.cancel().catch(() => { }); await h.close(); }
+});
+
+test("answers a request without waiting for an unrelated Session's eviction", async () => {
+  const h = await host();
+  const gate = Promise.withResolvers<void>();
+  try {
+    const first = await h.create();
+    const dispose = first.dispose.bind(first);
+    const evicting = vi.spyOn(first, "dispose").mockImplementation(async () => { await gate.promise; return dispose(); });
+    for (let index = 0; index < 100; index++) await h.create();
+    expect(evicting).toHaveBeenCalled();
+    expect(first.isDisposed()).toBe(false);
+    gate.resolve();
+    await vi.waitFor(() => expect(first.isDisposed()).toBe(true));
+  } finally { gate.resolve(); await h.close(); }
 });

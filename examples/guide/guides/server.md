@@ -35,10 +35,10 @@ Graphs register beside them as `graphs: [{ graph, store }]`, which adds the `/ap
 ## 3. Start the standalone host
 
 ```sh
-npx @tessar/cli dev
+npx @tessar/cli server
 ```
 
-The CLI loads the default export, reads an optional `.env`, registers the routes on Fastify and listens on `127.0.0.1:4117`. It does not watch or restart files.
+The CLI loads the default export, reads an optional `.env`, registers the routes on Fastify and listens on `127.0.0.1:4117`. It restarts the server when `src/` or `.env` changes.
 
 Configure hosting with `server: { hostname, port, prefix, openapiPath, auth, fastifyOptions, configure }`. Defaults are `127.0.0.1`, `4117`, an empty prefix and `/openapi.json`. Use `fastifyOptions` for Fastify constructor settings, and `configure(app)` to add routes, hooks and plugins before listening:
 

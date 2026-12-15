@@ -95,7 +95,7 @@ export default new Tessar({ agents: [new Agent({ id: "packed", model: new Script
   } },
 });
 `);
-    const cli = spawn(process.execPath, [join(project, "node_modules/@tessar/cli/dist/bin.js"), "dev"], {
+    const cli = spawn(process.execPath, [join(project, "node_modules/@tessar/cli/dist/bin.js"), "server"], {
       cwd: project, stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true,
     });
     const exited = new Promise<number | null>((resolve, reject) => { cli.once("exit", resolve); cli.once("error", reject); });

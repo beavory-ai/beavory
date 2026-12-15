@@ -5,7 +5,7 @@ import type { ScaffoldMetadata } from "./scaffolding/templates.js";
 import { ProjectWizard } from "./scaffolding/project-wizard.js";
 import type { ProjectOptions } from "./scaffolding/project-options.js";
 import { CLI_ERROR_CODE, TessarCLIError } from "./errors.js";
-import { runServer } from "./commands/dev.js";
+import { runDev, runServer } from "./commands/dev.js";
 import { spawnRunner } from "./commands/runner.js";
 
 const GRAPH_COMMAND = "graph";
@@ -13,7 +13,7 @@ const GRAPH_RUNNER = "graph-runner.js";
 
 const help = `Usage:
   tessar new <name>
-  tessar dev
+  tessar dev [file]
   tessar server
   tessar generate <agent|tool|controller|session|plugin|graph> <name>
   tessar g <agent|tool|controller|session|plugin|graph> <name>
@@ -23,6 +23,8 @@ const help = `Usage:
   tessar graph runs <graphId> [--status <status>]
   tessar graph draw <graphId> [-o <file>]
 
+dev runs src/main.ts (or the given file) as a script and runs it again when src/
+or .env changes; after the script finishes it waits for the next change.
 server serves the Tessar default export of src/index.ts and restarts it when
 src/ or .env changes. Ctrl+C stops it.
 
@@ -67,8 +69,13 @@ export class TessarCLI {
       options: { type: { type: "string" }, event: { type: "string" } },
     });
     const [command, ...rest] = positionals;
-    if (command === "server" || command === "dev") {
-      if (rest.length || Object.keys(values).length) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Usage: tessar ${command}`);
+    if (command === "dev") {
+      if (rest.length > 1 || Object.keys(values).length) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: tessar dev [file]");
+      await runDev(this.cwd, rest[0], this.print);
+      return;
+    }
+    if (command === "server") {
+      if (rest.length || Object.keys(values).length) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "Usage: tessar server");
       await runServer(this.cwd, this.print);
       return;
     }

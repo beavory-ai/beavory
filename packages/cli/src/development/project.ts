@@ -29,11 +29,12 @@ export interface Project {
   dispose(): void;
 }
 
-/** Registers the resolve hooks, loads `.env`, then imports the default `Tessar` export of `src/index.ts`. */
-export async function loadProject(): Promise<Project> {
-  const entry = pathToFileURL(resolve("src/index.ts"));
-  // Source projects follow the repository's ESM .js import convention.
-  const hooks = registerHooks({
+/**
+ * Resolves the CLI's project module names against the project, and a missing relative `.js` import to its `.ts` source:
+ * source projects follow the repository's ESM .js import convention.
+ */
+export function registerSourceHooks(entry: URL): { deregister(): void } {
+  return registerHooks({
     resolve(specifier, context, next) {
       const project = projectSpecifier(specifier);
       if (project) return next(project, { ...context, parentURL: entry.href });
@@ -46,6 +47,12 @@ export async function loadProject(): Promise<Project> {
       }
     }
   });
+}
+
+/** Registers the resolve hooks, loads `.env`, then imports the default `Tessar` export of `src/index.ts`. */
+export async function loadProject(): Promise<Project> {
+  const entry = pathToFileURL(resolve("src/index.ts"));
+  const hooks = registerSourceHooks(entry);
   try {
     if (existsSync(resolve(".env"))) loadEnvFile(resolve(".env"));
     if (!existsSync(entry)) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Expected src/index.ts with a default Tessar export");

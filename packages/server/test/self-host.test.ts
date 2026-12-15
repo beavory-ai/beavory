@@ -7,15 +7,18 @@ import { TessarClient } from "@tessar/client";
 import { Tessar } from "../src/index.js";
 const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
 
-test("listen() takes the listening address and serves the runtime", async () => {
+test("listen() takes the listening address, serves the runtime and runs once", async () => {
   const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })] });
   await expect(tessar.listen(-1)).rejects.toThrow("Invalid listening address");
   await expect(tessar.listen(0, " ")).rejects.toThrow("Invalid listening address");
-  const host = await tessar.listen(0);
+  const [host, again] = await Promise.allSettled([tessar.listen(0), tessar.listen(0)]);
+  if (host.status !== "fulfilled") throw host.reason;
+  expect(again).toMatchObject({ status: "rejected", reason: { code: "AlreadyListening" } });
+  await expect(tessar.listen(0)).rejects.toMatchObject({ code: "AlreadyListening" });
   try {
-    expect(host.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
-    expect(await fetch(host.url + "/api/agents").then(response => response.json())).toMatchObject([{ id: "assistant" }]);
-  } finally { await host.shutdown(); }
+    expect(host.value.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(await fetch(host.value.url + "/api/agents").then(response => response.json())).toMatchObject([{ id: "assistant" }]);
+  } finally { await host.value.shutdown(); }
 });
 
 test("serves Fastify plugins and Tessar routes in the configured prefix", async () => {

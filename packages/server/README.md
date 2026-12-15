@@ -30,7 +30,8 @@ process.once("SIGINT", () => void server.shutdown());
 ```
 
 `tessar.listen(port?, hostname?)` registers the HTTP routes on Fastify and listens
-on `127.0.0.1:4117` by default; port `0` selects a free port. Build and run it like any Node program. There is no playground in
+on `127.0.0.1:4117` by default; port `0` selects a free port. Call it once per
+runtime; a second call rejects with `AlreadyListening`. Build and run it like any Node program. There is no playground in
 this release.
 
 `new Tessar()` registers and begins initializing runtimes; it does not open a port.

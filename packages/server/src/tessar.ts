@@ -12,6 +12,7 @@ const MAX_PORT = 65535;
 
 export class Tessar<User = unknown> {
   readonly server: Readonly<NonNullable<TessarOptions<User>["server"]>>;
+  private listening = false;
   constructor(options: TessarOptions<User>) {
     fields(options, ["agents", "controllers", "graphs", "server"]);
     for (const list of [options.agents, options.controllers, options.graphs])
@@ -47,6 +48,9 @@ export class Tessar<User = unknown> {
   async listen(port = DEFAULT_PORT, hostname = DEFAULT_HOSTNAME): Promise<SelfHost> {
     if (typeof hostname !== "string" || !hostname.trim() || !Number.isInteger(port) || port < 0 || port > MAX_PORT)
       invalid("Invalid listening address");
+    // One standalone host per runtime: its shutdown() also shuts the runtime down.
+    if (this.listening) throw new TessarServerError(SERVER_ERROR_CODE.ALREADY_LISTENING, "Tessar is already listening; listen() runs once");
+    this.listening = true;
     const { startSelfHost } = await import("./framework/self-host.js");
     return startSelfHost(this, port, hostname);
   }

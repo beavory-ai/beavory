@@ -8,11 +8,12 @@ import type { ObservationAttributes, ObservationType } from "./types.js";
 export function observationAttributes(
   type: ObservationType,
   value: ObservationAttributes,
+  content = true,
 ): Attributes {
   const result: Attributes = { "tessar.observation.type": type };
   for (const [key, data] of Object.entries({
-    input: value.input,
-    output: value.output,
+    input: content ? value.input : undefined,
+    output: content ? value.output : undefined,
     usage: value.usage,
     "model.parameters": value.modelParameters,
   }))
@@ -41,10 +42,10 @@ export function observationAttributes(
       result["gen_ai.tool.description"] = value.metadata.toolDescription;
     if (typeof value.metadata?.toolCallId === "string")
       result["gen_ai.tool.call.id"] = value.metadata.toolCallId;
-    if (value.input !== undefined)
+    if (content && value.input !== undefined)
       result["gen_ai.tool.call.arguments"] = JSON.stringify(value.input);
     const output = value.output as MessageData | undefined;
-    if (output?.role === "tool") {
+    if (content && output?.role === "tool") {
       const part = genAIMessages([output])[0]!.parts[0]!;
       if ("response" in part)
         result["gen_ai.tool.call.result"] = JSON.stringify(part.response);
@@ -61,20 +62,23 @@ export function observationAttributes(
           parameters: tool.inputSchema,
         })),
       );
-    const instructions = request?.instructions?.sections
-      .filter((section) => section.content.length > 0)
-      .map((section) => ({ type: "text", content: section.content }));
-    if (instructions?.length)
-      result["gen_ai.system_instructions"] = JSON.stringify(instructions);
-    if (request?.messages)
-      result["gen_ai.input.messages"] = JSON.stringify(
-        genAIMessages(request.messages),
-      );
-    const output = value.output as MessageData | undefined;
-    if (output?.content)
-      result["gen_ai.output.messages"] = JSON.stringify(
-        genAIMessages([output]),
-      );
+    // Instructions and messages are content; tool definitions are not.
+    if (content) {
+      const instructions = request?.instructions?.sections
+        .filter((section) => section.content.length > 0)
+        .map((section) => ({ type: "text", content: section.content }));
+      if (instructions?.length)
+        result["gen_ai.system_instructions"] = JSON.stringify(instructions);
+      if (request?.messages)
+        result["gen_ai.input.messages"] = JSON.stringify(
+          genAIMessages(request.messages),
+        );
+      const output = value.output as MessageData | undefined;
+      if (output?.content)
+        result["gen_ai.output.messages"] = JSON.stringify(
+          genAIMessages([output]),
+        );
+    }
   }
   for (const [key, count] of Object.entries({
     input_tokens: value.usage?.inputTokens,
@@ -88,9 +92,15 @@ export function observationAttributes(
   return result;
 }
 
+/** Undefined when absent or unparsable, e.g. cut by an attribute length limit. */
 export function readJson<T>(span: ReadableSpan, key: string): T | undefined {
   const value = span.attributes[key];
-  return typeof value === "string" ? (JSON.parse(value) as T) : undefined;
+  if (typeof value !== "string") return undefined;
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Exporter-specific snapshots keep mappings isolated from the original span. */

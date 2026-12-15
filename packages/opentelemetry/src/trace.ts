@@ -22,14 +22,6 @@ import type {
 } from "./types.js";
 import { observationAttributes } from "./attributes.js";
 
-export function update(
-  span: Span,
-  type: ObservationType,
-  attributes: ObservationAttributes,
-): void {
-  if (span.isRecording())
-    span.setAttributes(observationAttributes(type, attributes));
-}
 export const time = (event: EventContext, recorded?: string | null) =>
   recorded || event.timestamp
     ? new Date(recorded ?? event.timestamp!)
@@ -57,6 +49,15 @@ export function createTracing(
   const executions = new Map<string, ExecutionTrace>();
   const links = new Map<string, ThreadTraceState>();
   const starts = new WeakMap<Span, number>();
+  const content = options.content ?? true;
+  const update = (
+    span: Span,
+    type: ObservationType,
+    attributes: ObservationAttributes,
+  ): void => {
+    if (span.isRecording())
+      span.setAttributes(observationAttributes(type, attributes, content));
+  };
 
   const start = (
     name: string,
@@ -78,14 +79,18 @@ export function createTracing(
       name,
       {
         startTime,
-        attributes: observationAttributes(type, {
-          ...attributes,
-          metadata: {
-            ...identity,
-            ...attributes.metadata,
-            recordStartedAt: startedAt,
+        attributes: observationAttributes(
+          type,
+          {
+            ...attributes,
+            metadata: {
+              ...identity,
+              ...attributes.metadata,
+              recordStartedAt: startedAt,
+            },
           },
-        }),
+          content,
+        ),
       },
       parent ? trace.setSpan(ROOT_CONTEXT, parent) : ROOT_CONTEXT,
     );
@@ -246,6 +251,8 @@ export function createTracing(
   ): void => {
     const state = current(event);
     if (!state) return;
+    for (const turn of state.turns.values())
+      update(turn.span, "span", { output: turn.output });
     for (const [spans, type] of [
       [state.models, "generation"],
       [state.tools, "tool"],
@@ -282,8 +289,10 @@ export function createTracing(
   };
 
   return {
+    content,
     executions,
     links,
+    update,
     start,
     end,
     begin,

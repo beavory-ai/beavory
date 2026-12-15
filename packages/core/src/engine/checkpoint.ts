@@ -270,6 +270,18 @@ export async function finish(
   sampleActiveTime(frame, true);
   const timing = frame.cp.execution?.timing;
   frame.stream.durationMs = timing?.complete ? timing.completedActiveMs : null;
+  const turnIds = new Set(
+    execution
+      .rows<TurnRecord>(frame, "turns")
+      .filter((turn) => turn.streamId === frame.stream.id)
+      .map((turn) => turn.id),
+  );
+  // Stream- and turn-owned state ends with its owner instead of riding later checkpoints.
+  frame.state.discard(
+    (entry) =>
+      (entry.ownerType === "stream" && entry.ownerId === frame.stream.id) ||
+      (entry.ownerType === "turn" && turnIds.has(entry.ownerId)),
+  );
   frame.cp.execution = null;
   await execution.commit(frame, "Terminal");
   for (const tool of cancelledTools) {

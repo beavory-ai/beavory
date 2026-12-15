@@ -63,6 +63,8 @@ export type LoopContext = {
   updateUsage(frame: ExecutionFrame): Promise<void>;
   appendMessage(frame: ExecutionFrame, message: MessageData): Promise<void>;
   services(frame: ExecutionFrame, toolExecutionId?: string): TrackedServices;
+  /** Report a failure that cannot reach the execution, such as detached notifications. */
+  report(error: unknown): void;
   finish(
     frame: ExecutionFrame,
     status: "completed" | "stopped",
@@ -124,19 +126,22 @@ export async function loop(
       const turn = context
         .rows<TurnRecord>(frame, "turns")
         .find((t) => t.id === position.turnId)!;
-      turn.status = "completed";
-      turn.endedAt = context.clock.now();
-      turn.durationMs =
-        frame.turnStartedAt === undefined
-          ? null
-          : Math.max(0, performance.now() - frame.turnStartedAt);
-      await context.commit(frame, EXECUTION_TRANSITION);
-      await context.hook(frame, turnHooks.end, {
-        turnId: turn.id,
-        usage: turn.usage,
-        startedAt: turn.startedAt,
-        endedAt: turn.endedAt,
-      });
+      // A resumed turn.decision suspension re-enters an already completed turn.
+      if (turn.status === "running") {
+        turn.status = "completed";
+        turn.endedAt = context.clock.now();
+        turn.durationMs =
+          frame.turnStartedAt === undefined
+            ? null
+            : Math.max(0, performance.now() - frame.turnStartedAt);
+        await context.commit(frame, EXECUTION_TRANSITION);
+        await context.hook(frame, turnHooks.end, {
+          turnId: turn.id,
+          usage: turn.usage,
+          startedAt: turn.startedAt,
+          endedAt: turn.endedAt,
+        });
+      }
       const hadTools = !!frame.cp.state.messages
         .find((m) => m.id === turn.assistantMessageId)
         ?.content.some((p) => p.type === "tool-call");

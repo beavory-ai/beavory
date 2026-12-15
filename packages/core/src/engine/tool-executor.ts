@@ -10,7 +10,7 @@ import type { ExecutionFrame } from "./frame.js";
 import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
-import { immutable } from "../helpers/json.js";
+import { assertJson, immutable } from "../helpers/json.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { abortable } from "./abort.js";
@@ -390,12 +390,13 @@ export async function callTools(
               turnId: record.turnId,
               toolExecutionId: record.id,
               emit: (progress) => {
+                assertJson(progress);
                 void context.hook(
                   frame,
                   toolHooks.update,
                   { toolExecutionId: record.id, progress },
                   record.id,
-                );
+                ).catch((error) => context.report(error));
               },
               suspend: (payload) => new ToolSuspension(payload),
             },

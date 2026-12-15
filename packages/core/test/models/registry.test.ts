@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { queryObjects } from "node:v8";
-import { ModelRegistry } from "../../src/models/registry.js";
+import { MAX_MODEL_HANDLES, ModelRegistry } from "../../src/models/registry.js";
+import { MAX_CACHED_PROFILES } from "../../src/models/resolver.js";
 it("releases provider factories and model handles on shutdown", async () => {
   class Provider { readonly id = "owned"; create(): never { throw Error("unused"); } }
   const registry = new ModelRegistry();
@@ -172,4 +173,19 @@ it("keeps account caches isolated and unknown models available with partial prof
   expect(() => one.get({ providerId: "absent", modelId: "x" })).toThrow();
   one.dispose();
   two.dispose();
+});
+
+it("caps retained model handles and cached profiles", async () => {
+  const registry = new ModelRegistry();
+  try {
+    registry.registerProvider({ id: "many", create() { throw Error("unused"); } });
+    const first = registry.get({ providerId: "many", modelId: "m-0" });
+    for (let index = 1; index <= MAX_MODEL_HANDLES; index++)
+      registry.get({ providerId: "many", modelId: "m-" + index });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const handles = (registry as unknown as { handles: Map<string, unknown> }).handles;
+    expect(handles.size).toBe(MAX_MODEL_HANDLES);
+    expect(registry.get({ providerId: "many", modelId: "m-0" })).not.toBe(first);
+    expect(registry.resolver.cache.size).toBeLessThanOrEqual(MAX_CACHED_PROFILES);
+  } finally { registry.dispose(); }
 });

@@ -273,11 +273,19 @@ export class Controller {
     stored: StoredModelSelection;
     adapter: import("./models/contract.js").ModelAdapter;
   } {
+    const selected = this.sessionAdapter(value);
+    this.modelRegistry.retain(selected.adapter);
+    return { ...selected, model: this.resolveModel(selected.adapter) };
+  }
+  /** @internal Resolve a selection without retaining a connection or model handle. */
+  sessionAdapter(value: ModelSelection): {
+    stored: StoredModelSelection;
+    adapter: import("./models/contract.js").ModelAdapter;
+  } {
     const ref = "ref" in value ? value.ref : value;
     const adapter = isModelAdapter(value)
       ? value
       : this.modelRegistry.resolve(ref);
-    this.modelRegistry.retain(adapter);
     const stored = immutable({
       ref: adapter.ref,
       ...(adapter.options
@@ -285,7 +293,7 @@ export class Controller {
         : {}),
       ...(adapter.connection ? { connection: adapter.connection } : {}),
     });
-    return { model: this.resolveModel(adapter), stored, adapter };
+    return { stored, adapter };
   }
   async createSession(options: SessionOptions = {}): Promise<Session> {
     this.requireReady();

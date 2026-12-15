@@ -13,6 +13,8 @@ import { canonicalJson } from "../state/commit.js";
 import { matchingAdapter } from "./stream.js";
 
 const DISPOSED = "Disposed";
+/** Model handles retained per registry; the oldest is evicted first. */
+export const MAX_MODEL_HANDLES = 1024;
 export class ModelRegistry {
   private readonly providers = new Map<string, ModelProviderRegistration>();
   private readonly handles = new Map<string, Model>();
@@ -139,17 +141,21 @@ export class ModelRegistry {
       },
       refreshProfile: refresh,
     });
+    if (this.handles.size >= MAX_MODEL_HANDLES)
+      this.handles.delete(this.handles.keys().next().value!);
     this.handles.set(key, model);
     if (schedule) this.schedule(model);
     return model;
   }
   list(): readonly Model[] {
+    // Collect results directly: the capped handle map may evict catalog entries.
+    const models = new Set(this.handles.values());
     for (const providerId of this.providers.keys())
       for (const modelId of Object.keys(
         this.resolver.catalog.entries[providerId] ?? {},
       ))
-        this.obtain({ providerId, modelId }, false);
-    return [...this.handles.values()];
+        models.add(this.obtain({ providerId, modelId }, false));
+    return [...models];
   }
   async refreshCatalog(
     fetcher: typeof fetch = globalThis.fetch,

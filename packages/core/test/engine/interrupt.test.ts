@@ -13,6 +13,7 @@ import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { createTool } from "../../src/tools/tool.js";
 import { TessarError } from "../../src/errors.js";
+import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
   id: "approval.request",
   version: 1,
@@ -239,6 +240,95 @@ it.each([
       }),
     );
     expect(asks).toBe(1);
+    expect((await harness.records(stream.id!)).stream.status).toBe("completed");
+  } finally {
+    await harness.dispose();
+  }
+});
+it("ends a turn once across a turn.decision suspension", async () => {
+  const Resume = defineInterruption({
+    id: "turn.resume",
+    version: 1,
+    response: Approval.response,
+    resolve: () => ({ decision: "allow" as const }),
+  });
+  const ends: unknown[] = [];
+  const harness = await AgentHarness.create({
+    modelScripts: [{ text: "done" }],
+    plugins: [
+      {
+        id: "turn-boundary",
+        setup(tessar) {
+          tessar.interruptions.register(Resume);
+          tessar.hook(turnHooks.end, (event) => {
+            ends.push(event);
+          });
+          tessar.hook(turnHooks.decision, (_event, context) =>
+            (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume, {}),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread(),
+      stream = harness.admit({
+        kind: "input",
+        threadId: thread.id,
+        input: [MessageCodec.encode(new HumanMessage("ask"))],
+        model: { providerId: "scripted", modelId: "test" },
+      });
+    const interrupt = (await harness.collect(stream)).find(
+      (e) => e.type === streamHooks.suspended,
+    )!.payload.interrupt;
+    const turn = (await harness.records(stream.id!)).turns[0]!;
+    await harness.collect(
+      harness.admit({
+        kind: "resume",
+        threadId: thread.id,
+        interruptId: interrupt.id,
+        value: { approved: true },
+      }),
+    );
+    expect(ends).toHaveLength(1);
+    const after = (await harness.records(stream.id!)).turns[0]!;
+    expect(after.endedAt).toBe(turn.endedAt);
+    expect(after.durationMs).toBe(turn.durationMs);
+  } finally {
+    await harness.dispose();
+  }
+});
+it("lets a valid concurrent resume proceed after another caller's invalid response", async () => {
+  const pause = defineInterruption({
+    id: "concurrent.resume",
+    version: 1,
+    response: Approval.response,
+    resolve: () => ({ decision: "allow" as const }),
+  });
+  const harness = await AgentHarness.create({
+    modelScripts: [{ text: "done" }],
+    plugins: [{ id: "pause", setup(tessar) {
+      tessar.interruptions.register(pause);
+      tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause, {}));
+    } }],
+  });
+  try {
+    const thread = await harness.createThread(),
+      stream = harness.admit({
+        kind: "input",
+        threadId: thread.id,
+        input: [MessageCodec.encode(new HumanMessage("ask"))],
+        model: { providerId: "scripted", modelId: "test" },
+      });
+    const interruptId = (await harness.collect(stream)).find(
+      (e) => e.type === streamHooks.suspended,
+    )!.payload.interrupt.id;
+    // Simulate a restarted process, where no retained mailbox serializes resumes.
+    releaseSignals(harness.agent, stream.id!);
+    const invalid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: true }));
+    const valid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: { approved: true } }));
+    await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    await valid;
     expect((await harness.records(stream.id!)).stream.status).toBe("completed");
   } finally {
     await harness.dispose();

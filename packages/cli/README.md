@@ -139,7 +139,7 @@ alongside their own templates as the SDK grows.
 
 The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
 serve your runtime over HTTP/SSE, start it from your own code with
-`startSelfHost(tessar)` from `@tessar/server/self-host`, or mount it in your app
+`await tessar.listen()` on your `Tessar` runtime, or mount it in your app
 with an adapter. See the [server guide](../../examples/guide/guides/server.md).
 A future `tessar dev` will open a playground for looking at agents and runs.
 

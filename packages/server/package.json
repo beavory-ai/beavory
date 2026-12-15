@@ -22,10 +22,6 @@
       "types": "./dist/framework/hono.d.ts",
       "import": "./dist/framework/hono.js"
     },
-    "./self-host": {
-      "types": "./dist/framework/self-host.d.ts",
-      "import": "./dist/framework/self-host.js"
-    },
     "./express": {
       "types": "./dist/framework/express.d.ts",
       "import": "./dist/framework/express.js"

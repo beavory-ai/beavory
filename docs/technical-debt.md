@@ -198,7 +198,7 @@ it prints what to install.
 
   Running belongs to the developer:
   - `npm start` for scripts;
-  - `startSelfHost(tessar)` from `@tessar/server/self-host`, or an adapter, for
+  - `await tessar.listen(port?, hostname?)`, or an adapter, for
     HTTP/SSE.
 
   Integrations consume the HTTP/SSE API and build their own UI.

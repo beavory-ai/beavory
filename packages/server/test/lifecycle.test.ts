@@ -13,7 +13,7 @@ afterEach(async () => { await Promise.all(servers.map(server => server.shutdown(
 export async function start(options: Partial<ConstructorParameters<typeof Tessar>[0]> = {}, configure?: (app: Hono) => void) {
   const tessar = new Tessar({
     agents: [new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) })], ...options,
-    server: { port: 0, ...options.server }
+    server: options.server
   });
   const server = await startServer(tessar, configure);
   servers.push(server);
@@ -53,7 +53,7 @@ test("shutdown during initialization prevents listening and disposes supplied Co
     agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
     plugins: [{ id: "gate", async setup() { await gate; } }],
   });
-  const tessar = new Tessar({ controllers: [controller], server: { port: 0 } });
+  const tessar = new Tessar({ controllers: [controller] });
   servers.push(tessar);
   const closed = tessar.shutdown();
   release();

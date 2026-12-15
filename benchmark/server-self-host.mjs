@@ -35,12 +35,15 @@ const agent = new Agent({ id: "benchmark", model, tools: {
   work: createTool({ name: "work", description: "Return fixed data", schema: z.object({}), execute() { tools++; return "done"; } }),
 } });
 const metrics = () => ({ rss: process.memoryUsage.rss(), modelCalls: model.calls.length, tools });
-export default new Tessar({ controllers: [new Controller({ id: "bench", agent })],
-  server: { port: 0, ${host === "hono" ? `routes: [registerRoute("/metrics", { method: "GET", handler: c => c.json(metrics()) })]` : `configure(app) { app.get("/metrics", async () => metrics()); }`} },
+const tessar = new Tessar({ controllers: [new Controller({ id: "bench", agent })],
+  server: { ${host === "hono" ? `routes: [registerRoute("/metrics", { method: "GET", handler: c => c.json(metrics()) })]` : `configure(app) { app.get("/metrics", async () => metrics()); }`} },
 });
+const server = await tessar.listen(0);
+console.log("Tessar listening at " + server.url + " ");
+process.once("message", () => void server.shutdown().then(() => process.disconnect()));
 `);
 
-const child = spawn(process.execPath, [fileURLToPath(new URL("../packages/cli/dist/bin.js", import.meta.url)), "dev"], {
+const child = spawn(process.execPath, ["--experimental-transform-types", "src/index.ts"], {
   cwd, stdio: ["ignore", "pipe", "inherit", "ipc"], windowsHide: true,
 });
 const exited = new Promise(resolve => child.once("exit", resolve));

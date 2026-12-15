@@ -7,14 +7,14 @@ import { SseTransport } from "../http/sse.js";
 import { runtimeFor } from "../runtime/context.js";
 import type { Tessar } from "../tessar.js";
 
-const DEFAULT_HOSTNAME = "127.0.0.1";
-const DEFAULT_PORT = 4117;
+export interface SelfHost {
+  url: string;
+  shutdown(): Promise<void>;
+}
 
-export async function startSelfHost(tessar: Tessar<any>): Promise<{ url: string; shutdown(): Promise<void> }> {
-  const {
-    hostname = DEFAULT_HOSTNAME, port = DEFAULT_PORT, prefix = "", openapiPath = DEFAULT_OPENAPI_PATH,
-    configure, fastifyOptions,
-  } = tessar.server;
+/** Serves `tessar` on its own Fastify app; `Tessar.listen()` loads this lazily, so adapter users never load Fastify. */
+export async function startSelfHost(tessar: Tessar<any>, port: number, hostname: string): Promise<SelfHost> {
+  const { prefix = "", openapiPath = DEFAULT_OPENAPI_PATH, configure, fastifyOptions } = tessar.server;
   const transport = new SseTransport();
   let app: FastifyInstance | undefined;
   let disposal: Promise<void> | undefined;

@@ -274,7 +274,7 @@ describe("graph routes", () => {
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
       }))
       .edge("a", END).start("a");
-    const tessar = new Tessar({ graphs: [{ graph, store }], server: { port: 0 } });
+    const tessar = new Tessar({ graphs: [{ graph, store }] });
     const host = await startServer(tessar);
     hosts.push(host);
     const pending = fetch(host.url + "/api/graphs/waits/run", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) });

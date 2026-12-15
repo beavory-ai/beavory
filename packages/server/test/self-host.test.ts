@@ -5,13 +5,24 @@ import { connect } from "node:http2";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { Tessar } from "../src/index.js";
-import { startSelfHost } from "../src/framework/self-host.js";
+const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
+
+test("listen() takes the listening address and serves the runtime", async () => {
+  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })] });
+  await expect(tessar.listen(-1)).rejects.toThrow("Invalid listening address");
+  await expect(tessar.listen(0, " ")).rejects.toThrow("Invalid listening address");
+  const host = await tessar.listen(0);
+  try {
+    expect(host.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(await fetch(host.url + "/api/agents").then(response => response.json())).toMatchObject([{ id: "assistant" }]);
+  } finally { await host.shutdown(); }
+});
 
 test("serves Fastify plugins and Tessar routes in the configured prefix", async () => {
   const tessar = new Tessar({
     agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
     server: {
-      port: 0, prefix: "/t", fastifyOptions: { genReqId: () => "host-request" },
+      prefix: "/t", fastifyOptions: { genReqId: () => "host-request" },
       configure(app) {
         app.decorate("serviceName", "test");
         app.addHook("onRequest", async (request, reply) => { reply.header("x-request-id", request.id); });
@@ -49,7 +60,7 @@ test("preserves request bytes for auth and the established JSON/body error contr
   const bodies: string[] = [];
   const host = await startSelfHost(new Tessar({
     agents: [new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "done" }]) })],
-    server: { port: 0, auth: {
+    server: { auth: {
       provider: { async authenticate(request) {
         if (!request.headers.has("x-user")) return null;
         bodies.push(await request.text());
@@ -95,8 +106,7 @@ test("disconnect detaches a viewer, while shutdown closes an open SSE connection
   const gate = Promise.withResolvers<void>();
   const model = new ScriptedProvider([{ text: "done", gate: gate.promise }]);
   const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model }) });
-  const host = await startSelfHost(new Tessar({ controllers: [controller], server: { port: 0,
-    configure(app) {
+  const host = await startSelfHost(new Tessar({ controllers: [controller], server: { configure(app) {
       app.addHook("onSend", async (request, reply, payload) => {
         if (request.headers["x-slow-viewer"]) {
           const write = reply.raw.write.bind(reply.raw);
@@ -137,7 +147,7 @@ test("auth sees a disconnect after the POST body has arrived", async () => {
   const release = Promise.withResolvers<void>();
   const host = await startSelfHost(new Tessar({
     agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
-    server: { port: 0, auth: { provider: { async authenticate(request) {
+    server: { auth: { provider: { async authenticate(request) {
       await request.text();
       began.resolve(request.signal);
       await release.promise;
@@ -158,7 +168,7 @@ test("auth sees a disconnect after the POST body has arrived", async () => {
 test("passes HTTP/2 constructor options to Fastify", async () => {
   const host = await startSelfHost(new Tessar({
     agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
-    server: { port: 0, fastifyOptions: { http2: true } },
+    server: { fastifyOptions: { http2: true } },
   }));
   const client = connect(host.url);
   try {
@@ -172,7 +182,7 @@ test("passes HTTP/2 constructor options to Fastify", async () => {
 test("routes registered Tessar IDs longer than Fastify's default parameter limit", async () => {
   const id = "assistant-" + "a".repeat(110);
   const host = await startSelfHost(new Tessar({
-    agents: [new Agent({ id, model: new ScriptedProvider([]) })], server: { port: 0 },
+    agents: [new Agent({ id, model: new ScriptedProvider([]) })],
   }));
   try {
     const response = await fetch(host.url + "/api/agents/" + id);

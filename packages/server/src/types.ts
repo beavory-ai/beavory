@@ -8,8 +8,6 @@ import type { AuthOptions } from "./auth.js";
 
 export interface ServerOptions<User = unknown> {
   auth?: AuthOptions<User>;
-  hostname?: string;
-  port?: number;
   prefix?: string;
   openapiPath?: string;
   fastifyOptions?: FastifyHttpOptions<HttpServer> | FastifyHttpsOptions<HttpsServer> |

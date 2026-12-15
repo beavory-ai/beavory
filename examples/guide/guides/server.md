@@ -36,17 +36,16 @@ Graphs register beside them as `graphs: [{ graph, store }]`, which adds the `/ap
 
 ```ts
 // src/server.ts
-import { startSelfHost } from "@tessar/server/self-host";
 import tessar from "./index.js";
 
-const server = await startSelfHost(tessar);
+const server = await tessar.listen(); // or tessar.listen(8080, "0.0.0.0")
 console.log(`Tessar listening at ${server.url}`);
 process.once("SIGINT", () => void server.shutdown());
 ```
 
-`startSelfHost` registers the routes on Fastify and listens on `127.0.0.1:4117`. Build and run it like any Node program, for example `npm run build && node --env-file=.env dist/server.js`. `server.shutdown()` closes HTTP and shuts the runtime down.
+`tessar.listen(port?, hostname?)` registers the routes on Fastify and listens on `127.0.0.1:4117` by default; port `0` picks a free port. Build and run it like any Node program, for example `npm run build && node --env-file=.env dist/server.js`. `server.shutdown()` closes HTTP and shuts the runtime down.
 
-Configure hosting with `server: { hostname, port, prefix, openapiPath, auth, fastifyOptions, configure }`. Defaults are `127.0.0.1`, `4117`, an empty prefix and `/openapi.json`. Use `fastifyOptions` for Fastify constructor settings, and `configure(app)` to add routes, hooks and plugins before listening:
+Configure the rest with `server: { prefix, openapiPath, auth, fastifyOptions, configure }`. Defaults are an empty prefix and `/openapi.json`. Use `fastifyOptions` for Fastify constructor settings, and `configure(app)` to add routes, hooks and plugins before listening:
 
 ```ts
 export default new Tessar({

@@ -4,7 +4,8 @@ import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { z } from "zod";
 import { start, startServer } from "./helpers.js";
-import { startSelfHost } from "../src/framework/self-host.js";
+import type { Tessar } from "../src/index.js";
+const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });

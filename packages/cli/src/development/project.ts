@@ -55,6 +55,9 @@ export async function loadProject(): Promise<Project> {
     return { tessar: module.default, dispose: () => hooks.deregister() };
   } catch (error) {
     hooks.deregister();
+    const missing = error as NodeJS.ErrnoException;
+    if (missing.code === "ERR_MODULE_NOT_FOUND" && missing.message.includes("'@tessar/server'"))
+      throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Install @tessar/server: npm install @tessar/server", { cause: error });
     throw error;
   }
 }

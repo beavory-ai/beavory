@@ -35,6 +35,11 @@ describe("CLI scaffolding", () => {
     expect(command).toMatchObject({ name: "TessarCLIError", code: "InvalidArguments" });
   });
 
+  it("rejects arguments to server", async () => {
+    const { cli } = await fixture();
+    await expect(cli.run(["server", "x"])).rejects.toMatchObject({ code: "InvalidArguments", message: "Usage: tessar server" });
+  });
+
   it("preserves native filesystem failures when a generated file already exists", async () => {
     const { cwd, cli } = await fixture();
     await writeFile(join(cwd, "package.json"), "{}");

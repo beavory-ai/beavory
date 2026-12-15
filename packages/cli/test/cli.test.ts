@@ -43,6 +43,19 @@ describe("CLI scaffolding", () => {
     expect(error.code).toBe("EEXIST");
     expect(error).not.toBeInstanceOf(TessarError);
   });
+  it("generates a graph, prints the install notice and edits nothing else", async () => {
+    const { cwd, cli, output } = await fixture();
+    await writeFile(join(cwd, "package.json"), "{}");
+    await cli.run(["generate", "graph", "review-flow"]);
+    expect(output).toEqual([[
+      "Created src/graphs/review-flow.ts.",
+      "Install @tessar/graph: npm install @tessar/graph",
+      "Then register it in src/index.ts: new Tessar({ agents: [...], graphs: [reviewFlowGraph] })",
+    ].join("\n")]);
+    expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
+    const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);
+    expect(error.code).toBe("EEXIST");
+  });
   it("does not write files until confirmed, and cancellation leaves nothing", async () => {
     const { cwd } = await fixture();
     const cli = new TessarCLI(cwd, metadata, "0.1.0", () => { }, async () => {

@@ -41,7 +41,7 @@ await reader.load({ source: { url: "https://example.com/handbook.md" } }).result
 await reader.load({ source: { data: new TextEncoder().encode("plain text"), mimeType: "text/plain" } }).result();
 ```
 
-Supported formats are plain text, Markdown, HTML, JSON, CSV, PDF text, DOCX and XLSX. Byte input needs a MIME type. Pass `{ maxBytes: 10 * 1024 * 1024 }` as the second argument to cap source size. A PDF with no extractable text rejects with `ExtractionUnavailable`; there is no OCR.
+Supported formats are plain text, Markdown, HTML, JSON, CSV, PDF text, DOCX and XLSX. Byte input needs a MIME type. Pass `{ maxBytes: 10 * 1024 * 1024 }` as the second argument to cap source size; without it, URL responses are capped at 100 MiB. A PDF with no extractable text rejects with `ExtractionUnavailable`; there is no OCR.
 
 ## 3. Split into chunks
 

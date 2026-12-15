@@ -45,7 +45,8 @@ Set `maxBytes` to a positive safe integer to bound the source before extraction.
 It counts UTF-8 bytes for inline text and bytes as read for files and HTTP
 responses. An oversized source raises `SourceTooLarge`. Inline inputs are
 checked during `load()` and streamed reads can reject through `result()`.
-Omitting it keeps the source unbounded. It does not cap expanded parser output.
+Omitting it caps URL responses at 100 MiB and keeps other sources unbounded.
+It does not cap expanded parser output.
 The reader copies input bytes and metadata so caller changes after `load()` do
 not change the admitted read. Empty inline text is valid. HTTP(S) URLs must not
 contain embedded credentials. Binary formats require byte, file or URL input.

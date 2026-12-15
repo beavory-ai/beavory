@@ -180,3 +180,17 @@ it.each([
   expect(contents[0]?.text).toContain(text);
   expect(contents.every(content => JSON.stringify(content.metadata) === '{"project":"cube"}')).toBe(true);
 });
+
+it("caps URL bodies at 100 MiB when maxBytes is omitted", async () => {
+  const block = Buffer.alloc(1024 * 1024, "a");
+  const url = await server((_req, res) => {
+    res.writeHead(200, { "content-type": "text/plain" });
+    let sent = 0;
+    const send = () => {
+      while (sent++ <= 100) if (!res.write(block)) return void res.once("drain", send);
+      res.end();
+    };
+    send();
+  });
+  await expect(new DocumentReader().load({ source: { url } }).result()).rejects.toMatchObject({ code: "SourceTooLarge" });
+}, 30_000);

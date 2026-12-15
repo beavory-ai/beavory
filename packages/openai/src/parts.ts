@@ -7,6 +7,15 @@ import { responseError } from "./response-error.js";
 import type { ModelRef } from "@tessar/core";
 
 type Kind = "text" | "reasoning" | "tool.call";
+const MEDIA_URL = /^(https?:|data:)/;
+
+/** Media input as OpenAI expects it: a URL as given, raw base64 as a data URL. */
+export function mediaUrl(part: { mediaType: string; data: string }): string {
+  return MEDIA_URL.test(part.data)
+    ? part.data
+    : `data:${part.mediaType};base64,${part.data}`;
+}
+
 /** Buffers protocol fragments; tool arguments are published only when complete. */
 export class Parts {
   messageId = crypto.randomUUID() as string;

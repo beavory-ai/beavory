@@ -44,6 +44,8 @@ const DEBUG_EVENTS = new Set<string>([
   text.delta,
   reasoning.delta,
   toolHooks.update,
+  // Model requests carry the full instructions and history.
+  modelHooks.start,
   modelHooks.usage,
 ]);
 const EVENTS = [

@@ -192,7 +192,7 @@ if (run.status === "suspended")
 
 ## 7. Run graphs from the CLI
 
-Like `tessar server`, the CLI loads the default `Tessar` export of `src/index.ts` and runs its registered graphs in-process:
+The CLI loads the default `Tessar` export of `src/index.ts` and runs its registered graphs in-process:
 
 ```sh
 npx @tessar/cli graph list

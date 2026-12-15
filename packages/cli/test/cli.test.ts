@@ -35,16 +35,10 @@ describe("CLI scaffolding", () => {
     expect(command).toMatchObject({ name: "TessarCLIError", code: "InvalidArguments" });
   });
 
-  it("validates dev arguments before running anything", async () => {
+  it("has no command that runs a project", async () => {
     const { cli } = await fixture();
-    await expect(cli.run(["dev", "a.ts", "b.ts"])).rejects.toMatchObject({ code: "InvalidArguments", message: "Usage: tessar dev [file]" });
-    await expect(cli.run(["dev"])).rejects.toMatchObject({ code: "InvalidProject", message: "File not found: src/main.ts" });
-    await expect(cli.run(["dev", "src/other.ts"])).rejects.toMatchObject({ code: "InvalidProject", message: "File not found: src/other.ts" });
-  });
-
-  it("rejects arguments to server", async () => {
-    const { cli } = await fixture();
-    await expect(cli.run(["server", "x"])).rejects.toMatchObject({ code: "InvalidArguments", message: "Usage: tessar server" });
+    for (const command of ["dev", "server"])
+      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run tessar --help.` });
   });
 
   it("preserves native filesystem failures when a generated file already exists", async () => {

@@ -35,8 +35,6 @@ npm run typecheck
 
 `npm start` makes one model request through your selected setup.
 
-While you work, run `npm run dev`. It runs `src/main.ts`, and runs it again whenever you change a file in `src/` or `.env`. After the script finishes, it waits for your next change. Stop it with Ctrl+C. To run another file, use `npx @tessar/cli dev scripts/seed.ts`.
-
 ## 4. Generate files
 
 Run from the project root:
@@ -54,9 +52,9 @@ tessar g graph review
 
 A generated Session factory receives an initialized Controller and optional `SessionOptions`, and creates the Session with `controller.createSession()`. Create or select a thread before submitting follow-ups.
 
-## 5. Run a server
+## 5. Serve over HTTP
 
-To serve the project over HTTP, install `@tessar/server`, export a `Tessar` runtime from `src/index.ts` and run `npx @tessar/cli server`. Like `dev`, it restarts when `src/` or `.env` changes. See [Serve agents over HTTP](server.md).
+The CLI does not run or serve your project. To serve it over HTTP/SSE, install `@tessar/server` and start it from your own code. See [Serve agents over HTTP](server.md).
 
 ## 6. Run graphs
 

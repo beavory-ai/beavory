@@ -88,9 +88,9 @@ describe("scaffold templates", () => {
     expect(Object.values(files).join("\n")).not.toMatch(/\{\{\w+\}\}/);
   });
 
-  it("adds a dev script and no package to a new project", () => {
+  it("adds no CLI script or package to a new project", () => {
     const manifest = JSON.parse(projectFiles("my-app", metadata)["package.json"]!);
-    expect(manifest.scripts.dev).toBe("npx @tessar/cli dev");
+    expect(manifest.scripts).not.toHaveProperty("dev");
     expect(manifest.dependencies).toEqual({ "@tessar/core": "^0.1.5", "@tessar/openai": "0.1.4", zod: "^4.6.7" });
     expect(manifest.devDependencies).not.toHaveProperty("@tessar/cli");
   });

@@ -149,7 +149,7 @@ Install the packages your application uses:
 | Package                                               | Provides                                                                       |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------ |
 | [`@tessar/core`](packages/core/README.md)             | Agent execution, sessions, messages, tools, hooks, state and in-memory storage |
-| [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, `tessar dev` (script with reload), `tessar server` and `tessar graph` |
+| [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, and running graphs with `tessar graph` |
 | [`@tessar/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
 | [`@tessar/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
 | [`@tessar/core/plugin`](examples/guide/concepts/plugins-and-hooks.md) | Optional Node entry for plugin discovery, loading and npm management |

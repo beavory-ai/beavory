@@ -20,14 +20,18 @@ import { assistant } from "./agents/assistant.js";
 export default new Tessar({ agents: [assistant] });
 ```
 
-```sh
-npx @tessar/cli server
+```ts
+// src/server.ts
+import { startSelfHost } from "@tessar/server/self-host";
+import tessar from "./index.js";
+
+const server = await startSelfHost(tessar);
+console.log(`Tessar listening at ${server.url}`);
+process.once("SIGINT", () => void server.shutdown());
 ```
 
-The CLI loads that default export, reads the project's optional `.env`, registers
-the HTTP routes on Fastify and listens on `127.0.0.1:4117`. It supports local TypeScript files with
-ESM `.js` imports through Node's type transformation, and restarts when `src/` or
-`.env` changes. There is no path-alias resolution, JSX compilation or playground in
+`startSelfHost` registers the HTTP routes on Fastify and listens on
+`127.0.0.1:4117`. Build and run it like any Node program. There is no playground in
 this release.
 
 `new Tessar()` registers and begins initializing runtimes; it does not open a port.

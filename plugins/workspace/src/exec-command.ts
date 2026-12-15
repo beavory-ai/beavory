@@ -144,7 +144,9 @@ export function createExecCommand({
         child.once("close", (exitCode) => {
           if (stopping) return;
           cleanup();
-          resolve({ ...output.finish(), exitCode });
+          const result = { ...output.finish(), exitCode };
+          // The tool waits for the command, so processes it left in the background end with it.
+          void stopCommand(child).then(() => resolve(result), () => resolve(result));
         });
       });
     },

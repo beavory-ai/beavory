@@ -173,3 +173,15 @@ it("exposes the model's reason to the policy hook before execution", async () =>
     await harness.dispose();
   }
 });
+
+it.skipIf(process.platform === "win32")("stops background processes the command started when it exits", async () => {
+  const result = await createExecCommand({ root }).execute(
+    { command: "sleep 30 >/dev/null 2>&1 & echo $!", reason: "Start a background process" },
+    context,
+  );
+  const pid = Number((result.content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
+  expect(pid).toBeGreaterThan(0);
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
+  expect(alive()).toBe(false);
+});

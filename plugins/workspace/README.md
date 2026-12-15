@@ -87,6 +87,9 @@ Linux. Set `shell` to select a different executable, `timeoutMs` to set the
 execution deadline (default 30,000 ms), and
 `maxOutputBytes` to change the shared byte cap. A timeout
 throws `CommandTimeout`. An abort uses the supplied `AbortSignal` reason.
+On macOS and Linux the command runs in its own process group, which is stopped
+when the command exits, so background processes it starts (`cmd &`, `nohup`)
+do not outlive the call.
 
 ```ts
 const workspace = new WorkspacePlugin(root, {
@@ -184,7 +187,7 @@ that key continue to recover as unknown if the outcome was interrupted.
 }
 ```
 
-Each file change is published atomically. File creation uses a hard link in the target directory. If an I/O failure occurs partway through a multi-file patch, the error includes the paths already written. Tools configured with the same workspace path share a write queue within a process. Coordinate access with any other writers.
+Each file change is published atomically. File creation uses a hard link in the target directory; on filesystems without hard links (FAT, exFAT, some network shares) it creates the file exclusively and writes it in place, so a reader may briefly see it partly written. If an I/O failure occurs partway through a multi-file patch, the error includes the paths already written. Tools configured with the same workspace path share a write queue within a process. Coordinate access with any other writers.
 
 The tools check the execution's abort signal immediately before each atomic
 file publication. Files published earlier in the patch remain applied.

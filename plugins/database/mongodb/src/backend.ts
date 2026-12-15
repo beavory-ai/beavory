@@ -123,8 +123,7 @@ export async function createMongoDBBackend(
         ),
       compareAndSet: async (value, expected) => {
         value = immutable(value);
-        if (value.selectedThreadId)
-          await ensureThread(leases, value.selectedThreadId);
+        // Every published Thread already has a lease document; a missing one fails ThreadNotFound below.
         await transaction(db, async (session) => {
           if (value.selectedThreadId)
             await touchThread(leases, value.selectedThreadId, session);
@@ -207,7 +206,7 @@ export async function createMongoDBBackend(
           canonicalJson(query.scope ?? {}),
         ),
       purge: async (id, query = {}) => {
-        await ensureThread(leases, id);
+        // Every published Thread already has a lease document; a missing one fails ThreadNotFound below.
         await transaction(db, async (session) => {
           const free = await leases.updateOne(
             { _id: id, $expr: { $lte: ["$expiresAt", "$$NOW"] } },
@@ -221,17 +220,24 @@ export async function createMongoDBBackend(
             fail("ThreadNotDeleted", "Soft-delete the thread before purging");
           if (!free.matchedCount || info.activeStreamId)
             fail("ThreadBusy", "Thread has active execution or ownership");
-          if (await threads.findOne({ parentThreadId: id }, { session }))
-            fail("ThreadReferenced", "Retained fork references this thread");
           // A retained fork can also identify its source checkpoint explicitly.
-          for await (const cp of checkpoints.find(
-            { threadId: id },
-            { session },
-          ))
-            if (
-              await threads.findOne({ sourceCheckpointId: cp._id }, { session })
+          const sources = (
+            await checkpoints
+              .find({ threadId: id }, { session, projection: { _id: 1 } })
+              .toArray()
+          ).map((cp) => cp._id);
+          if (
+            await threads.findOne(
+              {
+                $or: [
+                  { parentThreadId: id },
+                  { sourceCheckpointId: { $in: sources } },
+                ],
+              },
+              { session },
             )
-              fail("ThreadReferenced", "Retained fork references this thread");
+          )
+            fail("ThreadReferenced", "Retained fork references this thread");
           for (const collection of [
             versions,
             checkpoints,
@@ -436,30 +442,20 @@ export async function createMongoDBBackend(
             { session },
           );
           // Each message/record gets its own document; histories can exceed 16 MiB.
-          for (const [position, message] of messages.entries())
-            await pieces.insertOne(
-              {
-                _id: key(batch.commitId, "messages", position),
-                commitId: batch.commitId,
-                threadId: batch.threadId,
-                kind: "messages",
-                position,
-                body: canonicalJson(message),
-              },
-              { session },
-            );
-          for (const [position, record] of records.entries())
-            await pieces.insertOne(
-              {
-                _id: key(batch.commitId, "records", position),
-                commitId: batch.commitId,
-                threadId: batch.threadId,
-                kind: "records",
-                position,
-                body: canonicalJson(record),
-              },
-              { session },
-            );
+          const piece = (kind: string, position: number, value: unknown) => ({
+            _id: key(batch.commitId, kind, position),
+            commitId: batch.commitId,
+            threadId: batch.threadId,
+            kind,
+            position,
+            body: canonicalJson(value),
+          });
+          const rows = [
+            ...messages.map((message, position) => piece("messages", position, message)),
+            ...records.map((record, position) => piece("records", position, record)),
+          ];
+          if (rows.length)
+            await pieces.insertMany(rows, { session, ordered: true });
         });
       },
       publish: (request) => {
@@ -619,8 +615,16 @@ export async function createMongoDBBackend(
             },
             { session },
           );
-          await staging.deleteOne({ _id: batch.commitId }, { session });
-          await pieces.deleteMany({ commitId: batch.commitId }, { session });
+          // Also drop this Thread's batches staged against older revisions: they can never publish.
+          const stale = (
+            await staging
+              .find({ threadId: cp.threadId }, { session, projection: { body: 1 } })
+              .toArray()
+          )
+            .filter((row) => decode<CommitBatch>(row)!.expectedRevision < cp.revision)
+            .map((row) => row._id);
+          await staging.deleteMany({ _id: { $in: stale } }, { session });
+          await pieces.deleteMany({ commitId: { $in: stale } }, { session });
           await assertOwnership(leases, request.lease, session);
           return receipt;
         });

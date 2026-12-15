@@ -86,6 +86,7 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     sortDate: 1,
     id: 1,
   });
+  await sessions.createIndex({ agentId: 1, sortDate: 1, id: 1 });
   await sessions.createIndex({ selectedThreadId: 1 });
   await records.createIndex({ namespace: 1, sortDate: 1, id: 1 });
   await records.createIndex({

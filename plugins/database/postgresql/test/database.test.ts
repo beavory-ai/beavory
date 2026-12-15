@@ -10,8 +10,9 @@ function borrowedPool() {
   const client = { query, release } as unknown as PoolClient;
   const connect = vi.fn().mockResolvedValue(client);
   const end = vi.fn();
-  const pool = { connect, end } as unknown as Pool;
-  return { pool, client, query, release, connect, end };
+  const poolQuery = vi.fn().mockResolvedValue({ rows: [] });
+  const pool = { connect, end, query: poolQuery } as unknown as Pool;
+  return { pool, client, query, release, connect, end, poolQuery };
 }
 
 it("borrows and releases a client on commit and leaves the pool open after repeated close", async () => {
@@ -23,9 +24,20 @@ it("borrows and releases a client on commit and leaves the pool open after repea
   await backend.close();
   expect(f.end).not.toHaveBeenCalled();
   f.query.mockResolvedValue({ rows: [] });
-  await backend.sessions.get("missing");
+  await backend.checkpoints.get("missing");
   expect(f.connect).toHaveBeenCalledTimes(2);
   expect(f.release).toHaveBeenCalledTimes(2);
+});
+
+it("runs single-statement reads on the pool without borrowing a transaction client", async () => {
+  const f = borrowedPool();
+  const backend = await createPostgresqlBackend({ pool: f.pool });
+  await backend.sessions.get("missing");
+  await backend.threads.get("missing");
+  await backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" });
+  await backend.commits.lookupCommit("missing");
+  expect(f.poolQuery).toHaveBeenCalledTimes(4);
+  expect(f.connect).toHaveBeenCalledOnce();
 });
 
 it("releases a client on rollback and preserves the driver's error when rollback fails", async () => {

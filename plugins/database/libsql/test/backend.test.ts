@@ -141,3 +141,11 @@ it("persists Session CAS, validates scope/Agent identity, and clears all deleted
     await h.dispose();
   }
 });
+
+it("rejects unknown record kinds before using them as table names", async () => {
+  const backend = await createLibsqlBackend({ database: createTestDatabase(":memory:") });
+  const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+  await new CommitCoordinator(backend).commit(initialBatch(), lease);
+  await expect(backend.executions.listRecords("missing" as "streams", "t1"))
+    .rejects.toMatchObject({ code: "InvalidConfiguration" });
+});

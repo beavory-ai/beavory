@@ -1,6 +1,7 @@
 import { existsSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import type { ChildProcess } from "node:child_process";
+import { styleText } from "node:util";
 import { startRunner } from "./runner.js";
 
 /** Changes within this window restart the runner once. */
@@ -10,6 +11,9 @@ const RELOAD_SHUTDOWN_TIMEOUT_MS = 5000;
 const SHUTDOWN_MESSAGE = "shutdown";
 const SOURCE_DIRECTORY = "src";
 const ENV_FILE = ".env";
+
+/** CLI status lines, dimmed on a terminal so they stand apart from the script's own output. */
+export const status = (message: string): string => styleText("dim", message);
 
 /**
  * Runs a development script in a child process and restarts it when `src/` or `.env` changes.
@@ -32,7 +36,7 @@ export function runWatched(cwd: string, script: string, args: readonly string[],
         const exit = (code: number | null) => {
           if (child === current) child = undefined;
           if (!current.expected && !stopping)
-            print(code === 0 ? "Finished. Waiting for changes…" : `Exited with code ${code ?? 1}. Waiting for changes…`);
+            print(status(code === 0 ? "Finished. Waiting for changes…" : `Exited with code ${code ?? 1}. Waiting for changes…`));
           done();
         };
         process.once("exit", exit);
@@ -54,7 +58,7 @@ export function runWatched(cwd: string, script: string, args: readonly string[],
     const restart = async (changed: string): Promise<void> => {
       if (restarting) { pending = changed; return; }
       restarting = (async () => {
-        print(`Reloading (${changed})`);
+        print(`\n${status(`Reloading (${changed})`)}`);
         await stopChild();
         if (!stopping) start();
       })();

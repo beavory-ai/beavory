@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
-import { runWatched } from "./watch.js";
+import { runWatched, status } from "./watch.js";
 
 const SERVER_RUNNER = "server-runner.js";
 const SCRIPT_RUNNER = "script-runner.js";
@@ -13,6 +13,7 @@ export async function runDev(cwd: string, file: string | undefined, print: (mess
   const path = resolve(cwd, file ?? DEFAULT_SCRIPT);
   if (!existsSync(path))
     throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, `File not found: ${relative(cwd, path).replaceAll("\\", "/")}`);
+  print(status(`Running ${relative(cwd, path).replaceAll("\\", "/")}`));
   const outsideSource = relative(resolve(cwd, SOURCE_DIRECTORY), path).startsWith("..");
   await runWatched(cwd, SCRIPT_RUNNER, [path], print, outsideSource ? [path] : []);
 }

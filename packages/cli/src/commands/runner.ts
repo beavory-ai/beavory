@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 
 /** Starts a development script in a child process that loads TypeScript sources, sharing this terminal and an IPC channel. */
 export function startRunner(cwd: string, script: string, args: readonly string[] = []): ChildProcess {
-  return spawn(process.execPath, ["--experimental-transform-types", fileURLToPath(new URL(`../development/${script}`, import.meta.url)), ...args], {
+  // TypeScript loading is experimental in Node; its warning would repeat on every restart.
+  return spawn(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", fileURLToPath(new URL(`../development/${script}`, import.meta.url)), ...args], {
     cwd, stdio: ["inherit", "inherit", "inherit", "ipc"], windowsHide: true,
   });
 }

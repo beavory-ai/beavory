@@ -43,6 +43,24 @@ test("tessar dev runs src/main.ts with .env and .js imports, then waits", async 
   } finally { await host.stop(); await remove(root); }
 }, 20000);
 
+test("tessar dev output stays readable: a Running line, no experimental warning, short syntax errors", async () => {
+  const root = await project();
+  const host = launch(root);
+  try {
+    await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain(FINISHED);
+    expect(host.output().stdout.startsWith("Running src/main.ts\nRUN one hi\n")).toBe(true);
+    await writeFile(join(root, "src/main.ts"), "console.log(\n");
+    await expect.poll(() => host.output().stdout, { timeout: 10000 }).toContain("Exited with code 1. Waiting for changes…");
+    const { stdout, stderr } = host.output();
+    expect(stdout).toContain("\nReloading (src/main.ts)");
+    expect(stderr).not.toContain("ExperimentalWarning");
+    expect(stderr).toContain("src/main.ts:1");
+    expect(stderr).toContain("SyntaxError");
+    expect(stderr).not.toContain("file://");
+    expect(stderr).not.toContain("node:internal");
+  } finally { await host.stop(); await remove(root); }
+}, 20000);
+
 test("tessar dev passes no extra arguments to the script", async () => {
   // The starter src/main.ts sends process.argv.slice(2) to the model as the prompt.
   const root = await project();

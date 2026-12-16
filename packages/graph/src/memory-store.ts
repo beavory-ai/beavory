@@ -57,7 +57,9 @@ export class MemoryGraphStore implements GraphStore {
     const binding = graphStepsBinding(graphId, runId, query.scope);
     const after = graphStepsAfter(query, binding);
     if (!this.#find(graphId, runId, query)) return { items: [], nextCursor: null };
-    const rows = this.#steps.get(keyOf(graphId, runId))!.filter((step) => after === null || step.index > after);
+    const rows = this.#steps.get(keyOf(graphId, runId))!
+      .filter((step) => after === null || step.index > after)
+      .sort((a, b) => a.index - b.index);
     return graphPage(rows, limit, binding, (step) => step.index);
   }
 

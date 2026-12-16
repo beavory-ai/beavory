@@ -89,6 +89,8 @@ A decision handler returns `{ decision, reason? }`. Each decision event accepts 
 
 `deny` skips or vetoes one action. On `tool.before` the model receives the reason as the tool result and the run continues. On the operation gates (`session.*` and `thread.*`) the operation is rejected. `stream.before` and `turn.decision` have no `deny`: use `stop` to end the stream.
 
+Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
+
 Rules for combining handlers:
 
 - `deny` and `stop` are terminal. Later handlers cannot overturn them, and remaining handlers are skipped.

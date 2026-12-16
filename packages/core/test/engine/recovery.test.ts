@@ -8,6 +8,45 @@ import { MessageCodec } from "../../src/messages/codec.js";
 import { createTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 
+it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
+  const backend = createMemoryBackend();
+  const stage = backend.commits.stage;
+  let failNext = true;
+  backend.commits.stage = async (batch) => {
+    const atDecision = batch.checkpoint.execution?.handlerCursor?.eventId === streamHooks.before;
+    if (failNext && (saved ? batch.checkpoint.cause === "Terminal" : atDecision)) {
+      failNext = false;
+      throw new TessarError("StorageUnavailable", "interrupted stream admission");
+    }
+    return stage(batch);
+  };
+  let decisions = 0;
+  const h = await AgentHarness.create({ backend, modelScripts: [{ text: "unexpected" }], plugins: [{
+    id: "stop-first",
+    setup(tessar) {
+      tessar.hook(streamHooks.before, (event) => {
+        expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
+        decisions++;
+        return { decision: "stop", reason: "initial policy" };
+      });
+    },
+  }] });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("ask", { id: "initial" }))],
+    });
+    await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
+    expect(h.provider.calls).toHaveLength(0);
+    expect(decisions).toBe(saved ? 1 : 2);
+    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", stopReason: "initial policy" });
+  } finally {
+    await h.dispose();
+  }
+});
+
 it("reuses a committed model response instead of issuing it again after attachment failure", async () => {
   let tools = 0,
     failNext = false;

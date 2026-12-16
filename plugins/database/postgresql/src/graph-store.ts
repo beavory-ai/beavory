@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
-  assertGraphRunDeletable, claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
+  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
@@ -75,9 +75,7 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       });
     },
     delete: async (graphId, runId, query) => write(graphId, runId, async (client) => {
-      const run = await find(client, graphId, runId, query?.scope);
-      if (!run) return false;
-      assertGraphRunDeletable(run);
+      if (!await find(client, graphId, runId, query?.scope)) return false;
       await client.query(`DELETE FROM ${steps} WHERE graph_id=$1 AND run_id=$2`, [graphId, runId]);
       await client.query(`DELETE FROM ${runs} WHERE graph_id=$1 AND run_id=$2`, [graphId, runId]);
       return true;

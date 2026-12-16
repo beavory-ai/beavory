@@ -1,7 +1,7 @@
 import { limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
 import { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 import type { StepEntry } from "./events.js";
-import { assertGraphRunDeletable, claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
+import { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
 import type { CreateGraphRun, GraphRun, GraphRunOutcome, GraphRunsQuery, GraphStepRecord, GraphStore } from "./store.js";
 
 /** In-process GraphStore for tests and development; runs are lost when the process exits. */
@@ -64,9 +64,7 @@ export class MemoryGraphStore implements GraphStore {
   }
 
   async delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean> {
-    const run = this.#find(graphId, runId, query);
-    if (!run) return false;
-    assertGraphRunDeletable(run);
+    if (!this.#find(graphId, runId, query)) return false;
     this.#runs.delete(keyOf(graphId, runId));
     this.#steps.delete(keyOf(graphId, runId));
     return true;

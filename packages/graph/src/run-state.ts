@@ -32,11 +32,6 @@ export function claimGraphRun(run: GraphRun, version: number): GraphRun {
   return next({ ...run, status: GRAPH_RUN_STATUS.RUNNING });
 }
 
-export function assertGraphRunDeletable(run: GraphRun): void {
-  if (run.status === GRAPH_RUN_STATUS.RUNNING)
-    graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${run.runId} is running`, { status: run.status });
-}
-
 export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
   const record = immutable<GraphStepRecord>({

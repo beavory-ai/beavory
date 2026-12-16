@@ -77,21 +77,17 @@ export class SessionRegistry {
     const key = this.key(controllerId, sessionId);
     const controller = required(this.runtimes.controllers.get(controllerId));
     let entry = this.sessions.get(key);
-    if (scope !== undefined && !entry?.session) {
-      // Check access before joining a shared restoration that could expose its failure.
-      required(await controller.backend.sessions.get(sessionId, { scope }));
-      this.check();
-      entry = this.sessions.get(key);
-    }
+    const created = !entry;
     if (entry?.session && !visible(entry.session.scope(), scope)) return required<Session>(undefined);
     if (!entry) {
-      entry = { pending: controller.getSession(sessionId, { scope }).then(required), pins: 0, bytes: 0 };
+      entry = { pending: controller.getSession(sessionId, scope === undefined ? undefined : { scope }).then(required), pins: 0, bytes: 0 };
     }
     this.sessions.delete(key); this.sessions.set(key, entry);
     this.track(entry);
     let session: Session;
     try { session = await entry.pending; } catch (error) {
       this.forget(key, entry);
+      if (!created) return this.get(controllerId, sessionId, scope);
       throw error;
     }
     this.check();

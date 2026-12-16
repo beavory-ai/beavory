@@ -46,19 +46,16 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
 
 test("cold Session restoration checks the request scope before resolving the model", async () => {
   const backend = createMemoryBackend();
-  const lookup = vi.spyOn(backend.sessions, "get");
   const { path, controller } = await setup([{ id: "storage", setup(context) { context.storage.register(backend); } }]);
   const session = await controller.createSession({ scope: { userId: "alice" } });
   await session.dispose();
-  lookup.mockClear();
   const restore = vi.spyOn(controller, "getSession").mockRejectedValue(
     new TessarError("ModelContextIncompatible", "Session model connection changed"),
   );
   try {
     const response = await request("alice", path + "/sessions/" + session.id);
     expect(response.status).toBe(409);
-    expect(lookup).toHaveBeenCalledWith(session.id, { scope: { userId: "alice" } });
-    expect(lookup).toHaveBeenCalledBefore(restore);
+    expect(restore).toHaveBeenCalledWith(session.id, { scope: { userId: "alice" } });
   } finally { await host?.server.shutdown(); await backend.close(); }
 });
 

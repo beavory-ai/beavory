@@ -89,3 +89,11 @@ it("exports traces through the built OpenTelemetry package using a local OTLP co
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe("");
 });
+it("emits declarations that type-check without skipLibCheck", () => {
+  const result = spawnSync(process.execPath, [
+    "node_modules/typescript/bin/tsc", "--ignoreConfig", "--noEmit", "--strict", "--target", "ES2023",
+    "--module", "NodeNext", "--types", "node", "tests/fixtures/declarations/consumer.ts",
+  ], { encoding: "utf8" });
+  expect(result.error).toBeUndefined();
+  expect(result.status, result.stdout + result.stderr).toBe(0);
+});

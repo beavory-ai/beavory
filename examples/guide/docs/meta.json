@@ -1,0 +1,11 @@
+{
+  "title": "Docs",
+  "description": "Build, run and deploy agents",
+  "root": true,
+  "pages": [
+    "---Getting Started---", "index", "installation", "quick-start", "cli",
+    "---Build---", "agents", "tools", "streaming", "sessions-and-threads", "state-and-checkpoints",
+    "---Workflows---", "graph", "rag", "typesafe",
+    "---Deploy---", "server", "client"
+  ]
+}

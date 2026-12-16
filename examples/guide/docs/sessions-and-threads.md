@@ -94,7 +94,7 @@ await session.model.setEffort("low");
 
 A bare ID keeps the current provider and connection. Use a full `providerId/modelId` from `list()` to change provider. Each switch applies the destination's defaults plus your options, replacing earlier overrides. Input already accepted keeps the model it was queued with.
 
-`session.model.changed` fires once per persisted change, and `session.thread.switched` when the selected Thread changes. Plugins can veto changes with the `session.model.before-change` and `session.thread.before-switch` gates; see [plugins and hooks](plugins-and-hooks.md).
+`session.model.changed` fires once per persisted change, and `session.thread.switched` when the selected Thread changes. Plugins can veto changes with the `session.model.before-change` and `session.thread.before-switch` gates; see [plugins and hooks](../plugins/plugins-and-hooks.md).
 
 ## Lifecycle
 

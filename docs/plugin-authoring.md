@@ -52,7 +52,7 @@ original stream.
 
 Use `tools.select` to filter advertised tools and `tool.before` to deny execution.
 Set `retry: { maxRetries, delayMs }` on a tool to retry connection failures and
-timeouts during execution. See the [tool guide](../examples/guide/concepts/tools.md#retry-connection-failures).
+timeouts during execution. See the [tool guide](../examples/guide/docs/tools.md#retry-connection-failures).
 Per-tool limits, caching, sandboxing and conditional availability belong in tools
 or plugins.
 

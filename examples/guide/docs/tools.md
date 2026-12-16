@@ -123,10 +123,10 @@ for await (const event of agent.resume({ threadId, interruptId, value: true })) 
 
 With a Session, subscribe once and call `session.resume({ interruptId, value })`; events continue on the same subscription. An invalid answer leaves the request pending so the user can correct it. A standalone Agent keeps pending state in memory. Surviving a process restart requires a storage backend.
 
-To enforce approval across existing tools without editing them, use a `tool.before` hook instead; see [plugins and hooks](plugins-and-hooks.md).
+To enforce approval across existing tools without editing them, use a `tool.before` hook instead; see [plugins and hooks](../plugins/plugins-and-hooks.md).
 
 ## Next
 
-- [Plugins and hooks](plugins-and-hooks.md) can register tools and gate their execution.
+- [Plugins and hooks](../plugins/plugins-and-hooks.md) can register tools and gate their execution.
 - [State and checkpoints](state-and-checkpoints.md) explain how pending requests survive.
 - The Guides section covers tool errors and typed inference.

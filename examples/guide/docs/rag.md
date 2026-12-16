@@ -1,13 +1,13 @@
 ---
-title: Retrieve with RAG
+title: RAG
 description: Read documents, split them into chunks, embed and store them in libSQL, then search and rerank with @tessar/rag.
 ---
 
-# Retrieve with RAG
+# RAG
 
 Goal: turn documents into searchable chunks you can hand to an agent.
 
-Prerequisites: Node.js 24.22.1 or newer and an embeddings endpoint. Nothing here needs an Agent, Controller or Session. Applications decide how retrieved chunks reach a model, usually through a [tool](../concepts/tools.md) or a `context.prepare` hook (see [Plugins and hooks](../concepts/plugins-and-hooks.md)).
+Prerequisites: Node.js 24.22.1 or newer and an embeddings endpoint. Nothing here needs an Agent, Controller or Session. Applications decide how retrieved chunks reach a model, usually through a [tool](tools.md) or a `context.prepare` hook (see [Plugins and hooks](../plugins/plugins-and-hooks.md)).
 
 ## 1. Install
 
@@ -123,5 +123,5 @@ PostgreSQL (`@tessar/postgresql/vector`, `PostgresqlVectorStore`) needs the pgve
 
 ## Next steps
 
-- [Persist conversations](storage.md) with the same libSQL backend.
+- [Persist conversations](../integrations/storage.md) with the same libSQL backend.
 - The [RAG package README](../../../packages/rag/README.md) covers validation, errors and cancelling a read with `pending.cancel()`.

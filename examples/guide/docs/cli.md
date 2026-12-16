@@ -1,13 +1,13 @@
 ---
-title: Scaffold a project with the CLI
+title: CLI
 description: Create a Tessar project and generate agents, tools, controllers, sessions and plugins with @tessar/cli.
 ---
 
-# Scaffold a project with the CLI
+# CLI
 
 Goal: generate a runnable project, then add files to it.
 
-Prerequisites: Node.js 24.22.1 or newer. The generated code follows the concepts in [Agents](../concepts/agents.md) and [Tools](../concepts/tools.md).
+Prerequisites: Node.js 24.22.1 or newer. The generated code follows the concepts in [Agents](agents.md) and [Tools](tools.md).
 
 ## 1. Create a project
 
@@ -54,7 +54,7 @@ A generated Session factory receives an initialized Controller and optional `Ses
 
 ## 5. Serve over HTTP
 
-The CLI does not run or serve your project. To serve it over HTTP/SSE, install `@tessar/server` and start it from your own code. See [Serve agents over HTTP](server.md).
+The CLI does not run or serve your project. To serve it over HTTP/SSE, install `@tessar/server` and start it from your own code. See [Serve agents over HTTP](server/index.md).
 
 ## 6. Run graphs
 
@@ -63,4 +63,4 @@ The CLI does not run or serve your project. To serve it over HTTP/SSE, install `
 ## Next steps
 
 - The [CLI README](../../../packages/cli/README.md) documents plugin templates and lifecycle responsibilities.
-- Add [persistent storage](storage.md) to a generated Controller.
+- Add [persistent storage](../integrations/storage.md) to a generated Controller.

@@ -1,13 +1,13 @@
 ---
-title: Make decisions with TypeSafe
+title: TypeSafe
 description: Use one @tessar/typesafe client for routing, classification and guardrails, including a tool guardrail plugin.
 ---
 
-# Make decisions with TypeSafe
+# TypeSafe
 
 Goal: ask typed questions about application data, then use the answers to guard tool calls.
 
-Prerequisites: Node.js 24.22.1 or newer and a TypeSafe API key. For the guardrail, know [Plugins and hooks](../concepts/plugins-and-hooks.md).
+Prerequisites: Node.js 24.22.1 or newer and a TypeSafe API key. For the guardrail, know [Plugins and hooks](../plugins/plugins-and-hooks.md).
 
 `TypeSafe` is a standalone client, not an Agent model adapter. One instance serves many purposes: change the state and questions on each call.
 
@@ -80,7 +80,7 @@ class GuardrailPlugin implements Plugin {
 }
 ```
 
-A `noul` answer is a probability from 0 to 1. Attach the plugin to a Controller like any other. Calls are recorded through the Controller's storage, which is memory unless you add a [storage backend](storage.md). In a multi-user app pass the right scope in the generate options: metadata alone does not filter records.
+A `noul` answer is a probability from 0 to 1. Attach the plugin to a Controller like any other. Calls are recorded through the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). In a multi-user app pass the right scope in the generate options: metadata alone does not filter records.
 
 ## Next steps
 

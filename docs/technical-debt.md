@@ -43,8 +43,8 @@ continued interaction after reload or disconnection. CLI-only demonstrations
 are insufficient evidence for closing this debt.
 
 The standalone server API and HTTP mapping are documented in the
-[server guide](../examples/guide/guides/server.md) and [package README](../packages/server/README.md).
-Existing-server integration and the [client SDK](../examples/guide/guides/client.md)
+[server guide](../examples/guide/docs/server/index.md) and [package README](../packages/server/README.md).
+Existing-server integration and the [client SDK](../examples/guide/docs/client.md)
 are implemented. Browser UI end-to-end verification is still outstanding.
 Independent Agents are exposed without implicit
 Controllers; Session/Thread operations use explicitly registered Controllers.
@@ -84,7 +84,7 @@ passed. Live PostgreSQL/MongoDB checks were skipped because no test URLs were
 configured; the shared regression runs for those backends when configured.
 
 See the [final API inventory](list-api-review.md) and
-[storage guide](../examples/guide/guides/storage.md). Additional query capabilities require
+[storage guide](../examples/guide/integrations/storage.md). Additional query capabilities require
 a concrete use case and separate design; they are not outstanding TD-004 work.
 
 ## TD-005 — Local IPC and synchronized CLI tabs

@@ -5,7 +5,7 @@ description: The values each decision hook accepts, the shape of a suspension, a
 
 # Decisions
 
-A decision hook returns `{ decision, reason? }` or nothing to abstain. Each event accepts a fixed set of values. Anything else fails with `InvalidHookResult`. For when to use them, see [Plugins and hooks](../concepts/plugins-and-hooks.md); for the events themselves, see [Events and hooks](events-and-hooks.md).
+A decision hook returns `{ decision, reason? }` or nothing to abstain. Each event accepts a fixed set of values. Anything else fails with `InvalidHookResult`. For when to use them, see [Plugins and hooks](../plugins/plugins-and-hooks.md); for the events themselves, see [Events and hooks](events-and-hooks.md).
 
 ## Allowed values
 
@@ -48,7 +48,7 @@ A decision hook returns `{ decision, reason? }` or nothing to abstain. Each even
 }
 ```
 
-`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Resume with the interrupt id; see [State and checkpoints](../concepts/state-and-checkpoints.md).
+`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Resume with the interrupt id; see [State and checkpoints](../docs/state-and-checkpoints.md).
 
 ## Merge rule
 

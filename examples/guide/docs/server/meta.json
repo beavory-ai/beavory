@@ -1,0 +1,4 @@
+{
+  "title": "Server",
+  "pages": ["standalone", "express", "fastify", "hono", "custom-adapter", "auth"]
+}

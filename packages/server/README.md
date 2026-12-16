@@ -5,7 +5,7 @@ Requires Node.js >=24.22.1.
 
 Optional `server.auth` accepts an `AuthProvider` and optional `authorize` and `scope`
 callbacks. It protects built-in runtime endpoints; custom routes and OpenAPI remain
-developer-owned. See the [authentication guide](../../examples/guide/guides/auth.md) for
+developer-owned. See the [authentication guide](../../examples/guide/docs/server/auth.md) for
 custom providers and integrations under `integrations/auth/`.
 
 ## Runtime and standalone development
@@ -242,7 +242,7 @@ Controller lifecycle and Thread handle disposal remain local configuration.
 No RAG, browser UI, authentication service or CLI watch mode is added by this package.
 Remote consumers can use the separate [@tessar/client](../client/README.md) HTTP/SSE SDK.
 
-See the [server guide](../../examples/guide/guides/server.md) for a complete usage flow.
+See the [server guide](../../examples/guide/docs/server/index.md) for a complete usage flow.
 
 Server-owned validation and resource errors use the exported `TessarServerError`,
 which extends `TessarError` from core. Core, provider and I/O exceptions retain

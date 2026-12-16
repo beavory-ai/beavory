@@ -81,5 +81,5 @@ Small state that belongs to an Agent or Session rather than a Thread uses `conte
 ## Next
 
 - [Sessions and threads](sessions-and-threads.md) cover selecting, forking and restoring.
-- [Plugins and hooks](plugins-and-hooks.md) cover the hooks that read state.
+- [Plugins and hooks](../plugins/plugins-and-hooks.md) cover the hooks that read state.
 - The Guides section covers persistent storage backends.

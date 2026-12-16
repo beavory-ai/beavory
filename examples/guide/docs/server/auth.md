@@ -1,13 +1,13 @@
 ---
-title: Authenticate server requests
+title: Authentication
 description: Protect the built-in Tessar HTTP routes with an AuthProvider, authorize and scope callbacks, or your own middleware.
 ---
 
-# Authenticate server requests
+# Authentication
 
 Goal: require credentials on a self-hosted Tessar server and tie data to the caller.
 
-Prerequisites: a server from [Serve agents over HTTP](server.md).
+Prerequisites: a server from [Server](index.md).
 
 Authentication is optional. Without `server.auth` the built-in routes are open. Which callers may use which Agent is your policy: Tessar gives you hooks to express it, not a role system.
 
@@ -19,7 +19,7 @@ npm install @tessar/auth-jwt
 
 ## 2. Configure `server.auth`
 
-`assistant` is the Agent exported from `src/agents/assistant.ts`, as in [Serve agents over HTTP](server.md#2-export-a-runtime).
+`assistant` is the Agent exported from `src/agents/assistant.ts`, as in [Serve agents over HTTP](index.md#export-a-runtime).
 
 ```ts
 import { Tessar } from "@tessar/server";
@@ -92,9 +92,9 @@ The user type flows into `authorize` and `scope`.
 
 ## Custom routes and existing apps
 
-`server.auth` protects only the built-in runtime routes. Custom routes (even under `/api`) and the OpenAPI document stay yours. Add login or callback handlers with native Fastify routes inside `server.configure(app)`. There is no public-route list. When Tessar is mounted in an existing Fastify, Express or Hono app, the host application authenticates the mounted routes with its own middleware.
+`server.auth` protects only the built-in runtime routes. Custom routes (even under `/api`) and the OpenAPI document stay yours. Add login or callback handlers with native Fastify routes inside `server.configure(app)`. There is no public-route list. When Tessar is mounted in an existing Fastify, Express or Hono app, `server.auth` still protects the mounted Tessar routes, and the application's own middleware runs before it.
 
 ## Next steps
 
-- Send tokens from [the client](client.md) with `headers` or `credentials`.
-- Each integration has a README under `integrations/auth/`, for example [`@tessar/auth-jwt`](../../../integrations/auth/jwt/README.md).
+- Send tokens from [the client](../client.md) with `headers` or `credentials`.
+- Each integration has a README under `integrations/auth/`, for example [`@tessar/auth-jwt`](../../../../integrations/auth/jwt/README.md).

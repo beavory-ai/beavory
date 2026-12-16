@@ -343,7 +343,7 @@ rank the matched subset exactly before topK. Model identity and inferred dimensi
 are persisted per collection. `close()` leaves the application-owned pool open,
 including after initialization failure. See the
 [PostgreSQL adapter](../postgresql/README.md#independent-vector-storage) and
-[guide](../../examples/guide/guides/rag.md)
+[guide](../../examples/guide/docs/rag.md)
 for setup and cleanup.
 
 The shared keyword method is `searchBM25(query, { topK?, filter? }?)`.
@@ -389,7 +389,7 @@ indexes reject with InvalidState and incompatible definitions with
 InvalidConfiguration, without hidden polling or automatic updates. Search-index
 visibility is eventual, so immediate get/list visibility does not promise
 search-after-insert visibility. See the [MongoDB adapter](../mongodb/README.md#independent-vector-storage)
-and [guide](../../examples/guide/guides/rag.md).
+and [guide](../../examples/guide/docs/rag.md).
 
 ## Task identity and cancellation
 
@@ -463,5 +463,5 @@ native URL error as cause. HTTP response failures keep source `provider`;
 inheritance does not imply a framework-origin fault. Native external exceptions
 are not wrapped solely to join this hierarchy.
 
-See the [RAG guide](../../examples/guide/guides/rag.md) and
+See the [RAG guide](../../examples/guide/docs/rag.md) and
 [shared RAG specification](../../docs/superpowers/specs/2026-10-29-rag-design.md).

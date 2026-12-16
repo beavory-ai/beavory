@@ -53,7 +53,7 @@ buộc phải tạo Session; Agent đã gắn Controller vẫn dùng `stream()`/
 Agent con không tự kế thừa hook của host. Plugin của user có thể tạo Controller
 riêng cho Agent con với các plugin được chọn, không bắt buộc thêm Session.
 `context.prepare` của Controller đó xử lý context cho loop của Agent con như
-Agent thông thường. Xem [guide plugins](../examples/guide/concepts/plugins-and-hooks.md).
+Agent thông thường. Xem [guide plugins](../examples/guide/plugins/plugins-and-hooks.md).
 
 Ví dụ UI dùng Session:
 
@@ -576,7 +576,7 @@ ToolExecutionContext có `signal`, `threadId`, `streamId`, `turnId`,
 đăng ký InterruptionDefinition. `resumeSchema` validate câu trả lời; `resume()`
 xử lý câu trả lời đó. ToolRecovery có `idempotencyKey(input, { toolExecutionId })`
 và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc unknown.
-Xem ví dụ chạy thật trong [tool guide](../examples/guide/concepts/tools.md).
+Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/tools.md).
 
 Provider đăng ký qua `tessar.models.register()` có `id`,
 `create(modelId): ModelAdapter`, optional `metadata`, `endpoint`,

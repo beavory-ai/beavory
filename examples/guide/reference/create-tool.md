@@ -1,0 +1,136 @@
+---
+title: createTool
+description: createTool defines a typed tool the model can call, with input validation, progress, suspension, resume, retry and recovery.
+---
+
+# createTool
+
+`createTool()` returns a `Tool`: a name, a description, a Zod input schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
+
+```ts
+import { createTool, Tool, ToolSuspension } from "@tessar/core/tool";
+```
+
+The same exports are also available from `@tessar/core`.
+
+## Usage example
+
+```ts
+import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { z } from "zod";
+
+const add = createTool({
+  name: "add",
+  description: "Add two numbers and return their sum.",
+  schema: z.object({ a: z.number(), b: z.number() }),
+  execute: ({ a, b }, context) => {
+    context.signal.throwIfAborted();
+    context.emit({ stage: "calculating" });
+    return { sum: a + b };
+  },
+});
+
+const agent = new Agent({ id: "calculator", model, tools: { add } });
+```
+
+## Signature
+
+```ts
+function createTool<I, R = JsonValue>(definition: ToolDefinition<I, R>): Tool<I, R>
+```
+
+`new Tool(definition)` is equivalent.
+
+## ToolDefinition
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` (required) | `string` | | Tool name. The key in `AgentTools` overrides it. Must be unique across the Agent and plugins. |
+| `description` (required) | `string` | | Shown to the model. |
+| `schema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider. |
+| `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. |
+| `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. |
+| `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. |
+| `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. |
+| `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
+| `recovery` | `ToolRecovery<I>` | | Reconciles a call whose outcome is unknown after a crash. See [recovery](#recovery). |
+
+### Return values
+
+`execute` and `resume` return a `ToolResult`: `JsonValue | ToolMessage | ToolSuspension`.
+
+| Value | Result |
+| --- | --- |
+| String | A [`ToolMessage`](messages.md#toolmessage) with a text part. |
+| Other JSON value | A `ToolMessage` with a `data` part. |
+| `ToolMessage` | Used as is. Leave `toolCallId` unset; Tessar binds it. |
+| `context.suspend(payload)` | Suspends the execution and waits for an answer. |
+| `undefined` | Error `InvalidToolResult`. |
+
+Most thrown errors become a failed tool result (`Tool failed: <message>`) that the model sees, and the execution continues.
+
+## ToolExecutionContext
+
+The second argument of `execute` and the third of `resume`.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. |
+| `threadId` | `string` | Current Thread. |
+| `streamId` | `string` | Current execution. |
+| `turnId` | `string` | Current turn. |
+| `toolExecutionId` | `string` | ID of this tool execution record. |
+| `emit(progress)` | `(progress: JsonValue) => void` | Emits a `tool.update` event with JSON progress. |
+| `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
+| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. |
+| `effects.execute(definition, input, { key })` | `Promise<O>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
+| `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
+
+## Suspend and resume
+
+Return `context.suspend(payload)` to ask for input. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
+
+```ts
+const publishReport = createTool({
+  name: "publish_report",
+  description: "Publish a report after the user approves.",
+  schema: z.object({ reportId: z.string() }),
+  resumeSchema: z.boolean(),
+  execute: ({ reportId }, context) =>
+    context.suspend({ question: "Publish this report?", reportId }),
+  resume: (approved, { reportId }) =>
+    approved ? publish(reportId) : "User declined publication.", // publish is your function
+});
+```
+
+Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.md#resume). An answer that fails `resumeSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
+
+## Recovery
+
+`recovery` tells Tessar how to settle a call that was running when the process stopped.
+
+```ts
+interface ToolRecovery<I> {
+  idempotencyKey(input: I, identity: { toolExecutionId: string }): string;
+  reconcile(operation: { id: string; input: I; key: string }): Promise<ReconcileResult>;
+}
+
+type ReconcileResult =
+  | { status: "completed"; result: ToolOutput }
+  | { status: "safeToRetry" }
+  | { status: "unknown" };
+```
+
+`idempotencyKey` runs before `execute`; pass the key to the external service. On recovery, `reconcile` reports whether the call finished (`completed`, with its result), never happened (`safeToRetry`, runs again) or cannot be known (`unknown`, recovery stops). Without `recovery`, an interrupted call is `unknown`.
+
+## Tool properties
+
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `schema`, `jsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`.
+
+## Related
+
+- [Tools guide](../docs/tools.md)
+- [Agent](agent.md)
+- [Messages](messages.md)
+- [Events and hooks](events-and-hooks.md)

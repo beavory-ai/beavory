@@ -601,7 +601,7 @@ Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel
 
 `new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
-Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/guides/opentelemetry.md).
+Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
 
 Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
@@ -673,7 +673,7 @@ ID mặc định UUID, createdAt ISO tự sinh. Cặp namespace/ID trùng báo
 tại; bỏ scope nghĩa là không lọc theo user. List bắt buộc namespace, limit mặc
 định 50, tối đa 200; thứ tự tăng dần createdAt rồi ID, cursor gắn namespace/scope.
 Không tự lưu mọi model call, không đưa data vào messages/checkpoint và không bị
-xóa theo Thread. Xem [storage guide](../examples/guide/guides/storage.md).
+xóa theo Thread. Xem [storage guide](../examples/guide/integrations/storage.md).
 
 Backend tự implement contract; ứng dụng thông thường dùng Session/Thread thay vì gọi trực tiếp các port. Cơ chế lưu records/checkpoint có thể được inspect qua các data type public trong phụ lục; không expose constructor coordinator/runtime nội bộ.
 
@@ -3540,7 +3540,7 @@ class LaminarAdapter extends OTLPAdapter {
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not
 Tessar root exports. Platform options use environment fallbacks as documented in
 the [package README](../packages/opentelemetry/README.md). Shared GenAI fields
-cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/guides/opentelemetry.md)
+cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/integrations/opentelemetry.md)
 for Agent/Session flows, destination setup and migration from `@tessar/langfuse`.
 
 Each invocation has an Agent-rooted trace. Langfuse Sessions group traces by Tessar
@@ -3594,7 +3594,7 @@ cleanup completes. Late cancellation does not alter a completed result.
 
 Source variants are exclusive, including in the exported TypeScript types.
 Readers return text/Markdown and actual source provenance, not embedding chunks.
-The [guide](../examples/guide/guides/rag.md) and [package README](../packages/rag/README.md)
+The [guide](../examples/guide/docs/rag.md) and [package README](../packages/rag/README.md)
 document format support, MIME selection and extraction limits. There is no OCR,
 model invocation, auto-persistence or retrieval workflow in this increment.
 

@@ -1,13 +1,13 @@
 ---
-title: Trace executions with OpenTelemetry
+title: OpenTelemetry
 description: Send Agent, turn, model and tool traces to Langfuse, Laminar or an OTLP collector with @tessar/opentelemetry.
 ---
 
-# Trace executions with OpenTelemetry
+# OpenTelemetry
 
 Goal: record each Agent execution as a trace in an observability platform.
 
-Prerequisites: an Agent from the [quick start](../getting-started/quick-start.md) and an account or collector. See [Plugins and hooks](../concepts/plugins-and-hooks.md) for how a plugin attaches to a Controller.
+Prerequisites: an Agent from the [quick start](../docs/quick-start.md) and an account or collector. See [Plugins and hooks](../plugins/plugins-and-hooks.md) for how a plugin attaches to a Controller.
 
 `OpenTelemetryPlugin` exports through OTLP/HTTP JSON. It does not install platform SDKs or instrument unrelated code.
 

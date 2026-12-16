@@ -1,0 +1,10 @@
+{
+  "title": "Plugins",
+  "description": "Extend agents with hooks, tools and state",
+  "root": true,
+  "pages": [
+    "---Build a plugin---", "plugins-and-hooks", "authoring",
+    "---Official plugins---", "workspace-tools", "logger",
+    "---Examples---", "examples"
+  ]
+}

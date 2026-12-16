@@ -118,6 +118,6 @@ Delegation and subagents are plugin behavior. Registering an Agent does not give
 
 ## Next
 
-- [State and checkpoints](state-and-checkpoints.md) show how plugin state is saved.
-- [Tools](tools.md) cover in-tool suspension, the alternative to a `tool.before` gate.
+- [State and checkpoints](../docs/state-and-checkpoints.md) show how plugin state is saved.
+- [Tools](../docs/tools.md) cover in-tool suspension, the alternative to a `tool.before` gate.
 - The Guides section covers loading plugins from a packaged CLI with `PluginManager`, and the Reference lists [all events](../reference/events-and-hooks.md) and [decision values](../reference/decisions.md).

@@ -1,13 +1,13 @@
 ---
-title: Persist conversations
+title: Storage
 description: Store Sessions, threads, checkpoints and records in libSQL, PostgreSQL or MongoDB instead of memory.
 ---
 
-# Persist conversations
+# Storage
 
 Goal: restore a Session after the process restarts, then inspect what was stored.
 
-Prerequisites: [Sessions and threads](../concepts/sessions-and-threads.md) and [State and checkpoints](../concepts/state-and-checkpoints.md). A Controller keeps state in memory by default; a storage plugin moves it to a database. Register exactly one backend per Controller, before `initialize()`.
+Prerequisites: [Sessions and threads](../docs/sessions-and-threads.md) and [State and checkpoints](../docs/state-and-checkpoints.md). A Controller keeps state in memory by default; a storage plugin moves it to a database. Register exactly one backend per Controller, before `initialize()`.
 
 ## 1. Install a backend
 
@@ -15,7 +15,7 @@ Prerequisites: [Sessions and threads](../concepts/sessions-and-threads.md) and [
 npm install @tessar/core @tessar/libsql libsql@0.5.29
 ```
 
-The root entry covers state and checkpoints. Vector storage lives in `@tessar/libsql/vector` and needs `@tessar/rag`; see [Retrieve with RAG](rag.md).
+The root entry covers state and checkpoints. Vector storage lives in `@tessar/libsql/vector` and needs `@tessar/rag`; see [Retrieve with RAG](../docs/rag.md).
 
 ## 2. Save and restore a Session
 
@@ -176,9 +176,9 @@ Appending never updates a record, and a duplicate `(namespace, id)` throws `Regi
 
 ## Store graph runs
 
-Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](graph.md#5-store-runs).
+Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](../docs/graph.md#5-store-runs).
 
 ## Next steps
 
 - [Trace executions](opentelemetry.md) and keep turn numbering across restarts with a storage backend.
-- Store vectors with [RAG](rag.md).
+- Store vectors with [RAG](../docs/rag.md).

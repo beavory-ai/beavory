@@ -1,9 +1,9 @@
 ---
-title: Build workflows with graphs
+title: Graphs
 description: Wire Agents and plain TypeScript steps into a graph with typed state, branches, parallel steps and pauses for a person, then store each run with @tessar/graph.
 ---
 
-# Build workflows with graphs
+# Graphs
 
 Goal: run a business workflow as a graph of steps. Some steps call an Agent, others are plain code, and a step can wait for a person's answer.
 
@@ -223,7 +223,7 @@ Print `review.toMermaid()` and paste the output into a Markdown file or [mermaid
 
 ## Next steps
 
-- [Agents](../concepts/agents.md) explains what a node can call.
-- [Persist conversations](storage.md) covers the database backends.
+- [Agents](agents.md) explains what a node can call.
+- [Persist conversations](../integrations/storage.md) covers the database backends.
 - [Call a server from a client](client.md) covers the rest of `@tessar/client`.
 - The [package README](../../../packages/graph/README.md) documents the store contract and its conformance suite.

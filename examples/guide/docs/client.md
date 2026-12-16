@@ -1,13 +1,13 @@
 ---
-title: Call a server from a client
+title: Client
 description: Use @tessar/client for typed HTTP and SSE access to agents, sessions and threads from a browser or Node.js.
 ---
 
-# Call a server from a client
+# Client
 
 Goal: run an Agent and hold a conversation against a Tessar server without bundling the runtime.
 
-Prerequisites: a running server from [Serve agents over HTTP](server.md). Read [Streaming](../concepts/streaming.md) and [Sessions and threads](../concepts/sessions-and-threads.md) first if the terms are new.
+Prerequisites: a running server from [Serve agents over HTTP](server/index.md). Read [Streaming](streaming.md) and [Sessions and threads](sessions-and-threads.md) first if the terms are new.
 
 ## 1. Install and connect
 
@@ -139,5 +139,5 @@ Run the Session snippet against your server. You should see state snapshots prin
 
 ## Next steps
 
-- [Authenticate server requests](auth.md) to protect the routes this client calls.
+- [Authenticate server requests](server/auth.md) to protect the routes this client calls.
 - The [client package README](../../../packages/client/README.md) lists every resource method.

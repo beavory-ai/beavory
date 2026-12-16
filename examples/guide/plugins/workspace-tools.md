@@ -1,13 +1,13 @@
 ---
-title: Give an agent workspace tools
+title: Workspace tools
 description: Let an agent read and edit project files and, if you opt in, run shell commands with @tessar/workspace.
 ---
 
-# Give an agent workspace tools
+# Workspace tools
 
 Goal: let an agent work inside a local project directory.
 
-Prerequisites: an Agent and Controller from the [quick start](../getting-started/quick-start.md). Read [Tools](../concepts/tools.md) for results, exclusive tools and recovery, and [Plugins and hooks](../concepts/plugins-and-hooks.md) for `tool.before`.
+Prerequisites: an Agent and Controller from the [quick start](../docs/quick-start.md). Read [Tools](../docs/tools.md) for results, exclusive tools and recovery, and [Plugins and hooks](plugins-and-hooks.md) for `tool.before`.
 
 ## 1. Install
 
@@ -115,5 +115,5 @@ After a crash, `session.recover({ streamId })` can reconcile an unconfirmed writ
 
 ## Next steps
 
-- Serve the agent with [the server guide](server.md), and gate commands with a `tool.before` plugin.
-- [Persist conversations](storage.md) so recovery can find interrupted executions.
+- Serve the agent with [the server guide](../docs/server/index.md), and gate commands with a `tool.before` plugin.
+- [Persist conversations](../integrations/storage.md) so recovery can find interrupted executions.

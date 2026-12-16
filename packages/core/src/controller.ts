@@ -315,24 +315,26 @@ export class Controller {
       agentId: this.agent.id,
       scope: normalizeScope(options.scope),
       metadata: options.metadata ?? {},
-      selectedThreadId: null,
+      selectedThreadId: options.threadId ?? null,
       selectedModel: selected.stored,
       revision: 1,
       createdAt: now,
       updatedAt: now,
     });
-    await this.backend.sessions.compareAndSet(record, 0);
-    this.requireReady();
     const session = Session.create(
       this,
       record,
       selected.model,
       this.modelRegistry,
     );
+    const thread = options.threadId === undefined
+      ? undefined
+      : await session.prepareInitialThread(options.threadId);
+    this.requireReady();
+    await this.backend.sessions.compareAndSet(record, 0);
+    this.requireReady();
     this.liveSessions.add(session);
-    session.created();
-    if (options.threadId !== undefined)
-      await session.thread.create({ id: options.threadId });
+    session.created(thread);
     return session;
   }
   async getSession(

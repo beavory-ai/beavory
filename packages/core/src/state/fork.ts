@@ -51,7 +51,12 @@ export class ForkService {
           (d) => d.pluginId === s.pluginId && d.namespace === s.namespace,
         );
         if (definition?.fork === "reset")
-          return { ...s, data: definition.initial, revision: 0 };
+          return {
+            ...s,
+            data: definition.initial,
+            schemaVersion: definition.schemaVersion,
+            revision: 0,
+          };
         if (typeof definition?.fork === "function")
           return {
             ...s,

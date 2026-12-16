@@ -130,6 +130,7 @@ for await (const event of await review.stream({ text: "Another ticket" })) conso
 ```
 
 A failed run resolves with `status: "failed"` and `error`. Leaving a graph stream does not cancel the run: read it later with `review.runs.get(runId).info()`.
+If a graph SSE event has missing or invalid required fields, iteration throws a `TessarClientError` with code `InvalidResponse`.
 
 ## Check it works
 

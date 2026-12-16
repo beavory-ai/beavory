@@ -78,7 +78,7 @@ export class Transport {
 export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
-function isErrorInfo(value: unknown): value is ErrorInfo {
+export function isErrorInfo(value: unknown): value is ErrorInfo {
   return isObject(value) && typeof value.name === "string" && typeof value.code === "string" &&
     typeof value.message === "string" && typeof value.source === "string" && typeof value.retryable === "boolean";
 }

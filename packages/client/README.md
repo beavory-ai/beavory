@@ -47,6 +47,7 @@ All network operations accept an optional `signal`, combined with domain options
 ## Streams and errors
 
 `await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `run.start`. Leaving it does not cancel the run.
+Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
 `await agent.stream(...)`, `await agent.resume(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 

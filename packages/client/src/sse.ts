@@ -5,6 +5,8 @@ import type { GraphStreamEvent, StateEvent } from "./types.js";
 const STATE_CHANGED = "state.changed";
 const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
+const LINE_END = { CR: 0x0d, LF: 0x0a } as const;
+const MAX_SSE_EVENT_BYTES = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
   RUN_START: "run.start", STEP_START: "step.start", NODE_EVENT: "node.event", NODE_END: "node.end",
   STEP_END: "step.end", SUSPENDED: "graph.suspended", COMPLETED: "graph.completed", FAILED: "graph.failed",
@@ -105,39 +107,59 @@ class StreamReader<T> implements AsyncIterable<T> {
   }
   private async *decode(): AsyncGenerator<T> {
     const decoder = new TextDecoder();
-    const lineBreak = /\r\n?|\n/g;
     let buffer = "", event = "", data: string[] = [], skipLF = false;
+    let eventBytes = 0, nameBytes = 0, lineBytes = 0;
+    const count = (bytes: number) => {
+      lineBytes += bytes;
+      if (eventBytes + lineBytes > MAX_SSE_EVENT_BYTES)
+        throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "SSE event exceeds the buffer limit");
+    };
     try {
       while (true) {
         this.signal?.throwIfAborted();
         const { value, done } = await this.reader.read();
         this.signal?.throwIfAborted();
-        let text = done ? decoder.decode() : decoder.decode(value, { stream: true });
-        // A CR that ended the previous chunk already ended its line; skip the LF of a split CRLF.
-        if (skipLF && text) { skipLF = false; if (text[0] === "\n") text = text.slice(1); }
-        // The carried-over partial line has no line break: scan only the new text.
-        lineBreak.lastIndex = buffer.length;
-        buffer += text;
+        if (done) return;
         let start = 0;
-        for (let match = lineBreak.exec(buffer); match; match = lineBreak.exec(buffer)) {
-          const line = buffer.slice(start, match.index);
-          start = lineBreak.lastIndex;
-          skipLF = match[0] === "\r" && start === buffer.length;
+        for (let i = 0; i < value.length; i++) {
+          const byte = value[i];
+          if (skipLF) {
+            skipLF = false;
+            if (byte === LINE_END.LF) { start = i + 1; continue; }
+          }
+          if (byte !== LINE_END.LF && byte !== LINE_END.CR) continue;
+          count(i - start);
+          // Decode through the delimiter so it flushes any incomplete UTF-8 sequence before it.
+          const line = buffer + decoder.decode(value.subarray(start, i + 1), { stream: true }).slice(0, -1);
+          start = i + 1;
+          skipLF = byte === LINE_END.CR;
+          buffer = "";
+          const bytes = lineBytes;
+          lineBytes = 0;
           if (!line) {
-            const value = data.length ? this.parse(event, data.join("\n")) : undefined;
-            if (value !== undefined) yield value;
+            const parsed = data.length ? this.parse(event, data.join("\n")) : undefined;
             event = ""; data = [];
+            eventBytes = 0; nameBytes = 0;
+            if (parsed !== undefined) yield parsed;
           } else if (!line.startsWith(":")) {
             const colon = line.indexOf(":");
             const field = colon < 0 ? line : line.slice(0, colon);
             let content = colon < 0 ? "" : line.slice(colon + 1);
             if (content.startsWith(" ")) content = content.slice(1);
-            if (field === SSE_FIELD.EVENT) event = content;
-            else if (field === SSE_FIELD.DATA) data.push(content);
+            if (field === SSE_FIELD.EVENT) {
+              event = content;
+              eventBytes += bytes - nameBytes;
+              nameBytes = bytes;
+            } else if (field === SSE_FIELD.DATA) {
+              data.push(content);
+              eventBytes += bytes;
+            }
           }
         }
-        buffer = buffer.slice(start);
-        if (done) return;
+        if (start < value.length) {
+          count(value.length - start);
+          buffer += decoder.decode(value.subarray(start), { stream: true });
+        }
       }
     } finally { await this.stop(); }
   }

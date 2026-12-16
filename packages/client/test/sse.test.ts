@@ -85,6 +85,23 @@ test("reader failures keep their native identity", async () => {
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(failure);
 });
 
+test("oversized SSE data and partial lines reject and release the reader", async () => {
+  for (const ending of ["\n", ""]) {
+    const cancel = vi.fn();
+    const chunk = new TextEncoder().encode("data: " + "\u20ac".repeat(1024 * 1024) + ending);
+    let reads = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) { if (++reads <= 23) c.enqueue(chunk); else c.close(); },
+      cancel,
+    }, { highWaterMark: 0 });
+    const stream = await clientFor(new Response(body, { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
+    await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: "InvalidResponse" });
+    expect(reads).toBe(22);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(body.locked).toBe(false);
+  }
+});
+
 const graphEvents = [
   { type: "run.start", graphId: "g", runId: "r" },
   { type: "step.start", step: 0, nodes: ["a"] },

@@ -55,6 +55,8 @@ Breaking iteration or aborting the request signal closes the local connection. I
 
 HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. The current server may also return a provider failure from `generate` as an HTTP error. SSE EOF alone is not proof of execution success.
 
+The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 MiB of UTF-8, including an incomplete line.
+
 No automatic retries, reconnects or mutation replay. After reconnecting to the same Session, the server sends its current state; it does not replay every intermediate event. A disconnected mutation may already have been admitted: inspect server state instead of blindly resending it.
 
 The SDK follows the current Tessar HTTP API, which has no version negotiation. Browser bundle and Web API behavior are tested; a real browser UI end-to-end flow remains part of TD-002. UI components, AI SDK adapters and plugin installation/management are outside this package.

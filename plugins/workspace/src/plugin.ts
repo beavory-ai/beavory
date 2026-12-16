@@ -59,9 +59,9 @@ export class WorkspacePlugin implements Plugin {
     }
     if (typeof confine !== "boolean") invalidConfiguration("confine must be a boolean");
     const exec = execOptions(tools?.[EXEC_COMMAND]);
-    // A shell reaches any file the host user can, so a confined workspace cannot offer one.
-    if (confine && exec !== false)
-      invalidConfiguration("exec_command cannot be confined to root; run it in a container or sandbox instead");
+    // An unsandboxed shell reaches any file the host user can, so a confined workspace cannot offer one.
+    if (confine && exec !== false && !exec.sandbox)
+      invalidConfiguration("A confined workspace needs exec_command to run in its sandbox: set tools.exec_command.sandbox");
     const writers = [
       configureTool(tools?.[APPLY_PATCH], (options) => createApplyPatch({ root: workspaceRoot, confine, reconcilePatch: options?.reconcile })),
       configureTool(tools?.[EDIT_FILE], (options) => createEditFile({ root: workspaceRoot, confine, reconcileEdit: options?.reconcile })),

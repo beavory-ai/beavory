@@ -56,7 +56,7 @@ operations may differ; libSQL also enables foreign keys for connection integrity
 
 ## Public API changes
 
-[API-REVIEW.md](API-REVIEW.md) records the implemented public surface for comparison
+[api-review.md](docs/api-review.md) records the implemented public surface for comparison
 with agreed behavior; code and generated declarations do not override design decisions.
 [developer guides](examples/guide/README.md) show supported application flows.
 Dated documents under `docs/superpowers/` preserve design history. They do not

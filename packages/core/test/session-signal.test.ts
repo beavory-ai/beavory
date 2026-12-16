@@ -11,6 +11,7 @@ import {
   defineInterruption,
   input,
   stream,
+  type PluginContext,
   type StreamEvent,
 } from "../src/index.js";
 import { ScriptedProvider } from "../src/testing/scripted-provider.js";
@@ -508,5 +509,62 @@ it("retains transient stream.before input only in memory when resuming later han
     ).not.toContain("PRIVATE_RESUME_MARKER");
   } finally {
     await controller.dispose();
+  }
+});
+
+it("drops a suspended mailbox finished by another process and delivers to the current stream", async () => {
+  const backend = createMemoryBackend();
+  const pause = defineInterruption({
+    id: "stale-pause", version: 1,
+    response: { jsonSchema: {}, parse: (value: unknown) => value },
+    resolve: () => ({ decision: "allow" as const }),
+  });
+  let asked = false;
+  const plugins = [
+    { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } },
+    { id: "pause", setup(tessar: PluginContext) {
+      tessar.interruptions.register(pause);
+      tessar.hook(stream.before, (_event, context) => {
+        if (asked) return;
+        asked = true;
+        return context.suspend(pause, {});
+      });
+    } },
+  ];
+  const gate = Promise.withResolvers<void>();
+  const first = new ScriptedProvider([{ gate: gate.promise, text: "second" }, { text: "third" }]);
+  const second = new ScriptedProvider([{ text: "done elsewhere" }]);
+  const agent = new Agent({ id: "signal-stale", model: first });
+  // Simulate another process: the same Agent ID is reserved once per process.
+  (agent as unknown as { releaseId(): void }).releaseId();
+  const a = new Controller({ id: "signal-stale-a", agent, plugins });
+  const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }), plugins });
+  await a.initialize();
+  await b.initialize();
+  try {
+    const session = await a.createSession();
+    const thread = await session.thread.create();
+    const events: StreamEvent[] = [];
+    session.subscribe((event) => { events.push(event); });
+    await session.followUp("ask");
+    await vi.waitFor(() => expect(events.some((event) => event.type === stream.suspended)).toBe(true));
+    const interrupt = events.find((event) => event.type === stream.suspended)!.payload.interrupt;
+    const other = await b.createSession();
+    await other.thread.switch(thread.id);
+    const finished = new Promise<void>((done) => other.subscribe(stream.end, () => done()));
+    await other.resume({ interruptId: interrupt.id, value: "answer" });
+    await finished;
+    await other.close();
+    const started = new Promise<void>((done) => session.subscribe(stream.started, () => done()));
+    await session.followUp("next");
+    await started;
+    await a.agent.sendSignal({ threadId: thread.id, content: "late signal" });
+    gate.resolve();
+    await vi.waitFor(async () => expect(JSON.stringify(await thread.getHistory())).toContain("late signal"));
+    expect(a.diagnostics.map((error) => error.code)).not.toContain("AlreadyTerminal");
+  } finally {
+    gate.resolve();
+    await a.dispose();
+    await b.dispose();
   }
 });

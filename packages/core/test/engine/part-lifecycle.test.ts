@@ -45,7 +45,7 @@ it("publishes interrupted helper parts on early return while keeping auxiliary d
       )!.status,
     ).toBe("interrupted");
     const snapshots = events
-      .filter((event) => event.type === "state_changed")
+      .filter((event) => event.type === "state.changed")
       .map((event) => event.payload.state);
     expect(JSON.stringify(snapshots)).not.toContain("private");
     expect(snapshots.at(-1)!.status).toBe("completed");
@@ -69,7 +69,7 @@ it("marks failed primary drafts before model.error and keeps UI status out of ch
       events.findIndex((event) => event.type === "model.error"),
     );
     const state = events
-      .filter((event) => event.type === "state_changed")
+      .filter((event) => event.type === "state.changed")
       .at(-1)!.payload.state;
     expect(state.currentMessage!.content[0]).toMatchObject({
       status: "interrupted",

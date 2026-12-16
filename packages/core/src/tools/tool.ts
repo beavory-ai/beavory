@@ -62,6 +62,8 @@ export interface ToolDefinition<
   ): ToolResult | Promise<ToolResult>;
   recovery?: ToolRecovery<I>;
   retry?: ToolRetryOptions;
+  /** Run alone: earlier calls of the turn finish first and later calls wait for it. */
+  exclusive?: boolean;
 }
 export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
   readonly name: string;
@@ -82,6 +84,7 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
   readonly configurationId: string;
   readonly recovery?: ToolRecovery<I>;
   readonly retry?: Readonly<Required<ToolRetryOptions>>;
+  readonly exclusive: boolean;
   constructor(definition: ToolDefinition<I, R, O>) {
     this.name = requireId(definition.name, "tool name");
     this.description = definition.description;
@@ -119,6 +122,9 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
       ) as Normalized<Awaited<O>>;
     };
     this.recovery = definition.recovery;
+    if (definition.exclusive !== undefined && typeof definition.exclusive !== "boolean")
+      fail(INVALID_CONFIGURATION, "Tool exclusive must be a boolean");
+    this.exclusive = definition.exclusive ?? false;
     if (definition.retry !== undefined) {
       const retry = definition.retry;
       if (typeof retry !== "object" || retry === null)

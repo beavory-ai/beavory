@@ -32,6 +32,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
   const writes = new FileWriteQueue(root);
   return createTool({
     name: EDIT_FILE,
+    exclusive: true,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
     schema: z.object({
       path: z.string().min(1).describe("Workspace-relative file path"),

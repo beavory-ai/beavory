@@ -148,8 +148,6 @@ export async function renameThread(
   session?: SessionHookHandle,
 ): Promise<void> {
   controller.requireReady();
-  if (typeof title !== "string")
-    fail("InvalidConfiguration", "Title must be text");
   query = immutable(query);
   const context = {
     ...(await threadContext(controller, id, query)),

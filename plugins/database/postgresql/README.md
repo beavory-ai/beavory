@@ -42,7 +42,10 @@ Publication is transactional and uses resource-scoped PostgreSQL advisory locks
 to coordinate processes. Lease expiry uses PostgreSQL time; fencing tokens survive
 release and thread purge. Message and execution changes use indexed revision
 intervals, so unchanged history is not copied into each checkpoint. Reads that
-hydrate multiple rows share a repeatable-read snapshot.
+hydrate multiple rows share a repeatable-read snapshot; single-statement reads run
+directly on the pool. Successful publication removes its staging and any of the
+Thread's batches staged against an older revision, which can never publish.
+Thread and Session scope filters use GIN indexes on the stored scope.
 
 Run the repository's `pnpm test:storage` with `TESSAR_TEST_POSTGRES_URL` in the
 environment or ignored `.env.storage`. Tests create unique `tessar_test_*` schemas
@@ -69,10 +72,14 @@ Use `backend.records.append/get/list` for independent JSON entries, or
 `tessar.storage.records` in a plugin after Controller initialization. One
 `tessar_records` table in the configured schema stores these entries separately
 from checkpoints. Initialization adds the table/indexes to existing stores.
-See [independent records](../../../examples/guide/storage.md#store-independent-json-records)
+See [independent records](../../../examples/guide/guides/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 Record data has the same native JSONB limits as other stored state; PostgreSQL
 rejects U+0000 and invalid Unicode surrogate strings, preserving its driver error.
+
+## Graph runs
+
+`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
 
 ## Independent vector storage
 

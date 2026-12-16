@@ -1,10 +1,18 @@
 import { fail, requireId } from "../errors.js";
 import { randomIds, type JsonObject } from "../helpers/json.js";
 import type { StorageBackend } from "./storage-ports.js";
-import type { StateQuery, ThreadInfo } from "./schema.js";
+import type {
+  Checkpoint,
+  CheckpointInfo,
+  StateQuery,
+  ThreadInfo,
+} from "./schema.js";
 import { StateQueries, checkpointSafety } from "./queries.js";
 import { ThreadService } from "./threads.js";
 import type { PluginStateDefinition } from "./plugin-state.js";
+
+const CHECKPOINT_PAGE_LIMIT = 200;
+
 export interface ForkOptions {
   id?: string;
   atCheckpointId?: string;
@@ -24,15 +32,11 @@ export class ForkService {
       source = await queries.requireThread(sourceId, options);
     if (options.atCheckpointId && options.atMessageId)
       fail("InvalidConfiguration", "Fork selectors are mutually exclusive");
-    let cp = options.atCheckpointId
-      ? await queries.getCheckpoint(sourceId, options.atCheckpointId, options)
-      : await queries.snapshot(sourceId, options);
-    if (options.atMessageId) {
-      const matches = (await this.backend.checkpoints.list(sourceId)).filter(
-        (c) => c.state.messages.at(-1)?.id === options.atMessageId,
-      );
-      cp = matches.sort((a, b) => a.revision - b.revision)[0] ?? null;
-    }
+    let cp = options.atMessageId
+      ? await this.firstEndingWith(sourceId, options.atMessageId, options)
+      : options.atCheckpointId
+        ? await queries.getCheckpoint(sourceId, options.atCheckpointId, options)
+        : await queries.snapshot(sourceId, options);
     if (!cp) fail("CheckpointNotFound", "No exact fork checkpoint");
     if (!checkpointSafety(cp).forkable)
       fail("UnsafeForkPoint", "Fork prefix contains unresolved tool calls");
@@ -72,5 +76,33 @@ export class ForkService {
         lineage: { parentThreadId: sourceId, sourceCheckpointId: cp.id },
       },
     );
+  }
+
+  /** Oldest checkpoint whose last message is `messageId`, reading one history row per checkpoint. */
+  private async firstEndingWith(
+    threadId: string,
+    messageId: string,
+    query: StateQuery,
+  ): Promise<Checkpoint | null> {
+    const infos: CheckpointInfo[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await this.backend.checkpoints.page(threadId, {
+        cursor,
+        limit: CHECKPOINT_PAGE_LIMIT,
+      });
+      infos.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    for (const info of infos.sort((a, b) => a.revision - b.revision)) {
+      const last = await this.backend.checkpoints.history(
+        threadId,
+        { atCheckpointId: info.id, limit: 1 },
+        { scope: query.scope },
+      );
+      if (last.items[0]?.id === messageId)
+        return this.backend.checkpoints.get(info.id);
+    }
+    return null;
   }
 }

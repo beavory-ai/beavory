@@ -413,7 +413,7 @@ it("discards queued input on cancellation and preserves selection when switching
     await session.followUp(new HumanMessage("first"));
     await started;
     await session.followUp(new HumanMessage("queued"));
-    const discarded = boundary(session, sessionHooks.inputDiscarded);
+    const discarded = boundary(session, sessionHooks.input.discarded);
     await session.abort();
     expect((await discarded).payload.cause).toBe("cancelled");
     expect(provider.calls).toHaveLength(1);

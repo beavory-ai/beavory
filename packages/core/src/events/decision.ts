@@ -2,11 +2,14 @@ import { fail } from "../errors.js";
 import { assertJson } from "../helpers/json.js";
 
 const INVALID_HOOK_RESULT = "InvalidHookResult";
+const ALLOW = "allow";
+const TERMINAL_DECISIONS: readonly string[] = ["deny", "stop"];
 
-const allowed: Readonly<Record<string, readonly string[]>> = {
-  "stream.before": ["allow", "deny", "stop", "suspend"],
+/** Decision values accepted by each built-in decision event. */
+export const DECISION_VALUES: Readonly<Record<string, readonly string[]>> = {
+  "stream.before": ["allow", "stop", "suspend"],
   "tool.before": ["allow", "deny", "stop", "suspend"],
-  "turn.decision": ["allow", "continue", "deny", "stop", "suspend"],
+  "turn.decision": ["allow", "continue", "stop", "suspend"],
   "model.select": ["allow", "select", "suspend"],
   "model.recover": ["deny", "retry", "suspend"],
   "session.model.before-change": ["allow", "deny"],
@@ -16,8 +19,20 @@ const allowed: Readonly<Record<string, readonly string[]>> = {
   "thread.before-delete": ["allow", "deny"],
 };
 
+/** A denial or stop ends a decision: later handlers cannot overturn it. */
+export function isTerminalDecision(value: unknown): boolean {
+  return TERMINAL_DECISIONS.includes((value as { decision?: string } | null | undefined)?.decision ?? "");
+}
+
+/** Combine a handler result with the decision so far; a plain allow keeps an earlier choice. */
+export function mergeDecision(current: unknown, result: unknown): unknown {
+  if (result === undefined || isTerminalDecision(current)) return current;
+  if (current !== undefined && (result as { decision?: string }).decision === ALLOW) return current;
+  return result;
+}
+
 export function validateDecision(name: string, result: unknown): void {
-  const values = allowed[name];
+  const values = DECISION_VALUES[name];
   if (!values || result === undefined) return;
   const value = result as Record<string, unknown> | null;
   if (

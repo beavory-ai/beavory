@@ -37,8 +37,8 @@ buộc phải tạo Session; Agent đã gắn Controller vẫn dùng `stream()`/
 | Tôi muốn… | Bắt đầu bằng | Chỉ thêm khi cần |
 | --- | --- | --- |
 | Gọi model, dùng tool của ứng dụng | `new Agent({ model, tools })`, `createTool()` | Không cần bọc tool thành plugin |
-| Render chat đang chạy, gồm text/thinking/tool/status | `state_changed`, đọc `event.payload.state` | `text.delta` / `reasoning.delta` khi tự quản lý việc ghép nội dung; không cần dựng lại state từ mọi event |
-| Hiển thị chọn model hoặc danh sách cuộc trò chuyện | Session model/thread APIs, `session.modelChanged`, các notification Session tương ứng | Không dùng `state_changed` thay cho toàn bộ dữ liệu sidebar |
+| Render chat đang chạy, gồm text/thinking/tool/status | `state.changed`, đọc `event.payload.state` | `text.delta` / `reasoning.delta` khi tự quản lý việc ghép nội dung; không cần dựng lại state từ mọi event |
+| Hiển thị chọn model hoặc danh sách cuộc trò chuyện | Session model/thread APIs, `session.model.changed`, các notification Session tương ứng | Không dùng `state.changed` thay cho toàn bộ dữ liệu sidebar |
 | Thêm tool sau khi ứng dụng đã đóng gói | `tessar.tools.register()` | PluginManager khi host cần load từ filesystem/npm |
 | Thêm provider hoặc đổi nơi lưu state | `tessar.models.register()` / `tessar.storage.register()` | Không cần tự viết hook cho từng lần gọi model hoặc từng lần ghi DB |
 | Thêm skill, memory vào context gửi model | `context.prepare` | `tessar.state.define()` nếu cần lưu tiến độ/dữ liệu plugin; dùng section `order` cho thứ tự instruction |
@@ -53,7 +53,7 @@ buộc phải tạo Session; Agent đã gắn Controller vẫn dùng `stream()`/
 Agent con không tự kế thừa hook của host. Plugin của user có thể tạo Controller
 riêng cho Agent con với các plugin được chọn, không bắt buộc thêm Session.
 `context.prepare` của Controller đó xử lý context cho loop của Agent con như
-Agent thông thường. Xem [guide plugins](../examples/guide/plugins.md#change-a-provider-native-request).
+Agent thông thường. Xem [guide plugins](../examples/guide/concepts/plugins-and-hooks.md).
 
 Ví dụ UI dùng Session:
 
@@ -250,7 +250,7 @@ transformation trước thay thế. Decision đã `deny`/`stop` không được 
 đều có tác dụng ở mọi decision hook; xem mục 6.
 
 Notification thường được dispatcher await nhưng không có mutable execution
-services; turn.start có state context L để cập nhật state lifecycle. Riêng publisher như `state_changed`/Session notification có thể dispatch
+services; turn.start có state context L để cập nhật state lifecycle. Riêng publisher như `state.changed`/Session notification có thể dispatch
 bất đồng bộ. `session.subscribe()` là quan sát UI, không phải policy hook và
 không chờ callback để điều khiển loop.
 
@@ -281,18 +281,17 @@ Type được tham chiếu như `ModelRequest`, `ThreadInfo` là type public tro
 | `ready` | notification | `{ agentId: string; }` | `void` / H | Khởi động kết nối hoặc dịch vụ của plugin sau khi Controller ready; không phải báo mỗi lần model sẵn sàng. |
 | `shutdown` | barrier | `{}` | `void` / H | Chờ tác vụ cần hoàn tất trước khi Controller đóng; cleanup tài nguyên riêng dùng defer. |
 | `diagnostic` | notification | `{ error: ErrorInfo; }` | `void` / H | Thu lỗi từ observer, plugin hoặc runtime để ghi log/cảnh báo; không dùng quyết định retry. |
-| `stateChanged`<br>`"state_changed"` | notification | `{ state: RuntimeState; }` | `void` / H | Render lại UI từ snapshot mới, gồm nội dung đang stream, tool, interrupt và queue. |
+| `stateChanged`<br>`"state.changed"` | notification | `{ state: RuntimeState; }` | `void` / H | Render lại UI từ snapshot mới, gồm nội dung đang stream, tool, interrupt và queue. |
 
 ### Session
 
 | Map (string nếu khác) | Kind | event.payload | Return / context | Dùng khi nào |
 | --- | --- | --- | --- | --- |
 | `session.created` | notification | `{ model: ModelRef; }` | `void` / S | Theo dõi một Session mới, ví dụ ghi audit hoặc cập nhật danh sách phiên. |
-| `session.modelChanged`<br>`"session.model-changed"` | notification | `{ previous: ModelRef; model: ModelRef; previousOptions?: JsonObject; options?: JsonObject; }` | `void` / S | Cập nhật UI/audit khi model hoặc connection được chọn đã đổi; options có event riêng. |
-| `session.model.optionsChanged`<br>`"session.model.options-changed"` | notification | `{ model: ModelRef; previousOptions?: JsonObject; options?: JsonObject; }` | `void` / S | Cập nhật UI/audit sau khi options được lưu; đọc previousOptions/options hoặc model.info(). |
-| `session.threadSwitched`<br>`"session.thread-switched"` | notification | `{ previousThreadId: string \| null; threadId: string; }` | `void` / S | Đổi tiêu đề, tab hoặc dữ liệu phụ khi Session chọn Thread khác. |
-| `session.inputQueued`<br>`"session.input-queued"` | notification | `{ receipt: QueuedInputReceipt; }` | `void` / S | Hiển thị input followUp đang đợi; không coi là input đã gửi model. |
-| `session.inputDiscarded`<br>`"session.input-discarded"` | notification | `{ receipt: QueuedInputReceipt; cause: string; }` | `void` / S | Báo input đang đợi bị bỏ và nguyên nhân. |
+| `session.model.changed`<br>`"session.model.changed"` | notification | `{ previous: ModelRef; model: ModelRef; previousOptions?: JsonObject; options?: JsonObject; }` | `void` / S | Cập nhật UI/audit sau khi model, connection hoặc options đã lưu; phát một lần cho mỗi thay đổi. |
+| `session.thread.switched`<br>`"session.thread.switched"` | notification | `{ previousThreadId: string \| null; threadId: string; }` | `void` / S | Đổi tiêu đề, tab hoặc dữ liệu phụ khi Session chọn Thread khác. |
+| `session.input.queued`<br>`"session.input.queued"` | notification | `{ receipt: QueuedInputReceipt; }` | `void` / S | Hiển thị input followUp đang đợi; không coi là input đã gửi model. |
+| `session.input.discarded`<br>`"session.input.discarded"` | notification | `{ receipt: QueuedInputReceipt; cause: string; }` | `void` / S | Báo input đang đợi bị bỏ và nguyên nhân. |
 | `session.closed` | notification | `{}` | `void` / S | Ngừng quan sát và cập nhật UI khi Session đã đóng. |
 | `session.model.beforeChange`<br>`"session.model.before-change"` | decision | `{ previous: ModelRef; model: ModelRef; previousOptions?: JsonObject; options?: JsonObject; }` | `OperationDecision` / S | Cho phép/từ chối người dùng đổi model hoặc options theo policy ứng dụng. |
 | `session.thread.beforeSwitch`<br>`"session.thread.before-switch"` | decision | `{ previousThreadId: string \| null; threadId: string; }` | `OperationDecision` / S | Cho phép/từ chối Session chuyển sang Thread được yêu cầu. |
@@ -352,10 +351,10 @@ Type được tham chiếu như `ModelRequest`, `ThreadInfo` là type public tro
 | --- | --- | --- | --- | --- |
 | `message.prepare` | transformation | `MessageData` | `MessageData` / E | Áp dụng quy tắc chung cho message đi qua pipeline, ví dụ thêm metadata; giữ identity/role/correlation. |
 | `text.start` | notification | `PartEvent<"text.start">` | `void` / H | Quan sát bắt đầu sinh part; chưa phải thực thi tool. |
-| `text.delta` | notification | `PartEvent<"text.delta">` | `void` / H | Đọc text/thinking tăng dần; UI có thể dùng state_changed thay việc tự ghép. |
+| `text.delta` | notification | `PartEvent<"text.delta">` | `void` / H | Đọc text/thinking tăng dần; UI có thể dùng state.changed thay việc tự ghép. |
 | `text.end` | notification | `PartEvent<"text.end">` | `void` / H | Quan sát part hoàn tất hoặc bị ngắt; tool arguments chỉ có khi completed. |
 | `reasoning.start` | notification | `PartEvent<"reasoning.start">` | `void` / H | Quan sát bắt đầu sinh part; chưa phải thực thi tool. |
-| `reasoning.delta` | notification | `PartEvent<"reasoning.delta">` | `void` / H | Đọc text/thinking tăng dần; UI có thể dùng state_changed thay việc tự ghép. |
+| `reasoning.delta` | notification | `PartEvent<"reasoning.delta">` | `void` / H | Đọc text/thinking tăng dần; UI có thể dùng state.changed thay việc tự ghép. |
 | `reasoning.end` | notification | `PartEvent<"reasoning.end">` | `void` / H | Quan sát part hoàn tất hoặc bị ngắt; tool arguments chỉ có khi completed. |
 | `tool.call.start` | notification | `PartEvent<"tool.call.start">` | `void` / H | Quan sát bắt đầu sinh part; chưa phải thực thi tool. |
 | `tool.call.end` | notification | `PartEvent<"tool.call.end">` | `void` / H | Quan sát part hoàn tất hoặc bị ngắt; tool arguments chỉ có khi completed. |
@@ -369,8 +368,7 @@ Type được tham chiếu như `ModelRequest`, `ThreadInfo` là type public tro
 | `tool.before` | decision | `ToolPreparation` | `ToolDecision` / D | Cho phép/từ chối hoặc suspend xin approval cho một tool call cụ thể. |
 | `tool.start` | notification | `{ toolExecutionId: string; startedAt?: string \| null; toolCallId: string; turnId?: string; name?: string; arguments?: JsonObject; }` | `void` / H | Mở log/span cho tool thực sự bắt đầu, kèm arguments và execution ID. |
 | `tool.update` | notification | `{ toolExecutionId: string; progress: JsonValue; }` | `void` / H | Hiển thị tiến độ do chính tool chủ động emit, ví dụ số file đã xử lý. |
-| `tool.end` | notification | `{ toolExecutionId: string; toolCallId: string; result: MessageData; status: string; startedAt?: string \| null; endedAt?: string \| null; }` | `void` / H | Đọc kết quả và status tool khi runtime publish result; chốt log/span theo toolExecutionId. |
-| `tool.error` | notification | `{ toolExecutionId: string; error: ErrorInfo; startedAt?: string \| null; endedAt?: string \| null; }` | `void` / H | Ghi nhận lỗi tool; runtime vẫn có thể tạo ToolMessage báo lỗi cho model. |
+| `tool.end` | notification | `{ toolExecutionId: string; toolCallId: string; result: MessageData; status: string; error: ErrorInfo \| null; startedAt?: string \| null; endedAt?: string \| null; }` | `void` / H | Đọc kết quả, status và lỗi (nếu có) khi runtime publish result; chốt log/span theo toolExecutionId. Runtime vẫn gửi ToolMessage báo lỗi cho model. |
 | `tool.result` | transformation | `MessageData` | `MessageData` / E | Biến đổi ToolMessage, ví dụ rút gọn output trước khi đi tiếp qua message pipeline. |
 | `checkpoint.committed` | notification | `{ checkpointId: string; revision: number; }` | `void` / H | Biết checkpoint đã commit để đọc/đồng bộ dữ liệu; không đồng nghĩa có một message mới. |
 
@@ -380,11 +378,11 @@ Streaming payload dùng chung messageId/partId/partIndex, attemptId/purpose/pare
 
 | Boundary | Quyết định loop/operation sử dụng |
 | --- | --- |
-| `stream.before` | `deny`/`stop` dừng lượt; `undefined` cho đi tiếp |
+| `stream.before` | `stop` dừng lượt; `undefined` cho đi tiếp |
 | `model.select` | `{ decision: "select", model: ModelRef }` chọn model |
 | `model.recover` | `retry` tạo lần thử tiếp theo trong limits; không retry thì lỗi được truyền tiếp |
 | `tool.before` | `allow`, `deny` hoặc `stop`; deny tạo tool result bị từ chối, stop dừng execution |
-| `turn.decision` | `stop`/`deny` dừng; `continue` yêu cầu thêm Turn kể cả khi không có tool |
+| `turn.decision` | `stop` dừng; `continue` yêu cầu thêm Turn kể cả khi không có tool |
 | `session.model.beforeChange`, `session.thread.beforeSwitch`, `thread.beforeFork/beforeRename/beforeDelete` | Chỉ `allow`, `deny` hoặc `undefined`; deny trả `OperationDenied`; không suspend |
 
 Execution decision boundaries trong năm dòng đầu hỗ trợ registered interruption
@@ -578,7 +576,7 @@ ToolExecutionContext có `signal`, `threadId`, `streamId`, `turnId`,
 đăng ký InterruptionDefinition. `resumeSchema` validate câu trả lời; `resume()`
 xử lý câu trả lời đó. ToolRecovery có `idempotencyKey(input, { toolExecutionId })`
 và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc unknown.
-Xem ví dụ chạy thật trong [tool guide](../examples/guide/tools.md).
+Xem ví dụ chạy thật trong [tool guide](../examples/guide/concepts/tools.md).
 
 Provider đăng ký qua `tessar.models.register()` có `id`,
 `create(modelId): ModelAdapter`, optional `metadata`, `endpoint`,
@@ -656,7 +654,7 @@ hay delegate do plugin tự kết hợp từ hooks/state/tools/Agent theo nhu c�
 - context.prepare sửa context và tập tool được quảng bá; tool.before vẫn kiểm tra quyền thực thi.
 - provider.request sửa body đã encode, không đổi credentials/model/streaming. Model phụ dùng cùng provider boundary nhưng không tự chạy context.prepare của loop cha.
 - tool.call là sinh lời gọi; tool.start/update/end/error là thực thi. Không có argument delta công khai.
-- text/reasoning/tool.call là quan sát; state_changed là snapshot UI đã tổng hợp. Part status chỉ ở RAM, không gửi model hoặc lưu DB.
+- text/reasoning/tool.call là quan sát; state.changed là snapshot UI đã tổng hợp. Part status chỉ ở RAM, không gửi model hoặc lưu DB.
 - Thread mutation phát một notification sau cập nhật Session. checkpoint.committed là mốc durable commit.
 - Decision theo boundary; không trả một ControlDecision bất kỳ. Giá trị không hợp lệ bị từ chối và invalid resume giữ interrupt pending.
 - State-operation policy gate vẫn có quyền allow/deny. Cleanup tài nguyên dùng defer/dispose; notification cuối không veto kết quả đã commit.

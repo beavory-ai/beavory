@@ -16,7 +16,10 @@ export function createSchema(db: Database): void {
     CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_checkpoints(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL REFERENCES ${db.prefix}tessar_threads(id) DEFERRABLE INITIALLY DEFERRED,revision INTEGER NOT NULL,created_at TEXT NOT NULL,cause TEXT NOT NULL,message_count INTEGER NOT NULL,forkable INTEGER NOT NULL,unsafe_reason TEXT,body TEXT NOT NULL,UNIQUE(thread_id,revision));
     CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_checkpoints_page ON ${db.prefix}tessar_checkpoints(thread_id,created_at,id);
     CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_threads_page ON ${db.prefix}tessar_threads(deleted,created_at,id);
+    CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_threads_parent ON ${db.prefix}tessar_threads(json_extract(body,'$.parentThreadId'));
+    CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_threads_source ON ${db.prefix}tessar_threads(json_extract(body,'$.sourceCheckpointId'));
     CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_staging(id TEXT PRIMARY KEY,body TEXT NOT NULL,fingerprint TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_staging_thread ON ${db.prefix}tessar_staging(json_extract(body,'$.threadId'));
     CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_commits(id TEXT PRIMARY KEY,body TEXT NOT NULL,fingerprint TEXT NOT NULL,thread_id TEXT NOT NULL REFERENCES ${db.prefix}tessar_threads(id));
     CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_commits_thread ON ${db.prefix}tessar_commits(thread_id);
     CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_leases(thread_id TEXT PRIMARY KEY,owner_token TEXT NOT NULL,fencing_token INTEGER NOT NULL,expires_at INTEGER NOT NULL);
@@ -38,8 +41,26 @@ export function createSchema(db: Database): void {
       CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_${table}_turn ON ${db.prefix}tessar_${table}(thread_id,turn_id,sort_date,id);
     `);
   }
+  // executions.get(kind, id) without a Thread looks records up by ID alone.
+  for (const table of recordTables)
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_${table}_id ON ${db.prefix}tessar_${table}(id) WHERE to_revision IS NULL`,
+    );
   db.exec(
     `CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_messages_history ON ${db.prefix}tessar_messages(thread_id,position,from_revision)`,
   );
   db.prepare(`INSERT INTO ${db.prefix}tessar_schema(id,version) VALUES(1,1) ON CONFLICT(id) DO NOTHING`).run();
+}
+
+export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+
+/** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
+export async function initializeGraphSchema(db: Database): Promise<void> {
+  const runs = `${db.prefix}tessar_${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}tessar_${GRAPH_TABLE.STEPS}`;
+  transaction(db, () => db.exec(`
+    CREATE TABLE IF NOT EXISTS ${runs}(graph_id TEXT NOT NULL,run_id TEXT NOT NULL,status TEXT NOT NULL,version INTEGER NOT NULL,created_at TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(graph_id,run_id));
+    CREATE INDEX IF NOT EXISTS ${runs}_page ON ${runs}(graph_id,created_at,run_id);
+    CREATE INDEX IF NOT EXISTS ${runs}_status ON ${runs}(graph_id,status,created_at,run_id);
+    CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT NOT NULL,run_id TEXT NOT NULL,step_index INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
+  `));
 }

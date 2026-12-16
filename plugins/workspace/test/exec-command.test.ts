@@ -65,6 +65,17 @@ it("keeps the last complete lines when the shared byte budget cuts an older line
   ]);
 });
 
+it("keeps the tail of a cut stream that has no newline while the other stream has complete lines", async () => {
+  await writeFile(join(root, "command.mjs"), `
+    process.stdout.write("0123456789".repeat(100));
+    setTimeout(() => process.stderr.write("fatal\\n"), 100);
+  `);
+  const result = await createExecCommand({ root, maxOutputBytes: 14 }).execute(input, context);
+  expect(result.content).toEqual([
+    { type: "data", data: { stdout: "23456789", stderr: "fatal\n", exitCode: 0, truncated: true } },
+  ]);
+});
+
 it("retains at most 2,000 lines even below the byte limit", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("old\\n" + "x\\n".repeat(1_999) + "last");');
   const result = await createExecCommand({ root }).execute(input, context);
@@ -112,8 +123,23 @@ it("stops the running command and its child when aborted", async () => {
   await expect(stat(join(root, "late"))).rejects.toHaveProperty("code", "ENOENT");
 });
 
+it("passes only basic host variables and the configured env to the command", async () => {
+  process.env.TESSAR_TEST_SECRET = "leaked";
+  try {
+    await writeFile(join(root, "command.mjs"),
+      "process.stdout.write(JSON.stringify([process.env.TESSAR_TEST_SECRET ?? null, process.env.EXTRA, !!process.env.PATH]));");
+    const result = await createExecCommand({ root, env: { EXTRA: "given" } }).execute(input, context);
+    expect(result.content).toEqual([
+      { type: "data", data: { stdout: '[null,"given",true]', stderr: "", exitCode: 0, truncated: false } },
+    ]);
+  } finally {
+    delete process.env.TESSAR_TEST_SECRET;
+  }
+});
+
 it("rejects an invalid command or timeout configuration", async () => {
   expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(TessarWorkspaceError);
+  expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(TessarWorkspaceError);
   const exec = createExecCommand({ root });
   expect(exec.schema.safeParse({ command: input.command }).success).toBe(false);
   await expect(exec.execute({ ...input, command: "  " }, context))
@@ -125,7 +151,7 @@ it("rejects an invalid command or timeout configuration", async () => {
 it("exposes the model's reason to the policy hook before execution", async () => {
   await writeFile(join(root, "command.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("ran", "");');
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root), {
+    plugins: [new WorkspacePlugin(root, { tools: { exec_command: true } }), {
       id: "command-policy",
       setup(tessar) {
         tessar.hook(tool.before, ({ payload }) => {
@@ -146,4 +172,16 @@ it("exposes the model's reason to the policy hook before execution", async () =>
   } finally {
     await harness.dispose();
   }
+});
+
+it.skipIf(process.platform === "win32")("stops background processes the command started when it exits", async () => {
+  const result = await createExecCommand({ root }).execute(
+    { command: "sleep 30 >/dev/null 2>&1 & echo $!", reason: "Start a background process" },
+    context,
+  );
+  const pid = Number((result.content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
+  expect(pid).toBeGreaterThan(0);
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
+  expect(alive()).toBe(false);
 });

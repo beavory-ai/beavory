@@ -119,10 +119,10 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
     const suspended = frames(await postStream(agentPath + "/stream", { input: "question" })).at(-1)!;
     expect(suspended.payload.state.status).toBe("suspended");
     const oldHandle = pending[0]!.event.handleId;
-    const c = `/api/controllers/${controller.id}`;
+    const c = `/api/agents/${controller.agent.id}`;
     const { data: session } = await host.request(c + "/sessions", "POST", {});
     const s = c + "/sessions/" + session.id;
-    await host.request(s + "/thread/switch", "POST", { threadId: suspended.threadId });
+    await host.request(s + "/thread", "PUT", { threadId: suspended.threadId });
     const resumed = frames(await postStream(agentPath + "/resume", {
       threadId: suspended.threadId, interruptId: suspended.payload.state.interrupt.id, value: true,
     })).at(-1)!;
@@ -209,4 +209,34 @@ test("the README streaming example propagates a failed stream.end outcome", asyn
   const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ error: new Error("provider failed") }]) });
   try { await expect(run(agent, core.text, core.stream)).rejects.toThrow("provider failed"); }
   finally { await agent.shutdown(); }
+});
+
+test("switching a viewed Session to another Thread releases the finished Thread's view", async () => {
+  controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "done" }]) }) });
+  const hub = new ThreadStateHub();
+  await controller.initialize();
+  await controller.plugins.attach(new ObserverPlugin(() => { }, hub));
+  const session = await controller.createSession();
+  const first = await session.thread.create(); hub.attach(controller.id, session);
+  try {
+    await session.followUp("question");
+    await expect.poll(() => session.isIdle()).toBe(true);
+    const retained = (hub as unknown as { threads: Map<string, unknown> }).threads;
+    expect([...retained.keys()].some(key => key.includes(first.id))).toBe(true);
+    await session.thread.create();
+    expect([...retained.keys()].some(key => key.includes(first.id))).toBe(false);
+  } finally { hub.close(); }
+});
+
+test("a CommitConflict keeps its 409 when the Session cannot be looked up again to invalidate it", async () => {
+  const { handleEndpoint } = await import("../src/http/endpoints.js");
+  const { ROUTE_PARAM } = await import("../src/http/protocol.js");
+  const runtime = {
+    registry: { agents: new Map([["agent", { id: "agent" }]]), agentControllers: new Map([["agent", "controller"]]) },
+    sessions: { get: async () => { throw new TessarError("NotFound", "Resource not found"); }, invalidate: () => { } },
+  } as never;
+  const params: Record<string, string> = { [ROUTE_PARAM.AGENT_ID]: "agent", [ROUTE_PARAM.SESSION_ID]: "session" };
+  const request = { prefix: "", param: (name: string) => params[name], queries: () => ({}), readJson: () => ({}) };
+  const endpoint = { method: "POST", path: "/", handle: () => { throw new TessarError("CommitConflict", "stale"); } } as const;
+  await expect(handleEndpoint(runtime, endpoint, request)).rejects.toMatchObject({ code: "CommitConflict" });
 });

@@ -88,6 +88,21 @@ describe("scaffold templates", () => {
     expect(Object.values(files).join("\n")).not.toMatch(/\{\{\w+\}\}/);
   });
 
+  it("adds no CLI script or package to a new project", () => {
+    const manifest = JSON.parse(projectFiles("my-app", metadata)["package.json"]!);
+    expect(manifest.scripts).not.toHaveProperty("dev");
+    expect(manifest.dependencies).toEqual({ "@tessar/core": "^0.1.5", "@tessar/openai": "0.1.4", zod: "^4.6.7" });
+    expect(manifest.devDependencies).not.toHaveProperty("@tessar/cli");
+  });
+
+  it("creates a graph module with the name as its id", () => {
+    const file = componentFile("graph", "my-example", {}, metadata);
+    expect(file.path).toBe("src/graphs/my-example.ts");
+    expect(file.content).toContain("export const myExampleGraph = new Graph(");
+    expect(file.content).toContain('id: "my-example"');
+    expect(file.content).toContain('from "@tessar/graph"');
+  });
+
   it("rejects incomplete template data instead of writing unresolved placeholders", () => {
     expect(() => projectFiles("my-app", { ...metadata, coreVersion: undefined } as unknown as ScaffoldMetadata)).toThrow(/coreVersion/);
   });

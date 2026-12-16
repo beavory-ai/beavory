@@ -55,3 +55,18 @@ it("releases owned plugin state when the backend closes even if its handle is re
   expect(state.deref()).toBeUndefined();
   await expect(backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "test", namespace: "cache" })).rejects.toMatchObject({ code: "Disposed" });
 });
+
+it("discards a batch staged against an older revision when its publication fails", async () => {
+  const backend = createMemoryBackend();
+  try {
+    const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+    await new CommitCoordinator(backend).commit(initialBatch(), lease);
+    const late = { ...initialBatch(), commitId: "late" };
+    late.checkpoint = { ...late.checkpoint, id: "cp-late" };
+    await expect(new CommitCoordinator(backend).commit(late, lease)).rejects.toMatchObject({ code: "CommitConflict" });
+    late.checkpoint = { ...late.checkpoint, parentCheckpointId: "cp-t1", revision: 2 };
+    await expect(new CommitCoordinator(backend).commit({ ...late, expectedRevision: 1 }, lease)).resolves.toMatchObject({ revision: 2 });
+  } finally {
+    await backend.close();
+  }
+});

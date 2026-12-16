@@ -41,7 +41,8 @@ The same Tool can be declared directly in `new Agent({ id, tools: { greet: greet
 no plugin wrapper is required. All tools share hooks, registry snapshots and name
 conflict checks. Agent object keys are registered tool aliases; plugin registration
 uses the Tool's own name. Agent `tools.concurrency` defaults to three active
-executions and can be overridden. Policy preparation and approvals happen
+executions and can be overridden. A Tool created with `exclusive: true` runs
+alone between the calls before and after it. Policy preparation and approvals happen
 before dispatch; executions can complete out of order, and results are published
 in call order before the next model call. Completed results are checkpointed
 individually and reused during recovery. If a dispatched tool's recovery outcome
@@ -51,7 +52,7 @@ original stream.
 
 Use `tools.select` to filter advertised tools and `tool.before` to deny execution.
 Set `retry: { maxRetries, delayMs }` on a tool to retry connection failures and
-timeouts during execution. See the [tool guide](../examples/guide/tools.md#retry-connection-failures).
+timeouts during execution. See the [tool guide](../examples/guide/concepts/tools.md#retry-connection-failures).
 Per-tool limits, caching, sandboxing and conditional availability belong in tools
 or plugins.
 
@@ -63,7 +64,8 @@ camelCase map keys: `thread.beforeDelete` is `"thread.before-delete"`, and
 `session.model.beforeChange` is `"session.model.before-change"`.
 Transform hooks return replacements;
 decision hooks return explicit allow/deny/continue/stop decisions. A later handler
-cannot overturn a denial. Required handler failures stop execution; notification
+cannot overturn a denial: after `deny` or `stop`, remaining decision handlers are
+not called. A plain `allow` keeps an earlier handler's `select` or `continue`. Required handler failures stop execution; notification
 errors go to Controller diagnostics. Notifications do not expose mutable execution
 services. Session.subscribe is observation and is not awaited as a policy hook.
 

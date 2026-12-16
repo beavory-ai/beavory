@@ -25,8 +25,8 @@ const controller = new Controller({
 await controller.initialize();
 ```
 
-The plugin registers `apply_patch`, `edit_file`, `read_file` and `exec_command` during
-Controller initialization. Set per-tool options in the optional second argument.
+The plugin registers `apply_patch`, `edit_file` and `read_file` during Controller
+initialization, plus `exec_command` when enabled. Set per-tool options in the optional second argument.
 
 ```ts
 const workspace = new WorkspacePlugin(root, {
@@ -87,6 +87,9 @@ Linux. Set `shell` to select a different executable, `timeoutMs` to set the
 execution deadline (default 30,000 ms), and
 `maxOutputBytes` to change the shared byte cap. A timeout
 throws `CommandTimeout`. An abort uses the supplied `AbortSignal` reason.
+On macOS and Linux the command runs in its own process group, which is stopped
+when the command exits, so background processes it starts (`cmd &`, `nohup`)
+do not outlive the call.
 
 ```ts
 const workspace = new WorkspacePlugin(root, {
@@ -97,8 +100,15 @@ const workspace = new WorkspacePlugin(root, {
 const tools = { exec_command: createExecCommand({ root, timeoutMs: 60_000 }) };
 ```
 
-Set `tools.exec_command` to `false` to disable it on the plugin. Commands run
-with the host application's permissions and environment.
+`apply_patch`, `edit_file` and `exec_command` are exclusive tools: when the
+model requests several calls in one turn, each of them runs alone, so a command
+never observes a half-written file. `read_file` calls can run together.
+`exec_command` is disabled on the plugin unless `tools.exec_command` is set to
+`true` or an options object. Commands run with the host application's
+operating-system permissions, so use `tool.before` for policy and approval.
+The command inherits only basic host variables such as `PATH`, `HOME` (or
+`USERPROFILE`), the locale and the temporary directory. Pass `env` to add
+variables, for example `env: { NODE_ENV: "test" }`.
 
 ## `read_file`
 
@@ -177,7 +187,7 @@ that key continue to recover as unknown if the outcome was interrupted.
 }
 ```
 
-Each file change is published atomically. File creation uses a hard link in the target directory. If an I/O failure occurs partway through a multi-file patch, the error includes the paths already written. Tools configured with the same workspace path share a write queue within a process. Coordinate access with any other writers.
+Each file change is published atomically. File creation uses a hard link in the target directory; on filesystems without hard links (FAT, exFAT, some network shares) it creates the file exclusively and writes it in place, so a reader may briefly see it partly written. If an I/O failure occurs partway through a multi-file patch, the error includes the paths already written. Tools configured with the same workspace path share a write queue within a process. Coordinate access with any other writers.
 
 The tools check the execution's abort signal immediately before each atomic
 file publication. Files published earlier in the patch remain applied.

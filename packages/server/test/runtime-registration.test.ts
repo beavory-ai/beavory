@@ -19,11 +19,13 @@ test("multiple independent Agents run without registering or creating Controller
   expect(() => tessar.getController(researcher.id)).toThrow(expect.objectContaining({ code: "ControllerNotFound" }));
   const app = new Hono(), server = new TessarServer({ app, tessar });
   cleanup.push(() => server.shutdown()); await server.init();
-  expect(await (await app.request("/api/controllers")).json()).toEqual([]);
   const listed = await (await app.request("/api/agents")).json();
   expect(listed.map((item: { id: string }) => item.id)).toEqual([researcher.id, coder.id]);
-  expect(listed.every((item: object) => !Object.hasOwn(item, "controllerId"))).toBe(true);
-  expect((await app.request(`/api/controllers/${researcher.id}/sessions`, { method: "POST", body: "{}" })).status).toBe(404);
+  expect(listed.map((item: { links: object }) => item.links)).toEqual([{}, {}]);
+  const sessions = await app.request(`/api/agents/${researcher.id}/sessions`, { method: "POST", body: "{}" });
+  expect(sessions.status).toBe(404);
+  expect((await sessions.json()).error).toMatchObject({ code: "SessionsNotSupported", message: expect.stringContaining(researcher.id) });
+  expect((await app.request(`/api/agents/${researcher.id}/records/notes`)).status).toBe(404);
   for (const value of [researcher, coder]) {
     const response = await app.request(`/api/agents/${value.id}/generate`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "hello" }),
@@ -46,10 +48,10 @@ test("explicit Controllers and independent Agents share lookup without changing 
   expect(tessar.getController(support.id)).toBe(support);
   const app = new Hono(), server = new TessarServer({ app, tessar });
   cleanup.push(() => server.shutdown()); await server.init();
-  const controllers = await (await app.request("/api/controllers")).json();
-  expect(controllers.map((item: { id: string }) => item.id)).toEqual([support.id]);
   const descriptor = await (await app.request(`/api/agents/${assistant.id}`)).json();
-  expect(descriptor.controllerId).toBe(support.id);
+  expect(descriptor.links).toEqual({ sessions: `/api/agents/${assistant.id}/sessions` });
+  expect(descriptor).not.toHaveProperty("controllerId");
+  expect(await (await app.request(`/api/agents/${researcher.id}`)).json()).toMatchObject({ links: {} });
   const session = await support.createSession(); await session.thread.create();
   await session.followUp("hello");
   await expect.poll(() => session.isIdle()).toBe(true);
@@ -109,6 +111,5 @@ test("independent Agent HTTP streaming retains suspension and resume without a C
   })).text()).at(-1)!;
   expect(resumed.payload.state.status).toBe("completed");
   expect(JSON.stringify(resumed.payload.state.messages)).toContain("resumed");
-  expect(await (await app.request("/api/controllers")).json()).toEqual([]);
   expect(model.calls).toHaveLength(2);
 });

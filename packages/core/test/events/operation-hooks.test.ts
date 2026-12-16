@@ -15,7 +15,7 @@ it("exports prefix-free event groups with camelCase keys for hyphenated strings"
   expect(hooks.session.created).toBe("session.created");
   expect(hooks.thread.beforeDelete).toBe("thread.before-delete");
   expect(hooks.session.model.beforeChange).toBe("session.model.before-change");
-  expect(hooks.session.threadSwitched).toBe("session.thread-switched");
+  expect(hooks.session.thread.switched).toBe("session.thread.switched");
   const check = (value: unknown, path: string): void => {
     if (typeof value === "string") {
       expect(
@@ -281,9 +281,9 @@ it("refreshes target activity after an awaited thread-switch policy before admit
   }
 });
 
-it.each(["session", "thread"] as const)(
-  "preserves %s hook capabilities when cancelling a suspended execution",
-  async (caller) => {
+it(
+  "preserves session hook capabilities when cancelling a suspended execution",
+  async () => {
     const pause = hooks.defineInterruption({
       id: "pause",
       version: 1,
@@ -320,13 +320,10 @@ it.each(["session", "thread"] as const)(
       await session.followUp(new hooks.HumanMessage("pause"));
       await suspended;
       await new Promise((resolve) => setImmediate(resolve));
-      if (caller === "session") await session.abort();
-      else await thread.cancelStream((await thread.snapshot()).activeStreamId!);
+      await session.abort();
       expect(seen).toHaveLength(1);
       expect(seen[0]!.threadId).toBe(thread.id);
-      expect(
-        seen[0]!.session === (caller === "session" ? session : undefined),
-      ).toBe(true);
+      expect(seen[0]!.session).toBe(session);
       expect(controller.diagnostics).toEqual([]);
     } finally {
       await controller.dispose();
@@ -432,7 +429,7 @@ it("awaits model policy, keeps selection on denial and exposes the correct Sessi
               return deny ? { decision: "deny" } : { decision: "allow" };
             },
           );
-          tessar.hook(hooks.session.modelChanged, (event) => {
+          tessar.hook(hooks.session.model.changed, (event) => {
             seen.push(event.payload.model.modelId);
           });
         },
@@ -476,7 +473,7 @@ it("keeps thread selection on denied switch and rejects reentrant control withou
               return deny ? { decision: "deny" } : { decision: "allow" };
             },
           );
-          tessar.hook(hooks.session.threadSwitched, (event) => {
+          tessar.hook(hooks.session.thread.switched, (event) => {
             changed.push(event.payload.threadId);
           });
         },

@@ -95,3 +95,20 @@ it.each([false, true])("bounds pending signals without poisoning accepted execut
     expect(events.findLast(event => event.type === stream.end)?.payload.status).toBe("completed");
   } finally { running.abort(); gate.resolve(); await done; await controller.dispose(); }
 });
+
+it("refunds transient signal capacity once the signals are applied", async () => {
+  const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
+  const { controller, agent, provider } = await fixture([{ text: "first", gate: first.promise }, { text: "second", gate: second.promise }, { text: "done" }]);
+  const running = agent.stream("start");
+  const done = (async () => { const events = []; for await (const event of running) events.push(event); return events; })();
+  try {
+    await vi.waitFor(() => expect(provider.calls).toHaveLength(1));
+    for (let index = 0; index < 100; index++) await agent.sendSignal({ streamId: running.id!, content: "signal", persist: false });
+    first.resolve();
+    await vi.waitFor(() => expect(provider.calls).toHaveLength(2));
+    await agent.sendSignal({ streamId: running.id!, content: "after", persist: false });
+    second.resolve();
+    const events = await done;
+    expect(events.findLast(event => event.type === stream.end)?.payload.status).toBe("completed");
+  } finally { running.abort(); first.resolve(); second.resolve(); await done; await controller.dispose(); }
+});

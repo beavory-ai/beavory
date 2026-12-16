@@ -12,4 +12,4 @@ const provider = new ClerkAuth({ issuer: process.env.CLERK_ISSUER!, authorizedPa
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain
-developer-owned. See the [server authentication guide](../../../examples/guide/auth.md).
+developer-owned. See the [server authentication guide](../../../examples/guide/guides/auth.md).

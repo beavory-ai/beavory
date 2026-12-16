@@ -39,7 +39,7 @@ test("public-package server persists Session/Thread/records across native libSQL
       expect(response.ok, await (!response.ok ? response.text() : Promise.resolve(""))).toBe(true);
       return response.status === 204 ? null : response.json();
     };
-    const c = "/api/controllers/fixture";
+    const c = "/api/agents/assistant";
     const session = await request(c + "/sessions", "POST", {});
     const s = c + "/sessions/" + session.id;
     const thread = await request(s + "/threads", "POST", { title: "persisted" });
@@ -97,8 +97,8 @@ test("explicit HTTP resume after restart does not repeat a completed tool effect
       const response = await fetch(url + path, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
       return { status: response.status, data: response.status === 204 ? null : await response.json() };
     };
-    const { data: session } = await request("/api/controllers/fixture/sessions", "POST", {});
-    const s = `/api/controllers/fixture/sessions/${session.id}`;
+    const { data: session } = await request("/api/agents/assistant/sessions", "POST", {});
+    const s = `/api/agents/assistant/sessions/${session.id}`;
     await request(s + "/threads", "POST", {});
     expect((await request(s + "/follow-up", "POST", { input: "work" })).status).toBe(202);
     await expect.poll(async () => (await request(s + "/state")).data.status, { timeout: PROCESS_WAIT_TIMEOUT_MS }).toBe("suspended");

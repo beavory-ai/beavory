@@ -1,32 +1,36 @@
 import { expect, test } from "vitest";
 import { EndpointRouter } from "../src/http/endpoint.js";
 import { registerAgents } from "../src/http/routes/agents.js";
-import { registerControllers } from "../src/http/routes/controllers.js";
 import { registerSessions } from "../src/http/routes/sessions.js";
 import { registerThreads } from "../src/http/routes/threads.js";
 import { registerRecords } from "../src/http/routes/records.js";
 import { registerState } from "../src/http/routes/state.js";
+import { registerGraphs } from "../src/http/routes/graphs.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { openapiDocument } from "../src/http/openapi.js";
 
 test("route inventory covers the reviewed public SDK runtime surface", () => {
   const app = new EndpointRouter();
   const unused = (): never => { throw Error("Registration must not read runtimes"); };
-  registerAgents(app, unused, new ThreadStateHub()); registerControllers(app, unused); registerSessions(app, unused, unused);
-  registerThreads(app, unused); registerRecords(app, unused);
-  registerState(app, unused, new ThreadStateHub());
+  registerAgents(app, unused, new ThreadStateHub()); registerSessions(app, unused, unused);
+  registerThreads(app, unused, unused); registerRecords(app, unused);
+  registerState(app, unused, unused, new ThreadStateHub());
+  registerGraphs(app, unused, unused);
   const a = "/api/agents/:agentId";
-  const CONTROLLER_PATH = "/api/controllers/:controllerId";
-  const SESSION_PATH = CONTROLLER_PATH + "/sessions/:sessionId";
+  const SESSION_PATH = a + "/sessions/:sessionId";
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
+  const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
     "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "resume", "signals", "streams/:streamId/abort"].map(path => `POST ${a}/${path}`),
-    "GET /api/controllers", `GET ${CONTROLLER_PATH}`, `GET ${CONTROLLER_PATH}/sessions`, `POST ${CONTROLLER_PATH}/sessions`, `GET ${SESSION_PATH}`,
-    ...["close", "follow-up", "resume", "recover", "abort", "model/switch", "model/effort", "thread/switch", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
+    `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
+    ...["close", "follow-up", "resume", "recover", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
+    ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),
     ...["queue", "model", "models", "threads", "state", "state/stream"].map(path => `GET ${SESSION_PATH}/${path}`),
-    `GET ${THREAD_PATH}`, `DELETE ${THREAD_PATH}`, ...["rename", "fork", "purge"].map(path => `POST ${THREAD_PATH}/${path}`),
+    `GET ${THREAD_PATH}`, `PATCH ${THREAD_PATH}`, `DELETE ${THREAD_PATH}`, `POST ${THREAD_PATH}/fork`,
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
-    `POST ${CONTROLLER_PATH}/records/:namespace`, `GET ${CONTROLLER_PATH}/records/:namespace`, `GET ${CONTROLLER_PATH}/records/:namespace/:recordId`,
+    `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
+    "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
+    `POST ${run}/resume`, `POST ${run}/resume/stream`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/tessar");
@@ -37,8 +41,28 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(signals.responses["204"]).toEqual({ description: "No content" });
   expect(signals.responses["413"]).toMatchObject({ description: "Request body too large" });
   expect(signals.responses["429"]).toMatchObject({ description: "Pending input capacity exceeded" });
-  const records = document.paths["/tessar/api/controllers/{controllerId}/records/{namespace}"]!.post as {
+  const rename = document.paths["/tessar/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}"]!.patch as {
+    requestBody: { content: { "application/json": { schema: { required: string[] } } } };
+  };
+  expect(rename.requestBody.content["application/json"].schema.required).toEqual(["title"]);
+  const records = document.paths["/tessar/api/agents/{agentId}/records/{namespace}"]!.post as {
     requestBody: { content: { "application/json": { schema: { required: string[] } } } };
   };
   expect(records.requestBody.content["application/json"].schema.required).toContain("data");
+
+  type Operation = { parameters: { name: string }[]; requestBody?: { content: { "application/json": { schema: { required: string[]; properties: object } } } }; responses: Record<string, { description: string; content?: Record<string, unknown> }> };
+  const op = (path: string, method: string) => (document.paths["/tessar" + path] as Record<string, Operation>)[method]!;
+  const graphPath = "/api/graphs/{graphId}", runPath = graphPath + "/runs/{runId}";
+  expect(op(graphPath + "/run", "post").requestBody!.content["application/json"].schema.required).toEqual(["input"]);
+  expect(op(graphPath + "/run", "post").responses["200"]!.content).toHaveProperty("application/json");
+  expect(op(graphPath + "/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
+  expect(op(runPath + "/resume", "post").requestBody!.content["application/json"].schema.required).toEqual(["answers"]);
+  expect(Object.keys(op(runPath + "/resume", "post").responses)).toContain("200");
+  expect(op(runPath + "/resume/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
+  expect(op(runPath + "/resume/stream", "post").responses["200"]!.description).not.toContain("state.changed");
+  expect(op(graphPath + "/runs", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "limit", "cursor", "scope", "status"]);
+  expect(op(runPath + "/steps", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
+  expect(op(runPath, "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
+  expect(Object.keys(op(runPath, "delete").responses)).toContain("204");
+  expect(op(runPath, "delete").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
 });

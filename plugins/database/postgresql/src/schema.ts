@@ -37,6 +37,7 @@ export async function initializeSchema(db: Database): Promise<void> {
     CREATE INDEX IF NOT EXISTS tessar_threads_page ON ${table("threads")}(deleted,created_at,id COLLATE "C");
     CREATE INDEX IF NOT EXISTS tessar_threads_parent ON ${table("threads")}((body->>'parentThreadId'));
     CREATE INDEX IF NOT EXISTS tessar_threads_source ON ${table("threads")}((body->>'sourceCheckpointId'));
+    CREATE INDEX IF NOT EXISTS tessar_threads_scope ON ${table("threads")} USING GIN ((body->'scope'));
     CREATE TABLE IF NOT EXISTS ${table("staging")}(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,body JSONB NOT NULL,fingerprint TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS tessar_staging_thread ON ${table("staging")}(thread_id);
     CREATE TABLE IF NOT EXISTS ${table("commits")}(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id),body JSONB NOT NULL,fingerprint TEXT NOT NULL);
@@ -49,6 +50,7 @@ export async function initializeSchema(db: Database): Promise<void> {
     CREATE TABLE IF NOT EXISTS ${table("sessions")}(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL,selected_thread_id TEXT REFERENCES ${table("threads")}(id),revision INTEGER NOT NULL,created_at TEXT COLLATE "C" NOT NULL,updated_at TEXT NOT NULL,body JSONB NOT NULL);
     CREATE INDEX IF NOT EXISTS tessar_sessions_page ON ${table("sessions")}(agent_id,created_at,id COLLATE "C");
     CREATE INDEX IF NOT EXISTS tessar_sessions_thread ON ${table("sessions")}(selected_thread_id);
+    CREATE INDEX IF NOT EXISTS tessar_sessions_scope ON ${table("sessions")} USING GIN ((body->'scope'));
   `);
       for (const name of ["messages", ...recordTables])
         await client.query(`
@@ -58,6 +60,11 @@ export async function initializeSchema(db: Database): Promise<void> {
     CREATE INDEX IF NOT EXISTS tessar_${name}_stream ON ${table(name)}(thread_id,stream_id,sort_date,id);
     CREATE INDEX IF NOT EXISTS tessar_${name}_turn ON ${table(name)}(thread_id,turn_id,sort_date,id);
   `);
+      // executions.get(kind, id) without a Thread looks records up by ID alone.
+      for (const name of recordTables)
+        await client.query(
+          `CREATE INDEX IF NOT EXISTS tessar_${name}_id ON ${table(name)}(id) WHERE to_revision IS NULL`,
+        );
       await client.query(
         `CREATE INDEX IF NOT EXISTS tessar_messages_history ON ${table("messages")}(thread_id,position,from_revision)`,
       );
@@ -70,4 +77,23 @@ export async function initializeSchema(db: Database): Promise<void> {
     },
     ["initialize"],
   );
+}
+
+export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+
+/** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
+export async function initializeGraphSchema(db: Database): Promise<void> {
+  const { table, schema } = db;
+  const runs = table(GRAPH_TABLE.RUNS), steps = table(GRAPH_TABLE.STEPS);
+  // Same lock as initializeSchema: both create the PostgreSQL schema.
+  await storageTransaction(db, async (client) => {
+    await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
+    await client.query(`
+    CREATE TABLE IF NOT EXISTS ${runs}(graph_id TEXT COLLATE "C" NOT NULL,run_id TEXT COLLATE "C" NOT NULL,status TEXT NOT NULL,version INTEGER NOT NULL,created_at TEXT COLLATE "C" NOT NULL,body JSONB NOT NULL,PRIMARY KEY(graph_id,run_id));
+    CREATE INDEX IF NOT EXISTS tessar_${GRAPH_TABLE.RUNS}_page ON ${runs}(graph_id,created_at,run_id);
+    CREATE INDEX IF NOT EXISTS tessar_${GRAPH_TABLE.RUNS}_status ON ${runs}(graph_id,status,created_at,run_id);
+    CREATE INDEX IF NOT EXISTS tessar_${GRAPH_TABLE.RUNS}_scope ON ${runs} USING GIN ((body->'scope'));
+    CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT COLLATE "C" NOT NULL,run_id TEXT COLLATE "C" NOT NULL,step_index INTEGER NOT NULL,body JSONB NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
+  `);
+  }, ["initialize"]);
 }

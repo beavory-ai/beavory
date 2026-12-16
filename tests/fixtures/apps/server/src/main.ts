@@ -29,9 +29,8 @@ const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assis
       },
     }] : [])],
 });
-const tessar = new Tessar({ controllers: [controller], server: {
-  port: Number(process.env.TESSAR_FIXTURE_PORT ?? 0),
-} });
+const tessar = new Tessar({ controllers: [controller] });
+const port = Number(process.env.TESSAR_FIXTURE_PORT ?? 0);
 
 const app = new Hono();
 app.get("/calls", c => c.json({ count: model.calls.length }));
@@ -42,7 +41,7 @@ try {
   listener = createAdaptorServer({ fetch: app.fetch, overrideGlobalObjects: false }) as Server;
   await new Promise<void>((resolve, reject) => {
     listener!.once("error", reject);
-    listener!.listen(tessar.server.port, "127.0.0.1", resolve);
+    listener!.listen(port, "127.0.0.1", resolve);
   });
   const address = listener.address();
   if (address && typeof address !== "string") console.log(`Tessar listening at http://127.0.0.1:${address.port}`);

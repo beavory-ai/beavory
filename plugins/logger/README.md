@@ -20,7 +20,7 @@ const controller = new Controller({
 For a managed installation, call `manager.install("@tessar/logger")` with the
 `PluginManager` from `@tessar/core/plugin`. The default export is a configured
 logger instance that loads by package name. See the
-[plugin guide](../../examples/guide/plugins.md#load-plugins-after-packaging-your-cli).
+[plugin guide](../../examples/guide/concepts/plugins-and-hooks.md).
 
 ## Logger transports
 
@@ -44,8 +44,8 @@ const logger = new LoggerPlugin({
 ```
 
 `level` defaults to `info`. Thresholds are `debug < info < warn < error`.
-Debug includes input messages, text/reasoning deltas, tool progress and model
-usage; info includes lifecycle events and model responses. Suspension is warn;
+Debug includes input messages, model requests, text/reasoning deltas, tool
+progress and model usage; info includes lifecycle events and model responses. Suspension is warn;
 events carrying an error are error. Filtering happens before transport delivery.
 Omitting `transports` uses ConsoleTransport; `transports: []` disables output.
 
@@ -79,7 +79,7 @@ LoggerPlugin owns its transports and calls optional `close()` on cleanup. A
 failed transport is reported through diagnostics without preventing other
 transports from receiving the entry. Custom transport implementations choose
 their authentication, payload format and destination. See the
-[custom transport example](../../examples/guide/plugins.md#custom-log-transports).
+[custom transport example](../../examples/guide/concepts/plugins-and-hooks.md).
 `LoggerOptions.write` has been removed; provide a transport instead.
 
 This is an early 0.x release. See the

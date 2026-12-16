@@ -35,6 +35,12 @@ describe("CLI scaffolding", () => {
     expect(command).toMatchObject({ name: "TessarCLIError", code: "InvalidArguments" });
   });
 
+  it("has no command that runs a project", async () => {
+    const { cli } = await fixture();
+    for (const command of ["dev", "server"])
+      await expect(cli.run([command])).rejects.toMatchObject({ code: "InvalidArguments", message: `Unknown command: ${command}. Run tessar --help.` });
+  });
+
   it("preserves native filesystem failures when a generated file already exists", async () => {
     const { cwd, cli } = await fixture();
     await writeFile(join(cwd, "package.json"), "{}");
@@ -42,6 +48,19 @@ describe("CLI scaffolding", () => {
     const error = await cli.run(["g", "agent", "helper"]).catch(error => error);
     expect(error.code).toBe("EEXIST");
     expect(error).not.toBeInstanceOf(TessarError);
+  });
+  it("generates a graph, prints the install notice and edits nothing else", async () => {
+    const { cwd, cli, output } = await fixture();
+    await writeFile(join(cwd, "package.json"), "{}");
+    await cli.run(["generate", "graph", "review-flow"]);
+    expect(output).toEqual([[
+      "Created src/graphs/review-flow.ts.",
+      "Install @tessar/graph: npm install @tessar/graph",
+      "Then register it in src/index.ts: new Tessar({ agents: [...], graphs: [reviewFlowGraph] })",
+    ].join("\n")]);
+    expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
+    const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);
+    expect(error.code).toBe("EEXIST");
   });
   it("does not write files until confirmed, and cancellation leaves nothing", async () => {
     const { cwd } = await fixture();

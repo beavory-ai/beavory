@@ -280,3 +280,20 @@ it("writes JSON to stderr by default and stops receiving events after detach", a
     stderr.mockRestore();
   }
 });
+
+it("logs model requests only at debug", async () => {
+  for (const level of ["info", "debug"] as const) {
+    const entries: LogEntry[] = [];
+    const harness = await AgentHarness.create({
+      modelScripts: [{ text: "ok" }],
+      plugins: [new LoggerPlugin({ level, transports: [{ write: (entry) => { entries.push(entry); } }] })],
+    });
+    try {
+      await harness.agent.generate("hello", { model: harness.provider.ref });
+    } finally {
+      await harness.dispose();
+    }
+    const starts = entries.filter((entry) => entry.type === modelHooks.start);
+    expect(starts.map((entry) => entry.level)).toEqual(level === "debug" ? ["debug"] : []);
+  }
+});

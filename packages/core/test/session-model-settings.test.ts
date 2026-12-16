@@ -37,10 +37,7 @@ it("persists current model options before separate option/model notifications an
     const session = await controller.createSession();
     const events: string[] = [];
     session.subscribe((event) => {
-      if (
-        event.type === "session.model-changed" ||
-        event.type === "session.model.options-changed"
-      ) {
+      if (event.type === "session.model.changed") {
         events.push(event.type);
         expect(session.model.info().options).toEqual(event.payload.options);
       }
@@ -61,12 +58,37 @@ it("persists current model options before separate option/model notifications an
     const options = session.model.info().options as JsonObject;
     await session.model.switch("test", options);
     expect(events).toEqual([
-      "session.model.options-changed",
-      "session.model.options-changed",
+      "session.model.changed",
+      "session.model.changed",
     ]);
     await session.model.switch("next");
-    expect(events).toContain("session.model-changed");
+    expect(events).toHaveLength(3);
     expect(Object.isFrozen(session.model.info())).toBe(true);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("authorizes a model switch before creating the target model handle", async () => {
+  const scripted = new ScriptedProvider([{ text: "answer" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model: { providerId: "scripted", modelId: "test" } });
+  const controller = new Controller({
+    id: crypto.randomUUID(),
+    agent,
+    plugins: [{
+      id: "models",
+      setup(tessar) {
+        tessar.models.register({ id: "scripted", create: (modelId) => scripted.withModel(modelId) });
+        tessar.hook("session.model.before-change", () => ({ decision: "deny" as const }));
+      },
+    }],
+  });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    await expect(session.model.switch("denied-model")).rejects.toMatchObject({ code: "OperationDenied" });
+    const handles = (controller as unknown as { modelRegistry: { handles: Map<string, unknown> } }).modelRegistry.handles;
+    expect([...handles.keys()].some((key) => key.includes("denied-model"))).toBe(false);
   } finally {
     await controller.dispose();
   }

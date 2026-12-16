@@ -128,7 +128,7 @@ it("authorizes and persists options before publishing an options change", async 
   );
   try {
     const session = await controller.createSession();
-    session.subscribe(events.model.optionsChanged, (event) => {
+    session.subscribe(events.model.changed, (event) => {
       seen.push("after");
       expect(session.model.name()).toBe(event.payload.model.modelId);
       expect(event.payload.options).toEqual({ temperature: 0.3 });
@@ -199,7 +199,7 @@ it("rejects transport options without persisting credentials or publishing a cha
   try {
     const session = await controller.createSession();
     let changed = 0;
-    session.subscribe(events.modelChanged, () => {
+    session.subscribe(events.model.changed, () => {
       changed++;
     });
     await expect(
@@ -281,7 +281,7 @@ it("keeps model selection and success events unchanged when persistence fails", 
   try {
     const session = await controller.createSession();
     const changed: string[] = [];
-    session.subscribe(events.modelChanged, () => changed.push("changed"));
+    session.subscribe(events.model.changed, () => changed.push("changed"));
     controller.backend.sessions.compareAndSet = async () => {
       throw Error("disk unavailable");
     };

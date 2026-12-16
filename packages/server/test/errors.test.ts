@@ -19,7 +19,7 @@ test("server-owned errors use the public subclass and preserve cause and seriali
 });
 
 test("HTTP responses identify server-owned exceptions", async () => {
-  for (const [status, code] of [[400, "InvalidRequest"], [404, "NotFound"]] as const) {
+  for (const [status, code] of [[400, "InvalidRequest"], [404, "NotFound"], [404, "GraphNotFound"]] as const) {
     const response = httpError(new TessarServerError(code, "test"));
     expect(response.status).toBe(status);
     expect((await response.json()).error).toMatchObject({ name: "TessarServerError", code, source: "tessar" });

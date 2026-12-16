@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
@@ -71,10 +71,18 @@ it("checks all edits and rejects overlap, missing text and ambiguous text before
   }
 });
 
+it("edits a file outside root", async () => {
+  const target = join(root, "outside.ts"), inner = join(root, "inner");
+  await mkdir(inner);
+  await writeFile(target, "before");
+  await createEditFile({ root: inner }).execute({ path: "../outside.ts", edits: [{ oldText: "before", newText: "after" }] }, context);
+  expect(await readFile(target, "utf8")).toBe("after");
+});
+
 it("requires an existing workspace file and respects abort before writing", async () => {
   const edit = createEditFile({ root });
   const edits = [{ oldText: "before", newText: "after" }];
-  for (const path of ["../order.ts", "\uD800.ts", "missing.ts"]) {
+  for (const path of ["\uD800.ts", "missing.ts"]) {
     await expect(edit.execute({ path, edits }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
   }
   await writeFile(join(root, "order.ts"), "before");

@@ -269,11 +269,6 @@ fn checked_parent(root: &Path, path: &Path) -> Result<PathBuf> {
     }
     let location = fs::canonicalize(path)?;
     let name = path.strip_prefix(root).unwrap_or(path).display();
-    if !location.starts_with(root) {
-        return Err(invalid_path(format!(
-            "Path is outside the workspace: {name}"
-        )));
-    }
     if !fs::metadata(&location)?.is_dir() {
         return Err(invalid_path(format!("Expected a parent directory: {name}")));
     }
@@ -439,15 +434,19 @@ impl Target {
 }
 
 fn workspace_target(root: &Path, requested: &str) -> Result<Target> {
+    // root is only where relative paths start; confinement belongs to a developer tool.before policy.
     let path = requested.replace('\\', "/");
-    if path.contains([':', '\0'])
-        || path.split('/').any(|part| {
-            matches!(part, "" | "." | "..") || (cfg!(windows) && reserved_windows_component(part))
-        })
+    let drive = cfg!(windows) && Path::new(&path).is_absolute();
+    if path.is_empty()
+        || path.contains('\0')
+        || (cfg!(windows)
+            && path.char_indices().any(|(index, c)| c == ':' && !(drive && index == 1)))
+        || (cfg!(windows)
+            && path.split('/').any(|part| {
+                !matches!(part, "" | "." | "..") && !part.ends_with(':') && reserved_windows_component(part)
+            }))
     {
-        return Err(invalid_path(format!(
-            "Expected a workspace-relative path: {requested}"
-        )));
+        return Err(invalid_path(format!("Expected a valid path: {requested}")));
     }
     let name = root.join(&path);
     let parent = name

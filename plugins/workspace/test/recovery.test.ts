@@ -114,10 +114,10 @@ it.each([
   }
 });
 
-it("keeps the result unknown when the requested file is outside the workspace", async () => {
+it("keeps the result unknown when the requested file is missing", async () => {
   const reconcileEdit = vi.fn(() => "completed" as const);
   const tool = createEditFile({ root, reconcileEdit });
-  await expect(tool.recovery!.reconcile({ id: "edit-1", key: "edit-1", input: { ...input, path: "../orders.ts" } }))
+  await expect(tool.recovery!.reconcile({ id: "edit-1", key: "edit-1", input: { ...input, path: "missing.ts" } }))
     .resolves.toEqual({ status: "unknown" });
   expect(reconcileEdit).not.toHaveBeenCalled();
 });
@@ -201,13 +201,11 @@ it.each([
   }
 });
 
-it("leaves an unsafe patch or an incomplete completion report unknown", async () => {
+it("leaves an incomplete completion report unknown", async () => {
   const reconcilePatch = vi.fn((): PatchRecoveryDecision => ({ status: "completed", paths: [path] }));
   const tool = createApplyPatch({ root, reconcilePatch });
   const reconcile = (patch: string) =>
     tool.recovery?.reconcile({ id: "patch-1", key: "patch-1", input: { patch } });
-  await expect(reconcile(patchFor("*** Add File: ../outside.ts", "+bad"))).resolves.toEqual({ status: "unknown" });
-  expect(reconcilePatch).not.toHaveBeenCalled();
   await expect(reconcile(patch)).resolves.toEqual({ status: "unknown" });
   expect(reconcilePatch).toHaveBeenCalledOnce();
 });

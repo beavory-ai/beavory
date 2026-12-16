@@ -40,7 +40,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
     }),
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
-      if (!path.isWellFormed()) invalidPath(`Expected a workspace-relative path: ${path}`);
+      if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       const [edited] = await writes.run(signal, (root, native, token) => native.editFile(root, path, edits, token));
       return editResult(edited!);
     },

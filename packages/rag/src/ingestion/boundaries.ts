@@ -5,6 +5,10 @@ export interface Span {
   end: number;
 }
 
+export function nextCodePointOffset(text: string, offset: number): number {
+  return offset + (text.codePointAt(offset)! > 0xffff ? 2 : 1);
+}
+
 const sentenceSegmenter = new Intl.Segmenter(undefined, {
   granularity: "sentence",
 });
@@ -33,7 +37,7 @@ export function recursiveParts(
 export function codePoints(text: string, span: Span): Span[] {
   const result: Span[] = [];
   for (let start = span.start; start < span.end; ) {
-    const end = start + (text.codePointAt(start)! > 0xffff ? 2 : 1);
+    const end = nextCodePointOffset(text, start);
     result.push({ start, end });
     start = end;
   }

@@ -2,6 +2,7 @@ import { TessarRagError } from "../errors.js";
 import {
   codePoints,
   markdownBlocks,
+  nextCodePointOffset,
   recursiveParts,
   sentences,
   type Span,
@@ -11,16 +12,31 @@ import type { SplitStrategy } from "./types.js";
 type Measure = (start: number, end: number) => number;
 
 /** Code-point prefix counts keep character-budget checks constant-time. */
-export function characterMeasure(text: string): Measure {
+function characterMeasure(text: string): Measure {
   const counts = new Uint32Array(text.length + 1);
   let count = 0;
   for (let offset = 0; offset < text.length; ) {
-    const width = text.codePointAt(offset)! > 0xffff ? 2 : 1;
-    if (width === 2) counts[offset + 1] = count;
-    offset += width;
+    const end = nextCodePointOffset(text, offset);
+    if (end - offset === 2) counts[offset + 1] = count;
+    offset = end;
     counts[offset] = ++count;
   }
   return (start, end) => counts[end]! - counts[start]!;
+}
+
+function characterSpans(text: string, span: Span, maxSize: number, overlap: number): Span[] {
+  const chunks: Span[] = [];
+  let start = span.start;
+  let size = 0;
+  for (let end = start; end < span.end; ) {
+    end = nextCodePointOffset(text, end);
+    if (++size < maxSize && end < span.end) continue;
+    chunks.push({ start, end });
+    if (end === span.end) break;
+    for (let index = overlap; index < maxSize; index++) start = nextCodePointOffset(text, start);
+    size = overlap;
+  }
+  return chunks;
 }
 
 export function chunkSpans(
@@ -28,15 +44,18 @@ export function chunkSpans(
   strategy: SplitStrategy,
   maxSize: number,
   overlap: number,
-  measure: Measure,
+  tokenMeasure?: Measure,
 ): Span[] {
   if (!text) return [];
   const whole = { start: 0, end: text.length };
+  if (strategy === "character" && !tokenMeasure) return characterSpans(text, whole, maxSize, overlap);
+  const measure = tokenMeasure ?? characterMeasure(text);
   if (measure(0, text.length) <= maxSize) return [whole];
 
   function refine(span: Span, level = 0): Span[] {
     if (measure(span.start, span.end) <= maxSize) return [span];
     if (level === 3) {
+      if (!tokenMeasure) return characterSpans(text, span, maxSize, overlap);
       const points = codePoints(text, span);
       for (const point of points) {
         if (measure(point.start, point.end) > maxSize)

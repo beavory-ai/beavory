@@ -10,9 +10,11 @@ import type {
   ModelRequest,
   ModelProviderRegistration,
   ModelPartChunk,
+  ModelChunk,
 } from "./contract.js";
 import { PartLifecycle } from "./parts.js";
 import { immutable } from "../helpers/json.js";
+import { abortable } from "../engine/abort.js";
 
 export function isModelAdapter(value: unknown): value is ModelAdapter {
   return (
@@ -126,8 +128,19 @@ export async function* streamModel(
   };
   const parts = new PartLifecycle(context.now);
   let responded = false;
+  let iterator: AsyncIterator<ModelChunk> | undefined;
   try {
-    for await (const chunk of adapter.stream(request, context)) {
+    iterator = adapter.stream(request, context)[Symbol.asyncIterator]();
+    while (true) {
+      if (!responded) context.signal.throwIfAborted();
+      const next = iterator.next();
+      const { done, value: chunk } = await (responded
+        ? next
+        : abortable(next, context.signal, () => context.signal.reason));
+      if (done) {
+        iterator = undefined;
+        break;
+      }
       context.signal.throwIfAborted();
       parts.accept(chunk);
       if (chunk.type === "response") responded = true;
@@ -140,6 +153,10 @@ export async function* streamModel(
     record(error, request.model);
     throw error;
   } finally {
+    if (iterator) {
+      const open = iterator;
+      void Promise.resolve().then(() => open.return?.()).catch(() => {});
+    }
     for (const end of parts.interrupted()) await observe?.(end);
   }
 }

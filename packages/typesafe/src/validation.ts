@@ -156,7 +156,11 @@ export function validateResponse<Q extends Questions>(
           !fraction(answer.confidence) ||
           !probabilities(answer.probabilities) ||
           !object(answer.legend) ||
-          !Object.values(answer.legend).every(content)
+          !Object.values(answer.legend).every(content) ||
+          !question.criteria.every((_, index) =>
+            Object.hasOwn(answer.legend as object, index) &&
+            Object.hasOwn(answer.probabilities as object, index),
+          )
         )
           bad();
         break;

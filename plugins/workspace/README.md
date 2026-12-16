@@ -134,6 +134,34 @@ The command inherits only basic host variables such as `PATH`, `HOME` (or
 `USERPROFILE`), the locale and the temporary directory. Pass `env` to add
 variables, for example `env: { NODE_ENV: "test" }`.
 
+### Background commands
+
+With `WorkspacePlugin`, the model can also set `background: true` to start a
+long-running command, such as a dev server or a watcher, without waiting for it:
+
+```json
+{ "command": "pnpm dev", "reason": "Serve the app while I test it", "background": true }
+```
+
+The call returns at once with `{ jobId, outputPath }`. The command writes stdout
+and stderr together to `outputPath`, a file in the operating system's temporary
+directory, which the model reads with `read_file`. When the command exits, the
+plugin adds a message to the Session with the `jobId`, the exit code and the
+output path, which starts a new turn if the agent is idle. The plugin also
+registers `stop_command`, which takes a `jobId` and stops that command and the
+processes it started. Stopping a command does not send that message.
+
+Background commands belong to the Session that started them. A Session can only
+stop its own commands. When the Session closes, or the Controller shuts down,
+its commands are stopped and their output files are deleted. `timeoutMs` does not
+apply to them. Set `maxBackgroundJobs` (default 8 per Session) and
+`maxBackgroundOutputBytes` (default 10 MiB per command, after which output is
+dropped and the file notes the truncation) beside the other `exec_command` options.
+Rename the second tool with `tools.stop_command: { name }`.
+Background commands need a Session: `createExecCommand` used alone offers no
+`background` argument, and a background call made without a Session, such as
+through `agent.generate()`, fails with `BackgroundUnavailable`.
+
 ## `read_file`
 
 Read a UTF-8 text file using a `path` (relative to `root`, or absolute) and optional

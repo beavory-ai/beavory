@@ -114,6 +114,7 @@ try {
 ```
 
 A successful request can still report a failed run: check `state.status` and `state.error`. The client never retries or replays input, so after a failed mutation inspect state, queue or history before resending.
+The client closes the stream with `InvalidResponse` if buffered lines for one SSE event, including an incomplete line, exceed 64 MiB of UTF-8.
 
 ## 6. Run a graph
 

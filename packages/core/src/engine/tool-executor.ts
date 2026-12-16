@@ -502,7 +502,10 @@ export async function recoverTools(
       } else retry.push(record);
     }
   }
-  for (const record of retry) record.status = "pending";
+  for (const record of retry) {
+    record.status = "pending";
+    if (!record.resume) frame.cp.execution!.budgets.toolCalls--;
+  }
   await publishResults(frame, context);
   frame.cp.execution!.phase = frame.cp.execution!.pendingToolExecutionIds.length
     ? ExecutionPhase.BeforeTool

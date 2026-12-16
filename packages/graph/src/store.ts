@@ -54,6 +54,7 @@ export interface GraphStore {
   get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;
   list(query: GraphRunsQuery): Promise<Page<GraphRun>>;
   steps(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphStepRecord>>;
+  /** Deletes the run and its steps. A running run rejects with GraphRunConflict. */
   delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean>;
   close(): Promise<void>;
 }

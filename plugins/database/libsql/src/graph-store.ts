@@ -1,6 +1,6 @@
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
+  assertGraphRunDeletable, claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
@@ -67,7 +67,9 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       return graphPage(rows.map((row) => parse<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
     },
     delete: async (graphId, runId, query) => transaction(db, () => {
-      if (!find(graphId, runId, query?.scope)) return false;
+      const run = find(graphId, runId, query?.scope);
+      if (!run) return false;
+      assertGraphRunDeletable(run);
       db.prepare(`DELETE FROM ${steps} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       db.prepare(`DELETE FROM ${runs} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       return true;

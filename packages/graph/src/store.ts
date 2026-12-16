@@ -45,7 +45,7 @@ export interface CreateGraphRun {
 }
 export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & StateQuery & PageOptions;
 
-/** Persistence for graph runs. `claim`, `step` and `finish` compare-and-set on `version`. */
+/** Persistence for graph runs. `claim`, `step` and `finish` compare-and-set on `version`, which starts at a random value. */
 export interface GraphStore {
   create(run: CreateGraphRun): Promise<GraphRun>;
   claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun>;

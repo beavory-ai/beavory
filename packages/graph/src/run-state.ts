@@ -11,6 +11,8 @@ import {
 } from "./store.js";
 
 const RUN_ID_KIND = "run";
+// Fits a 32-bit INTEGER column with room for 2^30 writes.
+const MAX_INITIAL_VERSION = 2 ** 30;
 
 /*
  * Run transitions shared by every GraphStore. A store reads the current run, calls one of these
@@ -22,7 +24,9 @@ export function prepareGraphRun(run: CreateGraphRun): GraphRun {
   const runId = requireId(run.runId ?? randomIds.next(RUN_ID_KIND), "run id");
   const now = systemClock.now();
   return immutable<GraphRun>({
-    graphId: run.graphId, runId, scope: normalizeScope(run.scope), status: GRAPH_RUN_STATUS.RUNNING, version: 1,
+    graphId: run.graphId, runId, scope: normalizeScope(run.scope), status: GRAPH_RUN_STATUS.RUNNING,
+    // A random start keeps a writer of a deleted run from matching a replacement with the same runId.
+    version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1,
     input: run.input, state: null, interrupts: [], checkpoint: null, error: null, createdAt: now, updatedAt: now,
   });
 }

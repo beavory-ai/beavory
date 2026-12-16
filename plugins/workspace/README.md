@@ -2,31 +2,23 @@
 
 Configure a local workspace to give an agent tools for reading and editing its
 project and running shell commands. Relative paths and commands start from
-`root`; absolute paths and paths outside `root` are allowed. Register the tools
-through `WorkspacePlugin` or individually on an Agent.
+`root`. Register the tools through `WorkspacePlugin` or individually on an Agent.
 
-The tools do not confine the agent to `root`. To restrict paths, add a plugin
-that checks the arguments in `tool.before`:
+By default the file tools also accept absolute paths and paths outside `root`.
+Set `confine: true` to reject any path that resolves outside `root`, including
+through a symbolic link or junction:
 
 ```ts
-import { relative, resolve } from "node:path";
-import { tool as toolHooks, type Plugin } from "@tessar/core";
+const workspace = new WorkspacePlugin(root, { confine: true });
 
-const confine = (root: string): Plugin => ({
-  id: "confine-workspace",
-  setup(tessar) {
-    tessar.hook(toolHooks.before, (event) => {
-      const { tool, arguments: input } = event.payload;
-      if (tool.name !== "read_file" && tool.name !== "edit_file") return;
-      const path = relative(root, resolve(root, String(input.path)));
-      if (path.startsWith("..") || resolve(path) === path)
-        return { decision: "deny", reason: "Path is outside the workspace" };
-    });
-  },
-});
+// Or on a tool registered alone.
+const read = createReadFile({ root, confine: true });
 ```
 
-Symlinks, `apply_patch` paths and `exec_command` need their own checks in such a policy.
+`confine` covers `read_file`, `edit_file` and `apply_patch`. It cannot cover
+`exec_command`, because a shell command can open any file the host user can, so
+`WorkspacePlugin` rejects `confine` together with `exec_command`. To isolate
+commands, run the application in a container or sandbox.
 
 Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
 addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.

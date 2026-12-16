@@ -33,7 +33,7 @@ const controller = new Controller({
 await controller.initialize();
 ```
 
-Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. To confine the agent, deny paths in a `tool.before` plugin, as the package README shows. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
+Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. Pass `{ confine: true }` as the second argument to reject paths that resolve outside the root, including through links. A confined workspace cannot enable `exec_command`, since a shell can reach any file. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
 
 ## 3. Check it works
 

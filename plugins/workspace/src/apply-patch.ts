@@ -15,16 +15,18 @@ export type PatchRecoveryDecision =
 
 export interface ApplyPatchOptions {
   root: string;
+  /** Reject paths that resolve outside root, including through links. */
+  confine?: boolean;
   reconcilePatch?: (request: {
     readonly toolExecutionId: string;
     readonly patch: string;
   }) => PatchRecoveryDecision | Promise<PatchRecoveryDecision>;
 }
 
-export function createApplyPatch({ root, reconcilePatch }: ApplyPatchOptions) {
+export function createApplyPatch({ root, confine, reconcilePatch }: ApplyPatchOptions) {
   if (reconcilePatch !== undefined && typeof reconcilePatch !== "function")
     invalidConfiguration("reconcilePatch must be a function");
-  const writes = new FileWriteQueue(root);
+  const writes = new FileWriteQueue(root, confine);
   return createTool({
     name: APPLY_PATCH,
     exclusive: true,

@@ -72,9 +72,10 @@ process tree.
 `createExecCommand()` also works independently with `Agent.tools`.
 
 A host process runs with the application's operating-system permissions. Use
-`tool.before` to apply application policy and request approval. Future background
-jobs and scheduling are independent of Workspace. A Workspace tool can use a
-background job capability when the application provides one.
+`tool.before` to apply application policy and request approval. Through
+`WorkspacePlugin`, `background: true` starts a command owned by the Session and
+returns a `jobId` and an output file; `stop_command` stops it. Scheduling stays
+independent of Workspace.
 
 For a future remote environment, file tools and commands must see the same
 project instance. Resolve paths relative to the root inside the selected

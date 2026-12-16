@@ -33,7 +33,7 @@ export type EdgeDefinition =
   | { readonly kind: "route"; readonly from: string; readonly route: RouteFn<any>; readonly targets: readonly string[] };
 export interface JoinDefinition { readonly sources: readonly string[]; readonly to: string }
 
-/** @internal A run's snapshot of the definition. */
+/** A run's snapshot of the definition; kept in declarations because engine.d.ts references it. */
 export interface GraphDefinition {
   readonly id: string;
   readonly reducers: StateShape;

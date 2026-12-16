@@ -112,7 +112,7 @@ it("keeps interleaved Responses parts under one message and preserves explicit b
     response: { message: { id: "response" } },
   });
 });
-it("buffers fragmented Chat identities and arguments; text does not complete reasoning", async () => {
+it("buffers fragmented Chat arguments; text does not complete reasoning", async () => {
   const chunk = (delta: object, finish_reason: string | null = null) => ({
     id: "chat",
     choices: [{ index: 0, delta, finish_reason }],
@@ -128,16 +128,16 @@ it("buffers fragmented Chat identities and arguments; text does not complete rea
           tool_calls: [
             {
               index: 0,
-              id: "to",
+              id: "tool",
               type: "function",
-              function: { name: "wo", arguments: '{"a":' },
+              function: { name: "work", arguments: '{"a":' },
             },
           ],
         }),
         chunk(
           {
             tool_calls: [
-              { index: 0, id: "ol", function: { name: "rk", arguments: "1}" } },
+              { index: 0, function: { arguments: "1}" } },
             ],
           },
           "tool_calls",

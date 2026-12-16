@@ -138,7 +138,9 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
   const page = backend.executions.page;
   backend.executions.page = async (...args) => {
     const result = await page(...args);
-    return args[0] === "model_attempts" ? { ...result, items: result.items.toReversed() } : result;
+    if (args[0] !== "model_attempts") return result;
+    const indexOf = (row: (typeof result.items)[number]) => "attemptIndex" in row ? row.attemptIndex : 0;
+    return { ...result, items: result.items.toSorted((a, b) => indexOf(b) - indexOf(a)) };
   };
   let failCleanup = false,
     armed = false;

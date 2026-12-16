@@ -206,7 +206,8 @@ async function publishResults(
         "InvalidMessage",
         "Tool result ID already belongs to another message",
       );
-    if (!existing) await context.appendMessage(frame, message);
+    if (!existing)
+      await context.appendMessage(frame, await context.prepareMessage(frame, message));
     frame.cp.execution!.pendingToolExecutionIds =
       frame.cp.execution!.pendingToolExecutionIds.filter(
         (id) => id !== record.id,

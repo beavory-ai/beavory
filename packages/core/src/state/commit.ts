@@ -1,6 +1,7 @@
 import { fail, errorInfo } from "../errors.js";
 import { assertJson } from "../helpers/json.js";
 import { validateMessage } from "../messages/codec.js";
+import type { MessageData } from "../messages/message.js";
 import type { ThreadInfo } from "./schema.js";
 import type { StreamRecord } from "../trace/records.js";
 import type {
@@ -73,19 +74,11 @@ export async function fingerprint(value: unknown): Promise<string> {
 }
 export const commitFingerprint = (batch: CommitBatch): Promise<string> =>
   fingerprint(batch);
-export function validateBatch(batch: CommitBatch): void {
-  assertJson(batch);
-  const cp = batch.checkpoint;
-  if (
-    cp.threadId !== batch.threadId ||
-    cp.revision !== batch.expectedRevision + 1 ||
-    cp.schemaVersion !== 1
-  )
-    fail("CommitConflict", "Checkpoint identity/revision mismatch");
+export function validateMessageHistory(messages: readonly MessageData[]): Set<string> {
   const ids = new Set<string>(),
     pending = new Set<string>(),
     resolved = new Set<string>();
-  for (const wire of cp.state.messages) {
+  for (const wire of messages) {
     if (containsNul(wire)) fail(INVALID_MESSAGE, "Message contains U+0000");
     const message = validateMessage(wire);
     if (ids.has(message.id)) fail(INVALID_MESSAGE, "Duplicate message ID");
@@ -107,6 +100,19 @@ export function validateBatch(batch: CommitBatch): void {
       resolved.add(message.toolCallId!);
     }
   }
+  return pending;
+}
+
+export function validateBatch(batch: CommitBatch): void {
+  assertJson(batch);
+  const cp = batch.checkpoint;
+  if (
+    cp.threadId !== batch.threadId ||
+    cp.revision !== batch.expectedRevision + 1 ||
+    cp.schemaVersion !== 1
+  )
+    fail("CommitConflict", "Checkpoint identity/revision mismatch");
+  const pending = validateMessageHistory(cp.state.messages);
   if (cp.cause === "Terminal" && pending.size)
     fail(
       INVALID_MESSAGE,

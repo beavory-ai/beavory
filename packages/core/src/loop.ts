@@ -62,7 +62,7 @@ export type LoopContext = {
     message: MessageData,
   ): Promise<MessageData>;
   updateUsage(frame: ExecutionFrame): Promise<void>;
-  appendMessage(frame: ExecutionFrame, message: MessageData): Promise<void>;
+  appendMessage(frame: ExecutionFrame, message: MessageData, change?: () => void): Promise<void>;
   services(frame: ExecutionFrame, toolExecutionId?: string): TrackedServices;
   /** Report a failure that cannot reach the execution, such as detached notifications. */
   report(error: unknown): void;
@@ -301,19 +301,13 @@ async function callModel(
       );
     if (response.message.role !== "assistant")
       fail("InvalidMessage", "Model response must be assistant");
-    attempt.usage = response.usage ?? attempt.usage;
-    attempt.status = "succeeded";
-    attempt.endedAt = context.clock.now();
-    attempt.durationMs = Math.max(0, performance.now() - attemptStartedAt);
-    attempt.finishReason = response.finishReason ?? null;
-    attempt.providerRequestId = response.providerRequestId ?? null;
-    attempt.responseMessageId = response.message.id;
+    const complete = response;
+    const message = await context.prepareMessage(frame, complete.message);
     const turn = context
       .rows<TurnRecord>(frame, "turns")
       .find((t) => t.id === position.turnId)!;
-    turn.assistantMessageId = response.message.id;
     const pending: ToolExecutionRecord[] = [];
-    for (const part of response.message.content)
+    for (const part of message.content)
       if (part.type === "tool-call")
         pending.push({
           id: context.ids.next("tool"),
@@ -334,10 +328,19 @@ async function callModel(
           error: null,
           idempotencyKey: null,
         });
-    for (const record of pending) context.put(frame, "tool_executions", record);
-    frame.cp.execution!.pendingToolExecutionIds = pending.map((t) => t.id);
-    frame.cp.execution!.phase = pending.length ? ExecutionPhase.BeforeTool : ExecutionPhase.TurnBoundary;
-    await context.appendMessage(frame, response.message);
+    await context.appendMessage(frame, message, () => {
+      attempt.usage = complete.usage ?? attempt.usage;
+      attempt.status = "succeeded";
+      attempt.endedAt = context.clock.now();
+      attempt.durationMs = Math.max(0, performance.now() - attemptStartedAt);
+      attempt.finishReason = complete.finishReason ?? null;
+      attempt.providerRequestId = complete.providerRequestId ?? null;
+      attempt.responseMessageId = message.id;
+      turn.assistantMessageId = message.id;
+      for (const record of pending) context.put(frame, "tool_executions", record);
+      position.pendingToolExecutionIds = pending.map((t) => t.id);
+      position.phase = pending.length ? ExecutionPhase.BeforeTool : ExecutionPhase.TurnBoundary;
+    });
     await context.hook(frame, modelHooks.end, {
       attemptId: attempt.id,
       response,

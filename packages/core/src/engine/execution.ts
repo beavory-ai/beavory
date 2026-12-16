@@ -246,7 +246,7 @@ export async function execute(
     });
     if (input.handled) {
       for (const message of input.handled.output)
-        await execution.appendMessage(frame, message);
+        await execution.appendMessage(frame, await execution.prepareMessage(frame, message));
       await execution.finish(frame, "completed", null);
       if (!frame.stream.endedAt) await loop(frame, execution);
       return;

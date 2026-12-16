@@ -91,6 +91,8 @@ A decision handler returns `{ decision, reason? }`. Each decision event accepts 
 
 Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
 
+The final assistant message returned by `message.prepare` determines which tool calls run. The prepared message and its tool records are committed together.
+
 Rules for combining handlers:
 
 - `deny` and `stop` are terminal. Later handlers cannot overturn them, and remaining handlers are skipped.

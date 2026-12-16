@@ -5,7 +5,9 @@ import type { StreamRecord, ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
   createFrame,
+  INITIAL_STREAM_CURSOR,
   loadRecords,
+  watchLease,
   type ExecutionContext,
   type ExecutionFrame,
   type ExecutionRequest,
@@ -227,6 +229,9 @@ export async function prepareRecovery(
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
   try {
+    watchLease(execution, frame);
+    if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
+      frame.cp.execution!.handlerCursor ??= INITIAL_STREAM_CURSOR;
     const plan = planRecovery(
       frame.cp,
       execution.rows(frame, "model_attempts"),
@@ -267,6 +272,7 @@ export async function prepareRecovery(
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {
+    if (frame.heartbeat) clearInterval(frame.heartbeat);
     await execution.runtime.backend.ownership.release(frame.lease);
     throw error;
   }

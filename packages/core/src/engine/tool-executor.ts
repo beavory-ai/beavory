@@ -206,7 +206,8 @@ async function publishResults(
         "InvalidMessage",
         "Tool result ID already belongs to another message",
       );
-    if (!existing) await context.appendMessage(frame, message);
+    if (!existing)
+      await context.appendMessage(frame, await context.prepareMessage(frame, message));
     frame.cp.execution!.pendingToolExecutionIds =
       frame.cp.execution!.pendingToolExecutionIds.filter(
         (id) => id !== record.id,
@@ -501,7 +502,10 @@ export async function recoverTools(
       } else retry.push(record);
     }
   }
-  for (const record of retry) record.status = "pending";
+  for (const record of retry) {
+    record.status = "pending";
+    if (!record.resume) frame.cp.execution!.budgets.toolCalls--;
+  }
   await publishResults(frame, context);
   frame.cp.execution!.phase = frame.cp.execution!.pendingToolExecutionIds.length
     ? ExecutionPhase.BeforeTool

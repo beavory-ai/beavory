@@ -92,7 +92,7 @@ for await (const event of review.stream({ text: "Short note" })) {
 - `step.end`
 - finally `graph.completed` or `graph.suspended`
 
-A node can forward live data, such as an Agent's stream events, with `ctx.emit(data)`; it arrives as `node.event`. When a node throws, the run fails with `GraphNodeFailed` and the original error as `cause`.
+A node can forward live data, such as an Agent's stream events, with `ctx.emit(data)`. It arrives as `node.event`. The first node that throws cancels its siblings and fails the run with `GraphNodeFailed` and its original error as `cause`.
 
 ## 4. Wait for a person
 
@@ -167,6 +167,7 @@ What the store records:
 - **Failures.** A failed run is stored with its error, and the stream ends with a `graph.failed` event instead of throwing.
 - **Outcomes the store refuses.** If the store cannot save a run's final state or checkpoint, for example one larger than the database accepts, the run is stored as `failed` with the store's error. If the store cannot save even that, the error is thrown and the run stays `running`.
 - **Bad answers.** An answer that fails `parse` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
+- **Resume budget.** `maxSteps` counts steps from the beginning of the run. If the pending step is outside the budget, resume throws `GraphStepLimit` and the run stays `suspended`.
 
 ## 6. Serve graphs over HTTP
 

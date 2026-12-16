@@ -7,7 +7,7 @@ Run workflows as a graph of steps.
 - **Wiring.** Edges can be fixed, conditional, fan-out and fan-in, and loops are allowed.
 - **Pausing.** A node can suspend the graph until a person answers. Resuming never runs that node again.
 
-Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing.
+Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing. The first node failure cancels sibling nodes and determines the reported error.
 
 ## Install
 
@@ -83,7 +83,8 @@ if (paused.status === "suspended")
 | A caller abort | stored as `cancelled`, then rethrown |
 | A second concurrent resume | rejected with `GraphRunConflict` |
 | Deleting a running run | rejected with `GraphRunConflict` |
-| A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed, so nothing changes |
+| A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed |
+| A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
 
 `MemoryGraphStore` is an in-process store for tests and development. Database stores:
 

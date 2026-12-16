@@ -165,7 +165,7 @@ describe.skipIf(!connectionString)(
       for (const kind of ["streams", "turns", "model_attempts", "tool_executions", "interrupts"])
         expect(definition(`tessar_${kind}_id`)).toMatch(/\(id\) WHERE \(to_revision IS NULL\)/);
       for (const table of ["threads", "sessions"])
-        expect(definition(`tessar_${table}_scope`)).toMatch(/USING gin \(\(body -> 'scope'::text\)\)/);
+        expect(definition(`tessar_${table}_scope`)).toMatch(/USING gin \(+body -> 'scope'::text\)+/);
     });
 
     it("adopts the previously unversioned schema without changing committed data", async () => {

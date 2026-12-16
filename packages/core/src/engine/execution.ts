@@ -115,16 +115,14 @@ export async function execute(
       await loop(frame, execution);
       return;
     }
-    const head = await execution.runtime.backend.threads.get(request.threadId);
-    if (!head) fail("ThreadNotFound", "Thread not found");
-    if (head.activeStreamId)
-      fail("ThreadBusy", "Thread already has unfinished execution");
+    await execution.runtime.queries.requireIdleThread(request.threadId);
     const lease = await execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
       ttlMs: LEASE_TTL_MS,
     });
     pendingLease = lease;
+    const head = await execution.runtime.queries.requireIdleThread(request.threadId);
     const cp = structuredClone(
       (await execution.runtime.backend.checkpoints.get(
         head.currentCheckpointId,

@@ -12,6 +12,7 @@ interface SessionView {
   listeners: Map<(event: StateEvent) => void, () => void>;
   detach: () => void;
   localError?: ErrorInfo;
+  threadId?: string;
 }
 
 export class ThreadStateHub {
@@ -71,11 +72,14 @@ export class ThreadStateHub {
   attach(controllerId: string, session: Session): void {
     if (this.closed) return;
     if (session.isDisposed() || this.sessions.has(session)) return;
-    const slot: SessionView = { controllerId, session, listeners: new Map(), detach: () => { } };
+    const slot: SessionView = { controllerId, session, listeners: new Map(), detach: () => { }, threadId: session.thread.getId() ?? undefined };
     this.sessions.set(session, slot);
     slot.detach = session.subscribe(event => {
       // Raw lifecycle events include the handle before delayed plugin snapshots arrive.
       this.observe(event);
+      // Switching Threads emits no lifecycle event; release the view the Session no longer watches.
+      const threadId = session.thread.getId() ?? undefined;
+      if (threadId !== slot.threadId) { slot.threadId = threadId; this.prune(); }
       if (event.type === stateChanged) {
         const id = session.thread.getId();
         const view = id && this.threads.get(this.key(controllerId, id));

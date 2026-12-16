@@ -210,3 +210,20 @@ test("the README streaming example propagates a failed stream.end outcome", asyn
   try { await expect(run(agent, core.text, core.stream)).rejects.toThrow("provider failed"); }
   finally { await agent.shutdown(); }
 });
+
+test("switching a viewed Session to another Thread releases the finished Thread's view", async () => {
+  controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "done" }]) }) });
+  const hub = new ThreadStateHub();
+  await controller.initialize();
+  await controller.plugins.attach(new ObserverPlugin(() => { }, hub));
+  const session = await controller.createSession();
+  const first = await session.thread.create(); hub.attach(controller.id, session);
+  try {
+    await session.followUp("question");
+    await expect.poll(() => session.isIdle()).toBe(true);
+    const retained = (hub as unknown as { threads: Map<string, unknown> }).threads;
+    expect([...retained.keys()].some(key => key.includes(first.id))).toBe(true);
+    await session.thread.create();
+    expect([...retained.keys()].some(key => key.includes(first.id))).toBe(false);
+  } finally { hub.close(); }
+});

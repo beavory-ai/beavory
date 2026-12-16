@@ -10,12 +10,17 @@ export function resolveWorkspaceRoot(root: string): string {
   return resolve(root);
 }
 
+export function confineOption(confine: unknown): boolean {
+  if (confine !== undefined && typeof confine !== "boolean") invalidConfiguration("confine must be a boolean");
+  return confine === true;
+}
+
 export class FileWriteQueue {
   readonly #root: WorkspaceRoot;
   readonly #key: string;
 
-  constructor(root: string, confine = false) {
-    this.#root = { path: resolveWorkspaceRoot(root), confine };
+  constructor(root: string, confine?: boolean) {
+    this.#root = { path: resolveWorkspaceRoot(root), confine: confineOption(confine) };
     this.#key = process.platform === "win32" ? this.#root.path.toLowerCase() : this.#root.path;
   }
 

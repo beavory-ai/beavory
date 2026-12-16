@@ -5,19 +5,23 @@ project and running shell commands. Relative paths and commands start from
 `root`. Register the tools through `WorkspacePlugin` or individually on an Agent.
 
 By default the file tools also accept absolute paths and paths outside `root`.
-Set `confine: true` to reject any path that resolves outside `root`, including
-through a symbolic link or junction:
+Set `confine: true` on `read_file`, `edit_file` or `apply_patch` to make that
+tool reject any path that resolves outside `root`, including through a symbolic
+link or junction. Each tool is set on its own, so an agent can write only inside
+`root` and still read elsewhere:
 
 ```ts
-const workspace = new WorkspacePlugin(root, { confine: true });
+const workspace = new WorkspacePlugin(root, {
+  tools: { edit_file: { confine: true }, apply_patch: { confine: true } },
+});
 
 // Or on a tool registered alone.
 const read = createReadFile({ root, confine: true });
 ```
 
-`confine` covers `read_file`, `edit_file` and `apply_patch`. A shell command can
-open any file the host user can, so `WorkspacePlugin` accepts `confine` with
-`exec_command` only when the command runs in its sandbox (see below).
+A shell command can open any file the host user can, so `WorkspacePlugin`
+accepts a confined tool beside `exec_command` only when commands run in its
+sandbox (see below).
 
 Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
 addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.
@@ -135,8 +139,9 @@ A command never runs outside the sandbox it was configured with.
 
 ```ts
 const workspace = new WorkspacePlugin(root, {
-  confine: true,
   tools: {
+    edit_file: { confine: true },
+    apply_patch: { confine: true },
     exec_command: {
       sandbox: {
         allowedDomains: ["registry.npmjs.org", "*.github.com"],

@@ -10,14 +10,14 @@ import { resolveWorkspaceRoot } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND]);
 type ToolOptions<Options extends object = object> = false | (Options & { name?: string });
+/** Reject paths that resolve outside root, including through links. Off by default. */
+type Confinable = { confine?: boolean };
 
 export interface WorkspaceOptions {
-  /** Reject file tool paths that resolve outside root. Cannot be combined with exec_command. */
-  confine?: boolean;
   tools?: {
-    [APPLY_PATCH]?: ToolOptions<{ reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
-    [EDIT_FILE]?: ToolOptions<{ reconcile?: EditFileOptions["reconcileEdit"] }>;
-    [READ_FILE]?: ToolOptions;
+    [APPLY_PATCH]?: ToolOptions<Confinable & { reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
+    [EDIT_FILE]?: ToolOptions<Confinable & { reconcile?: EditFileOptions["reconcileEdit"] }>;
+    [READ_FILE]?: ToolOptions<Confinable>;
     /** Disabled unless set: commands run with the host's operating-system permissions. */
     [EXEC_COMMAND]?: true | ToolOptions<Omit<ExecCommandOptions, "root"> & BackgroundOptions>;
     /** Registered with exec_command; only renaming applies. */
@@ -37,6 +37,8 @@ function configureTool<Options extends { name?: string }>(
   return name === tool.name ? tool : new Tool({ ...tool, name });
 }
 
+const confined = (options: unknown) => (options as Confinable | undefined)?.confine === true;
+
 function execOptions<Options extends object>(options: true | ToolOptions<Options> | undefined): ToolOptions<Options> {
   if (options === undefined) return false;
   return options === true ? {} as Options : options;
@@ -48,7 +50,7 @@ export class WorkspacePlugin implements Plugin {
   readonly #tools: readonly Tool[];
   readonly #background?: { commands: BackgroundCommands; exec: string; stop: string };
 
-  constructor(root: string, { confine = false, tools }: WorkspaceOptions = {}) {
+  constructor(root: string, { tools }: WorkspaceOptions = {}) {
     const workspaceRoot = resolveWorkspaceRoot(root);
     if (tools !== undefined) {
       if (tools === null || typeof tools !== "object" || Array.isArray(tools))
@@ -57,22 +59,26 @@ export class WorkspacePlugin implements Plugin {
         if (!TOOL_NAMES.has(name))
           invalidConfiguration(`Unknown workspace tool: ${name}`);
     }
-    if (typeof confine !== "boolean") invalidConfiguration("confine must be a boolean");
     const exec = execOptions(tools?.[EXEC_COMMAND]);
-    // An unsandboxed shell reaches any file the host user can, so a confined workspace cannot offer one.
-    if (confine && exec !== false && !exec.sandbox)
-      invalidConfiguration("A confined workspace needs exec_command to run in its sandbox: set tools.exec_command.sandbox");
-    const writers = [
-      configureTool(tools?.[APPLY_PATCH], (options) => createApplyPatch({ root: workspaceRoot, confine, reconcilePatch: options?.reconcile })),
-      configureTool(tools?.[EDIT_FILE], (options) => createEditFile({ root: workspaceRoot, confine, reconcileEdit: options?.reconcile })),
-    ].filter((tool) => tool !== undefined);
+    // An unsandboxed shell reaches any file the host user can, so confining a file tool beside one would mislead.
+    if ([tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined) && exec !== false && !exec.sandbox)
+      invalidConfiguration("A confined file tool needs exec_command to run in its sandbox: set tools.exec_command.sandbox");
+    const patch = configureTool(tools?.[APPLY_PATCH], (options) =>
+      createApplyPatch({ root: workspaceRoot, confine: options?.confine, reconcilePatch: options?.reconcile }));
+    const edit = configureTool(tools?.[EDIT_FILE], (options) =>
+      createEditFile({ root: workspaceRoot, confine: options?.confine, reconcileEdit: options?.reconcile }));
+    const writers = [patch, edit].filter((tool) => tool !== undefined);
+    const confinedWriters = [
+      ...(patch && confined(tools?.[APPLY_PATCH]) ? [patch.name] : []),
+      ...(edit && confined(tools?.[EDIT_FILE]) ? [edit.name] : []),
+    ].toSorted();
     const commands = exec === false ? undefined : new BackgroundCommands(exec);
     const execTool = configureTool(exec, (options) => createExecCommand({ ...options, root: workspaceRoot }, commands));
     const stopTool = commands && configureTool(tools?.[STOP_COMMAND] ?? {}, () => createStopCommand(commands));
     if (commands && execTool && stopTool) this.#background = { commands, exec: execTool.name, stop: stopTool.name };
     this.#tools = [
       ...writers,
-      configureTool(tools?.[READ_FILE], () => createReadFile({ root: workspaceRoot, confine })),
+      configureTool(tools?.[READ_FILE], (options) => createReadFile({ root: workspaceRoot, confine: options?.confine })),
       execTool,
       stopTool,
     ].filter((tool) => tool !== undefined);
@@ -81,7 +87,7 @@ export class WorkspacePlugin implements Plugin {
       root: workspaceRoot,
       tools: writers.map(({ name }) => name).toSorted(),
       // A write interrupted under one boundary must not resume under another.
-      ...(confine && { confine }),
+      ...(confinedWriters.length && { confined: confinedWriters }),
     });
   }
 

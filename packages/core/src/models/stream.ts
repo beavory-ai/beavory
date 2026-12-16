@@ -132,11 +132,10 @@ export async function* streamModel(
   try {
     iterator = adapter.stream(request, context)[Symbol.asyncIterator]();
     while (true) {
-      if (!responded) context.signal.throwIfAborted();
-      const next = iterator.next();
-      const { done, value: chunk } = await (responded
-        ? next
-        : abortable(next, context.signal, () => context.signal.reason));
+      context.signal.throwIfAborted();
+      const { done, value: chunk } = await abortable(
+        iterator.next(), context.signal, () => context.signal.reason,
+      );
       if (done) {
         iterator = undefined;
         break;
@@ -150,6 +149,7 @@ export async function* streamModel(
     }
     if (!responded) context.signal.throwIfAborted();
   } catch (error) {
+    if (responded && context.signal.aborted && error === context.signal.reason) return;
     record(error, request.model);
     throw error;
   } finally {

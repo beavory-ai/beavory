@@ -75,16 +75,19 @@ export class SessionRegistry {
   async get(controllerId: string, sessionId: string, scope?: Scope): Promise<Session> {
     this.check();
     const key = this.key(controllerId, sessionId);
+    const controller = required(this.runtimes.controllers.get(controllerId));
     let entry = this.sessions.get(key);
+    const created = !entry;
+    if (entry?.session && !visible(entry.session.scope(), scope)) return required<Session>(undefined);
     if (!entry) {
-      // Share restoration, not a caller's scoped lookup; visibility is checked below for each request.
-      entry = { pending: required(this.runtimes.controllers.get(controllerId)).getSession(sessionId).then(required), pins: 0, bytes: 0 };
+      entry = { pending: controller.getSession(sessionId, scope === undefined ? undefined : { scope }).then(required), pins: 0, bytes: 0 };
     }
     this.sessions.delete(key); this.sessions.set(key, entry);
     this.track(entry);
     let session: Session;
     try { session = await entry.pending; } catch (error) {
       this.forget(key, entry);
+      if (!created) return this.get(controllerId, sessionId, scope);
       throw error;
     }
     this.check();

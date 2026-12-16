@@ -51,7 +51,12 @@ export class ForkService {
           (d) => d.pluginId === s.pluginId && d.namespace === s.namespace,
         );
         if (definition?.fork === "reset")
-          return { ...s, data: definition.initial, revision: 0 };
+          return {
+            ...s,
+            data: definition.initial,
+            schemaVersion: definition.schemaVersion,
+            revision: 0,
+          };
         if (typeof definition?.fork === "function")
           return {
             ...s,
@@ -78,7 +83,10 @@ export class ForkService {
     );
   }
 
-  /** Oldest checkpoint whose last message is `messageId`, reading one history row per checkpoint. */
+  /**
+   * Oldest checkpoint whose last message is `messageId`. Messages are only appended, so "ends at or after
+   * the message" flips once across revisions: binary search it with one history row per probe.
+   */
   private async firstEndingWith(
     threadId: string,
     messageId: string,
@@ -94,15 +102,37 @@ export class ForkService {
       infos.push(...page.items);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    for (const info of infos.sort((a, b) => a.revision - b.revision)) {
-      const last = await this.backend.checkpoints.history(
+    infos.sort((a, b) => a.revision - b.revision);
+    // History pages step back from the newest message: collect ids from the end down to `messageId`.
+    const atOrAfter = new Set<string>();
+    cursor = undefined;
+    do {
+      const page = await this.backend.checkpoints.history(
         threadId,
-        { atCheckpointId: info.id, limit: 1 },
+        { cursor, limit: CHECKPOINT_PAGE_LIMIT },
         { scope: query.scope },
       );
-      if (last.items[0]?.id === messageId)
-        return this.backend.checkpoints.get(info.id);
+      for (const message of [...page.items].reverse()) {
+        atOrAfter.add(message.id);
+        if (message.id === messageId) break;
+      }
+      cursor = page.nextCursor ?? undefined;
+    } while (!atOrAfter.has(messageId) && cursor);
+    if (!atOrAfter.has(messageId)) return null;
+    const last = async (info: CheckpointInfo) => (await this.backend.checkpoints.history(
+      threadId,
+      { atCheckpointId: info.id, limit: 1 },
+      { scope: query.scope },
+    )).items[0]?.id;
+    let low = 0, high = infos.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      const id = await last(infos[middle]!);
+      if (id !== undefined && atOrAfter.has(id)) high = middle;
+      else low = middle + 1;
     }
-    return null;
+    return low < infos.length && await last(infos[low]!) === messageId
+      ? this.backend.checkpoints.get(infos[low]!.id)
+      : null;
   }
 }

@@ -26,6 +26,7 @@ import { OpenAIChatAdapter } from "./chat-adapter.js";
 
 const UNSUPPORTED_OPTION = "UnsupportedOption";
 const ENDPOINT_HASH_ALGORITHM = "sha256";
+export const CATALOG_MAPPING_VERSION = 1;
 
 export type OpenAIModelOptions = Omit<
   ResponseCreateParamsStreaming,
@@ -65,6 +66,34 @@ interface Connection {
   client: OpenAI;
   identity: string;
   resolver: ProfileResolver;
+  endpoint: string;
+  catalogModelRef: NonNullable<ModelProviderRegistration["catalogModelRef"]>;
+}
+
+export function selectClientOptions(options: OpenAIOptions): OpenAIOptions {
+  return Object.fromEntries(
+    clientKeys.filter((key) => options[key] !== undefined).map((key) => [key, options[key]]),
+  ) as OpenAIOptions;
+}
+
+export function createConnection(options: OpenAIOptions, connectionId?: string): Connection {
+  const client = createClient(options);
+  const endpoint = client.baseURL.replace(/\/$/, "");
+  const address = new URL(endpoint);
+  return {
+    client,
+    identity: connectionId === undefined
+      ? crypto.randomUUID()
+      : requireId(connectionId, "connection id"),
+    resolver: new ProfileResolver(),
+    // SDK URLs may contain credentials; persist only their identity, not their secrets.
+    endpoint: address.username || address.password || address.search || address.hash
+      ? ENDPOINT_HASH_ALGORITHM + ":" + createHash(ENDPOINT_HASH_ALGORITHM).update(endpoint).digest("hex")
+      : endpoint,
+    catalogModelRef: (ref) => endpoint === OPENAI_ENDPOINT
+      ? { providerId: "openai", modelId: ref.modelId }
+      : null,
+  };
 }
 
 export class OpenAIChat<
@@ -99,11 +128,7 @@ export class OpenAIChat<
       fail("InvalidConfiguration", "Choose responses or chat-completions");
     requireId(model, "model id");
     requireId(providerId, "provider id");
-    const clientOptions = Object.fromEntries(
-      clientKeys
-        .filter((key) => fields[key] !== undefined)
-        .map((key) => [key, fields[key]]),
-    ) as OpenAIOptions;
+    const clientOptions = selectClientOptions(fields);
     const body = Object.fromEntries(
       Object.entries(fields).filter(
         ([key, value]) =>
@@ -134,25 +159,12 @@ export class OpenAIChat<
     if (api === OPENAI_API.CHAT_COMPLETIONS && body.n != null && body.n !== 1)
       fail(UNSUPPORTED_OPTION, "An Agent consumes one Chat completion choice");
     const requestOptions = snapshotModelOptions(body);
-    const selected = connection ?? {
-      client: createClient(clientOptions),
-      identity:
-        connectionId === undefined
-          ? crypto.randomUUID()
-          : requireId(connectionId, "connection id"),
-      resolver: new ProfileResolver(),
-    };
-    const endpoint = selected.client.baseURL.replace(/\/$/, "");
-    const address = new URL(endpoint);
-    // SDK URLs may contain credentials; persist only their identity, not their secrets.
-    const savedEndpoint = address.username || address.password || address.search || address.hash
-      ? ENDPOINT_HASH_ALGORITHM + ":" + createHash(ENDPOINT_HASH_ALGORITHM).update(endpoint).digest("hex")
-      : endpoint;
+    const selected = connection ?? createConnection(clientOptions, connectionId);
     const descriptor = Object.freeze({
       providerId,
       connectionId: selected.identity,
       protocol: api,
-      endpoint: savedEndpoint,
+      endpoint: selected.endpoint,
     });
     super(
       clientOptions,
@@ -175,19 +187,13 @@ export class OpenAIChat<
       );
     this.clientOptions = { ...clientOptions, providerId, metadataPartition };
     this.sharedConnection = selected;
-    const officialEndpoint =
-      !clientOptions.baseURL ||
-      clientOptions.baseURL.replace(/\/$/, "") === OPENAI_ENDPOINT;
     this.registration = {
       id: providerId,
       create: (modelId) => this.withModel(modelId),
-      endpoint: savedEndpoint,
+      endpoint: selected.endpoint,
       metadataPartition: metadataPartition ?? selected.identity,
-      catalogModelRef: (ref) =>
-        officialEndpoint
-          ? { providerId: "openai", modelId: ref.modelId }
-          : null,
-      catalogMappingVersion: 1,
+      catalogModelRef: selected.catalogModelRef,
+      catalogMappingVersion: CATALOG_MAPPING_VERSION,
     };
   }
 

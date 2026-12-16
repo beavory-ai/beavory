@@ -43,7 +43,7 @@ import {
 } from "./models/options.js";
 import type { ModelRef } from "./models/contract.js";
 import { HumanMessage, type MessageData } from "./messages/message.js";
-import type { Scope, PageOptions, SessionRecord } from "./state/schema.js";
+import type { Scope, PageOptions, SessionRecord, ThreadInfo } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
 import type { CreateThreadOptions } from "./state/threads.js";
 import type { ForkOptions } from "./state/fork.js";
@@ -52,6 +52,7 @@ import type { Stream } from "./engine/delivery.js";
 import { TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import {
   createThread,
+  prepareThread,
   getThread,
   listThreads,
   renameThread,
@@ -276,9 +277,21 @@ export class Session {
     this.selection = thread;
     this.selectedModel = model;
   }
+  /** @internal Prepare the initial selection before publishing the Session. */
+  async prepareInitialThread(id: string): Promise<ThreadInfo> {
+    const info = await prepareThread(this.controller, { id, scope: this.scope() }, undefined, this);
+    this.selection = Thread.create(this.controller, info);
+    await this.restoreState();
+    return info;
+  }
   /** @internal Called only after durable creation, never on restoration. */
-  created(): void {
+  created(thread?: ThreadInfo): void {
     this.notify(sessionHooks.created, { model: this.selectedModel.ref });
+    if (thread) this.publishThreadStarted(this.selection!, thread);
+  }
+  private publishThreadStarted(thread: Thread, info: ThreadInfo): void {
+    this.notify(threadHooks.started, info, { threadId: thread.id, thread, scope: thread.scope() });
+    this.publishState();
   }
   private async persist(
     patch: Partial<Pick<SessionRecord, "selectedThreadId" | "selectedModel">>,
@@ -524,12 +537,7 @@ export class Session {
         await this.persist({ selectedThreadId: thread.id });
         this.selection = thread;
         await this.restoreState();
-        this.notify(
-          threadHooks.started,
-          await this.controller.queries.requireThread(thread.id),
-          { threadId: thread.id, thread, scope: thread.scope() },
-        );
-        this.publishState();
+        this.publishThreadStarted(thread, await this.controller.queries.requireThread(thread.id));
         return thread;
       }),
     switch: (id: string): Promise<Thread> =>

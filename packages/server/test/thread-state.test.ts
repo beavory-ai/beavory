@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, AssistantMessage, MessageCodec, createTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@tessar/core";
 import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
@@ -8,6 +8,36 @@ import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 
 let runtimes: RuntimeRegistry;
 afterEach(async () => { await runtimes?.dispose(); });
+
+test("Thread updates visit only Sessions indexed on that Thread", async () => {
+  const controller = new Controller({ id: "test", agent: new Agent({ id: "test", model: new ScriptedProvider([]) }) });
+  runtimes = new RuntimeRegistry({ controllers: [controller] });
+  await controller.initialize();
+  const viewer = await controller.createSession(), unrelated = await controller.createSession(), idleViewer = await controller.createSession();
+  const selected = await viewer.thread.create();
+  await unrelated.thread.create();
+  await idleViewer.thread.switch(selected.id);
+  const hub = new ThreadStateHub();
+  try {
+    const publish = vi.fn();
+    hub.subscribe(controller.id, viewer, publish);
+    hub.attach(controller.id, unrelated);
+    hub.attach(controller.id, idleViewer);
+    const getUnrelated = vi.spyOn(unrelated.thread, "getId");
+    const getIdleThread = vi.spyOn(idleViewer.thread, "getId");
+    const identity = { controllerId: controller.id, threadId: selected.id, streamId: "run", handleId: "handle" };
+    hub.observe(new EventEnvelope(stream.started, {}, identity));
+    hub.observe(new EventEnvelope(stateChanged, { state: viewer.state.get() }, identity));
+    expect(publish).toHaveBeenCalledTimes(2);
+    expect(getUnrelated).not.toHaveBeenCalled();
+    expect(getIdleThread).not.toHaveBeenCalled();
+    await viewer.thread.create();
+    publish.mockClear();
+    hub.observe(new EventEnvelope(stateChanged, { state: viewer.state.get() }, identity));
+    expect(publish).not.toHaveBeenCalled();
+  } finally { hub.close(); }
+});
+
 test("public hooks share admitted Thread state while Session selections and queues remain independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });

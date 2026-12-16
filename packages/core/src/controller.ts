@@ -1,4 +1,4 @@
-import { getThread } from "./state/thread-operations.js";
+import { deleteThread, getThread, purgeThread } from "./state/thread-operations.js";
 import {
   diagnostic as diagnosticHooks,
   ready as readyHooks,
@@ -315,24 +315,33 @@ export class Controller {
       agentId: this.agent.id,
       scope: normalizeScope(options.scope),
       metadata: options.metadata ?? {},
-      selectedThreadId: null,
+      selectedThreadId: options.threadId ?? null,
       selectedModel: selected.stored,
       revision: 1,
       createdAt: now,
       updatedAt: now,
     });
-    await this.backend.sessions.compareAndSet(record, 0);
-    this.requireReady();
     const session = Session.create(
       this,
       record,
       selected.model,
       this.modelRegistry,
     );
+    const thread = options.threadId === undefined
+      ? undefined
+      : await session.prepareInitialThread(options.threadId);
+    this.requireReady();
+    try {
+      await this.backend.sessions.compareAndSet(record, 0);
+    } catch (error) {
+      // The Thread was never announced; remove it so the request can be retried.
+      if (thread)
+        await deleteThread(this, thread.id).then(() => purgeThread(this, thread.id)).catch(() => {});
+      throw error;
+    }
+    this.requireReady();
     this.liveSessions.add(session);
-    session.created();
-    if (options.threadId !== undefined)
-      await session.thread.create({ id: options.threadId });
+    session.created(thread);
     return session;
   }
   async getSession(

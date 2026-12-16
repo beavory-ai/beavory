@@ -12,13 +12,14 @@ interface SessionView {
   listeners: Map<(event: StateEvent) => void, () => void>;
   detach: () => void;
   localError?: ErrorInfo;
-  threadId?: string;
+  threadKey?: string;
 }
 
 export class ThreadStateHub {
   private closed = false;
   private readonly threads = new Map<string, ThreadView>();
   private readonly sessions = new Map<Session, SessionView>();
+  private readonly viewers = new Map<string, Set<SessionView>>();
   private sequence = 0;
   private key(controllerId: string, threadId: string) { return JSON.stringify([controllerId, threadId]); }
 
@@ -40,8 +41,7 @@ export class ThreadStateHub {
           awaitingHandle: event.type === stream.resumed && !event.handleId, active: true
         };
         this.threads.set(key, view);
-        for (const slot of this.sessions.values()) if (slot.controllerId === event.controllerId && slot.session.thread.getId() === event.threadId)
-          slot.localError = undefined;
+        for (const slot of this.viewers.get(key) ?? []) slot.localError = undefined;
       }
     } else if (event.type === thread.deleted) {
       view ??= { streamId: "", active: false };
@@ -51,7 +51,7 @@ export class ThreadStateHub {
       && (!view || (!view.deleted && !view.active && view.streamId === event.streamId))) {
       // A committed cancellation of waiting work can arrive on a fresh handle.
       this.threads.set(key, { streamId: event.streamId, handleId: event.handleId, active: false });
-      this.prune();
+      this.prune(key);
       return;
     } else if (view && event.streamId === view.streamId &&
       (!event.handleId || event.handleId === view.handleId || (!view.handleId && !view.awaitingHandle))) {
@@ -62,27 +62,23 @@ export class ThreadStateHub {
       }
       if (event.type === stream.end || event.type === stream.suspended || event.type === stream.error) view.active = false;
     } else return;
-    for (const slot of this.sessions.values()) {
-      if (slot.controllerId === event.controllerId && slot.session.thread.getId() === event.threadId) this.publish(slot);
-    }
+    for (const slot of this.viewers.get(key) ?? []) this.publish(slot);
     // state.changed arrives per token and never ends a view; lifecycle, deletion and removal release views.
-    if (event.type !== stateChanged) this.prune();
+    if (event.type !== stateChanged) this.prune(key);
   }
 
   attach(controllerId: string, session: Session): void {
     if (this.closed) return;
     if (session.isDisposed() || this.sessions.has(session)) return;
-    const slot: SessionView = { controllerId, session, listeners: new Map(), detach: () => { }, threadId: session.thread.getId() ?? undefined };
+    const slot: SessionView = { controllerId, session, listeners: new Map(), detach: () => { } };
     this.sessions.set(session, slot);
+    this.select(slot, session.thread.getId());
     slot.detach = session.subscribe(event => {
+      this.select(slot, session.thread.getId());
       // Raw lifecycle events include the handle before delayed plugin snapshots arrive.
       this.observe(event);
-      // Switching Threads emits no lifecycle event; release the view the Session no longer watches.
-      const threadId = session.thread.getId() ?? undefined;
-      if (threadId !== slot.threadId) { slot.threadId = threadId; this.prune(); }
       if (event.type === stateChanged) {
-        const id = session.thread.getId();
-        const view = id && this.threads.get(this.key(controllerId, id));
+        const view = slot.threadKey && this.threads.get(slot.threadKey);
         if (!event.payload.state.error) slot.localError = undefined;
         else if (view && (event.streamId !== view.streamId || (view.handleId && event.handleId !== view.handleId)))
           slot.localError = event.payload.state.error;
@@ -93,10 +89,11 @@ export class ThreadStateHub {
   }
   remove(session: Session): void {
     const slot = this.sessions.get(session);
-    if (slot) for (const close of slot.listeners.values()) close();
-    slot?.detach();
+    if (!slot) return;
+    for (const close of slot.listeners.values()) close();
+    slot.detach();
     this.sessions.delete(session);
-    this.prune();
+    this.select(slot, null);
   }
   hasSubscribers(session: Session): boolean { return (this.sessions.get(session)?.listeners.size ?? 0) > 0; }
   snapshot(controllerId: string, session: Session): RuntimeState {
@@ -110,6 +107,7 @@ export class ThreadStateHub {
     } : own;
   }
   private publish(slot: SessionView): void {
+    if (!slot.listeners.size) return;
     let state: RuntimeState;
     try { state = this.snapshot(slot.controllerId, slot.session); }
     catch (error) { state = { ...slot.session.state.get(), status: "failed", error: errorInfo(error) }; }
@@ -136,10 +134,25 @@ export class ThreadStateHub {
     }
     return this.snapshot(controllerId, session);
   }
-  private prune(): void {
-    const interested = new Set([...this.sessions.values()].filter(slot => !slot.session.isDisposed())
-      .map(slot => this.key(slot.controllerId, slot.session.thread.getId() ?? "")));
-    for (const [key, view] of this.threads) if (!view.active && !interested.has(key)) this.threads.delete(key);
+  private select(slot: SessionView, threadId: string | null): void {
+    const key = threadId === null ? undefined : this.key(slot.controllerId, threadId);
+    const previous = slot.threadKey;
+    if (key === previous) return;
+    slot.threadKey = key;
+    if (previous !== undefined) {
+      const viewers = this.viewers.get(previous)!;
+      viewers.delete(slot);
+      if (!viewers.size) this.viewers.delete(previous);
+      this.prune(previous);
+    }
+    if (key !== undefined) {
+      const viewers = this.viewers.get(key) ?? new Set<SessionView>();
+      viewers.add(slot);
+      this.viewers.set(key, viewers);
+    }
+  }
+  private prune(key: string): void {
+    if (!this.viewers.has(key) && !this.threads.get(key)?.active) this.threads.delete(key);
   }
   close(): void {
     this.closed = true;
@@ -147,6 +160,6 @@ export class ThreadStateHub {
       for (const close of slot.listeners.values()) close();
       slot.detach();
     }
-    this.sessions.clear(); this.threads.clear();
+    this.sessions.clear(); this.viewers.clear(); this.threads.clear();
   }
 }

@@ -1,6 +1,6 @@
 import { immutable } from "@tessar/core";
 import { asRagError, TessarRagError } from "../errors.js";
-import { characterMeasure, chunkSpans } from "./chunking.js";
+import { chunkSpans } from "./chunking.js";
 import type { Chunk, Content, SplitOptions, SplitStrategy } from "./types.js";
 import { keys, object } from "./validation.js";
 
@@ -75,7 +75,7 @@ export class DocumentSplitter {
             );
           return count;
         }
-        : characterMeasure(text);
+        : undefined;
       return chunkSpans(
         text,
         this.#strategy,

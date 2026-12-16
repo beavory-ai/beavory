@@ -114,6 +114,7 @@ try {
 ```
 
 A successful request can still report a failed run: check `state.status` and `state.error`. The client never retries or replays input, so after a failed mutation inspect state, queue or history before resending.
+The client closes the stream with `InvalidResponse` if buffered lines for one SSE event, including an incomplete line, exceed 64 Mi characters.
 
 ## 6. Run a graph
 
@@ -130,6 +131,7 @@ for await (const event of await review.stream({ text: "Another ticket" })) conso
 ```
 
 A failed run resolves with `status: "failed"` and `error`. Leaving a graph stream does not cancel the run: read it later with `review.runs.get(runId).info()`.
+If a graph SSE event has missing or invalid required fields, iteration throws a `TessarClientError` with code `InvalidResponse`.
 
 ## Check it works
 

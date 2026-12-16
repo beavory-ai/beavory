@@ -1,5 +1,5 @@
 import { assertJson, deepFreeze, type JsonObject } from "@tessar/core";
-import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
+import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type RunOptions, type StepEntry } from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
@@ -15,7 +15,8 @@ export interface Cursor {
   active: string[];
   joins: Set<string>[];
 }
-type Settled = { node: string; value?: unknown; error?: unknown; failed: boolean; invalid?: boolean };
+type Settled = { node: string; value: unknown };
+type StepFailure = { node: string; error: unknown; invalid: boolean };
 type Event = GraphEvent<any>;
 /** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
 export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
@@ -25,6 +26,11 @@ export function checkMaxSteps(options: RunOptions = {}): number {
   if (!Number.isInteger(maxSteps) || maxSteps < 1)
     throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID, "maxSteps must be a positive integer");
   return maxSteps;
+}
+
+export function checkStepLimit({ step, state }: Pick<Cursor, "step" | "state">, maxSteps: number, steps: StepEntry<any>[] = []): void {
+  if (step >= maxSteps)
+    graphError(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`, { step, state, steps });
 }
 
 export async function* execute(
@@ -44,19 +50,22 @@ export async function* execute(
     });
   };
   let pending = resumed;
+  const { signal } = options;
   while (true) {
+    signal?.throwIfAborted();
     let settled: Settled[];
     if (pending) {
       settled = [];
       for (const entry of pending) {
-        if (!("resolve" in entry)) { settled.push({ node: entry.node, value: entry.value, failed: false }); continue; }
+        if (!("resolve" in entry)) { settled.push(entry); continue; }
         let value: unknown;
         try { value = entry.resolve(); }
         catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Resolving node ${entry.node} failed`, { node: entry.node }, error); }
         if (!isUpdate(value)) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${entry.node} resolved to a non-object update`, { node: entry.node });
         const update = toUpdate(value);
-        settled.push({ node: entry.node, value: update, failed: false });
+        settled.push({ node: entry.node, value: update });
         yield { type: GRAPH_EVENT.NODE_END, step: cursor.step, node: entry.node, update };
+        signal?.throwIfAborted();
       }
       pending = undefined;
     } else {
@@ -65,14 +74,15 @@ export async function* execute(
         yield { type: GRAPH_EVENT.COMPLETED, result: { status: "completed", state: cursor.state, steps } };
         return;
       }
-      if (cursor.step >= maxSteps) failRun(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`);
-      options.signal?.throwIfAborted();
+      checkStepLimit(cursor, maxSteps, steps);
       yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
-      settled = yield* runStep(definition, cursor, options.signal);
-      if (options.signal?.aborted) throw options.signal.reason;
-      const failure = settled.find((entry) => entry.failed);
+      signal?.throwIfAborted();
+      const step = yield* runStep(definition, cursor, signal);
+      signal?.throwIfAborted();
+      const { failure } = step;
       if (failure?.invalid) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${failure.node} returned a non-object update`, { node: failure.node });
       if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
+      settled = step.settled;
       if (settled.some((entry) => entry.value instanceof Suspend)) {
         const result = suspension(definition, cursor, settled, failRun);
         yield { type: GRAPH_EVENT.SUSPENDED, result: { status: "suspended", state: cursor.state, steps, ...result } };
@@ -87,20 +97,22 @@ export async function* execute(
     }
     steps.push({ index: cursor.step, nodes: [...cursor.active], updates: Object.fromEntries(updates) as Record<string, Record<string, unknown>>, state: cursor.state });
     yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };
+    signal?.throwIfAborted();
     cursor.active = route(definition, cursor, cursor.active, failRun);
     cursor.step++;
   }
 }
 
 /** Runs the active nodes concurrently, yielding their events live. Results come back in definition order. */
-async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSignal?: AbortSignal): AsyncGenerator<Event, Settled[]> {
+async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSignal?: AbortSignal): AsyncGenerator<Event, { settled: Settled[]; failure?: StepFailure }> {
   const controller = new AbortController();
   const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
   const snapshot = cursor.state;
   const queue: Event[] = [];
   let wake = () => {};
   const push = (event: Event) => { queue.push(event); wake(); };
-  const results = new Map<string, Settled>();
+  const results = new Map<string, unknown>();
+  let failure: StepFailure | undefined;
   const tasks = cursor.active.map((node) => {
     let done = false;
     const ctx: NodeContext = {
@@ -111,7 +123,8 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
     };
     const fail = (error: unknown, invalid = false) => {
       done = true;
-      results.set(node, { node, error, failed: true, invalid });
+      results.set(node, undefined);
+      failure ??= { node, error, invalid };
       controller.abort(error);
       wake();
     };
@@ -123,12 +136,12 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
             return fail(new TessarGraphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} returned a non-object update`), true);
           done = true;
           if (value instanceof Suspend) {
-            results.set(node, { node, value, failed: false });
+            results.set(node, value);
             wake();
             return;
           }
           const update = toUpdate(value);
-          results.set(node, { node, value: update, failed: false });
+          results.set(node, update);
           push({ type: GRAPH_EVENT.NODE_END, step: cursor.step, node, update });
         },
       )
@@ -146,7 +159,7 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       await Promise.allSettled(tasks);
     }
   }
-  return cursor.active.map((node) => results.get(node)!);
+  return { settled: cursor.active.map((node) => ({ node, value: results.get(node) })), failure };
 }
 
 function route(

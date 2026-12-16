@@ -384,6 +384,20 @@ it.each([{}, { unrelated: 1 }])(
   },
 );
 
+it.each([
+  [{ 0: "Low" }, { 0: 0.3, 1: 0.7 }],
+  [{ 0: "Low", 1: "High" }, { 1: 0.7 }],
+])("rejects score answers missing requested rubric keys", async (legend, probabilities) => {
+  fetcher.mockResolvedValue(Response.json({
+    ...response,
+    answers: { rating: { type: "score", score: 1, confidence: 0.9, legend, probabilities } },
+  }));
+  await expect(client().generate({
+    state: "Example",
+    questions: { rating: { type: "score", criteria: ["Low", "High"] } },
+  })).rejects.toBeInstanceOf(TypeSafeResponseError);
+});
+
 it("persists an already-cancelled call without making an HTTP attempt", async () => {
   const backend = createMemoryBackend();
   const reason = Error("No longer needed");

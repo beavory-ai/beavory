@@ -1,9 +1,11 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { streamModel } from "../../src/models/stream.js";
 import type { ModelAdapter, ModelChunk } from "../../src/models/contract.js";
 import { buildInstruction } from "../../src/instructions/instruction.js";
 import { AssistantMessage } from "../../src/messages/message.js";
+import { MessageCodec } from "../../src/messages/codec.js";
 const ref = { providerId: "fixture", modelId: "model" };
+const CANCELLATION_TIMEOUT_MS = 100;
 const request = {
   model: ref,
   instructions: buildInstruction([]),
@@ -66,6 +68,46 @@ it("keeps a received complete response successful when cancellation arrives afte
   }))
     chunks.push(chunk);
   expect(chunks).toHaveLength(1);
+});
+it.each([false, true])("cancels a stalled adapter with complete response %s", async (complete) => {
+  const abort = new AbortController();
+  const entered = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<IteratorResult<ModelChunk>>();
+  const close = vi.fn(() => pending.promise);
+  const response = { message: MessageCodec.encode(new AssistantMessage("done")) };
+  let first = complete;
+  const iterator = {
+    next(): Promise<IteratorResult<ModelChunk>> {
+      if (first) {
+        first = false;
+        return Promise.resolve({ done: false, value: { type: "response", response } });
+      }
+      entered.resolve();
+      return pending.promise;
+    },
+    return: close,
+  };
+  const source: ModelAdapter = {
+    ref,
+    validate() {},
+    stream: () => ({ [Symbol.asyncIterator]: () => iterator }),
+  };
+  const stream = streamModel(source, request, { signal: abort.signal });
+  if (complete)
+    expect((await stream.next()).value).toEqual({ type: "response", response });
+  const next = stream.next();
+  await entered.promise;
+  const reason = Error("cancelled");
+  abort.abort(reason);
+  try {
+    const timeout = new Promise<void>((resolve) => setTimeout(resolve, CANCELLATION_TIMEOUT_MS));
+    const settled = expect(Promise.race([next, timeout]));
+    if (complete) await settled.resolves.toMatchObject({ done: true });
+    else await settled.rejects.toBe(reason);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    pending.resolve({ done: true, value: undefined });
+  }
 });
 it.each(
   [

@@ -1,6 +1,6 @@
 {
   "name": "@tessar/libsql",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "license": "Apache-2.0",
   "description": "Local libSQL persistence for Tessar state, checkpoints and indexed vector storage.",
   "keywords": [

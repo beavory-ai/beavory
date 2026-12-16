@@ -76,7 +76,7 @@ it("returns only complete lines within 50 KiB and reports an oversized first lin
   ]);
 });
 
-it("rejects binary data, paths outside the workspace and an aborted read", async () => {
+it("rejects binary data and an aborted read, and reads paths outside root", async () => {
   const read = createReadFile({ root });
   await writeFile(join(root, "bad.txt"), Buffer.from([0xff, 0xfe]));
   await writeFile(join(root, "scan.pdf"), "%PDF-1.4\ncontent");
@@ -86,8 +86,9 @@ it("rejects binary data, paths outside the workspace and an aborted read", async
   await symlink(outside, join(root, "outside"), "junction");
   for (const path of ["bad.txt", "scan.pdf"])
     await expect(read.execute({ path }, context)).rejects.toHaveProperty("code", "InvalidRead");
-  for (const path of ["../secret.txt", "outside/secret.txt"])
-    await expect(read.execute({ path }, context)).rejects.toHaveProperty("code", "InvalidPath");
+  // root is only where relative paths start unless the tool is confined.
+  for (const path of ["../outside/secret.txt", "outside/secret.txt", join(outside, "secret.txt")])
+    expect((await read.execute({ path }, context)).content).toEqual([{ type: "data", data: { text: "outside", nextLine: null } }]);
   await expect(read.execute({ path: "bad.txt" }, { ...context, signal: AbortSignal.abort() }))
     .rejects.toHaveProperty("name", "AbortError");
 });

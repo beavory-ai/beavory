@@ -18,13 +18,19 @@ type FailedOperation = { error: Failure };
 export type FileResult = { paths: string[]; error?: undefined } | FailedOperation;
 type ReadResult = { text: string; nextLine?: number; error?: undefined } | FailedOperation;
 
+/** Where relative paths start; with `confine`, every path must also resolve inside it. */
+export interface WorkspaceRoot {
+  path: string;
+  confine: boolean;
+}
+
 export interface NativeFileSystem {
   Cancellation: new () => Cancellation;
-  applyPatch(root: string, patch: string, token: Cancellation): Promise<FileResult>;
-  editFile(root: string, path: string, edits: readonly { oldText: string; newText: string }[], token: Cancellation): Promise<FileResult>;
-  findEditTarget(root: string, path: string): Promise<FileResult>;
-  findPatchTargets(root: string, patch: string): Promise<FileResult>;
-  readFile(root: string, path: string, startLine: number, limit: number, token: Cancellation): Promise<ReadResult>;
+  applyPatch(root: WorkspaceRoot, patch: string, token: Cancellation): Promise<FileResult>;
+  editFile(root: WorkspaceRoot, path: string, edits: readonly { oldText: string; newText: string }[], token: Cancellation): Promise<FileResult>;
+  findEditTarget(root: WorkspaceRoot, path: string): Promise<FileResult>;
+  findPatchTargets(root: WorkspaceRoot, patch: string): Promise<FileResult>;
+  readFile(root: WorkspaceRoot, path: string, startLine: number, limit: number, token: Cancellation): Promise<ReadResult>;
 }
 
 const FS_ERRORS = new Set(["InvalidPath", "InvalidPatch", "InvalidEdit", "InvalidRead", "PatchWriteFailed"]);

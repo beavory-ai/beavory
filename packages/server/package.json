@@ -1,6 +1,6 @@
 {
   "name": "@tessar/server",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "description": "Tessar runtime hosting, HTTP/SSE APIs and application server adapters.",
   "type": "module",

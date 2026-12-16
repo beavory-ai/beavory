@@ -6,8 +6,33 @@ import {
 } from "../src/state/thread-operations.js";
 import { thread as threadHooks } from "../src/index.js";
 import { expect, it } from "vitest";
-import { HumanMessage } from "../src/index.js";
+import { HumanMessage, MessageCodec } from "../src/index.js";
+import { AgentHarness } from "../src/testing/harness.js";
+import { ThreadService } from "../src/state/threads.js";
 import { fixture, fixtureRef } from "./test-fixture.js";
+it.each(["stream", "rename"] as const)("reads the latest head after acquiring the %s lease", async (operation) => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "answer" }] });
+  try {
+    const thread = await h.createThread();
+    const threads = new ThreadService(h.backend);
+    const acquire = h.backend.ownership.acquire;
+    h.backend.ownership.acquire = async (request) => {
+      h.backend.ownership.acquire = acquire;
+      await threads.rename(thread.id, "concurrent update");
+      return acquire(request);
+    };
+    if (operation === "stream") {
+      const input = MessageCodec.encode(new HumanMessage("ask"));
+      const stream = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [input] });
+      await h.collect(stream);
+    } else {
+      await threads.rename(thread.id, "final update");
+    }
+    expect((await h.checkpoint(thread.id)).state.metadata.title).toBe(
+      operation === "stream" ? "concurrent update" : "final update",
+    );
+  } finally { await h.dispose(); }
+});
 it("binds queries and mutations to actual Thread scope and exposes committed trace", async () => {
   const { controller } = await fixture();
   try {

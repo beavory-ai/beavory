@@ -4,6 +4,7 @@ import { ScriptedProvider } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { AuthProvider } from "../src/index.js";
 import { start, startServer } from "./helpers.js";
+import { snapshotAuth } from "../src/http/access.js";
 
 type User = { id: string; role: string };
 const provider: AuthProvider<User> = {
@@ -14,6 +15,20 @@ const provider: AuthProvider<User> = {
 };
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });
+
+test("class authorization policy methods keep their receiver in the snapshot", () => {
+  class Policy {
+    readonly provider = provider;
+    #role = "reader";
+    authorize() { return this.#role === "reader"; }
+    scope(user: User) { return { id: user.id, role: this.#role }; }
+  }
+  const user = { id: "alice", role: "reader" };
+  const auth = snapshotAuth(new Policy())!;
+  expect(auth.provider).toBe(provider);
+  expect(auth.authorize?.({ user, request: new Request("http://test") })).toBe(true);
+  expect(auth.scope?.(user)).toEqual({ id: "alice", role: "reader" });
+});
 
 test("auth is optional and custom routes/middleware remain developer-owned", async () => {
   host = await start({ server: { auth: { provider } } }, tessar => startServer(tessar, app => {

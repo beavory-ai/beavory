@@ -27,9 +27,9 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
   };
 
   describe(name, () => {
-    it("create starts a running run at version 1", withStore(async (store) => {
+    it("create starts a running run", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: { text: "hi" } });
-      expect(run).toMatchObject({ graphId: GRAPH, scope: { userId: "u1" }, status: "running", version: 1, input: { text: "hi" },
+      expect(run).toMatchObject({ graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
         state: null, interrupts: [], checkpoint: null, error: null });
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
@@ -44,24 +44,24 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
 
     it("step appends a step, sets state and bumps version", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
-      const next = await store.step(GRAPH, run.runId, 1, step(0));
-      expect(next).toMatchObject({ status: "running", version: 2, state: { v: 0 } });
+      const next = await store.step(GRAPH, run.runId, run.version, step(0));
+      expect(next).toMatchObject({ status: "running", version: run.version + 1, state: { v: 0 } });
       const page = await store.steps(GRAPH, run.runId);
       expect(page.items).toEqual([expect.objectContaining({ graphId: GRAPH, runId: run.runId, index: 0, nodes: ["a"], updates: { a: { v: 0 } }, state: { v: 0 } })]);
     }));
 
     it("stale version conflicts on step, claim and finish", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
-      await store.step(GRAPH, run.runId, 1, step(0));
-      await expect(store.step(GRAPH, run.runId, 1, step(1))).rejects.toEqual(code("GraphRunConflict"));
-      await expect(store.finish(GRAPH, run.runId, 1, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunConflict"));
+      await store.step(GRAPH, run.runId, run.version, step(0));
+      await expect(store.step(GRAPH, run.runId, run.version, step(1))).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.finish(GRAPH, run.runId, run.version, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunConflict"));
       const suspended = await suspendedRun(store);
       await expect(store.claim(GRAPH, suspended.runId, suspended.version - 1)).rejects.toEqual(code("GraphRunConflict"));
     }));
 
     it("a step index that is already stored conflicts and changes nothing", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
-      const { version } = await store.step(GRAPH, run.runId, 1, step(0));
+      const { version } = await store.step(GRAPH, run.runId, run.version, step(0));
       await expect(store.step(GRAPH, run.runId, version, step(0))).rejects.toEqual(code("GraphRunConflict"));
       expect((await store.get(GRAPH, run.runId))!.version).toBe(version);
       expect((await store.steps(GRAPH, run.runId)).items).toHaveLength(1);
@@ -87,7 +87,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
 
     it("finish stores outcomes", withStore(async (store) => {
       const suspended = await suspendedRun(store);
-      expect(suspended).toMatchObject({ status: "suspended", version: 2, state: { v: 1 }, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      expect(suspended).toMatchObject({ status: "suspended", state: { v: 1 }, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
       const claimed = await store.claim(GRAPH, suspended.runId, suspended.version);
       await expect(store.finish(GRAPH, claimed.runId, claimed.version, { status: "completed", state: { v: 9 } }))
         .resolves.toMatchObject({ status: "completed", state: { v: 9 }, interrupts: [], checkpoint: null });
@@ -171,7 +171,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
     it("steps page in index order", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
       let version = run.version;
-      for (const index of [0, 1, 2]) version = (await store.step(GRAPH, run.runId, version, step(index))).version;
+      for (const index of [2, 0, 1]) version = (await store.step(GRAPH, run.runId, version, step(index))).version;
       const first = await store.steps(GRAPH, run.runId, { limit: 2 });
       expect(first.items.map((entry) => entry.index)).toEqual([0, 1]);
       const second = await store.steps(GRAPH, run.runId, { limit: 2, cursor: first.nextCursor! });
@@ -186,6 +186,15 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(await store.delete(GRAPH, run.runId)).toBe(false);
       expect(await store.get(GRAPH, run.runId)).toBeNull();
       expect((await store.steps(GRAPH, run.runId)).items).toEqual([]);
+    }));
+
+    it("a writer of a deleted run cannot change a replacement with the same runId", withStore(async (store) => {
+      const stale = await store.step(GRAPH, "reused", (await store.create({ graphId: GRAPH, runId: "reused", input: null })).version, step(0));
+      expect(await store.delete(GRAPH, "reused")).toBe(true);
+      const replacement = await store.create({ graphId: GRAPH, runId: "reused", input: null });
+      await store.step(GRAPH, "reused", replacement.version, step(0));
+      await expect(store.step(GRAPH, "reused", stale.version, step(5))).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.finish(GRAPH, "reused", stale.version, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunConflict"));
     }));
 
     it("returned runs are immutable snapshots", withStore(async (store) => {

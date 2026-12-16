@@ -1,6 +1,11 @@
-import { expect, test } from "vitest";
-import { SignJWT } from "jose";
+import { expect, test, vi } from "vitest";
+import { jwtVerify, SignJWT } from "jose";
 import { JwtAuth } from "../src/index.js";
+
+vi.mock("jose", async importOriginal => {
+  const jose = await importOriginal<typeof import("jose")>();
+  return { ...jose, jwtVerify: vi.fn(jose.jwtVerify) };
+});
 
 const SECRET = "a-long-test-secret-at-least-32-bytes";
 const key = new TextEncoder().encode(SECRET);
@@ -8,6 +13,20 @@ const request = (token: string) => new Request("http://test", { headers: { autho
 async function token(payload: Record<string, unknown> = {}, signingKey = key, algorithm = "HS256") {
   return new SignJWT(payload).setProtectedHeader({ alg: algorithm }).setSubject("alice").setIssuedAt().setExpirationTime("5m").setIssuer("test-issuer").setAudience("test-api").sign(signingKey);
 }
+
+test("JWT passes getter-based issuer and audience restrictions to the verifier", async () => {
+  class Options {
+    readonly secret = SECRET;
+    get issuer() { return "test-issuer"; }
+    get audience() { return "test-api"; }
+  }
+  const auth = new JwtAuth(new Options());
+  const signed = await token();
+  expect(await auth.authenticate(request(signed))).toMatchObject({ sub: "alice" });
+  expect(jwtVerify).toHaveBeenLastCalledWith(signed, key, expect.objectContaining({
+    issuer: "test-issuer", audience: "test-api",
+  }));
+});
 test("JWT verifies signature, identity and configured issuer/audience", async () => {
   const auth = new JwtAuth({ secret: SECRET, issuer: "test-issuer", audience: "test-api" });
   expect(await auth.authenticate(request(await token({ role: "reader" })))).toMatchObject({ sub: "alice", role: "reader" });

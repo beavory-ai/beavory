@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { MongoClient } from "mongodb";
-import { afterEach, describe, expect, it } from "vitest";
+import { Collection, MongoClient } from "mongodb";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphStore } from "@tessar/graph";
 import { graphStoreConformance } from "@tessar/graph/testing";
 import { createMongoDBGraphStore } from "../src/graph.js";
@@ -37,6 +37,22 @@ afterEach(async () => {
 
 describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", () => {
   graphStoreConformance("mongodb graph store", () => open());
+
+  it("reads graph steps from the snapshot used for the scoped run lookup", async () => {
+    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
+    const reader = await open(name), writer = await open(name);
+    const run = await writer.create({ graphId: "g", scope: { userId: "reader" }, input: null });
+    const findOne = Collection.prototype.findOne;
+    const spy = vi.spyOn(Collection.prototype, "findOne").mockImplementationOnce(async function (this: Collection, ...args) {
+      const result = await findOne.apply(this, args);
+      await writer.step(run.graphId, run.runId, run.version, { index: 0, nodes: [], updates: {}, state: {} });
+      return result;
+    });
+    try {
+      expect((await reader.steps(run.graphId, run.runId, { scope: run.scope })).items).toEqual([]);
+      expect((await reader.steps(run.graphId, run.runId, { scope: run.scope })).items).toHaveLength(1);
+    } finally { spy.mockRestore(); }
+  });
 
   it("listing runs by status has an index", async () => {
     const name = "tessar_test_" + randomUUID().replaceAll("-", "");

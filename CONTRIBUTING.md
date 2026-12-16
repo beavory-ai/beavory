@@ -144,11 +144,15 @@ dependencies. It also checks npm for an already published target version and
 compatible published internal dependencies before attempting publication.
 
 Publish changed dependencies first and wait for their release to succeed before
-tagging dependents. For the audit fixes, publish `core@0.1.7` first, followed by
-`openai@0.1.6`, `server@0.1.1`, `postgresql@0.1.5` and `mongodb@0.1.5`.
-The PostgreSQL and MongoDB versions above have not previously been published.
-Client, CLI and the other packages have no distribution changes requiring a new
-release. Packed Core peers for the released extensions use `^0.1.7`.
+tagging dependents. Optional peers count: Server and the storage backends peer on
+Graph, and the backends on RAG, so those must be on npm before them. For the
+December 2026 release, publish `core@0.1.8` first; then the new packages
+`graph`, `logger` and `workspace` (0.1.0, published manually once, see below);
+then `rag@0.1.1`, `openai@0.1.7`, `opentelemetry@0.1.3`, `client@0.1.1`,
+`cli@0.1.1` and `server@0.1.2`; then `libsql@0.1.5`, `postgresql@0.1.6` and
+`mongodb@0.1.6`; and last `auth-clerk@0.1.1` and `auth-google@0.1.1`. Logger
+uses Core events added after 0.1.7, so it must not be packed against an older Core.
+Packed Core peers for the released extensions use `^0.1.8`.
 When releasing multiple versions of the same package, finish the earlier
 release first so the `latest` npm tag cannot race backwards.
 

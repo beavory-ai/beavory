@@ -5,6 +5,47 @@ import {
 } from "../../src/state/thread-operations.js";
 import { expect, it } from "vitest";
 import { AgentHarness } from "../../src/testing/harness.js";
+import { session as sessionHooks, thread as threadHooks } from "../../src/events/type.js";
+
+it("allows retrying Session creation when initial Thread preparation fails", async () => {
+  let failPreparation = true;
+  const created: (string | null)[] = [];
+  const h = await AgentHarness.create({ plugins: [{ id: "prepare-thread", setup(tessar) {
+    tessar.hook(threadHooks.prepare, (event, context) => {
+      expect(context.session?.id).toBe("session");
+      if (failPreparation) throw Error("could not prepare Thread");
+      return event.payload;
+    });
+    tessar.hook(sessionHooks.created, (_event, context) => {
+      created.push(context.session.thread.getId());
+    });
+  } }] });
+  try {
+    const options = { id: "session", threadId: "first" };
+    await expect(h.controller.createSession(options)).rejects.toThrow("could not prepare Thread");
+    expect(await h.backend.sessions.get(options.id)).toBeNull();
+    expect(created).toEqual([]);
+    failPreparation = false;
+    const session = await h.controller.createSession(options);
+    expect(session.thread.getId()).toBe(options.threadId);
+    expect(await h.backend.sessions.get(options.id)).toMatchObject({ revision: 1, selectedThreadId: options.threadId });
+    expect(created).toEqual([options.threadId]);
+  } finally { await h.dispose(); }
+});
+
+it("removes the initial Thread when the Session write loses its compare-and-set", async () => {
+  const h = await AgentHarness.create();
+  try {
+    const write = h.backend.sessions.compareAndSet.bind(h.backend.sessions);
+    const conflict = Object.assign(Error("lost"), { code: "CommitConflict" });
+    h.backend.sessions.compareAndSet = () => Promise.reject(conflict);
+    const options = { id: "session", threadId: "first" };
+    await expect(h.controller.createSession(options)).rejects.toBe(conflict);
+    expect(await h.backend.threads.get(options.threadId, { includeDeleted: true })).toBeNull();
+    h.backend.sessions.compareAndSet = write;
+    expect((await h.controller.createSession(options)).thread.getId()).toBe(options.threadId);
+  } finally { await h.dispose(); }
+});
 
 it("persists independent Sessions and restores a selection with stale-writer protection", async () => {
   const h = await AgentHarness.create();

@@ -5,6 +5,7 @@ import { StateQueries } from "../../src/state/queries.js";
 import { ForkService } from "../../src/state/fork.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
+import { definePluginState, PluginStateAccess } from "../../src/state/plugin-state.js";
 it("copies a safe prefix with independent membership, scope and lineage", async () => {
   const backend = createMemoryBackend(),
     threads = new ThreadService(backend),
@@ -28,6 +29,24 @@ it("copies a safe prefix with independent membership, scope and lineage", async 
       .parentCheckpointId,
   ).toBeNull();
   await backend.close();
+});
+
+it("resets forked state from an old checkpoint at the current schema version", async () => {
+  const backend = createMemoryBackend();
+  const source = await new ThreadService(backend).create({}, { pluginStates: [{
+    pluginId: "test", namespace: "count", ownerType: "thread", ownerId: "source",
+    schemaVersion: 1, revision: 1, data: 5,
+  }] });
+  const definition = definePluginState({
+    pluginId: "test", namespace: "count", schemaVersion: 2,
+    initial: 0, fork: "reset", migrate: () => 100,
+  });
+  const fork = await new ForkService(backend, [definition]).fork(source.id, {
+    atCheckpointId: source.currentCheckpointId,
+  });
+  const checkpoint = (await backend.checkpoints.get(fork.currentCheckpointId))!;
+  const access = new PluginStateAccess([definition], { type: "thread", id: fork.id }, checkpoint.state.pluginStates);
+  expect(access.get(definition)).toBe(0);
 });
 it("rejects unsafe current checkpoints and conflicting or non-boundary selectors", async () => {
   const backend = createMemoryBackend(),
@@ -72,5 +91,22 @@ it("forks at the first checkpoint ending with a message without hydrating every 
   expect((await backend.checkpoints.get(fork.currentCheckpointId))!.state.messages.map((m) => m.id)).toEqual(["m1", "m2"]);
   expect((await forks.fork(source.id, { atMessageId: "m1" })).sourceCheckpointId).toBe(source.currentCheckpointId);
   await expect(forks.fork(source.id, { atMessageId: "missing" })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+  await backend.close();
+});
+
+it("forks by message with a logarithmic number of history reads", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend),
+    forks = new ForkService(backend);
+  const message = (id: string) => MessageCodec.encode(new HumanMessage(id, { id }));
+  const source = await threads.create({ messages: [message("m0")] });
+  for (let i = 1; i < 256; i++)
+    await threads.mutate(source.id, (cp) => ({ ...cp, state: { ...cp.state, messages: [...cp.state.messages, message("m" + i)] } }));
+  const history = backend.checkpoints.history.bind(backend.checkpoints);
+  let reads = 0;
+  backend.checkpoints.history = (...args) => { reads++; return history(...args); };
+  const fork = await forks.fork(source.id, { atMessageId: "m200" });
+  expect((await backend.checkpoints.get(fork.currentCheckpointId))!.state.messages.at(-1)!.id).toBe("m200");
+  expect(reads).toBeLessThan(20);
   await backend.close();
 });

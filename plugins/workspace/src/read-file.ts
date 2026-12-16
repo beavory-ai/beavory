@@ -2,14 +2,14 @@ import { createTool } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidPath } from "./errors.js";
 import { runFileOperation } from "./native.js";
-import { resolveWorkspaceRoot } from "./workspace.js";
+import { confineOption, resolveWorkspaceRoot } from "./workspace.js";
 
 export const READ_FILE = "read_file";
 const FIRST_LINE = 1;
 const MAX_PAGE_LINES = 2_000;
 
-export function createReadFile({ root }: { root: string }) {
-  const workspaceRoot = resolveWorkspaceRoot(root);
+export function createReadFile({ root, confine }: { root: string; /** Reject paths that resolve outside root, including through links. */ confine?: boolean }) {
+  const workspaceRoot = { path: resolveWorkspaceRoot(root), confine: confineOption(confine) };
   return createTool({
     name: READ_FILE,
     description:
@@ -23,7 +23,7 @@ export function createReadFile({ root }: { root: string }) {
     }),
     async execute({ path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, { signal }) {
       signal.throwIfAborted();
-      if (!path.isWellFormed()) invalidPath(`Expected a workspace-relative path: ${path}`);
+      if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       const page = await runFileOperation(signal, (native, token) =>
         native.readFile(workspaceRoot, path, startLine, Math.min(limit, MAX_PAGE_LINES), token),
       );

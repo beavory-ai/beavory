@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { createTool } from "@tessar/core/tool";
 import { z } from "zod";
+import type { BackgroundCommands } from "./background.js";
 import { CommandOutput } from "./command-output.js";
 import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
+import { Sandbox, type SandboxOptions } from "./sandbox.js";
 import { resolveWorkspaceRoot } from "./workspace.js";
 
 export const EXEC_COMMAND = "exec_command";
@@ -31,6 +33,8 @@ export interface ExecCommandOptions {
   maxOutputBytes?: number;
   /** Extra variables for the command; only basic host variables are inherited. */
   env?: Record<string, string>;
+  /** Run commands in the operating system's sandbox (Linux bubblewrap, macOS sandbox-exec). */
+  sandbox?: true | SandboxOptions;
 }
 
 function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -47,7 +51,7 @@ type CommandResult = {
   truncated: boolean;
 };
 
-async function stopCommand(child: ChildProcess): Promise<void> {
+export async function stopCommand(child: ChildProcess): Promise<void> {
   if (child.pid === undefined) return;
   if (!WINDOWS) {
     try {
@@ -57,6 +61,7 @@ async function stopCommand(child: ChildProcess): Promise<void> {
     }
     return;
   }
+  // shortcut: taskkill /t cannot reach a tree whose shell already exited; hold a Job Object if background work must die.
   if (child.exitCode !== null || child.signalCode !== null) return;
   const taskkill = join(process.env.SystemRoot ?? WINDOWS_SYSTEM_ROOT, "System32", "taskkill.exe");
   try {
@@ -71,13 +76,22 @@ async function stopCommand(child: ChildProcess): Promise<void> {
   }
 }
 
+const schema = z.object({
+  command: z.string().min(1).describe("Shell command to run from the workspace root"),
+  reason: z.string().trim().min(1).describe("Briefly explain why this command is needed"),
+});
+const withBackground = schema.extend({
+  background: z.boolean().optional().describe("Run without waiting; read the output file when you are told it exited"),
+});
+
 export function createExecCommand({
   root,
   shell,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   env,
-}: ExecCommandOptions) {
+  sandbox,
+}: ExecCommandOptions, background?: BackgroundCommands) {
   const cwd = resolveWorkspaceRoot(root);
   if (shell !== undefined && (typeof shell !== "string" || !shell.trim() || shell.includes("\0")))
     invalidConfiguration("shell must be a shell executable name or path");
@@ -89,30 +103,29 @@ export function createExecCommand({
     || Object.values(env).some((value) => typeof value !== "string" || value.includes("\0"))))
     invalidConfiguration("env must map variable names to strings without NUL bytes");
   const childEnv = commandEnv(env);
+  const jail = sandbox === undefined ? undefined : new Sandbox(cwd, sandbox);
 
   return createTool({
     name: EXEC_COMMAND,
     exclusive: true,
-    description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output.",
-    schema: z.object({
-      command: z.string().min(1).describe("Shell command to run from the workspace root"),
-      reason: z.string().trim().min(1).describe("Briefly explain why this command is needed"),
-    }),
-    async execute({ command, reason }, { signal }) {
+    description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."
+      + (background ? " Set background to return at once with a jobId and an output file; you are told when it exits." : ""),
+    schema: (background ? withBackground : schema) as typeof withBackground,
+    async execute({ command, reason, background: detach }, { signal, toolExecutionId }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))
         throw new TessarWorkspaceError(INVALID_COMMAND, "A shell command without NUL bytes is required", { source: "tool" });
       if (typeof reason !== "string" || !reason.trim())
         throw new TessarWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
 
-      const child = spawn(command, {
-        cwd,
-        env: childEnv,
-        shell: shell ?? true,
-        detached: !WINDOWS,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const launch = await jail?.wrap(command, shell, childEnv);
+      const stdio: ["ignore", "pipe", "pipe"] = ["ignore", "pipe", "pipe"];
+      const options = { cwd, detached: !WINDOWS, windowsHide: true, stdio };
+      const run = () => launch
+        ? spawn(launch.file, launch.args, { ...options, env: launch.env })
+        : spawn(command, { ...options, env: childEnv, shell: shell ?? true });
+      if (detach && background) return background.start(toolExecutionId, run, stopCommand);
+      const child = run();
       return new Promise<CommandResult>((resolve, reject) => {
         const output = new CommandOutput(maxOutputBytes);
         let stopping = false;

@@ -1,6 +1,8 @@
 import type { Plugin, PluginContext } from "@tessar/core";
-import { OPENAI_ENDPOINT } from "./adapter.js";
 import {
+  createConnection,
+  selectClientOptions,
+  CATALOG_MAPPING_VERSION,
   OpenAIChat,
   type OpenAIAPI,
   type OpenAIChatOptions,
@@ -22,24 +24,18 @@ export class OpenAIPlugin implements Plugin {
   setup(tessar: PluginContext): void {
     const options = this.options,
       id = this.providerId;
-    let connection: OpenAIChat<OpenAIAPI> | undefined;
-    const create = (model: string): OpenAIChat<OpenAIAPI> => {
-      connection ??= new OpenAIChat<OpenAIAPI>({ ...options, model });
-      return connection.ref.modelId === model
-        ? connection
-        : connection.withModel(model);
-    };
+    const connection = createConnection(selectClientOptions(options), options.connectionId);
+    let first: OpenAIChat<OpenAIAPI> | undefined;
     tessar.models.register({
       id,
-      endpoint: options.baseURL ?? OPENAI_ENDPOINT,
+      endpoint: connection.endpoint,
       metadataPartition: options.metadataPartition,
-      catalogModelRef: (ref) =>
-        !options.baseURL ||
-          options.baseURL.replace(/\/$/, "") === OPENAI_ENDPOINT
-          ? { providerId: "openai", modelId: ref.modelId }
-          : null,
-      catalogMappingVersion: 1,
-      create,
+      catalogModelRef: connection.catalogModelRef,
+      catalogMappingVersion: CATALOG_MAPPING_VERSION,
+      create: (model) => {
+        first ??= new OpenAIChat<OpenAIAPI>({ ...options, model }, connection);
+        return first.ref.modelId === model ? first : first.withModel(model);
+      },
     });
   }
 }

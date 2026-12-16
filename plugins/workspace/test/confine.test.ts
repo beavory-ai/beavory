@@ -1,0 +1,81 @@
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { AssistantMessage, MessageCodec } from "@tessar/core";
+import { AgentHarness } from "@tessar/core/testing";
+import type { ToolExecutionContext } from "@tessar/core/tool";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { createApplyPatch, createEditFile, createReadFile, WorkspacePlugin } from "../src/index.js";
+
+const context = { signal: new AbortController().signal } as ToolExecutionContext;
+const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+let directory: string, root: string, outside: string;
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(resolve(tmpdir()), "tessar-confine-"));
+  root = join(directory, "root");
+  outside = join(directory, "outside");
+  await mkdir(join(root, "src"), { recursive: true });
+  await mkdir(outside);
+  await writeFile(join(outside, "secret.ts"), "secret");
+  await symlink(outside, join(root, "link"), "junction");
+  await writeFile(join(root, "src", "order.ts"), "before");
+});
+
+afterEach(async () => {
+  await rm(directory, { recursive: true, force: true });
+});
+
+const escapes = () => ["../outside/secret.ts", join(outside, "secret.ts"), "link/secret.ts"];
+
+it("confines read_file, edit_file and apply_patch to root, including through links", async () => {
+  const read = createReadFile({ root, confine: true });
+  const edit = createEditFile({ root, confine: true });
+  const write = createApplyPatch({ root, confine: true });
+  for (const path of escapes()) {
+    await expect(read.execute({ path }, context)).rejects.toHaveProperty("code", "InvalidPath");
+    await expect(edit.execute({ path, edits: [{ oldText: "secret", newText: "x" }] }, context))
+      .rejects.toHaveProperty("code", "InvalidPath");
+    await expect(write.execute({ patch: patch(`*** Add File: ${path.replace("secret", "new")}`, "+x") }, context))
+      .rejects.toHaveProperty("code", "InvalidPath");
+  }
+  expect(await readFile(join(outside, "secret.ts"), "utf8")).toBe("secret");
+});
+
+it("still accepts absolute and parent paths that stay inside root", async () => {
+  const read = createReadFile({ root, confine: true });
+  for (const path of [join(root, "src", "order.ts"), "src/../src/order.ts"])
+    expect((await read.execute({ path }, context)).content).toEqual([{ type: "data", data: { text: "before", nextLine: null } }]);
+});
+
+it("confines each plugin tool on its own, so writes can stay in root while reads go outside", async () => {
+  const harness = await AgentHarness.create({
+    plugins: [new WorkspacePlugin(root, { tools: { edit_file: { confine: true }, apply_patch: { confine: true } } })],
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolCallId: "read", name: "read_file", arguments: { path: "../outside/secret.ts" } },
+      { type: "tool-call", toolCallId: "edit", name: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
+    ])) } }, { text: "done" }],
+  });
+  try {
+    const result = await harness.agent.generate("Read and edit outside");
+    const tools = JSON.stringify(result.output.filter(({ role }) => role === "tool").map(({ content }) => content));
+    expect(tools).toContain("secret");
+    expect(tools).toContain("Path is outside the workspace");
+    expect(await readFile(join(outside, "secret.ts"), "utf8")).toBe("secret");
+  } finally {
+    await harness.dispose();
+  }
+});
+
+it("refuses a confined tool beside an unsandboxed exec_command", () => {
+  for (const name of ["read_file", "edit_file", "apply_patch"] as const)
+    expect(() => new WorkspacePlugin(root, { tools: { [name]: { confine: true }, exec_command: true } }))
+      .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  expect(() => new WorkspacePlugin(root, { tools: { read_file: { confine: true } } })).not.toThrow();
+});
+
+it("changes the plugin configuration identity only when a write tool is confined", () => {
+  const open = new WorkspacePlugin(root).configurationId;
+  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: false }, read_file: { confine: true } } }).configurationId).toBe(open);
+  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: true } } }).configurationId).not.toBe(open);
+});

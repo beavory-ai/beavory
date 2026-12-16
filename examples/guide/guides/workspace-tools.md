@@ -33,7 +33,7 @@ const controller = new Controller({
 await controller.initialize();
 ```
 
-Tool paths resolve from the root you pass. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
+Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. Set `confine: true` on a tool, for example `tools: { edit_file: { confine: true }, apply_patch: { confine: true } }`, to make it reject paths that resolve outside the root, including through links; leaving `read_file` open lets the agent read elsewhere while writing only inside the root. A confined tool can sit beside `exec_command` only with its `sandbox` option, since an unsandboxed shell can reach any file. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
 
 ## 3. Check it works
 
@@ -97,6 +97,10 @@ const tuned = new WorkspacePlugin(root, {
 The model supplies `command` and a short `reason`, which `tool.before` hooks can read for policy or approval. The result is `{ stdout, stderr, exitCode, truncated }`. A nonzero `exitCode` is a command failure, and `null` means a signal ended it.
 
 Options: `shell` (default `%ComSpec%` or `cmd.exe` on Windows, `/bin/sh` elsewhere), `timeoutMs` (default 30,000; a timeout throws `CommandTimeout`) and `maxOutputBytes` (default 50 KiB, with the last 2,000 lines kept). `truncated` is `true` when output was dropped.
+
+Set `sandbox: true`, or `sandbox: { allowedDomains, denyRead }`, to run commands under bubblewrap on Linux or `sandbox-exec` on macOS: writes are limited to the root and the temporary directory, credential files such as `~/.ssh` and `.env` read as empty, and the network is off except for allowed domains reached through the tool's HTTP proxy. Windows has no sandbox and rejects the option.
+
+For a dev server or watcher, the model sets `background: true`. The call returns `{ jobId, outputPath }` at once, the model reads the combined output with `read_file`, and when the command exits the Session gets a message with its exit code, which starts a new turn if the agent is idle. `stop_command({ jobId })` stops a command early. Background commands belong to their Session and are stopped, and their output deleted, when it closes. Limits: `maxBackgroundJobs` (default 8 per Session) and `maxBackgroundOutputBytes` (default 10 MiB per command).
 
 The command gets a minimal environment, so host secrets do not leak by default:
 

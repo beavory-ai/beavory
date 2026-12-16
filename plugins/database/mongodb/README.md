@@ -43,6 +43,10 @@ Large commits are also subject to MongoDB transaction resource/time limits.
 Successful publication removes its staging and any of the Thread's batches staged
 against an older revision, which can never publish.
 
+If you provision Tessar's state collections yourself, use MongoDB's simple
+collation for exact identifier and scope matching. Initialization checks the
+collection options and reports `InvalidConfiguration` for another collation.
+
 Publication uses snapshot transactions and majority acknowledgement. Lease
 expiry uses server time. Lease documents retain monotonic fencing tokens after
 release and purge. Thread coordination writes serialize publication, takeover,

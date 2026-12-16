@@ -6,10 +6,11 @@ import { fields, invalid } from "../runtime/validation.js";
 export function snapshotAuth<User>(auth: AuthOptions<User> | undefined): Readonly<AuthOptions<User>> | undefined {
   if (auth === undefined) return;
   fields(auth, ["provider", "authorize", "scope"]);
-  if (!auth.provider || typeof auth.provider.authenticate !== "function") invalid("auth.provider must implement authenticate");
-  for (const callback of [auth.authorize, auth.scope])
+  const { provider, authorize, scope } = auth;
+  if (!provider || typeof provider.authenticate !== "function") invalid("auth.provider must implement authenticate");
+  for (const callback of [authorize, scope])
     if (callback !== undefined && typeof callback !== "function") invalid("Auth callbacks must be functions");
-  return Object.freeze({ ...auth });
+  return Object.freeze({ provider, authorize: authorize?.bind(auth), scope: scope?.bind(auth) });
 }
 
 export async function authenticate(request: Request, auth: AuthOptions<any>): Promise<Scope | undefined> {

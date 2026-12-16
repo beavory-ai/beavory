@@ -15,6 +15,8 @@ export type EditRecoveryDecision = ReconcileResult["status"];
 
 export interface EditFileOptions {
   root: string;
+  /** Reject paths that resolve outside root, including through links. */
+  confine?: boolean;
   reconcileEdit?: (request: {
     readonly toolExecutionId: string;
     readonly path: string;
@@ -26,10 +28,10 @@ function editResult(path: string): string {
   return `Edited ${path}`;
 }
 
-export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
+export function createEditFile({ root, confine, reconcileEdit }: EditFileOptions) {
   if (reconcileEdit !== undefined && typeof reconcileEdit !== "function")
     invalidConfiguration("reconcileEdit must be a function");
-  const writes = new FileWriteQueue(root);
+  const writes = new FileWriteQueue(root, confine);
   return createTool({
     name: EDIT_FILE,
     exclusive: true,
@@ -40,7 +42,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
     }),
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
-      if (!path.isWellFormed()) invalidPath(`Expected a workspace-relative path: ${path}`);
+      if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       const [edited] = await writes.run(signal, (root, native, token) => native.editFile(root, path, edits, token));
       return editResult(edited!);
     },

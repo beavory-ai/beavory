@@ -82,6 +82,8 @@ Section IDs and orders are local metadata. Chat supports text, user images/files
 and function tools, including fragmented parallel calls and native reasoning
 continuity. Unsupported audio/deprecated function-call output is rejected. The
 Agent consumes one completion choice; `n` may be omitted or set to `1`.
+Responses accepts HTTP(S) URLs in file parts. Use inline PDF data for file
+parts sent through Chat Completions.
 
 Chat usage is available only when the endpoint reports it. To request streamed
 usage, explicitly configure `stream_options: { include_usage: true }`. Tessar
@@ -95,6 +97,8 @@ Cache hits still depend on the endpoint/model and the actual prompt prefix.
 `model.profile()` reads a cached/bundled metadata snapshot without starting network
 requests. `await model.refreshProfile()` explicitly refreshes provider metadata;
 metadata may be incomplete and carries provenance.
+The bundled OpenAI catalog applies to the default OpenAI endpoint. A gateway
+selected through `baseURL` or `OPENAI_BASE_URL` uses its own endpoint identity.
 
 `OpenAIChat`, `OpenAIEmbedding` and `OpenAIPlugin` are the public runtime exports. The low-level
 adapters are internal implementations. `OpenAIAPI`, `OpenAIChatOptions`,
@@ -109,6 +113,7 @@ same provider ID with a plugin.
 
 The plugin accepts the same protocol, connection and native request options as
 `OpenAIChat`, except `model`: the registered factory selects that per request.
+Set credentials before attaching the plugin so the SDK can resolve its connection.
 For example, `new OpenAIPlugin({ api: "chat-completions", providerId: "gateway",
 connectionId: "gateway-main", baseURL: "https://gateway.example/v1", temperature: 0.2 })`.
 Omitted native request options are not supplied by Tessar.

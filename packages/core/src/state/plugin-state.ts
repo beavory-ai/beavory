@@ -87,7 +87,7 @@ export class PluginStateAccess {
         definition: PluginStateDefinition<T>,
       ) => {
         const value = await port.get(key(definition));
-        let data = value?.data ?? definition.initial;
+        let data = value ? value.data : definition.initial;
         if (value && value.schemaVersion !== definition.schemaVersion) {
           if (
             value.schemaVersion > definition.schemaVersion ||

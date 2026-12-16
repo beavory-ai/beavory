@@ -1,6 +1,6 @@
 import { requireId, type InputDefinition, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
-import { CHECKPOINT_VERSION, checkMaxSteps, execute, type Resumed } from "./engine.js";
+import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphResult, type RunOptions } from "./events.js";
 import { interruptionKey, type NodeInterruption, type Suspend } from "./interruption.js";
 import { initialState, type StateOf, type StateShape, type UpdateOf } from "./state.js";
@@ -33,7 +33,7 @@ export type EdgeDefinition =
   | { readonly kind: "route"; readonly from: string; readonly route: RouteFn<any>; readonly targets: readonly string[] };
 export interface JoinDefinition { readonly sources: readonly string[]; readonly to: string }
 
-/** @internal A run's snapshot of the definition. */
+/** A run's snapshot of the definition; kept in declarations because engine.d.ts references it. */
 export interface GraphDefinition {
   readonly id: string;
   readonly reducers: StateShape;
@@ -211,7 +211,7 @@ export class Graph<R extends StateShape, N extends string = never> {
   /** @internal Resumes with answers that `parseAnswers` already parsed, so `parse` runs once per resume. */
   resumeParsed(checkpoint: GraphCheckpoint, parsed: ReadonlyMap<string, unknown>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     const definition = this.validate();
-    checkMaxSteps(options);
+    checkStepLimit(checkpoint, checkMaxSteps(options));
     const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
     const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
     const resumed: Resumed[] = active.map((node) => {

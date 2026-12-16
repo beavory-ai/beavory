@@ -1,8 +1,27 @@
 # @tessar/workspace
 
 Configure a local workspace to give an agent tools for reading and editing its
-project and running shell commands. Tool calls start from `root`. Register the
-tools through `WorkspacePlugin` or individually on an Agent.
+project and running shell commands. Relative paths and commands start from
+`root`. Register the tools through `WorkspacePlugin` or individually on an Agent.
+
+By default the file tools also accept absolute paths and paths outside `root`.
+Set `confine: true` on `read_file`, `edit_file` or `apply_patch` to make that
+tool reject any path that resolves outside `root`, including through a symbolic
+link or junction. Each tool is set on its own, so an agent can write only inside
+`root` and still read elsewhere:
+
+```ts
+const workspace = new WorkspacePlugin(root, {
+  tools: { edit_file: { confine: true }, apply_patch: { confine: true } },
+});
+
+// Or on a tool registered alone.
+const read = createReadFile({ root, confine: true });
+```
+
+A shell command can open any file the host user can, so `WorkspacePlugin`
+accepts a confined tool beside `exec_command` only when commands run in its
+sandbox (see below).
 
 Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
 addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.
@@ -110,9 +129,75 @@ The command inherits only basic host variables such as `PATH`, `HOME` (or
 `USERPROFILE`), the locale and the temporary directory. Pass `env` to add
 variables, for example `env: { NODE_ENV: "test" }`.
 
+### Sandbox
+
+Set `sandbox` to run every command, including background commands, in the
+operating system's sandbox: bubblewrap (`bwrap`) on Linux and `sandbox-exec` on
+macOS. Windows has no sandbox, and creating the tool there fails with
+`InvalidConfiguration`, as it does on Linux without `bwrap` or user namespaces.
+A command never runs outside the sandbox it was configured with.
+
+```ts
+const workspace = new WorkspacePlugin(root, {
+  tools: {
+    edit_file: { confine: true },
+    apply_patch: { confine: true },
+    exec_command: {
+      sandbox: {
+        allowedDomains: ["registry.npmjs.org", "*.github.com"],
+        denyRead: ["secrets"],
+      },
+    },
+  },
+});
+```
+
+- **Files:** commands can read the file system but write only to `root` and the
+  temporary directory. Tools that write caches under the home directory need
+  those caches inside `root` or the temporary directory.
+- **Hidden paths:** `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`,
+  `~/.docker/config.json`, `~/.npmrc`, `~/.netrc` and `.env*` files in `root` read as
+  empty. `denyRead` adds paths; relative ones start at `root`. Paths are resolved
+  when each command starts, so a file created during a command stays readable to it.
+- **Network:** none by default. `allowedDomains` lets commands reach those hosts
+  through an HTTP proxy that the tool runs, set in `HTTP_PROXY` and
+  `HTTPS_PROXY`; `*.example.com` matches its subdomains. Programs that ignore
+  these variables, and protocols other than HTTP and HTTPS, cannot connect.
+
+`sandbox: true` uses the defaults. The macOS profile has not been verified in
+this repository's tests yet.
+
+### Background commands
+
+With `WorkspacePlugin`, the model can also set `background: true` to start a
+long-running command, such as a dev server or a watcher, without waiting for it:
+
+```json
+{ "command": "pnpm dev", "reason": "Serve the app while I test it", "background": true }
+```
+
+The call returns at once with `{ jobId, outputPath }`. The command writes stdout
+and stderr together to `outputPath`, a file in the operating system's temporary
+directory, which the model reads with `read_file`. When the command exits, the
+plugin adds a message to the Session with the `jobId`, the exit code and the
+output path, which starts a new turn if the agent is idle. The plugin also
+registers `stop_command`, which takes a `jobId` and stops that command and the
+processes it started. Stopping a command does not send that message.
+
+Background commands belong to the Session that started them. A Session can only
+stop its own commands. When the Session closes, or the Controller shuts down,
+its commands are stopped and their output files are deleted. `timeoutMs` does not
+apply to them. Set `maxBackgroundJobs` (default 8 per Session) and
+`maxBackgroundOutputBytes` (default 10 MiB per command, after which output is
+dropped and the file notes the truncation) beside the other `exec_command` options.
+Rename the second tool with `tools.stop_command: { name }`.
+Background commands need a Session: `createExecCommand` used alone offers no
+`background` argument, and a background call made without a Session, such as
+through `agent.generate()`, fails with `BackgroundUnavailable`.
+
 ## `read_file`
 
-Read a UTF-8 text file using a workspace-relative `path` and optional
+Read a UTF-8 text file using a `path` (relative to `root`, or absolute) and optional
 `startLine` and `limit`. Line numbers start at 1. Each page returns up to
 2,000 lines or 50 KiB of text, whichever comes first. Set `limit` to read
 fewer lines.
@@ -143,7 +228,7 @@ The tool accepts `{ patch: string }` and returns `{ paths: string[] }` containin
 *** End Patch
 ```
 
-Use paths relative to `root`. A new file can create missing parent directories. An update matches exact text using the unchanged context lines (prefixed by a space) and the removed lines. Hunks are ordered within a file. The tool checks all changes before writing and reports missing or ambiguous context. It preserves the existing file's UTF-8 BOM and line endings.
+Use paths relative to `root`, or absolute paths. A new file can create missing parent directories. An update matches exact text using the unchanged context lines (prefixed by a space) and the removed lines. Hunks are ordered within a file. The tool checks all changes before writing and reports missing or ambiguous context. It preserves the existing file's UTF-8 BOM and line endings.
 
 The OpenAI adapter sends `apply_patch` as a Tessar function tool.
 
@@ -157,7 +242,7 @@ of three decisions.
 
 | Decision | Result |
 | --- | --- |
-| `{ status: "completed", paths }` | The application confirmed every change. Provide all workspace-relative paths using `/`. Tessar restores the tool result in patch order and continues the original stream. |
+| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/`. Tessar restores the tool result in patch order and continues the original stream. |
 | `{ status: "safeToRetry" }` | The application verified that the whole original patch can run again safely. Tessar runs it once and continues the stream. |
 | `{ status: "unknown" }` | The outcome is uncertain, including a partially applied patch. Tessar closes the old stream and records the uncertain result. |
 
@@ -198,7 +283,7 @@ When the application restores a persisted Session and calls
 `session.recover({ streamId })`, it can reconcile an unconfirmed `edit_file`
 call through `tools.edit_file.reconcile` on `WorkspacePlugin` or
 `reconcileEdit` on `createEditFile`. The callback receives the existing
-`toolExecutionId`, a validated workspace-relative `path`, and the requested
+`toolExecutionId`, a validated `path`, and the requested
 `edits`. It returns one of these decisions.
 
 | Decision | Meaning |
@@ -226,4 +311,4 @@ decisions.set(toolExecutionId, "completed");
 await session.recover({ streamId });
 ```
 
-The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified within the workspace.
+The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.

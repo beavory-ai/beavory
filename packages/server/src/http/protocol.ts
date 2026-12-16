@@ -1,6 +1,7 @@
 import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type ErrorInfo, type RuntimeState } from "@tessar/core";
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
+import { isDotSegment } from "../runtime/validation.js";
 
 export const HTTP_STATUS = {
   OK: 200,
@@ -139,6 +140,7 @@ export function validateFields(data: Record<string, unknown>): void {
   for (const [key, field] of Object.entries(data)) {
     if (STRING_FIELDS.includes(key) &&
       (typeof field !== "string" || (!EMPTY_STRING_FIELDS.includes(key) && !field.trim()))) bad(key + " must be a string");
+    if (key === "id" && isDotSegment(field)) bad("id must be an addressable URL segment");
     if (OBJECT_FIELDS.includes(key) &&
       (!field || typeof field !== "object" || Array.isArray(field))) bad(key + " must be an object");
     if (key === "scope") normalizeScope(field as Parameters<typeof normalizeScope>[0]);

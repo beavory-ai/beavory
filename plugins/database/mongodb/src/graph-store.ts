@@ -66,9 +66,12 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
       const limit = limitOf(query.limit);
       const binding = graphStepsBinding(graphId, runId, query.scope);
       const after = graphStepsAfter(query, binding);
-      if (!await find(graphId, runId, query.scope)) return { items: [], nextCursor: null };
-      const rows = await steps.find({ graphId, runId, index: { $gt: after ?? -1 } }, { collation: SIMPLE_COLLATION }).sort({ index: 1 }).limit(limit + 1).toArray();
-      return graphPage(rows.map((row) => decode<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
+      return transaction(db, async (session) => {
+        if (!await find(graphId, runId, query.scope, session)) return { items: [], nextCursor: null };
+        const rows = await steps.find({ graphId, runId, index: { $gt: after ?? -1 } }, { session, collation: SIMPLE_COLLATION })
+          .sort({ index: 1 }).limit(limit + 1).toArray();
+        return graphPage(rows.map((row) => decode<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
+      });
     },
     delete: async (graphId, runId, query) => transaction(db, async (session) => {
       if (!await find(graphId, runId, query?.scope, session)) return false;

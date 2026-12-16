@@ -10,7 +10,7 @@ import {
   type PluginStateDefinition,
 } from "../state/plugin-state.js";
 import type { Lease } from "../state/storage-ports.js";
-import type { Checkpoint, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
+import type { Checkpoint, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
 import type { StreamRecord } from "../trace/records.js";
 import { stateTool } from "../runtime-state.js";
 import { freezeSnapshot } from "../helpers/json-snapshot.js";
@@ -21,6 +21,15 @@ import type {
   ThreadHookHandle,
 } from "../plugins/context.js";
 import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../state/lease.js";
+import { stream as streamHooks } from "../events/type.js";
+
+export const INITIAL_STREAM_CURSOR: HandlerCursor = {
+  eventId: streamHooks.before,
+  handlerId: "",
+  nextIndex: 0,
+  payload: null,
+  decisions: [],
+};
 
 export type ExecutionRequest = (
   | {

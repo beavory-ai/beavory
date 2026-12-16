@@ -518,8 +518,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       updateUsage: (frame) => updateUsage(execution, frame),
       prepareMessage: (frame, message) =>
         prepareMessage(execution, frame, message),
-      appendMessage: (frame, message) =>
-        appendMessage(execution, frame, message),
+      appendMessage: (frame, message, change) =>
+        appendMessage(execution, frame, message, change),
       services: (frame, toolExecutionId) =>
         services(execution, frame, toolExecutionId),
       finish: (frame, status, reason, error) =>

@@ -17,6 +17,8 @@
       "@tessar/server/express": ["./packages/server/src/framework/express.ts"],
       "@tessar/server/fastify": ["./packages/server/src/framework/fastify.ts"],
       "@tessar/rag": ["./packages/rag/src/index.ts"],
+      "@tessar/graph": ["./packages/graph/src/index.ts"],
+      "@tessar/graph/testing": ["./packages/graph/src/testing/index.ts"],
       "@tessar/typesafe": ["./packages/typesafe/src/index.ts"],
       "@tessar/logger": ["./plugins/logger/src/index.ts"],
       "@tessar/opentelemetry": ["./packages/opentelemetry/src/index.ts"],
@@ -34,6 +36,7 @@
         "./plugins/database/libsql/src/index.ts"
       ],
       "@tessar/libsql/vector": ["./plugins/database/libsql/src/vector.ts"],
+      "@tessar/libsql/graph": ["./plugins/database/libsql/src/graph.ts"],
       "@tessar/openai": [
         "./packages/openai/src/index.ts"
       ],
@@ -43,10 +46,12 @@
       "@tessar/postgresql": [
         "./plugins/database/postgresql/src/index.ts"
       ],
+      "@tessar/postgresql/graph": ["./plugins/database/postgresql/src/graph.ts"],
       "@tessar/postgresql/vector": ["./plugins/database/postgresql/src/vector.ts"],
       "@tessar/mongodb": [
         "./plugins/database/mongodb/src/index.ts"
       ],
+      "@tessar/mongodb/graph": ["./plugins/database/mongodb/src/graph.ts"],
       "@tessar/mongodb/vector": ["./plugins/database/mongodb/src/vector.ts"]
     }
   },

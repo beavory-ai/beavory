@@ -1,0 +1,105 @@
+---
+title: HTTP API
+description: Every route of the Tessar server by resource, with verbs, success statuses, query parameters and the error envelope.
+---
+
+# HTTP API
+
+Routes served by `@tessar/server`. Set up hosting in [Serve agents over HTTP](../guides/server.md) and call them with the [client](../guides/client.md). The live OpenAPI 3.1 document is served at `GET /openapi.json` (configurable with `openapiPath`, which must be outside `/api`). All routes live under the optional `prefix` and `/api`.
+
+Request and response bodies are JSON. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../guides/auth.md).
+
+## Agents
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/agents` | 200 | Agent descriptors; `links.sessions` appears only for agents with a Controller. |
+| GET | `/api/agents/:agentId` | 200 | One descriptor. |
+| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputSchema }` per tool. |
+| POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`. Returns the outcome. |
+| POST | `/api/agents/:agentId/stream` | 200 SSE | Body `{ input, options? }`. |
+| POST | `/api/agents/:agentId/resume` | 200 SSE | Body `{ threadId, interruptId, value, scope? }`. |
+| POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, persist?, tagName?, attributes?, metadata? }`. |
+| POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason? }`. |
+
+`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context` and `limits`.
+
+## Sessions
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/agents/:agentId/sessions` | 201 | Body `{ id?, scope?, metadata?, model?, threadId? }`. |
+| GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
+| GET | `.../sessions/:sessionId` | 200 | Session descriptor. |
+| POST | `.../sessions/:sessionId/close` | 204 | |
+| POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input; 429 `InputQueueFull` when the queue is full. |
+| POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. |
+| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. |
+| POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason? }`. |
+| GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
+| GET | `.../sessions/:sessionId/model` | 200 | Current model. |
+| GET | `.../sessions/:sessionId/models` | 200 | Selectable models. |
+| PUT | `.../sessions/:sessionId/model` | 204 | Body `{ modelId, options? }`. |
+| PUT | `.../sessions/:sessionId/model/effort` | 204 | Body `{ level }`. |
+| GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. |
+| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Disconnecting detaches the viewer and does not abort execution. |
+
+Paths marked `...` start with `/api/agents/:agentId`.
+
+## Threads
+
+All paths start with `/api/agents/:agentId/sessions/:sessionId`.
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| POST | `/threads` | 201 | Body `{ id?, title?, messages?, metadata? }`. |
+| GET | `/threads` | 200 | Page. Query `limit`, `cursor`. |
+| GET | `/threads/:threadId` | 200 | Thread descriptor. |
+| PUT | `/thread` | 200 | Switch the selected thread. Body `{ threadId }`. |
+| PATCH | `/threads/:threadId` | 204 | Rename. Body `{ title }`. |
+| DELETE | `/threads/:threadId` | 204 | Soft delete. `?permanent=true` purges a thread that was already soft-deleted. |
+| POST | `/threads/:threadId/fork` | 201 | Body `{ id?, atCheckpointId?, atMessageId?, metadata? }`. |
+| GET | `/threads/:threadId/snapshot` | 200 | |
+| GET | `/threads/:threadId/history` | 200 | Page. Query `limit`, `cursor`, `atCheckpointId`. |
+| GET | `/threads/:threadId/checkpoints` | 200 | Page. |
+| GET | `/threads/:threadId/checkpoints/:checkpointId` | 200 | |
+| GET | `/threads/:threadId/streams` | 200 | Page. Query `status`, `limit`, `cursor`. |
+| GET | `/threads/:threadId/streams/:streamId` | 200 | |
+| GET | `/threads/:threadId/turns` | 200 | Page, same query as streams. |
+| GET | `/threads/:threadId/model-attempts` | 200 | Page, same query as streams. |
+| GET | `/threads/:threadId/tool-executions` | 200 | Page, same query as streams. |
+| GET | `/threads/:threadId/interrupts` | 200 | Page, same query as streams. |
+| GET | `/threads/:threadId/interrupts/:interruptId` | 200 | |
+
+## Records
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| POST | `/api/agents/:agentId/records/:namespace` | 201 | Body `{ id?, scope?, data }`. |
+| GET | `/api/agents/:agentId/records/:namespace` | 200 | Page. Query `scope`, `limit`, `cursor`. |
+| GET | `/api/agents/:agentId/records/:namespace/:recordId` | 200 | Query `scope`. |
+
+## Graphs
+
+Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.
+
+| Verb | Path | Success | Notes |
+| --- | --- | --- | --- |
+| GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputSchema`, `interruptions` and `links.runs`. |
+| GET | `/api/graphs/:graphId` | 200 | One graph. |
+| POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope? }`. Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. |
+| POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `run.start` (with `runId`) comes first. Disconnecting does not cancel the run. |
+| GET | `/api/graphs/:graphId/runs` | 200 | Page, newest first. Query `status`, `scope`, `limit`, `cursor`. |
+| GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
+| GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
+| POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended. |
+| POST | `/api/graphs/:graphId/runs/:runId/resume/stream` | 200 | Same body; SSE like `/stream`. |
+| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. |
+
+## Conventions
+
+- Pages are `{ items, nextCursor }`. `limit` is 1 to 200. `scope` is a JSON-encoded object in the query string.
+- Unknown query parameters and unknown body fields are rejected with 400.
+- Request bodies are limited to 16 MiB (413 `PayloadTooLarge`).
+- Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
+- SSE responses use `text/event-stream`.

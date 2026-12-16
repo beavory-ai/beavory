@@ -14,6 +14,7 @@ import {
   functionArguments,
   functionIdentity,
 } from "./response-error.js";
+import { mediaUrl } from "./parts.js";
 
 const UNSUPPORTED_CONTEXT = "UnsupportedContext";
 const CODEC_ID = "openai.chat-completions";
@@ -146,13 +147,11 @@ export function encodeChatMessages(
         return {
           type: "image_url" as const,
           image_url: {
-            url: /^(https?:|data:)/.test(part.data)
-              ? part.data
-              : `data:${part.mediaType};base64,${part.data}`,
+            url: mediaUrl(part),
           },
         };
       if (part.type === "file")
-        return { type: "file" as const, file: { file_data: part.data } };
+        return { type: "file" as const, file: { file_data: mediaUrl(part) } };
       return fail(UNSUPPORTED_CONTEXT, "Unsupported Chat user content");
     });
     messages.push({ role: "user", content });

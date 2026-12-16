@@ -298,5 +298,5 @@ restart phải tái đăng ký named connection có cùng descriptor. Thay schem
 identity. Không đổi DB schema hoặc thêm migration để bỏ qua các guard này.
 
 Public reference đã đồng bộ tại [api-review.md](api-review.md), cùng các guide
-[tools](../examples/guide/tools.md), [Stream](../examples/guide/stream.md),
-[Session](../examples/guide/sessions.md) và [tracing](../examples/guide/opentelemetry.md).
+[tools](../examples/guide/concepts/tools.md), [Stream](../examples/guide/concepts/streaming.md),
+[Session](../examples/guide/concepts/sessions-and-threads.md) và [tracing](../examples/guide/guides/opentelemetry.md).

@@ -4,6 +4,8 @@ import { TessarServerError, type AuthProvider } from "@tessar/server";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const AUTHORIZATION_HEADER = "authorization";
 const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
+// An unreachable or malformed JWKS is a provider failure (500), not a rejected token (401).
+const PROVIDER_FAILURE_CODES = new Set([errors.JOSEError.code, errors.JWKSInvalid.code, errors.JWKSTimeout.code]);
 const JWT_ALGORITHM = "RS256";
 const REQUIRED_CLAIMS = ["exp", "nbf", "sub", "sid"];
 const JWKS_PATH = "/.well-known/jwks.json";
@@ -35,6 +37,6 @@ export class ClerkAuth implements AuthProvider<ClerkUser> {
       if (typeof payload.sub !== "string" || !payload.sub.trim() || typeof payload.sid !== "string" || !payload.sid.trim() || payload.sts === PENDING_SESSION ||
         this.authorizedParties && (typeof payload.azp !== "string" || !this.authorizedParties.includes(payload.azp))) return null;
       return payload as ClerkUser;
-    } catch (error) { if (error instanceof errors.JOSEError) return null; throw error; }
+    } catch (error) { if (error instanceof errors.JOSEError && !PROVIDER_FAILURE_CODES.has(error.code)) return null; throw error; }
   }
 }

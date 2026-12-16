@@ -79,13 +79,14 @@ export function readVersions<T>(
   table: VersionTable,
   threadId: string,
   revision: number,
+  id?: string,
 ): T[] {
   return (
     db
       .prepare(
-        `SELECT body FROM ${db.prefix}tessar_${table} WHERE thread_id=? AND from_revision<=? AND (to_revision IS NULL OR ?<to_revision) ORDER BY ${table === "messages" ? "position" : "sort_date,id COLLATE BINARY"}`,
+        `SELECT body FROM ${db.prefix}tessar_${table} WHERE thread_id=? AND from_revision<=? AND (to_revision IS NULL OR ?<to_revision)${id === undefined ? "" : " AND id=?"} ORDER BY ${table === "messages" ? "position" : "sort_date,id COLLATE BINARY"}`,
       )
-      .all(threadId, revision, revision) as { body: string }[]
+      .all(threadId, revision, revision, ...(id === undefined ? [] : [id])) as { body: string }[]
   ).map((row) => immutable(JSON.parse(row.body)) as T);
 }
 

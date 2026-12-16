@@ -1,0 +1,123 @@
+# @tessar/graph
+
+Run workflows as a graph of steps.
+
+- **Steps.** A step is any async function: plain TypeScript, or code that calls an Agent.
+- **State.** State is typed, and each field has its own merge rule.
+- **Wiring.** Edges can be fixed, conditional, fan-out and fan-in, and loops are allowed.
+- **Pausing.** A node can suspend the graph until a person answers. Resuming never runs that node again.
+
+Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing.
+
+## Install
+
+Requires Node.js >=24.22.1:
+
+```sh
+npm install @tessar/core @tessar/graph
+```
+
+## Define and run
+
+```ts
+import { append, END, Graph, last } from "@tessar/graph";
+
+const graph = new Graph({ id: "triage", state: { text: last<string>(), tags: append<string>() } })
+  .node("pii", (s) => (/\d{3}-\d{2}-\d{4}/.test(s.text!) ? { tags: "pii" } : {}))
+  .node("lang", (s) => ({ tags: /[à-ỹ]/i.test(s.text!) ? "vi" : "en" }))
+  .node("route", () => ({}))
+  .edge(["pii", "lang"], "route")
+  .edge("route", END)
+  .start(["pii", "lang"]);
+
+const result = await graph.run({ text: "xin chào" });
+for await (const event of graph.stream({ text: "hello" })) console.log(event.type);
+console.log(graph.toMermaid());
+```
+
+| Builder | Meaning |
+|---|---|
+| `last<T>()`, `append<T>()`, `reduce(fn, initial)` | how a state field merges updates |
+| `.node(name, fn)` | a step; `fn(state, ctx)` returns the fields it changes |
+| `.edge(a, b)`, `.edge(a, [b, c])`, `.edge(a, END)` | a fixed edge, a fan-out, the end of a branch |
+| `.edge(a, (s) => …, [b, END])` | a conditional edge, with every possible target |
+| `.edge([a, b], c)` | a fan-in: `c` waits for both |
+| `.start(a)` or `.start([a, b])` | the first step |
+
+`ctx` gives a node four things:
+
+| Member | Use |
+|---|---|
+| `signal` | an AbortSignal for cancellation |
+| `step` | the step index |
+| `emit(data)` | live `node.event` stream events |
+| `suspend(interruption, payload)` | pause the graph |
+
+## Suspend and resume
+
+```ts
+const approval = defineNodeInterruption({
+  id: "approve", version: 1,
+  response: { jsonSchema: { type: "boolean" }, parse: (v) => v as boolean },
+  resolve: (ok) => ({ approved: ok }),
+});
+graph.node("approve", (s, ctx) => ctx.suspend(approval, { amount: s.amount })).interruption(approval);
+
+const paused = await graph.run(input);
+if (paused.status === "suspended")
+  await graph.resume(paused.checkpoint, { [paused.interrupts[0].id]: true });
+```
+
+- **Resuming.** The suspended node is not run again: `resolve` turns the answer into its update.
+- **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
+
+## Store runs
+
+`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`.
+
+| Behavior | Detail |
+|---|---|
+| First event | `run.start` (with `runId`) |
+| Saving | after every step |
+| A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
+| A caller abort | stored as `cancelled`, then rethrown |
+| A second concurrent resume | rejected with `GraphRunConflict` |
+| A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed, so nothing changes |
+
+`MemoryGraphStore` is an in-process store for tests and development. Database stores:
+
+| Package entry | Factory |
+|---|---|
+| `@tessar/libsql/graph` | `createLibsqlGraphStore({ database, namespace? })` |
+| `@tessar/postgresql/graph` | `createPostgresqlGraphStore({ pool, schema? })` |
+| `@tessar/mongodb/graph` | `createMongoDBGraphStore({ database, namespace? })` |
+
+## Implement a store
+
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically; page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+
+```ts
+import { graphStoreConformance } from "@tessar/graph/testing";
+
+graphStoreConformance("my store", async () => createMyStore());
+```
+
+The suite needs `vitest` (an optional peer dependency).
+
+## Errors
+
+Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
+
+- `GraphInvalid`
+- `GraphInvalidInput`
+- `GraphUnknownNode`
+- `GraphInvalidUpdate`
+- `GraphStateConflict`
+- `GraphJoinIncomplete`
+- `GraphStepLimit`
+- `GraphNodeFailed`
+- `GraphInvalidResume`
+- `GraphRunNotFound`
+- `GraphRunConflict`
+
+Failures raised during a run carry `{ step, state, steps }` in `details`.

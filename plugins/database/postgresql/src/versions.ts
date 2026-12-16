@@ -68,10 +68,11 @@ export async function readVersions<T>(
   name: VersionTable,
   threadId: string,
   revision: number,
+  id?: string,
 ): Promise<T[]> {
   const { rows } = await client.query(
-    `SELECT body FROM ${db.table(name)} WHERE thread_id=$1 AND from_revision<=$2 AND (to_revision IS NULL OR $2<to_revision) ORDER BY ${name === "messages" ? "position" : 'sort_date,id COLLATE "C"'}`,
-    [threadId, revision],
+    `SELECT body FROM ${db.table(name)} WHERE thread_id=$1 AND from_revision<=$2 AND (to_revision IS NULL OR $2<to_revision)${id === undefined ? "" : " AND id=$3"} ORDER BY ${name === "messages" ? "position" : 'sort_date,id COLLATE "C"'}`,
+    id === undefined ? [threadId, revision] : [threadId, revision, id],
   );
   return rows.map((row) => immutable(row.body) as T);
 }

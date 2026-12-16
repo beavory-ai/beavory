@@ -40,7 +40,8 @@ export class SessionRegistry {
         scope.active = false;
         for (const entry of scope.entries) entry.pins--;
         scope.entries.clear();
-        await this.prune();
+        // Eviction disposes unrelated Sessions; the response must not wait for it.
+        void this.prune().catch(error => console.error(error));
       }
     });
   }

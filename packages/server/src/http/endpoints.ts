@@ -2,21 +2,21 @@ import { errorInfo } from "@tessar/core";
 import type { RuntimeContext } from "../runtime/context.js";
 import { HTTP_ERROR_CODE, ROUTE_PARAM } from "./protocol.js";
 import { registerAgents } from "./routes/agents.js";
-import { registerControllers } from "./routes/controllers.js";
-import { registerSessions } from "./routes/sessions.js";
+import { controllerId, registerSessions } from "./routes/sessions.js";
 import { registerThreads } from "./routes/threads.js";
 import { registerRecords } from "./routes/records.js";
 import { registerState } from "./routes/state.js";
+import { registerGraphs } from "./routes/graphs.js";
 import { EndpointRouter, type Endpoint, type EndpointRequest, type EndpointResult } from "./endpoint.js";
 
 export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
   const router = new EndpointRouter();
   registerAgents(router, () => runtime.registry, runtime.hub);
-  registerControllers(router, () => runtime.registry);
   registerSessions(router, () => runtime.registry, () => runtime.sessions);
-  registerThreads(router, () => runtime.sessions);
+  registerThreads(router, () => runtime.registry, () => runtime.sessions);
   registerRecords(router, () => runtime.registry);
-  registerState(router, () => runtime.sessions, runtime.hub);
+  registerState(router, () => runtime.registry, () => runtime.sessions, runtime.hub);
+  registerGraphs(router, () => runtime.registry, run => runtime.track(run));
   return router.routes;
 }
 
@@ -25,9 +25,11 @@ export async function handleEndpoint(runtime: RuntimeContext, endpoint: Endpoint
   catch (error) {
     const sessionId = request.param(ROUTE_PARAM.SESSION_ID);
     if (sessionId !== undefined && errorInfo(error).code === HTTP_ERROR_CODE.COMMIT_CONFLICT) {
-      const controllerId = request.param(ROUTE_PARAM.CONTROLLER_ID)!;
-      const session = await runtime.sessions.get(controllerId, sessionId, request.scope);
-      runtime.sessions.invalidate(controllerId, session);
+      // Dropping the stale handle is cleanup; a failed lookup (say, a just-closed Session) must not replace the 409.
+      try {
+        const id = controllerId(runtime.registry, request);
+        runtime.sessions.invalidate(id, await runtime.sessions.get(id, sessionId, request.scope));
+      } catch { }
     }
     throw error;
   }

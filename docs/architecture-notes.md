@@ -40,7 +40,7 @@ Ngày ghi nhận: 2026-10-14.
   purpose auxiliary do runtime xác định. Helper không tự chạy context.prepare.
 - Session.model có get/name/info/list/switch/setEffort. Info là snapshot model đang
   dùng và native options. Effort mapping thuộc adapter, không có effort state riêng.
-  Model/connection đổi phát modelChanged; options đổi phát model.optionsChanged sau
+  Model/connection/options đổi phát một session.model.changed sau
   persistence. Per-stream override không thay cấu hình Session.
 - Session.isIdle() nghĩa là không chạy và không có input xếp hàng. Suspended không
   có queue là idle; không cung cấp running() trùng nghĩa.

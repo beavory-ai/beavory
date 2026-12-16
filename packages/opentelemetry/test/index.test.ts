@@ -204,7 +204,7 @@ it("uses publication time for a cached tool notification without a fresh start",
           await context.events.emit("tool.end", {
             toolExecutionId: "cached-execution", toolCallId: "cached-call",
             result: MessageCodec.encode(new ToolMessage("saved result", { toolCallId: "cached-call" })),
-            status: "succeeded", endedAt: "2000-01-01T00:00:00.000Z",
+            status: "succeeded", error: null, endedAt: "2000-01-01T00:00:00.000Z",
           });
         });
       },

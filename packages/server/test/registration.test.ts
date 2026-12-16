@@ -13,7 +13,8 @@ function agent() {
 
 test("rejects empty runtimes and invalid configuration before bootstrap", () => {
   expect(() => new server.Tessar({})).toThrow();
-  expect(() => new server.Tessar({ agents: [agent()], server: { port: -1 } })).toThrow();
+  // The listening address belongs to listen(), not to the runtime.
+  for (const field of ["port", "hostname"]) expect(() => new server.Tessar({ agents: [agent()], server: { [field]: 0 } } as never)).toThrow();
   expect(() => new server.Tessar({ agents: [agent()], surprise: true } as never)).toThrow();
 });
 

@@ -19,12 +19,25 @@ const FORCE_KILL = "SIGKILL";
 const NO_SUCH_PROCESS = "ESRCH";
 const WINDOWS = process.platform === "win32";
 const runFile = promisify(execFile);
+// Only what shells and common tools need to start; secrets stay with the host.
+const INHERITED_ENV = WINDOWS
+  ? ["PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"]
+  : ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "TERM", "TMPDIR"];
 
 export interface ExecCommandOptions {
   root: string;
   shell?: string;
   timeoutMs?: number;
   maxOutputBytes?: number;
+  /** Extra variables for the command; only basic host variables are inherited. */
+  env?: Record<string, string>;
+}
+
+function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const inherited: NodeJS.ProcessEnv = {};
+  for (const name of INHERITED_ENV)
+    if (process.env[name] !== undefined) inherited[name] = process.env[name];
+  return { ...inherited, ...env };
 }
 
 type CommandResult = {
@@ -63,6 +76,7 @@ export function createExecCommand({
   shell,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
+  env,
 }: ExecCommandOptions) {
   const cwd = resolveWorkspaceRoot(root);
   if (shell !== undefined && (typeof shell !== "string" || !shell.trim() || shell.includes("\0")))
@@ -71,9 +85,14 @@ export function createExecCommand({
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
   if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1)
     invalidConfiguration("maxOutputBytes must be a positive safe integer");
+  if (env !== undefined && (env === null || typeof env !== "object" || Array.isArray(env)
+    || Object.values(env).some((value) => typeof value !== "string" || value.includes("\0"))))
+    invalidConfiguration("env must map variable names to strings without NUL bytes");
+  const childEnv = commandEnv(env);
 
   return createTool({
     name: EXEC_COMMAND,
+    exclusive: true,
     description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output.",
     schema: z.object({
       command: z.string().min(1).describe("Shell command to run from the workspace root"),
@@ -88,6 +107,7 @@ export function createExecCommand({
 
       const child = spawn(command, {
         cwd,
+        env: childEnv,
         shell: shell ?? true,
         detached: !WINDOWS,
         windowsHide: true,
@@ -124,7 +144,9 @@ export function createExecCommand({
         child.once("close", (exitCode) => {
           if (stopping) return;
           cleanup();
-          resolve({ ...output.finish(), exitCode });
+          const result = { ...output.finish(), exitCode };
+          // The tool waits for the command, so processes it left in the background end with it.
+          void stopCommand(child).then(() => resolve(result), () => resolve(result));
         });
       });
     },

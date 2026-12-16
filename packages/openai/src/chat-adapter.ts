@@ -142,8 +142,9 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
               type: "function",
               function: { name: "", arguments: "" },
             };
-            saved.id += call.id ?? "";
-            saved.function.name += call.function?.name ?? "";
+            // Like the OpenAI SDK: the identity is assigned (some servers repeat it); only arguments are appended.
+            if (call.id) saved.id = call.id;
+            if (call.function?.name) saved.function.name = call.function.name;
             saved.function.arguments += call.function?.arguments ?? "";
             calls.set(call.index, saved);
           }

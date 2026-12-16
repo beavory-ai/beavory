@@ -22,6 +22,7 @@ async function linkSdk(project: string) {
   for (const [name, source] of [
     ["@tessar/core", "packages/core"],
     ["@tessar/openai", "packages/openai"],
+    ["@tessar/graph", "packages/graph"],
     ["zod", "node_modules/zod"],
     ["@types/node", "node_modules/@types/node"],
   ] as const) {
@@ -54,6 +55,7 @@ it("compiles every generated template and hook against the public SDK and runs g
     for (const [index, event] of Object.keys(hookKinds).entries())
       await run(cli, ["g", "plugin", `hook-${index}`, "--type", "hook", "--event", event], project);
     await run(cli, ["g", "plugin", "default-example"], project);
+    await run(cli, ["generate", "graph", "sample"], project);
     await run(resolve("node_modules/typescript/bin/tsc"), ["--project", "tsconfig.json"], project);
 
     await writeFile(join(project, "smoke.mjs"), `
@@ -62,6 +64,8 @@ import { ScriptedProvider } from "@tessar/core/testing";
 import { createSampleAgent } from "./dist/agents/sample.js";
 import { createSampleController } from "./dist/controllers/sample.js";
 import { createSampleSession } from "./dist/sessions/sample.js";
+import { sampleGraph } from "./dist/graphs/sample.js";
+assert.equal((await sampleGraph.run({})).status, "completed");
 const agent = createSampleAgent(new ScriptedProvider([{ text: "generated answer" }]));
 const controller = createSampleController({ agent });
 try {

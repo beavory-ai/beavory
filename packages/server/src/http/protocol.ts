@@ -42,7 +42,6 @@ export function payloadTooLarge(limit: number): TessarServerError {
 
 export const ROUTE_PARAM = {
   AGENT_ID: "agentId",
-  CONTROLLER_ID: "controllerId",
   SESSION_ID: "sessionId",
   THREAD_ID: "threadId",
   STREAM_ID: "streamId",
@@ -50,6 +49,16 @@ export const ROUTE_PARAM = {
   INTERRUPT_ID: "interruptId",
   NAMESPACE: "namespace",
   RECORD_ID: "recordId",
+  GRAPH_ID: "graphId",
+  RUN_ID: "runId",
+} as const;
+
+/** `@tessar/graph` error codes the server maps to HTTP statuses; owned here so the server needs no graph import. */
+export const GRAPH_ERROR_CODE = {
+  RUN_NOT_FOUND: "GraphRunNotFound",
+  RUN_CONFLICT: "GraphRunConflict",
+  INVALID_INPUT: "GraphInvalidInput",
+  INVALID_RESUME: "GraphInvalidResume",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
@@ -68,17 +77,19 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
     "InvalidMessage", "InvalidResumeResponse", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
     "UnsupportedBoundary", "UnsupportedModelSelection", "UnsupportedOption",
+    GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME,
   ].map(code => [code, HTTP_STATUS.BAD_REQUEST] as const),
   ...[
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
-    "CheckpointNotFound", "InterruptNotFound", "StreamNotFound", "ThreadNotFound",
+    SERVER_ERROR_CODE.GRAPH_NOT_FOUND, SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
+    "CheckpointNotFound", "InterruptNotFound", "StreamNotFound", "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
     HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", "Cancelled",
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint",
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   ...[
     "ControllerNotReady", SERVER_ERROR_CODE.DISPOSED, "MissingModel", "MissingProvider", "StorageUnavailable",
@@ -110,7 +121,8 @@ export function limitBody(request: Request): Request {
   return request;
 }
 
-export async function body(request: Pick<EndpointRequest, "readJson">, allowed: readonly string[]): Promise<Record<string, any>> {
+/** `validate: false` skips the Agent field rules, for bodies whose `input` is not Agent input (graph state). */
+export async function body(request: Pick<EndpointRequest, "readJson">, allowed: readonly string[], validate = true): Promise<Record<string, any>> {
   let value: unknown;
   try { value = await request.readJson(); }
   catch (error) {
@@ -120,7 +132,7 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
   if (!value || typeof value !== "object" || Array.isArray(value) ||
     Object.keys(value).some(key => !allowed.includes(key))) bad("Unexpected request fields");
   const data = value as Record<string, any>;
-  validateFields(data);
+  if (validate) validateFields(data);
   return data;
 }
 export function validateFields(data: Record<string, unknown>): void {

@@ -27,6 +27,7 @@ export function createApplyPatch({ root, reconcilePatch }: ApplyPatchOptions) {
   const writes = new FileWriteQueue(root);
   return createTool({
     name: APPLY_PATCH,
+    exclusive: true,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,
     schema: z.object({ patch: z.string().min(1) }),
     async execute({ patch }, { signal }) {

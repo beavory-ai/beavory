@@ -649,3 +649,36 @@ it("preserves native Chat reasoning and tool history through Session suspension,
     await controller.dispose();
   }
 });
+
+it("keeps tool-call identity when a stream repeats it across chunks", async () => {
+  const bodies: any[] = [];
+  const add = createTool({
+    name: "add",
+    description: "Add one",
+    schema: z.object({ value: z.number() }),
+    execute: ({ value }) => ({ value: value + 1 }),
+  });
+  const call = (args: string) => ({
+    tool_calls: [{ index: 0, id: "call-a", type: "function", function: { name: "add", arguments: args } }],
+  });
+  const model = new OpenAIChat({
+    api: "chat-completions",
+    apiKey: "test",
+    model: "fixture",
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(init!.body as string));
+      return bodies.length === 1
+        ? sse([
+            chunk("calls", { role: "assistant", ...call('{"value":') }),
+            chunk("calls", call("1}")),
+            chunk("calls", {}, "tool_calls"),
+          ])
+        : completed("done", "answer");
+    },
+  });
+  await new Agent({ id: randomUUID(), model, tools: { add } }).generate("add");
+  const assistant = bodies[1].messages.find((message: any) => message.role === "assistant");
+  expect(assistant.tool_calls).toEqual([
+    { id: "call-a", type: "function", function: { name: "add", arguments: '{"value":1}' } },
+  ]);
+});

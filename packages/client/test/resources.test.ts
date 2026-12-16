@@ -7,24 +7,21 @@ test("handles are local and all runtime methods map to the existing routes", asy
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "created", items: [], nextCursor: "next" }));
   const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
   const agent = client.getAgent("a");
-  const controller = client.getController("c");
-  const session = controller.getSession("s");
+  const session = agent.sessions.get("s");
   const thread = session.thread.get("t");
   expect(fetcher).not.toHaveBeenCalled();
-  const A = "/api/agents/a", C = "/api/controllers/c", S = C + "/sessions/s", T = S + "/threads/t";
+  const A = "/api/agents/a", S = A + "/sessions/s", T = S + "/threads/t";
   const cases: [() => Promise<unknown>, string, string, unknown?][] = [
     [() => client.listAgents(), "GET", "/api/agents"],
-    [() => client.listControllers(), "GET", "/api/controllers"],
     [() => agent.info(), "GET", A], [() => agent.listTool(), "GET", A + "/tools"],
     [() => agent.generate("hi", { model: "m" }), "POST", A + "/generate", { input: "hi", options: { model: "m" } }],
     [() => agent.sendSignal({ threadId: "t", content: "hey" }), "POST", A + "/signals", { threadId: "t", content: "hey" }],
     [() => agent.abort("run", { reason: "stop" }), "POST", A + "/streams/run/abort", { reason: "stop" }],
-    [() => controller.info(), "GET", C],
-    [() => controller.createSession({ id: "new" }), "POST", C + "/sessions", { id: "new" }],
-    [() => controller.listSessions({ limit: 2 }), "GET", C + "/sessions?limit=2"],
-    [() => controller.records.append({ namespace: "notes", data: { a: 1 } }), "POST", C + "/records/notes", { data: { a: 1 } }],
-    [() => controller.records.get("notes", "r"), "GET", C + "/records/notes/r"],
-    [() => controller.records.list({ namespace: "notes", limit: 2 }), "GET", C + "/records/notes?limit=2"],
+    [() => agent.sessions.create({ id: "new" }), "POST", A + "/sessions", { id: "new" }],
+    [() => agent.sessions.list({ limit: 2 }), "GET", A + "/sessions?limit=2"],
+    [() => agent.records.append({ namespace: "notes", data: { a: 1 } }), "POST", A + "/records/notes", { data: { a: 1 } }],
+    [() => agent.records.get("notes", "r"), "GET", A + "/records/notes/r"],
+    [() => agent.records.list({ namespace: "notes", limit: 2 }), "GET", A + "/records/notes?limit=2"],
     [() => session.info(), "GET", S], [() => session.close(), "POST", S + "/close", {}],
     [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi" }],
     [() => session.resume({ interruptId: "i", value: true }), "POST", S + "/resume", { interruptId: "i", value: true }],
@@ -32,16 +29,16 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.abort(), "POST", S + "/abort", {}],
     [() => session.queue.info(), "GET", S + "/queue"],
     [() => session.model.info(), "GET", S + "/model"], [() => session.model.list(), "GET", S + "/models"],
-    [() => session.model.switch("m", { options: { temperature: 0 } }), "POST", S + "/model/switch", { modelId: "m", options: { temperature: 0 } }],
-    [() => session.model.setEffort("low"), "POST", S + "/model/effort", { level: "low" }],
+    [() => session.model.switch("m", { options: { temperature: 0 } }), "PUT", S + "/model", { modelId: "m", options: { temperature: 0 } }],
+    [() => session.model.setEffort("low"), "PUT", S + "/model/effort", { level: "low" }],
     [() => session.state.get(), "GET", S + "/state"],
     [() => session.thread.create({ title: "chat" }), "POST", S + "/threads", { title: "chat" }],
     [() => session.thread.list(), "GET", S + "/threads"],
-    [() => session.thread.switch("t"), "POST", S + "/thread/switch", { threadId: "t" }],
-    [() => session.thread.rename("title", { threadId: "t" }), "POST", T + "/rename", { title: "title" }],
+    [() => session.thread.switch("t"), "PUT", S + "/thread", { threadId: "t" }],
+    [() => session.thread.rename("title", { threadId: "t" }), "PATCH", T, { title: "title" }],
     [() => session.thread.fork({ threadId: "t", id: "f" }), "POST", T + "/fork", { id: "f" }],
     [() => session.thread.delete({ threadId: "t" }), "DELETE", T],
-    [() => session.thread.purge({ threadId: "t" }), "POST", T + "/purge", {}],
+    [() => session.thread.purge({ threadId: "t" }), "DELETE", T + "?permanent=true"],
     [() => thread.info(), "GET", T], [() => thread.snapshot(), "GET", T + "/snapshot"],
     [() => thread.getHistory({ atCheckpointId: "cp" }), "GET", T + "/history?atCheckpointId=cp"],
     [() => thread.listCheckpoints(), "GET", T + "/checkpoints"],
@@ -64,9 +61,37 @@ test("handles are local and all runtime methods map to the existing routes", asy
     expect(init!.body === undefined ? undefined : JSON.parse(String(init!.body)), path).toEqual(body);
     if (result && typeof result === "object" && "nextCursor" in result) expect(result.nextCursor).toBe("next");
   }
-  expect((await controller.createSession()).id).toBe("created");
+  expect((await agent.sessions.create()).id).toBe("created");
   expect((await session.thread.create()).id).toBe("created");
   expect((await session.thread.switch("t")).id).toBe("created");
+});
+
+test("graph handles are local and map to the graph routes", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ runId: "r", items: [], nextCursor: "next" }));
+  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const graph = client.getGraph("g");
+  const run = graph.runs.get("r");
+  expect(fetcher).not.toHaveBeenCalled();
+  expect([graph.id, run.id]).toEqual(["g", "r"]);
+  const G = "/api/graphs/g", R = G + "/runs/r";
+  const cases: [() => Promise<unknown>, string, string, unknown?][] = [
+    [() => client.listGraphs(), "GET", "/api/graphs"],
+    [() => graph.info(), "GET", G],
+    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, scope: { project: "p" } }],
+    [() => graph.runs.list({ status: "suspended", limit: 2 }), "GET", G + "/runs?status=suspended&limit=2"],
+    [() => run.info(), "GET", R],
+    [() => run.steps({ limit: 2, cursor: "next" }), "GET", R + "/steps?limit=2&cursor=next"],
+    [() => run.resume({ "0:a": 1 }), "POST", R + "/resume", { answers: { "0:a": 1 } }],
+    [() => run.delete(), "DELETE", R],
+  ];
+  for (const [call, method, path, body] of cases) {
+    fetcher.mockClear();
+    await call();
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url), path).toBe("http://test" + path);
+    expect(init!.method, path).toBe(method);
+    expect(init!.body === undefined ? undefined : JSON.parse(String(init!.body)), path).toEqual(body);
+  }
 });
 
 test("request cancellation is never serialized into execution/domain bodies", async () => {

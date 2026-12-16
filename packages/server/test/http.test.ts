@@ -10,7 +10,9 @@ test("Session and Thread routes retain SDK shapes and selection across HTTP requ
   const host = await start(); server = host.server;
   const { request } = host;
   const { data: [agent] } = await request("/api/agents");
-  const c = `/api/controllers/${agent.controllerId}`;
+  const c = `/api/agents/${agent.id}`;
+  expect(agent.links).toEqual({ sessions: c + "/sessions" });
+  expect(agent).not.toHaveProperty("controllerId");
   const created = await request(c + "/sessions", "POST", { metadata: { tab: "one" } });
   expect(created.status).toBe(201);
   const s = c + "/sessions/" + created.data.id;
@@ -19,6 +21,14 @@ test("Session and Thread routes retain SDK shapes and selection across HTTP requ
   expect((await request(s)).data.selectedThreadId).toBe(thread.data.id);
   expect((await request(s + "/threads")).data.items).toHaveLength(1);
   expect((await request(s + "/threads/" + thread.data.id + "/turns")).data).toEqual({ items: [], nextCursor: null });
+  const other = (await request(s + "/threads", "POST", {})).data;
+  expect((await request(s + "/thread", "PUT", { threadId: thread.data.id })).data.id).toBe(thread.data.id);
+  expect((await request(s + "/threads/" + thread.data.id, "PATCH", { title: "Renamed" })).status).toBe(204);
+  expect((await request(s + "/threads/" + other.id + "?permanent=true", "DELETE")).status).toBe(409);
+  expect((await request(s + "/threads/" + other.id, "DELETE")).status).toBe(204);
+  expect((await request(s + "/threads/" + other.id + "?permanent=true", "DELETE")).status).toBe(204);
+  expect((await request(s + "/threads/" + other.id)).status).toBe(404);
+  expect((await request(s + "/threads")).data.items).toHaveLength(1);
   expect((await request(s + "/queue")).data).toEqual({ count: 0, isEmpty: true });
   expect((await request(s + "/close", "POST", {})).status).toBe(204);
   expect((await request(s)).data.selectedThreadId).toBe(thread.data.id);
@@ -32,7 +42,7 @@ test("records append/get/list through the selected public store", async () => {
   const host = await start(); server = host.server;
   const { request } = host;
   const { data: [agent] } = await request("/api/agents");
-  const path = `/api/controllers/${agent.controllerId}/records/notes`;
+  const path = `/api/agents/${agent.id}/records/notes`;
   const created = await request(path, "POST", { data: { text: "note" } });
   expect(created.status).toBe(201);
   expect((await request(path + "/" + created.data.id)).data).toEqual(created.data);
@@ -43,7 +53,7 @@ test("records append/get/list through the selected public store", async () => {
 test("malformed wire fields return 400 before persisting or executing", async () => {
   const host = await start(); server = host.server;
   const { data: [agent] } = await host.request("/api/agents");
-  const c = `/api/controllers/${agent.controllerId}`;
+  const c = `/api/agents/${agent.id}`;
   expect((await host.request(c + "/sessions", "POST", { metadata: "malformed" })).status).toBe(400);
   expect((await host.request(c + "/sessions")).data.items).toHaveLength(0);
   const { data: session } = await host.request(c + "/sessions", "POST", {});
@@ -55,15 +65,16 @@ test("malformed wire fields return 400 before persisting or executing", async ()
     [`/api/agents/${agent.id}/generate`, { input: null }],
     [`/api/agents/${agent.id}/generate`, { input: "test", options: { context: null } }],
     [s + "/follow-up", { input: null }], [s + "/resume", {}], [s + "/recover", {}],
-    [s + "/model/switch", { modelId: "test", options: [] }],
     [c + "/sessions", { model: "not-a-reference" }],
   ] as const) expect((await host.request(path, "POST", value)).status).toBe(400);
+  expect((await host.request(s + "/model", "PUT", { modelId: "test", options: [] })).status).toBe(400);
+  expect((await host.request(s + "/threads/x?permanent=yes", "DELETE")).status).toBe(400);
 });
 
 test("history accepts the public atCheckpointId selector and rejects invented query fields", async () => {
   const host = await start(); server = host.server;
   const { data: [agent] } = await host.request("/api/agents");
-  const c = `/api/controllers/${agent.controllerId}`;
+  const c = `/api/agents/${agent.id}`;
   const { data: session } = await host.request(c + "/sessions", "POST", {});
   const s = c + "/sessions/" + session.id;
   const { data: thread } = await host.request(s + "/threads", "POST", {});
@@ -80,7 +91,7 @@ test("history accepts the public atCheckpointId selector and rejects invented qu
 test("invalidated and explicitly closed Session subscriptions end, and reconnect restores current state", async () => {
   const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
   const host = await start({ agents: [], controllers: [controller] }); server = host.server;
-  const c = `/api/controllers/${controller.id}`;
+  const c = `/api/agents/${controller.agent.id}`;
   const { data: session } = await host.request(c + "/sessions", "POST", {});
   const s = c + "/sessions/" + session.id;
   await host.request(s + "/threads", "POST", {});
@@ -98,4 +109,29 @@ test("invalidated and explicitly closed Session subscriptions end, and reconnect
   while (!next.done) next = await fresh.read();
   expect(next.done).toBe(true);
   await external.dispose();
+});
+
+test("GET routes without query parameters reject unknown ones with 400", async () => {
+  const host = await start(); server = host.server;
+  const { request } = host;
+  const { data: [agent] } = await request("/api/agents");
+  const c = `/api/agents/${agent.id}`;
+  const s = c + "/sessions/" + (await request(c + "/sessions", "POST", {})).data.id;
+  const t = s + "/threads/" + (await request(s + "/threads", "POST", {})).data.id;
+  for (const path of ["/api/agents", c, c + "/tools", s, s + "/queue", s + "/model", s + "/models", s + "/state", s + "/state/stream", t, t + "/snapshot"])
+    expect((await request(path + "?unknown=1")).status, path).toBe(400);
+});
+
+test("POST, PUT and PATCH routes reject unknown query parameters with 400 before acting", async () => {
+  const host = await start(); server = host.server;
+  const { request } = host;
+  const { data: [agent] } = await request("/api/agents");
+  const c = `/api/agents/${agent.id}`;
+  expect((await request(c + "/sessions?unknown=1", "POST", {})).status).toBe(400);
+  expect((await request(c + "/sessions?limit=1")).data.items).toHaveLength(0);
+  const s = c + "/sessions/" + (await request(c + "/sessions", "POST", {})).data.id;
+  const t = s + "/threads/" + (await request(s + "/threads", "POST", {})).data.id;
+  for (const [path, method] of [[s + "/close", "POST"], [s + "/model", "PUT"], [t, "PATCH"]] as const)
+    expect((await request(path + "?unknown=1", method, {})).status, path).toBe(400);
+  expect((await request(s)).status).toBe(200);
 });

@@ -103,10 +103,21 @@ fn parse(patch: &str) -> Result<Vec<Change<'_>>> {
                 index += 1;
                 let mut edits = Vec::new();
                 let mut before = Vec::new();
+                // Models often drop the space on empty context lines; keep them only between hunk lines.
+                let mut blanks = 0;
                 while let Some(line) = lines.get(index) {
+                    if line.is_empty() {
+                        blanks += 1;
+                        index += 1;
+                        continue;
+                    }
                     let Some(&prefix @ (b' ' | b'-' | b'+')) = line.as_bytes().first() else {
                         break;
                     };
+                    for _ in 0..std::mem::take(&mut blanks) {
+                        edits.push((b' ', ""));
+                        before.push("");
+                    }
                     let text = &line[1..];
                     edits.push((prefix, text));
                     if prefix != b'+' {
@@ -315,7 +326,7 @@ fn publish(
         if write.permissions.is_some() {
             fs::rename(&temp, &write.target)
         } else {
-            fs::hard_link(&temp, &write.target)
+            create_new(&temp, &write.target, &write.text, |from, to| fs::hard_link(from, to))
         }
         .map_err(Failure::from)
     });
@@ -330,6 +341,41 @@ fn publish(
         result?;
     }
     Ok(())
+}
+
+/// Windows reports a filesystem without hard links (FAT, exFAT) with these codes.
+#[cfg(windows)]
+const NO_HARD_LINKS: [i32; 2] = [1 /* ERROR_INVALID_FUNCTION */, 50 /* ERROR_NOT_SUPPORTED */];
+#[cfg(not(windows))]
+const NO_HARD_LINKS: [i32; 0] = [];
+
+/// Creates `target` without replacing a file created meanwhile. A hard link
+/// publishes the staged file atomically; filesystems without hard links get an
+/// exclusive create instead, which readers may briefly see partly written.
+fn create_new(
+    temp: &Path,
+    target: &Path,
+    text: &str,
+    link: impl Fn(&Path, &Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    match link(temp, target) {
+        Err(error)
+            if matches!(error.kind(), ErrorKind::Unsupported | ErrorKind::PermissionDenied)
+                || error.raw_os_error().is_some_and(|code| NO_HARD_LINKS.contains(&code)) =>
+        {
+            let written = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(target)?
+                .write_all(text.as_bytes());
+            if written.is_err() {
+                // Do not leave a partly written new file behind.
+                let _ = fs::remove_file(target);
+            }
+            written
+        }
+        result => result,
+    }
 }
 
 fn reserved_windows_component(part: &str) -> bool {
@@ -670,6 +716,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_hunk_lines_are_context_between_edits_and_ignored_after() -> Result<()> {
+        let patch = "*** Begin Patch
+*** Update File: a.ts
+@@
+ one
+
+-two
++TWO
+
+*** Update File: b.ts
+@@
+-x
++y
+*** End Patch
+";
+        let changes = parse(patch)?;
+        assert_eq!(changes.len(), 2);
+        let Change::Update(_, hunks) = &changes[0] else { panic!("expected update") };
+        assert_eq!(update_text("one
+
+two
+three
+", hunks, "a.ts")?, "one
+
+TWO
+three
+");
+        Ok(())
+    }
+
+    #[test]
     fn cancellation_after_staging_preserves_original_and_cleans_up() -> Result<()> {
         let directory = std::env::temp_dir().join(format!(
             "tessar-workspace-native-test-{}",
@@ -695,6 +772,25 @@ mod tests {
         assert_eq!(fs::read_to_string(&target)?, "before");
         fs::remove_file(&target)?;
         fs::remove_dir(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn creates_new_files_without_hard_links_and_never_replaces() -> Result<()> {
+        let directory = std::env::temp_dir().join(format!(
+            "tessar-workspace-native-link-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory)?;
+        let (temp, target) = (directory.join("temp"), directory.join("new.ts"));
+        fs::write(&temp, "new")?;
+        let unsupported = |_: &Path, _: &Path| Err(std::io::Error::from(ErrorKind::Unsupported));
+        create_new(&temp, &target, "new", unsupported)?;
+        assert_eq!(fs::read_to_string(&target)?, "new");
+        let error = create_new(&temp, &target, "other", unsupported).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(fs::read_to_string(&target)?, "new");
+        fs::remove_dir_all(directory)?;
         Ok(())
     }
 }

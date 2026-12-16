@@ -11,6 +11,9 @@ import {
   type Scope,
 } from "@tessar/core";
 
+/** Byte-wise string matching and ordering, whatever default collation a developer gave a collection. */
+export const SIMPLE_COLLATION = { locale: "simple" } as const;
+
 // JSON bodies preserve arbitrary JSON keys; indexed fields never interpolate user keys.
 export type Row = Document & { _id: string; body: string };
 export const decode = <T>(row: Row | null): T | null =>
@@ -49,7 +52,7 @@ export async function mongoPage<T>(
       }
     : filter;
   const rows = await collection
-    .find(pageFilter, { session, collation: { locale: "simple" } })
+    .find(pageFilter, { session, collation: SIMPLE_COLLATION })
     .sort({ sortDate: 1, id: 1 })
     .limit(limit + 1)
     .toArray();

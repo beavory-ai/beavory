@@ -15,7 +15,8 @@ export interface WorkspaceOptions {
     [APPLY_PATCH]?: ToolOptions<{ reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
     [EDIT_FILE]?: ToolOptions<{ reconcile?: EditFileOptions["reconcileEdit"] }>;
     [READ_FILE]?: ToolOptions;
-    [EXEC_COMMAND]?: ToolOptions<Omit<ExecCommandOptions, "root">>;
+    /** Disabled unless set: commands run with the host's operating-system permissions. */
+    [EXEC_COMMAND]?: true | ToolOptions<Omit<ExecCommandOptions, "root">>;
   };
 }
 
@@ -29,6 +30,11 @@ function configureTool<Options extends { name?: string }>(
   const tool = create(options);
   const name = options?.name ?? tool.name;
   return name === tool.name ? tool : new Tool({ ...tool, name });
+}
+
+function execOptions<Options extends object>(options: true | ToolOptions<Options> | undefined): ToolOptions<Options> {
+  if (options === undefined) return false;
+  return options === true ? {} as Options : options;
 }
 
 export class WorkspacePlugin implements Plugin {
@@ -52,7 +58,7 @@ export class WorkspacePlugin implements Plugin {
     this.#tools = [
       ...writers,
       configureTool(tools?.[READ_FILE], () => createReadFile({ root: workspaceRoot })),
-      configureTool(tools?.[EXEC_COMMAND], (options) => createExecCommand({ ...options, root: workspaceRoot })),
+      configureTool(execOptions(tools?.[EXEC_COMMAND]), (options) => createExecCommand({ ...options, root: workspaceRoot })),
     ].filter((tool) => tool !== undefined);
     // Preserve the configuration identity stored by existing write-tool checkpoints.
     this.configurationId = JSON.stringify({

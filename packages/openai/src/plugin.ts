@@ -1,4 +1,5 @@
 import type { Plugin, PluginContext } from "@tessar/core";
+import { OPENAI_ENDPOINT } from "./adapter.js";
 import {
   OpenAIChat,
   type OpenAIAPI,
@@ -30,11 +31,11 @@ export class OpenAIPlugin implements Plugin {
     };
     tessar.models.register({
       id,
-      endpoint: options.baseURL ?? "https://api.openai.com/v1",
+      endpoint: options.baseURL ?? OPENAI_ENDPOINT,
       metadataPartition: options.metadataPartition,
       catalogModelRef: (ref) =>
         !options.baseURL ||
-          options.baseURL.replace(/\/$/, "") === "https://api.openai.com/v1"
+          options.baseURL.replace(/\/$/, "") === OPENAI_ENDPOINT
           ? { providerId: "openai", modelId: ref.modelId }
           : null,
       catalogMappingVersion: 1,

@@ -25,8 +25,8 @@ test("client supports direct Agents without inventing Controllers and preserves 
   const agent = new Agent({ id: "direct", model });
   const host = await start({ agents: [agent] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
-  expect(await client.listControllers()).toEqual([]);
-  expect((await client.listAgents())[0]).not.toHaveProperty("controllerId");
+  expect((await client.listAgents())[0]).toMatchObject({ id: "direct", links: {} });
+  await expect(client.getAgent("direct").sessions.create()).rejects.toMatchObject({ status: 404, remote: { code: "SessionsNotSupported" } });
   expect((await client.getAgent("direct").generate("one")).status).toBe("completed");
   const result = await last(await client.getAgent("direct").stream("two"));
   expect(result.payload.state.status).toBe("completed");
@@ -68,9 +68,9 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   const direct = new Agent({ id: "independent", model: new ScriptedProvider([]) });
   const host = await start({ agents: [direct], controllers: [new Controller({ id: "main", agent: owned })] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
-  expect(await client.listControllers()).toEqual([{ id: "main", agentId: "owned", ready: true }]);
-  const controller = client.getController("main");
-  const session = await controller.createSession({ metadata: { purpose: "test" } });
+  expect((await client.getAgent("owned").info()).links).toEqual({ sessions: "/api/agents/owned/sessions" });
+  const agent = client.getAgent("owned");
+  const session = await agent.sessions.create({ metadata: { purpose: "test" } });
   const thread = await session.thread.create({ title: "Conversation" });
   expect((await session.info()).selectedThreadId).toBe(thread.id);
   const stream = await session.state.stream({ signal: watch().signal });
@@ -101,10 +101,10 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   expect((await thread.listInterrupts()).items).toHaveLength(0);
   expect((await thread.snapshot()).id).toBeTruthy();
   expect((await thread.listCheckpoints()).items.length).toBeGreaterThan(0);
-  const record = await controller.records.append({ namespace: "notes", data: { saved: true } });
-  expect((await controller.records.get("notes", record.id)).data).toEqual({ saved: true });
-  expect((await controller.records.list({ namespace: "notes" })).items).toHaveLength(1);
-  const fresh = new TessarClient({ baseURL: host.url }).getController("main").getSession(session.id);
+  const record = await agent.records.append({ namespace: "notes", data: { saved: true } });
+  expect((await agent.records.get("notes", record.id)).data).toEqual({ saved: true });
+  expect((await agent.records.list({ namespace: "notes" })).items).toHaveLength(1);
+  const fresh = new TessarClient({ baseURL: host.url }).getAgent("owned").sessions.get(session.id);
   expect((await fresh.info()).selectedThreadId).toBe(thread.id);
   expect(JSON.stringify(await completed(await fresh.state.stream({ signal: watch().signal })))).toContain("second");
   expect(model.calls).toHaveLength(2);
@@ -117,8 +117,8 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
   const model = new ScriptedProvider([{ text: "finished despite disconnect", gate }]);
   const agent = new Agent({ id: "worker", model });
   const host = await start({ controllers: [new Controller({ id: "main", agent })] }); server = host.server;
-  const controller = new TessarClient({ baseURL: host.url }).getController("main");
-  const a = await controller.createSession(), b = await controller.createSession();
+  const sessions = new TessarClient({ baseURL: host.url }).getAgent("worker").sessions;
+  const a = await sessions.create(), b = await sessions.create();
   const thread = await a.thread.create();
   await b.thread.switch(thread.id);
   const disconnected = watch();
@@ -151,7 +151,7 @@ test("independent Agent suspension/resume uses existing interrupt contract", asy
 test("explicit Session abort is separate from disconnect", async () => {
   const model = new ScriptedProvider([{ gate: new Promise<void>(() => { }), text: "never" }]);
   const host = await start({ controllers: [new Controller({ id: "main", agent: new Agent({ id: "worker", model }) })] }); server = host.server;
-  const session = await new TessarClient({ baseURL: host.url }).getController("main").createSession();
+  const session = await new TessarClient({ baseURL: host.url }).getAgent("worker").sessions.create();
   await session.thread.create();
   await session.followUp("work");
   await expect.poll(() => model.calls.length).toBe(1);

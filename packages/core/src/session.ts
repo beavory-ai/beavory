@@ -405,21 +405,21 @@ export class Session {
             providerId: modelId.slice(0, slash),
             modelId: modelId.slice(slash + 1),
           };
-    const selected = this.controller.sessionModel(ref),
-      next = selected.model;
+    const selected = this.controller.sessionAdapter(ref);
     const effective =
       options === undefined
         ? selected.stored.options
         : snapshotModelOptions({ ...selected.stored.options, ...options });
     const payload = immutable({
       previous,
-      model: next.ref,
+      model: selected.stored.ref,
       ...(this.record.selectedModel.options !== undefined
         ? { previousOptions: this.record.selectedModel.options }
         : {}),
       ...(effective !== undefined ? { options: effective } : {}),
     });
-    const modelChanged = canonicalJson(previous) !== canonicalJson(next.ref);
+    const modelChanged =
+      canonicalJson(previous) !== canonicalJson(selected.stored.ref);
     const optionsChanged =
       canonicalJson(this.record.selectedModel.options ?? null) !==
       canonicalJson(effective ?? null);
@@ -430,6 +430,7 @@ export class Session {
       this.context(),
     );
     this.check();
+    const next = this.controller.sessionModel(selected.adapter).model;
     await this.persist({
       selectedModel: {
         ...selected.stored,
@@ -437,15 +438,7 @@ export class Session {
       },
     });
     this.selectedModel = next;
-    if (modelChanged) this.notify(sessionHooks.modelChanged, payload);
-    if (optionsChanged)
-      this.notify(sessionHooks.model.optionsChanged, {
-        model: next.ref,
-        ...(payload.previousOptions !== undefined
-          ? { previousOptions: payload.previousOptions }
-          : {}),
-        ...(payload.options !== undefined ? { options: payload.options } : {}),
-      });
+    this.notify(sessionHooks.model.changed, payload);
   }
   subscribe(observer: Observer): () => void;
   subscribe<N extends AnyEvent>(
@@ -554,7 +547,7 @@ export class Session {
         await this.persist({ selectedThreadId: thread.id });
         this.selection = thread;
         await this.restoreState();
-        this.notify(sessionHooks.threadSwitched, {
+        this.notify(sessionHooks.thread.switched, {
           previousThreadId,
           threadId: id,
         });
@@ -705,7 +698,7 @@ export class Session {
           release,
         });
         queued = true;
-        this.notify(sessionHooks.inputQueued, { receipt });
+        this.notify(sessionHooks.input.queued, { receipt });
         this.publishState();
         queueMicrotask(() => this.pump());
         return receipt;
@@ -722,7 +715,7 @@ export class Session {
   private discard(cause: string): void {
     for (const entry of this.queue.splice(0)) {
       entry.release();
-      this.notify(sessionHooks.inputDiscarded, {
+      this.notify(sessionHooks.input.discarded, {
         receipt: entry.receipt,
         cause,
       });

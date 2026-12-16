@@ -120,6 +120,9 @@ importers:
         specifier: workspace:^
         version: link:../core
     devDependencies:
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@tessar/libsql':
         specifier: workspace:*
         version: link:../../plugins/database/libsql
@@ -132,6 +135,9 @@ importers:
       '@tessar/postgresql':
         specifier: workspace:*
         version: link:../../plugins/database/postgresql
+      '@tessar/server':
+        specifier: workspace:*
+        version: link:../server
 
   packages/client: {}
 
@@ -143,6 +149,16 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/graph:
+    dependencies:
+      vitest:
+        specifier: ^5.0.4
+        version: 5.0.4(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(vite@8.3.4(@types/node@24.19.2))
+    devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/openai:
     dependencies:
@@ -201,6 +217,8 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/sandbox: {}
+
   packages/server:
     dependencies:
       fastify:
@@ -213,6 +231,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -234,6 +255,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
@@ -246,6 +270,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
@@ -258,6 +285,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag

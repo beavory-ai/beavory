@@ -38,14 +38,22 @@
     "./vector": {
       "types": "./dist/vector.d.ts",
       "import": "./dist/vector.js"
+    },
+    "./graph": {
+      "types": "./dist/graph.d.ts",
+      "import": "./dist/graph.js"
     }
   },
   "peerDependencies": {
     "@tessar/core": "workspace:^",
+    "@tessar/graph": "workspace:^",
     "@tessar/rag": "workspace:^",
     "libsql": "0.5.29"
   },
   "peerDependenciesMeta": {
+    "@tessar/graph": {
+      "optional": true
+    },
     "@tessar/rag": {
       "optional": true
     },
@@ -55,6 +63,7 @@
   },
   "devDependencies": {
     "@tessar/core": "workspace:*",
+    "@tessar/graph": "workspace:*",
     "@tessar/rag": "workspace:*",
     "libsql": "0.5.29"
   },

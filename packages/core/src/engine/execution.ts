@@ -41,6 +41,7 @@ import {
   signalMessages,
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
+import { LEASE_TTL_MS } from "../state/lease.js";
 
 export async function execute(
   execution: ExecutionContext,
@@ -72,7 +73,7 @@ export async function execute(
           streamHooks.before,
           cursor.payload as any,
         );
-        if (result?.decision === "deny" || result?.decision === "stop") {
+        if (result?.decision === "stop") {
           await execution.finish(
             frame,
             "stopped",
@@ -137,7 +138,7 @@ export async function execute(
     const lease = await execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
-      ttlMs: 30000,
+      ttlMs: LEASE_TTL_MS,
     });
     pendingLease = lease;
     const cp = structuredClone(
@@ -267,7 +268,7 @@ export async function execute(
     const before = await execution.hook(frame, streamHooks.before, {
       input: input.messages,
     });
-    if (before?.decision === "deny" || before?.decision === "stop") {
+    if (before?.decision === "stop") {
       await execution.finish(
         frame,
         "stopped",

@@ -17,7 +17,7 @@ async function setup() {
   const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "one" }, { text: "two" }]) });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
   host = await start({ controllers: [controller], server: { auth } });
-  return { path: `/api/controllers/${controller.id}`, controller, agent };
+  return { path: `/api/agents/${agent.id}`, controller, agent };
 }
 
 test("mandatory scope controls Session creation, filtered paging, cached and cold ID access", async () => {
@@ -60,7 +60,8 @@ test("Thread selection and writes inherit the authorized Session boundary", asyn
   const ap = path + "/sessions/" + a.id, bp = path + "/sessions/" + b.id;
   const thread = (await request("alice", ap + "/threads", "POST", {})).data;
   expect(thread.scope).toEqual({ userId: "alice" });
-  expect((await request("bob", bp + "/thread/switch", "POST", { threadId: thread.id })).status).toBe(404);
+  expect((await request("bob", bp + "/thread", "PUT", { threadId: thread.id })).status).toBe(404);
   expect((await request("bob", bp + "/threads/" + thread.id + "/history")).status).toBe(404);
-  expect((await request("bob", bp + "/threads/" + thread.id + "/rename", "POST", { title: "stolen" })).status).toBe(404);
+  expect((await request("bob", bp + "/threads/" + thread.id, "PATCH", { title: "stolen" })).status).toBe(404);
+  expect((await request("bob", bp + "/threads/" + thread.id + "?permanent=true", "DELETE")).status).toBe(404);
 });

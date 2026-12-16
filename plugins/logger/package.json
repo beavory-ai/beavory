@@ -14,7 +14,7 @@
   "exports": {
     ".": {"types": "./dist/index.d.ts", "import": "./dist/index.js"}
   },
-  "files": ["dist/index.*", "dist/logger.*", "dist/logger-transports.*"],
+  "files": ["dist/index.*", "dist/logger.*", "dist/transports.*"],
   "engines": {"node": ">=24.22.1"},
   "peerDependencies": {"@tessar/core": "workspace:^"},
   "peerDependenciesMeta": {"@tessar/core": {"optional": true}},

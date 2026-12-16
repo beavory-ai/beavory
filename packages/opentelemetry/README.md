@@ -35,6 +35,7 @@ const tracing = new OpenTelemetryPlugin({
 | `serviceName` | Optional OpenTelemetry `service.name` resource attribute. |
 | `traceName` | Optional shared trace name; otherwise Agent ID, plus Thread ID for Session calls. |
 | `tags` | Optional application-defined tags propagated to each observation. |
+| `content` | Optional boolean, defaults to `true`. Set `false` to export no prompts, instructions, messages, tool arguments or tool results; spans keep structure, identity, timing, usage, tool definitions and errors. |
 
 `realtime: true` uses the native OpenTelemetry `SimpleSpanProcessor`; it does not
 stream individual tokens or publish unfinished spans. Network delivery and the
@@ -157,7 +158,7 @@ Move `publicKey`, `secretKey`, `baseUrl` and `prompt` to the adapter; keep
 not migrated to the new plugin identity; continuing such a Thread does not
 preserve its previous Turn counter. Use a new Thread when adopting this package.
 
-See the [developer guide](../../examples/guide/opentelemetry.md) for complete
+See the [developer guide](../../examples/guide/guides/opentelemetry.md) for complete
 Agent and Session examples and links to platform documentation.
 
 

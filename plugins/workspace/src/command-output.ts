@@ -12,6 +12,12 @@ function completeLines(data: Buffer, partialHead: boolean): Buffer {
   return data.subarray(newline === -1 ? data.length : newline + 1);
 }
 
+// Prefer whole lines; a stream cut inside its only line keeps its decoded tail.
+function keptText(data: Buffer, partialHead: boolean): string {
+  const lines = completeLines(data, partialHead);
+  return lines.length ? lines.toString() : decodeTail(data, partialHead);
+}
+
 function decodeTail(data: Buffer, partialHead: boolean): string {
   let start = 0;
   if (partialHead) {
@@ -60,14 +66,9 @@ export class CommandOutput {
     }
     const stdout = Buffer.concat(chunks.stdout);
     const stderr = Buffer.concat(chunks.stderr);
-    const stdoutLines = completeLines(stdout, this.#partialHead.stdout);
-    const stderrLines = completeLines(stderr, this.#partialHead.stderr);
-    if (stdoutLines.length || stderrLines.length) {
-      return { stdout: stdoutLines.toString(), stderr: stderrLines.toString(), truncated: this.#truncated };
-    }
     return {
-      stdout: decodeTail(stdout, this.#partialHead.stdout),
-      stderr: decodeTail(stderr, this.#partialHead.stderr),
+      stdout: keptText(stdout, this.#partialHead.stdout),
+      stderr: keptText(stderr, this.#partialHead.stderr),
       truncated: this.#truncated,
     };
   }

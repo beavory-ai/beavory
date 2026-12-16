@@ -70,13 +70,14 @@ export function registerFastifyApi(
         bodies.delete(request);
         const scope = auth ? await authenticate(webRequest(request, reply, prefix, body?.raw), auth) : undefined;
         const result = await handleEndpoint(runtime, endpoint, {
-          scope, param: name => request.params[name], readJson: () => {
+          scope, prefix, param: name => request.params[name], readJson: () => {
             if (body?.error) throw body.error;
             return request.body;
           },
           queries: () => Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, Array.isArray(value) ? value : [value]])),
         });
         if ("subscribe" in result) return { stream: request.method === HEAD_METHOD ? null : transport.open(result.subscribe, () => { reply.raw.destroy(); }) };
+        if ("events" in result) return { stream: request.method === HEAD_METHOD ? null : transport.openEvents(result.events, () => { reply.raw.destroy(); }) };
         return result;
       });
       if ("stream" in response) return reply.headers(SSE_HEADERS).send(response.stream ?? undefined);

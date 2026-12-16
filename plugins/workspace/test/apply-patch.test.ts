@@ -5,7 +5,7 @@ import { AssistantMessage, MessageCodec } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch } from "../src/index.js";
+import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile, createExecCommand, createReadFile } from "../src/index.js";
 
 let directory: string;
 let root: string;
@@ -25,7 +25,8 @@ afterEach(async () => {
 });
 
 it.each([
-  [undefined, ["apply_patch", "edit_file", "read_file", "exec_command"]],
+  [undefined, ["apply_patch", "edit_file", "read_file"]],
+  [{ tools: { exec_command: true as const } }, ["apply_patch", "edit_file", "read_file", "exec_command"]],
   [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" } } }, ["apply_patch", "update_file", "look", "run"]],
 ] as const)("registers the defaults for tools without overrides", async (options, names) => {
   const plugin = new WorkspacePlugin(root, options);
@@ -142,4 +143,11 @@ it("serializes parallel edits through the same tool and respects cancellation", 
     .rejects.toHaveProperty("name", "AbortError");
   await Promise.all([write.execute(edit("paid"), context), write.execute(edit("shipped"), context)]);
   expect(await readFile(target, "utf8")).toBe("paid: 1\nshipped: 1\n");
+});
+
+it("runs write and command tools alone while reads may share a turn", () => {
+  expect(createApplyPatch({ root }).exclusive).toBe(true);
+  expect(createEditFile({ root }).exclusive).toBe(true);
+  expect(createExecCommand({ root }).exclusive).toBe(true);
+  expect(createReadFile({ root }).exclusive).toBe(false);
 });

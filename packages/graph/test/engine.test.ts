@@ -1,0 +1,264 @@
+import { describe, expect, it } from "vitest";
+import { append, END, Graph, last, reduce, type GraphEvent } from "../src/index.js";
+
+const deferred = <T = void>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+};
+const collect = async <T>(events: AsyncIterable<T>) => {
+  const out: T[] = [];
+  for await (const event of events) out.push(event);
+  return out;
+};
+const sum = (a: number, b: number) => a + b;
+const tick = () => new Promise((done) => setTimeout(done, 1));
+const code = (value: string) => expect.objectContaining({ code: value });
+
+describe("superstep engine", () => {
+  it("sequential nodes merge state", async () => {
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" }))
+      .edge("a", "b").edge("b", END).start("a");
+    const result = await graph.run({});
+    expect(result.status).toBe("completed");
+    expect(result.state.log).toEqual(["a", "b"]);
+    expect(result.steps.map((step) => step.nodes)).toEqual([["a"], ["b"]]);
+  });
+
+  it("conditional edge routes on merged state", async () => {
+    const graph = new Graph({ id: "g", state: { n: last<number>(), path: last<string>() } })
+      .node("a", (s) => ({ n: s.n! * 2 })).node("big", () => ({ path: "big" })).node("small", () => ({ path: "small" }))
+      .edge("a", (s) => (s.n! > 5 ? "big" : "small"), ["big", "small"])
+      .edge("big", END).edge("small", END).start("a");
+    expect((await graph.run({ n: 3 })).state.path).toBe("big");
+    expect((await graph.run({ n: 1 })).state.path).toBe("small");
+  });
+
+  it("fan-out runs branches in the same step", async () => {
+    const b = deferred(), c = deferred();
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({}))
+      .node("b", async () => { b.resolve(); await c.promise; return { log: "b" }; })
+      .node("c", async () => { c.resolve(); await b.promise; return { log: "c" }; })
+      .edge("a", ["b", "c"]).edge("b", END).edge("c", END).start("a");
+    const result = await graph.run({});
+    expect(result.steps[1]!.nodes).toEqual(["b", "c"]);
+  });
+
+  it("join waits for branches of different lengths", async () => {
+    let runs = 0;
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({})).node("b", () => ({})).node("b2", () => ({})).node("c", () => ({}))
+      .node("d", () => { runs++; return { log: "d" }; })
+      .edge("a", ["b", "c"]).edge("b", "b2").edge(["b2", "c"], "d").edge("d", END).start("a");
+    const result = await graph.run({});
+    expect(runs).toBe(1);
+    expect(result.steps.find((step) => step.nodes.includes("d"))!.index).toBe(3);
+  });
+
+  it("join resets after firing in a loop", async () => {
+    const graph = new Graph({ id: "g", state: { round: reduce(sum, 0), joined: append<number>() } })
+      .node("a", () => ({})).node("x", () => ({})).node("y", () => ({}))
+      .node("j", (s) => ({ round: 1, joined: s.round }))
+      .edge("a", ["x", "y"]).edge(["x", "y"], "j")
+      .edge("j", (s) => (s.round < 2 ? "a" : END), ["a", END]).start("a");
+    expect((await graph.run({})).state.joined).toEqual([0, 1]);
+  });
+
+  it("loop re-runs a node and stops at END", async () => {
+    const graph = new Graph({ id: "g", state: { c: reduce(sum, 0) } })
+      .node("a", () => ({ c: 1 })).edge("a", (s) => (s.c < 3 ? "a" : END), ["a", END]).start("a");
+    const result = await graph.run({});
+    expect(result.state.c).toBe(3);
+    expect(result.steps).toHaveLength(3);
+  });
+
+  it("parallel updates merge in definition order regardless of completion order", async () => {
+    const cDone = deferred();
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("b", async () => { await cDone.promise; return { log: "b" }; })
+      .node("c", () => { setTimeout(cDone.resolve, 0); return { log: "c" }; })
+      .edge("b", END).edge("c", END).start(["b", "c"]);
+    expect((await graph.run({})).state.log).toEqual(["b", "c"]);
+  });
+
+  it("step log entries stay unchanged after later steps", async () => {
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" }))
+      .edge("a", "b").edge("b", END).start("a");
+    const result = await graph.run({});
+    expect(result.steps[0]!.state.log).toEqual(["a"]);
+  });
+
+  it("a node cannot mutate the state it receives", async () => {
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", (s) => { (s.log as string[]).push("x"); }).edge("a", END).start("a");
+    await expect(graph.run({ log: ["start"] })).rejects.toMatchObject({ code: "GraphNodeFailed", cause: expect.any(TypeError) });
+  });
+
+  it("maxSteps stops a runaway loop", async () => {
+    const graph = new Graph({ id: "g", state: { c: reduce(sum, 0) } })
+      .node("a", () => ({ c: 1 })).edge("a", "a").start("a");
+    const error = await graph.run({}, { maxSteps: 3 }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "GraphStepLimit" });
+    expect(error.details.steps).toHaveLength(3);
+    expect(error.details.state).toEqual({ c: 3 });
+  });
+
+  it("a failing node aborts its siblings", async () => {
+    const boom = new Error("boom");
+    let seen = false;
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("b", async () => { await tick(); throw boom; })
+      .node("c", async (_s, ctx) => {
+        await new Promise((done) => ctx.signal.addEventListener("abort", done));
+        seen = ctx.signal.aborted;
+      })
+      .edge("b", END).edge("c", END).start(["b", "c"]);
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", cause: boom, details: { node: "b", step: 0 } });
+    expect(seen).toBe(true);
+  });
+
+  it("first failure in definition order is reported", async () => {
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("b", async () => { await tick(); throw new Error("b"); })
+      .node("c", () => { throw new Error("c"); })
+      .edge("b", END).edge("c", END).start(["b", "c"]);
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "b" } });
+  });
+
+  it("route function throwing is GraphNodeFailed with phase route", async () => {
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", () => ({})).edge("a", () => { throw new Error("route"); }, [END]).start("a");
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "a", phase: "route" } });
+  });
+
+  it("route returning a name outside targets is GraphUnknownNode", async () => {
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", () => ({})).node("b", () => ({})).edge("b", END)
+      .edge("a", (() => "b") as never, [END]).start("a");
+    await expect(graph.run({})).rejects.toEqual(code("GraphUnknownNode"));
+  });
+
+  it("incomplete join at the end fails with GraphJoinIncomplete", async () => {
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("b", () => ({})).node("c", () => ({})).node("x", () => ({})).node("y", () => ({}))
+      .edge(["b", "x"], "y").edge("c", END).edge("x", END).edge("y", END).start(["b", "c"]);
+    await expect(graph.run({})).rejects.toEqual(code("GraphJoinIncomplete"));
+  });
+
+  it("validates the graph and the input before running", async () => {
+    let ran = false;
+    const graph = new Graph({ id: "g", state: { v: last<number>() } }).node("a", () => { ran = true; }).edge("a", END);
+    await expect(graph.run({})).rejects.toEqual(code("GraphInvalid"));
+    graph.start("a");
+    await expect(graph.run({ z: 1 } as never)).rejects.toEqual(code("GraphInvalidInput"));
+    expect(ran).toBe(false);
+  });
+
+  it("caller abort rejects with the abort reason", async () => {
+    const controller = new AbortController();
+    const started = deferred();
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", async (_s, ctx) => {
+        started.resolve();
+        await new Promise((done) => ctx.signal.addEventListener("abort", done));
+      })
+      .edge("a", END).start("a");
+    const running = graph.run({}, { signal: controller.signal });
+    await started.promise;
+    const reason = new Error("stop");
+    controller.abort(reason);
+    await expect(running).rejects.toBe(reason);
+  });
+
+  it("stream yields node.end in completion order and step.end after merge", async () => {
+    const cDone = deferred();
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({}))
+      .node("b", async () => { await cDone.promise; return { log: "b" }; })
+      .node("c", () => { setTimeout(cDone.resolve, 0); return { log: "c" }; })
+      .edge("a", ["b", "c"]).edge("b", END).edge("c", END).start("a");
+    const events = await collect(graph.stream({}));
+    const shape = events.map((event) => event.type + (event.type === "node.end" ? ":" + event.node : ""));
+    expect(shape).toEqual([
+      "step.start", "node.end:a", "step.end",
+      "step.start", "node.end:c", "node.end:b", "step.end",
+      "graph.completed",
+    ]);
+    const merged = events.filter((event) => event.type === "step.end").at(-1) as Extract<GraphEvent<any>, { type: "step.end" }>;
+    expect(merged.state.log).toEqual(["b", "c"]);
+  });
+
+  it("emit forwards node.event live and ignores calls after the node settled", async () => {
+    let late: (() => void) | undefined;
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", (_s, ctx) => { ctx.emit("x"); late = () => ctx.emit("late"); return {}; })
+      .node("b", async () => { late!(); return {}; })
+      .edge("a", "b").edge("b", END).start("a");
+    const events = await collect(graph.stream({}));
+    const types = events.map((event) => event.type);
+    expect(events.filter((event) => event.type === "node.event")).toEqual([{ type: "node.event", step: 0, node: "a", data: "x" }]);
+    expect(types.indexOf("node.event")).toBeLessThan(types.indexOf("node.end"));
+  });
+
+  it("breaking out of stream aborts running nodes", async () => {
+    let aborted = false;
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", async (_s, ctx) => {
+        ctx.emit("started");
+        await new Promise((done) => ctx.signal.addEventListener("abort", done));
+        aborted = ctx.signal.aborted;
+      })
+      .edge("a", END).start("a");
+    for await (const event of graph.stream({})) if (event.type === "node.event") break;
+    expect(aborted).toBe(true);
+  });
+
+  it("a node returning a non-object update fails with GraphInvalidUpdate", async () => {
+    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+      .node("a", () => 42 as never).edge("a", END).start("a");
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphInvalidUpdate", details: { node: "a", step: 0 } });
+  });
+
+  it("a field set to undefined is not a write", async () => {
+    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+      .node("a", () => ({ n: undefined })).node("b", () => ({ n: 2 }))
+      .edge("a", END).edge("b", END).start(["a", "b"]);
+    const result = await graph.run({ n: 1 });
+    expect(result.state).toEqual({ n: 2 });
+    expect(result.steps[0]!.updates).toEqual({ a: {}, b: { n: 2 } });
+  });
+
+  it("a throwing reducer fails with GraphInvalidUpdate and keeps the cause", async () => {
+    const cause = new Error("reducer");
+    const graph = new Graph({ id: "g", state: { v: reduce((_a: number, _b: number): number => { throw cause; }, 0) } })
+      .node("a", () => ({ v: 1 })).edge("a", END).start("a");
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphInvalidUpdate", cause });
+  });
+
+  it("events expose frozen state", async () => {
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).node("b", (s) => ({ log: s.log.join("") })).edge("a", "b").edge("b", END).start("a");
+    for await (const event of graph.stream({}))
+      if (event.type === "step.end") expect(() => (event.state.log as string[]).push("x")).toThrow(TypeError);
+  });
+
+  it("run() equals the final event of stream()", async () => {
+    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).edge("a", END).start("a");
+    const events = await collect(graph.stream({}));
+    const final = events.at(-1) as Extract<GraphEvent<any>, { type: "graph.completed" }>;
+    expect(await graph.run({})).toEqual(final.result);
+  });
+
+  it("concurrent runs of one graph keep separate state", async () => {
+    const gate = deferred();
+    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+      .node("a", async (s) => { await gate.promise; return { v: s.v! + 1 }; }).edge("a", END).start("a");
+    const one = graph.run({ v: 1 }), two = graph.run({ v: 10 });
+    gate.resolve();
+    expect([(await one).state.v, (await two).state.v]).toEqual([2, 11]);
+  });
+});

@@ -40,6 +40,8 @@ into each checkpoint. Staging uses separate message and record documents, so a
 conversation can exceed MongoDB's 16 MiB document limit. Each individual message,
 record, checkpoint metadata or plugin state must still fit that native limit.
 Large commits are also subject to MongoDB transaction resource/time limits.
+Successful publication removes its staging and any of the Thread's batches staged
+against an older revision, which can never publish.
 
 Publication uses snapshot transactions and majority acknowledgement. Lease
 expiry uses server time. Lease documents retain monotonic fencing tokens after
@@ -71,8 +73,12 @@ Use `backend.records.append/get/list` for independent JSON entries, or
 `tessar_records` collection stores entries separately from conversation versions
 and checkpoints; initialization adds it and its indexes to existing databases.
 Each append is an atomic document insert. See
-[independent records](../../../examples/guide/storage.md#store-independent-json-records)
+[independent records](../../../examples/guide/guides/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
+
+## Graph runs
+
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
 
 ## Independent vector storage
 
@@ -145,10 +151,12 @@ filter }`; topK defaults to 5 and filters restrict matches before topK. Results
 contain `id`, `createdAt`, complete `content` and descending `score`, without vectors.
 
 - `search(query, { topK?, score_threshold?, filter? }?)` embeds the query and uses
-  native `$vectorSearch` with `exact: true`. No ANN candidate/tuning configuration
-  is inferred. MongoDB's cosine score [0, 1] is converted to shared cosine
-  similarity [-1, 1]; optional score_threshold is an inclusive minimum in [-1, 1].
-  Exact search can cost more on large collections.
+  native `$vectorSearch`. Unfiltered search is approximate (ANN) with
+  `numCandidates` = min(10000, 20 × topK); topK is a maximum, not a guarantee of
+  that many results. Filtered search, and topK above 10000, use `exact: true` and
+  rank the matching subset exactly, which can cost more on large collections.
+  MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
+  optional score_threshold is an inclusive minimum in [-1, 1].
 - `searchBM25(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
   explicit BM25 similarity mapping. Scores are BM25 values, not cosine similarities.
 - `searchNative(query, { topK?, filter? }?)` uses ordinary MongoDB `$text` and

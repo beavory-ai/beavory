@@ -45,7 +45,8 @@ Set `maxBytes` to a positive safe integer to bound the source before extraction.
 It counts UTF-8 bytes for inline text and bytes as read for files and HTTP
 responses. An oversized source raises `SourceTooLarge`. Inline inputs are
 checked during `load()` and streamed reads can reject through `result()`.
-Omitting it keeps the source unbounded. It does not cap expanded parser output.
+Omitting it caps URL responses at 100 MiB and keeps other sources unbounded.
+It does not cap expanded parser output.
 The reader copies input bytes and metadata so caller changes after `load()` do
 not change the admitted read. Empty inline text is valid. HTTP(S) URLs must not
 contain embedded credentials. Binary formats require byte, file or URL input.
@@ -342,7 +343,7 @@ rank the matched subset exactly before topK. Model identity and inferred dimensi
 are persisted per collection. `close()` leaves the application-owned pool open,
 including after initialization failure. See the
 [PostgreSQL adapter](../postgresql/README.md#independent-vector-storage) and
-[guide](../../examples/guide/rag.md#persist-chunks-and-embeddings-in-postgresql)
+[guide](../../examples/guide/guides/rag.md)
 for setup and cleanup.
 
 The shared keyword method is `searchBM25(query, { topK?, filter? }?)`.
@@ -388,7 +389,7 @@ indexes reject with InvalidState and incompatible definitions with
 InvalidConfiguration, without hidden polling or automatic updates. Search-index
 visibility is eventual, so immediate get/list visibility does not promise
 search-after-insert visibility. See the [MongoDB adapter](../mongodb/README.md#independent-vector-storage)
-and [guide](../../examples/guide/rag.md#persist-chunks-and-embeddings-in-mongodb).
+and [guide](../../examples/guide/guides/rag.md).
 
 ## Task identity and cancellation
 
@@ -462,5 +463,5 @@ native URL error as cause. HTTP response failures keep source `provider`;
 inheritance does not imply a framework-origin fault. Native external exceptions
 are not wrapped solely to join this hierarchy.
 
-See the [RAG guide](../../examples/guide/rag.md) and
+See the [RAG guide](../../examples/guide/guides/rag.md) and
 [shared RAG specification](../../docs/superpowers/specs/2026-10-29-rag-design.md).

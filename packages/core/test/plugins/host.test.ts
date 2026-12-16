@@ -230,3 +230,21 @@ it("keeps capability kind and ID separate and checks initial capabilities", asyn
     expect(host.registrations().map(value => value.value)).toEqual(["builtin", 1, 2, 3]);
   } finally { await host.dispose(); }
 });
+
+it("never reuses a handler id after a hook is disposed", async () => {
+  const host = new PluginHost();
+  try {
+    await host.attach({ id: "ids", setup(tessar) {
+      const first = tessar.hook("test.value", () => {});
+      tessar.hook("test.value", () => {});
+      first();
+      tessar.hook("test.value", () => {});
+    } });
+    const lease = host.capture();
+    const ids = lease.handlers.map((handler) => handler.id);
+    await lease.release();
+    expect(new Set(ids).size).toBe(ids.length);
+  } finally {
+    await host.dispose();
+  }
+});

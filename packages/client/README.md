@@ -47,12 +47,15 @@ All network operations accept an optional `signal`, combined with domain options
 ## Streams and errors
 
 `await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `run.start`. Leaving it does not cancel the run.
+Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
 `await agent.stream(...)`, `await agent.resume(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 
 Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })` or `agent.abort(streamId, { reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
 HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. The current server may also return a provider failure from `generate` as an HTTP error. SSE EOF alone is not proof of execution success.
+
+The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 Mi characters, including an incomplete line.
 
 No automatic retries, reconnects or mutation replay. After reconnecting to the same Session, the server sends its current state; it does not replay every intermediate event. A disconnected mutation may already have been admitted: inspect server state instead of blindly resending it.
 

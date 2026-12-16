@@ -1,13 +1,16 @@
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
-import { MIME, HEADER, isObject } from "./transport.js";
+import { MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
 
 const STATE_CHANGED = "state.changed";
 const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
-const GRAPH_EVENT_TYPES = new Set([
-  "run.start", "step.start", "node.event", "node.end", "step.end", "graph.suspended", "graph.completed", "graph.failed",
-]);
+const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
+const GRAPH_EVENT = {
+  RUN_START: "run.start", STEP_START: "step.start", NODE_EVENT: "node.event", NODE_END: "node.end",
+  STEP_END: "step.end", SUSPENDED: "graph.suspended", COMPLETED: "graph.completed", FAILED: "graph.failed",
+} as const;
+const GRAPH_RESULT_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed" } as const;
 export interface StateStream extends AsyncIterable<StateEvent> { }
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
 /** Turns one SSE event into a value, or `undefined` to skip it. */
@@ -21,10 +24,37 @@ export function stateStream(response: Response, signal?: AbortSignal): Promise<S
 export function graphEventStream(response: Response, signal?: AbortSignal): Promise<GraphEventStream> {
   return open(response, signal, (event, data) => {
     const value = parseJson(data);
-    if (!isObject(value) || value.type !== event || !GRAPH_EVENT_TYPES.has(event))
+    if (!isObject(value) || value.type !== event || !validGraphEvent(value))
       throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
     return value as GraphStreamEvent;
   });
+}
+
+function validGraphEvent(value: Record<string, unknown>): boolean {
+  switch (value.type) {
+    case GRAPH_EVENT.RUN_START:
+      return typeof value.graphId === "string" && typeof value.runId === "string";
+    case GRAPH_EVENT.STEP_START:
+      return Number.isInteger(value.step) && strings(value.nodes);
+    case GRAPH_EVENT.NODE_EVENT:
+      return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "data");
+    case GRAPH_EVENT.NODE_END:
+      return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.update);
+    case GRAPH_EVENT.STEP_END:
+      return Number.isInteger(value.step) && isObject(value.state);
+    case GRAPH_EVENT.FAILED:
+      return isErrorInfo(value.error);
+    case GRAPH_EVENT.SUSPENDED:
+      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.SUSPENDED &&
+        isObject(value.result.state) && Array.isArray(value.result.interrupts);
+    case GRAPH_EVENT.COMPLETED:
+      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.COMPLETED && isObject(value.result.state);
+    default: return false;
+  }
+}
+
+function strings(value: unknown): boolean {
+  return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
 async function open<T>(response: Response, signal: AbortSignal | undefined, parse: Parse<T>): Promise<AsyncIterable<T>> {
@@ -69,7 +99,7 @@ class StreamReader<T> implements AsyncIterable<T> {
   private async *decode(): AsyncGenerator<T> {
     const decoder = new TextDecoder();
     const lineBreak = /\r\n?|\n/g;
-    let buffer = "", event = "", data: string[] = [], skipLF = false;
+    let buffer = "", event = "", data: string[] = [], dataChars = 0, skipLF = false;
     try {
       while (true) {
         this.signal?.throwIfAborted();
@@ -89,17 +119,19 @@ class StreamReader<T> implements AsyncIterable<T> {
           if (!line) {
             const value = data.length ? this.parse(event, data.join("\n")) : undefined;
             if (value !== undefined) yield value;
-            event = ""; data = [];
+            event = ""; data = []; dataChars = 0;
           } else if (!line.startsWith(":")) {
             const colon = line.indexOf(":");
             const field = colon < 0 ? line : line.slice(0, colon);
             let content = colon < 0 ? "" : line.slice(colon + 1);
             if (content.startsWith(" ")) content = content.slice(1);
             if (field === SSE_FIELD.EVENT) event = content;
-            else if (field === SSE_FIELD.DATA) data.push(content);
+            else if (field === SSE_FIELD.DATA) { data.push(content); dataChars += content.length; }
           }
         }
         buffer = buffer.slice(start);
+        if (buffer.length + dataChars > MAX_SSE_EVENT_CHARS)
+          throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "SSE event exceeds the buffer limit");
         if (done) return;
       }
     } finally { await this.stop(); }

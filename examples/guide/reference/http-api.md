@@ -101,5 +101,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 - Pages are `{ items, nextCursor }`. `limit` is 1 to 200. `scope` is a JSON-encoded object in the query string.
 - Unknown query parameters and unknown body fields are rejected with 400.
 - Request bodies are limited to 16 MiB (413 `PayloadTooLarge`).
+- IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
 - SSE responses use `text/event-stream`.
+- Graph SSE serializes `ctx.emit(undefined)` with `data: null`.

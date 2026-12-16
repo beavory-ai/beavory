@@ -10,3 +10,8 @@ test("API key verifies Bearer credentials and returns the configured identity", 
 test("API key rejects empty configuration without revealing credentials", () => {
   expect(() => new ApiKeyAuth({ key: "", identity: { id: "service" } })).toThrow();
 });
+
+test("API key rejects characters outside the Fetch header byte range", () => {
+  expect(() => new ApiKeyAuth({ key: "key-\u{1f511}", identity: { id: "service" } }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

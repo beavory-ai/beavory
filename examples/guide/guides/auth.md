@@ -65,7 +65,7 @@ The first call returns 401. The second returns the agent list.
 
 | Package | Class and options | Credential |
 | --- | --- | --- |
-| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity: { id: "service" } })` | Bearer API key |
+| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity: { id: "service" } })` | Bearer API key using Fetch header characters without whitespace |
 | `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWT |
 | `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID token |
 | `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session token |

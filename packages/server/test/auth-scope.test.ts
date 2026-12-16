@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "vitest";
-import { Agent, Controller } from "@tessar/core";
+import { afterEach, expect, test, vi } from "vitest";
+import { Agent, Controller, createMemoryBackend, TessarError, type Plugin } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { start } from "./helpers.js";
 
@@ -13,9 +13,9 @@ async function request(user: string, path: string, method = "GET", body?: unknow
   const response = await fetch(host!.url + path, { method, headers: { "x-user": user, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   return { status: response.status, data: response.status === 204 ? undefined : await response.json() };
 }
-async function setup() {
+async function setup(plugins: readonly Plugin[] = []) {
   const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "one" }, { text: "two" }]) });
-  const controller = new Controller({ id: crypto.randomUUID(), agent });
+  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins });
   host = await start({ controllers: [controller], server: { auth } });
   return { path: `/api/agents/${agent.id}`, controller, agent };
 }
@@ -42,6 +42,21 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
   expect((await request("alice", path + "/sessions", "POST", { scope: { userId: "bob" } })).status).toBe(403);
   const forged = encodeURIComponent(JSON.stringify({ userId: "alice" }));
   expect((await request("bob", path + "/sessions?scope=" + forged)).status).toBe(403);
+});
+
+test("cold Session restoration checks the request scope before resolving the model", async () => {
+  const backend = createMemoryBackend();
+  const { path, controller } = await setup([{ id: "storage", setup(context) { context.storage.register(backend); } }]);
+  const session = await controller.createSession({ scope: { userId: "alice" } });
+  await session.dispose();
+  const restore = vi.spyOn(controller, "getSession").mockRejectedValue(
+    new TessarError("ModelContextIncompatible", "Session model connection changed"),
+  );
+  try {
+    const response = await request("alice", path + "/sessions/" + session.id);
+    expect(response.status).toBe(409);
+    expect(restore).toHaveBeenCalledWith(session.id, { scope: { userId: "alice" } });
+  } finally { await host?.server.shutdown(); await backend.close(); }
 });
 
 test("records cannot cross mandatory scope via IDs, lists or forged payloads", async () => {

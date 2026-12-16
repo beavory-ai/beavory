@@ -7,7 +7,8 @@ import { responseError } from "./response-error.js";
 import type { ModelRef } from "@tessar/core";
 
 type Kind = "text" | "reasoning" | "tool.call";
-const MEDIA_URL = /^(https?:|data:)/;
+export const REMOTE_FILE_URL = /^https?:\/\//i;
+const MEDIA_URL = /^(https?:|data:)/i;
 
 /** Media input as OpenAI expects it: a URL as given, raw base64 as a data URL. */
 export function mediaUrl(part: { mediaType: string; data: string }): string {

@@ -61,10 +61,12 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       const limit = limitOf(query.limit);
       const binding = graphStepsBinding(graphId, runId, query.scope);
       const after = graphStepsAfter(query, binding);
-      if (!find(graphId, runId, query.scope)) return { items: [], nextCursor: null };
-      const rows = db.prepare(`SELECT body FROM ${steps} WHERE graph_id=? AND run_id=? AND step_index>? ORDER BY step_index LIMIT ?`)
-        .all(graphId, runId, after ?? -1, limit + 1) as { body: string }[];
-      return graphPage(rows.map((row) => parse<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
+      return transaction(db, () => {
+        if (!find(graphId, runId, query.scope)) return { items: [], nextCursor: null };
+        const rows = db.prepare(`SELECT body FROM ${steps} WHERE graph_id=? AND run_id=? AND step_index>? ORDER BY step_index LIMIT ?`)
+          .all(graphId, runId, after ?? -1, limit + 1) as { body: string }[];
+        return graphPage(rows.map((row) => parse<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
+      }, "read");
     },
     delete: async (graphId, runId, query) => transaction(db, () => {
       const run = find(graphId, runId, query?.scope);

@@ -173,8 +173,9 @@ it("acknowledges complete lines and repairs a short write before another transpo
   const failure = new Error("Write failed after a partial batch");
   const file = await open(path, "a+");
   const writeBytes = file.write.bind(file);
-  const write = vi.spyOn(file, "write")
-    .mockImplementationOnce((bytes) => writeBytes(bytes as Buffer, 0, prefix))
+  const writer: { write(buffer: Buffer, offset: number, length: number): Promise<{ bytesWritten: number }> } = file;
+  const write = vi.spyOn(writer, "write")
+    .mockImplementationOnce((bytes) => writeBytes(bytes, 0, prefix))
     .mockRejectedValueOnce(failure);
   vi.mocked(open).mockResolvedValueOnce(file);
 

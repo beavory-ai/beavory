@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { ModelProviderRegistration } from "@tessar/core";
 import { OpenAIPlugin } from "../src/plugin.js";
 import { OpenAIChat } from "../src/provider.js";
 import { PluginHost } from "../../core/src/plugins/host.js";
@@ -54,7 +55,7 @@ it("uses the resolved gateway endpoint for plugin identity and direct catalog el
     await host.attach(new OpenAIPlugin({ apiKey: "fixture" }));
     const registration = host.registrations().find((entry) => entry.kind === "provider");
     if (registration?.kind !== "provider") throw Error("Missing provider registration");
-    const provider = registration.value;
+    const provider = registration.value as ModelProviderRegistration;
     expect(model.profile().contextWindow).toBeNull();
     expect(provider.catalogModelRef?.(model.ref)).toBeNull();
     expect(provider.endpoint).toMatch(/^sha256:/);

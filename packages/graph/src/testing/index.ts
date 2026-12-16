@@ -179,12 +179,9 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(second.nextCursor).toBeNull();
     }));
 
-    it("delete rejects a running run and removes it and its steps once finished", withStore(async (store) => {
+    it("delete removes the run and its steps", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
-      const { version } = await store.step(GRAPH, run.runId, run.version, step(0));
-      await expect(store.delete(GRAPH, run.runId)).rejects.toEqual(code("GraphRunConflict"));
-      expect((await store.steps(GRAPH, run.runId)).items).toHaveLength(1);
-      await store.finish(GRAPH, run.runId, version, { status: "completed", state: {} });
+      await store.step(GRAPH, run.runId, run.version, step(0));
       expect(await store.delete(GRAPH, run.runId)).toBe(true);
       expect(await store.delete(GRAPH, run.runId)).toBe(false);
       expect(await store.get(GRAPH, run.runId)).toBeNull();

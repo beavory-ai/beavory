@@ -94,7 +94,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
 | POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended. |
 | POST | `/api/graphs/:graphId/runs/:runId/resume/stream` | 200 | Same body; SSE like `/stream`. |
-| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. Returns 409 `GraphRunConflict` if the run is running. |
+| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. |
 
 ## Conventions
 

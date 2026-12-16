@@ -82,7 +82,6 @@ if (paused.status === "suspended")
 | A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
 | A caller abort | stored as `cancelled`, then rethrown |
 | A second concurrent resume | rejected with `GraphRunConflict` |
-| Deleting a running run | rejected with `GraphRunConflict` |
 | A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed |
 | A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
 
@@ -96,7 +95,7 @@ if (paused.status === "suspended")
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically. Call `assertGraphRunDeletable` in the same transaction as the deletion. Page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically; page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@tessar/graph/testing";

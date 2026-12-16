@@ -122,10 +122,14 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
 }
 
 export const GRAPH_COLLECTION = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
-/** Collections must exist before transactions write to them; an existing one is kept as it is. */
+/** Transactions need existing collections, and identifiers and scope tokens need exact matching. */
 async function createCollection(db: Database["database"], name: string): Promise<void> {
   try { await db.createCollection(name); }
   catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
+  const [info] = await db.listCollections({ name }).toArray();
+  const locale = (info as { options?: { collation?: { locale?: string } } } | undefined)?.options?.collation?.locale;
+  if (locale !== undefined && locale !== SIMPLE_COLLATION.locale)
+    fail(INVALID_CONFIGURATION, `${name} must use the simple collation, not ${locale}`);
 }
 
 /** Graph run collections; created on demand by the graph store, so state-only applications never get them. */
@@ -137,11 +141,6 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
     steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
   for (const collection of [runs, steps]) {
     await createCollection(db, collection.collectionName);
-    // Run and step ids are matched byte for byte, including by the unique _id index, which uses the collection's default collation.
-    const [info] = await db.listCollections({ name: collection.collectionName }).toArray();
-    const locale = (info as { options?: { collation?: { locale?: string } } } | undefined)?.options?.collation?.locale;
-    if (locale !== undefined && locale !== SIMPLE_COLLATION.locale)
-      fail(INVALID_CONFIGURATION, `${collection.collectionName} must use the simple collation, not ${locale}`);
   }
   await runs.createIndex({ graphId: 1, sortDate: -1, runId: -1 });
   await runs.createIndex({ graphId: 1, status: 1, sortDate: -1, runId: -1 });

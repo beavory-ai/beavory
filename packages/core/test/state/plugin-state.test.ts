@@ -4,6 +4,7 @@ import {
   definePluginState,
 } from "../../src/state/plugin-state.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
+import type { JsonValue } from "../../src/helpers/json.js";
 it("stages immutable versioned plugin data and migrates without mutating old snapshot", async () => {
   const definition = definePluginState({
     pluginId: "test",
@@ -79,4 +80,17 @@ it("offers explicit CAS access to agent-owned namespaces through the plugin stat
   });
   expect(access.snapshots()).toEqual([]);
   await backend.close();
+});
+
+it("reads a stored null at its owned-state revision", async () => {
+  const backend = createMemoryBackend();
+  const definition = definePluginState<JsonValue>({
+    pluginId: "test", namespace: "setting", schemaVersion: 1, initial: "enabled",
+  });
+  const access = new PluginStateAccess(
+    [definition], { type: "thread", id: "t" }, [], undefined, undefined, backend.ownedState,
+  );
+  const owned = access.owned({ type: "session", id: "s" });
+  await owned.update(definition, 0, null);
+  expect(await owned.read(definition)).toMatchObject({ value: null, revision: 1 });
 });

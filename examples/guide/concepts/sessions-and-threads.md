@@ -54,7 +54,7 @@ try {
 }
 ```
 
-`threadId` on `createSession()` creates and selects a new Thread in one call. Without it, call `session.thread.create()` before the first `followUp()`. IDs are optional; creating an existing ID fails instead of replacing state. With persistent storage the Thread survives a restart, so on later runs create the Session without `threadId` and call `session.thread.switch("conversation-42")`, or restore the Session with `controller.getSession(id, { scope })`.
+`threadId` on `createSession()` creates a new Thread before publishing the Session with that selection. If Thread preparation fails, the Session ID remains available for retry. If the Session write fails after Thread creation, the scoped Thread list retains that Thread. Without `threadId`, call `session.thread.create()` before the first `followUp()`. With persistent storage the Thread survives a restart, so on later runs create the Session without `threadId` and call `session.thread.switch("conversation-42")`, or restore the Session with `controller.getSession(id, { scope })`.
 
 ## The follow-up queue
 

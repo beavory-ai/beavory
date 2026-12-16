@@ -180,8 +180,9 @@ Sessions. A restored handle does not automatically resume unfinished work.
 When recovery resumes initial admission, `stream.before` still gates the first turn.
 
 Selections use compare-and-set: stale handles fail `CommitConflict`; reload the
-Session before retrying. Thread creation may succeed before selection fails,
-so the unselected thread remains available in the scoped thread list. Closing
+Session before retrying. With `createSession({ threadId })`, the Thread is prepared
+before the Session is saved with its selection. If the Session write fails after
+the Thread is created, the Thread remains available in the scoped thread list. Closing
 a Session keeps its record. Soft-deleting a thread clears stored selections in
 the same transaction. Subscribers and unadmitted followUp queues stay in memory.
 

@@ -119,3 +119,11 @@ test("a graph event with a mismatched or unknown type is rejected", async () => 
     await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });
   }
 });
+
+test("a graph run.start event must include its run ID", async () => {
+  const malformed = { type: "run.start", graphId: "g" };
+  const text = graphFrames([malformed]);
+  const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+  const stream = await client.getGraph("g").stream({});
+  await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: "InvalidResponse" });
+});

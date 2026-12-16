@@ -104,3 +104,4 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
 - SSE responses use `text/event-stream`.
+- Graph SSE serializes `ctx.emit(undefined)` with `data: null`.

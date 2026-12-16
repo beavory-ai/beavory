@@ -75,7 +75,7 @@ it.runIf(LINUX)("returns the command's exit code", async () => {
 });
 
 it.runIf(LINUX)("lets a confined workspace run sandboxed commands", () => {
-  expect(() => new WorkspacePlugin(root, { confine: true, tools: { exec_command: { sandbox: true } } })).not.toThrow();
+  expect(() => new WorkspacePlugin(root, { tools: { edit_file: { confine: true }, exec_command: { sandbox: true } } })).not.toThrow();
 });
 
 it.runIf(process.platform === "win32")("rejects a sandbox where the platform has none", () => {

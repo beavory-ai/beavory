@@ -33,7 +33,7 @@ const controller = new Controller({
 await controller.initialize();
 ```
 
-Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. Pass `{ confine: true }` as the second argument to reject paths that resolve outside the root, including through links. A confined workspace can enable `exec_command` only with its `sandbox` option, since an unsandboxed shell can reach any file. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
+Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. Set `confine: true` on a tool, for example `tools: { edit_file: { confine: true }, apply_patch: { confine: true } }`, to make it reject paths that resolve outside the root, including through links; leaving `read_file` open lets the agent read elsewhere while writing only inside the root. A confined tool can sit beside `exec_command` only with its `sandbox` option, since an unsandboxed shell can reach any file. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
 
 ## 3. Check it works
 

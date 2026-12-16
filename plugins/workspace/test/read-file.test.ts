@@ -86,7 +86,7 @@ it("rejects binary data and an aborted read, and reads paths outside root", asyn
   await symlink(outside, join(root, "outside"), "junction");
   for (const path of ["bad.txt", "scan.pdf"])
     await expect(read.execute({ path }, context)).rejects.toHaveProperty("code", "InvalidRead");
-  // root is only where relative paths start; confinement is a developer tool.before policy.
+  // root is only where relative paths start unless the tool is confined.
   for (const path of ["../outside/secret.txt", "outside/secret.txt", join(outside, "secret.txt")])
     expect((await read.execute({ path }, context)).content).toEqual([{ type: "data", data: { text: "outside", nextLine: null } }]);
   await expect(read.execute({ path: "bad.txt" }, { ...context, signal: AbortSignal.abort() }))

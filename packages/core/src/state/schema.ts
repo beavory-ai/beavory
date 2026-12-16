@@ -29,6 +29,7 @@ export interface ThreadState {
   pluginStates: readonly PluginStateSnapshot[];
 }
 export const ExecutionPhase = {
+  BeforeStream: "BeforeStream",
   BeforeTurn: "BeforeTurn",
   BeforeModel: "BeforeModel",
   ModelPending: "ModelPending",

@@ -67,21 +67,6 @@ export async function execute(
         reason: "response",
       });
       const cursor = frame.cp.execution!.handlerCursor;
-      if (cursor?.eventId === streamHooks.before) {
-        const result = await execution.hook(
-          frame,
-          streamHooks.before,
-          cursor.payload as any,
-        );
-        if (result?.decision === "stop") {
-          await execution.finish(
-            frame,
-            "stopped",
-            result.reason ?? "PolicyStopped",
-          );
-          return;
-        }
-      }
       if (cursor?.eventId === modelHooks.recover) {
         const result = await execution.hook(
           frame,
@@ -182,7 +167,7 @@ export async function execute(
       timing: { completedActiveMs: 0, segmentOpen: true, complete: true },
       streamId,
       turnId: null,
-      phase: ExecutionPhase.BeforeTurn,
+      phase: ExecutionPhase.BeforeStream,
       modelRef: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
       baseInstructions: execution.agent.getInstruction(),
@@ -245,6 +230,7 @@ export async function execute(
     stream.triggerMessageId = transientInput
       ? null
       : (input.messages[0]?.id ?? null);
+    if (input.handled) cp.execution.phase = ExecutionPhase.BeforeTurn;
     await execution.commit(frame, "InputCommitted");
     sink.seedState({ messages: signalMessages(frame) });
     frame.admitted = true;
@@ -265,18 +251,7 @@ export async function execute(
       if (!frame.stream.endedAt) await loop(frame, execution);
       return;
     }
-    const before = await execution.hook(frame, streamHooks.before, {
-      input: input.messages,
-    });
-    if (before?.decision === "stop") {
-      await execution.finish(
-        frame,
-        "stopped",
-        before.reason ?? "PolicyStopped",
-      );
-      return;
-    }
-    await loop(frame, execution);
+    await loop(frame, execution, input.messages);
   } catch (error) {
     if (error instanceof Suspension) return;
     if (frame?.ownershipError)

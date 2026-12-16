@@ -32,7 +32,7 @@ const ERROR_CODE = {
 } as const;
 export function phaseForEvent(id: string): ExecutionPhase {
   const phases: Record<string, ExecutionPhase> = {
-    [streamHooks.before]: ExecutionPhase.BeforeTurn,
+    [streamHooks.before]: ExecutionPhase.BeforeStream,
     [toolHooks.before]: ExecutionPhase.BeforeTool,
     [modelHooks.select]: ExecutionPhase.BeforeModel,
     [modelHooks.recover]: ExecutionPhase.ModelPending,
@@ -227,6 +227,8 @@ export async function prepareRecovery(
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
   try {
+    if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
+      frame.cp.execution!.phase = ExecutionPhase.BeforeStream;
     const plan = planRecovery(
       frame.cp,
       execution.rows(frame, "model_attempts"),

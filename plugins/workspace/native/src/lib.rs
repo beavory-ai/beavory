@@ -257,7 +257,7 @@ fn path_key(path: &Path) -> PathBuf {
     }
 }
 
-fn checked_parent(root: &Path, path: &Path) -> Result<PathBuf> {
+fn checked_parent(root: &Root, path: &Path) -> Result<PathBuf> {
     if inspect(path)?.is_none() {
         let parent = path
             .parent()
@@ -268,7 +268,10 @@ fn checked_parent(root: &Path, path: &Path) -> Result<PathBuf> {
         return Ok(checked_parent(root, parent)?.join(component));
     }
     let location = fs::canonicalize(path)?;
-    let name = path.strip_prefix(root).unwrap_or(path).display();
+    let name = path.strip_prefix(&root.path).unwrap_or(path).display();
+    if root.confine && !location.starts_with(&root.path) {
+        return Err(invalid_path(format!("Path is outside the workspace: {name}")));
+    }
     if !fs::metadata(&location)?.is_dir() {
         return Err(invalid_path(format!("Expected a parent directory: {name}")));
     }
@@ -397,12 +400,24 @@ fn reserved_windows_component(part: &str) -> bool {
         })
 }
 
-fn workspace_root(root: &Path) -> Result<PathBuf> {
-    let root = fs::canonicalize(root)?;
-    if !fs::metadata(&root)?.is_dir() {
+/// Where relative paths start; with `confine`, every path must also resolve inside it.
+#[napi(object)]
+pub struct WorkspaceRoot {
+    pub path: String,
+    pub confine: bool,
+}
+
+struct Root {
+    path: PathBuf,
+    confine: bool,
+}
+
+fn workspace_root(root: &WorkspaceRoot) -> Result<Root> {
+    let path = fs::canonicalize(&root.path)?;
+    if !fs::metadata(&path)?.is_dir() {
         return Err(invalid_path("The workspace root must be a directory"));
     }
-    Ok(root)
+    Ok(Root { path, confine: root.confine })
 }
 
 struct Target {
@@ -433,8 +448,7 @@ impl Target {
     }
 }
 
-fn workspace_target(root: &Path, requested: &str) -> Result<Target> {
-    // root is only where relative paths start; confinement belongs to a developer tool.before policy.
+fn workspace_target(root: &Root, requested: &str) -> Result<Target> {
     let path = requested.replace('\\', "/");
     let drive = cfg!(windows) && Path::new(&path).is_absolute();
     if path.is_empty()
@@ -448,7 +462,7 @@ fn workspace_target(root: &Path, requested: &str) -> Result<Target> {
     {
         return Err(invalid_path(format!("Expected a valid path: {requested}")));
     }
-    let name = root.join(&path);
+    let name = root.path.join(&path);
     let parent = name
         .parent()
         .ok_or_else(|| invalid_path("Missing workspace parent"))?;
@@ -499,7 +513,7 @@ fn normalize_patch(patch: &str) -> Result<String> {
     Ok(patch.replace("\r\n", "\n"))
 }
 
-fn collect_patch_targets(root: &Path, patch: &str) -> Result<Vec<String>> {
+fn collect_patch_targets(root: &WorkspaceRoot, patch: &str) -> Result<Vec<String>> {
     let normalized = normalize_patch(patch)?;
     let changes = parse(&normalized)?;
     let root = workspace_root(root)?;
@@ -524,7 +538,7 @@ fn collect_patch_targets(root: &Path, patch: &str) -> Result<Vec<String>> {
     Ok(paths)
 }
 
-fn apply(root: &Path, patch: &str, cancelled: &AtomicBool) -> Result<Vec<String>> {
+fn apply(root: &WorkspaceRoot, patch: &str, cancelled: &AtomicBool) -> Result<Vec<String>> {
     check_cancelled(cancelled)?;
     let normalized = normalize_patch(patch)?;
     let changes = parse(&normalized)?;
@@ -559,7 +573,7 @@ fn apply(root: &Path, patch: &str, cancelled: &AtomicBool) -> Result<Vec<String>
             permissions,
         });
     }
-    let root_key = path_key(&root);
+    let root_key = path_key(&root.path);
     for write in &writes {
         for parent in write.target.ancestors().skip(1) {
             let key = path_key(parent);
@@ -606,7 +620,7 @@ pub struct FileResult {
 }
 
 pub struct FileTask {
-    root: String,
+    root: WorkspaceRoot,
     operation: Operation,
     cancelled: Arc<AtomicBool>,
 }
@@ -614,7 +628,7 @@ pub struct FileTask {
 impl FileTask {
     fn run(&self) -> Result<Vec<String>> {
         check_cancelled(&self.cancelled)?;
-        let root = Path::new(&self.root);
+        let root = &self.root;
         match &self.operation {
             Operation::Patch(patch) => apply(root, patch, &self.cancelled),
             Operation::Edit(path, edits) => {
@@ -670,7 +684,7 @@ impl Task for FileTask {
 }
 
 #[napi]
-pub fn apply_patch(root: String, patch: String, token: &Cancellation) -> AsyncTask<FileTask> {
+pub fn apply_patch(root: WorkspaceRoot, patch: String, token: &Cancellation) -> AsyncTask<FileTask> {
     AsyncTask::new(FileTask {
         root,
         operation: Operation::Patch(patch),
@@ -680,7 +694,7 @@ pub fn apply_patch(root: String, patch: String, token: &Cancellation) -> AsyncTa
 
 #[napi]
 pub fn edit_file(
-    root: String,
+    root: WorkspaceRoot,
     path: String,
     edits: Vec<EditReplacement>,
     token: &Cancellation,
@@ -693,7 +707,7 @@ pub fn edit_file(
 }
 
 #[napi]
-pub fn find_edit_target(root: String, path: String) -> AsyncTask<FileTask> {
+pub fn find_edit_target(root: WorkspaceRoot, path: String) -> AsyncTask<FileTask> {
     AsyncTask::new(FileTask {
         root,
         operation: Operation::FindEditTarget(path),
@@ -702,7 +716,7 @@ pub fn find_edit_target(root: String, path: String) -> AsyncTask<FileTask> {
 }
 
 #[napi]
-pub fn find_patch_targets(root: String, patch: String) -> AsyncTask<FileTask> {
+pub fn find_patch_targets(root: WorkspaceRoot, patch: String) -> AsyncTask<FileTask> {
     AsyncTask::new(FileTask {
         root,
         operation: Operation::FindPatchTargets(patch),

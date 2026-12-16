@@ -1,4 +1,4 @@
-use super::{check_cancelled, workspace_root, workspace_target, Cancellation};
+use super::{check_cancelled, workspace_root, workspace_target, Cancellation, WorkspaceRoot};
 use crate::error::{Failure, Result, INVALID_READ};
 use napi::bindgen_prelude::AsyncTask;
 use napi::{Env, Task};
@@ -6,7 +6,7 @@ use napi_derive::napi;
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
@@ -110,7 +110,7 @@ pub struct ReadResult {
 }
 
 pub struct ReadTask {
-    root: String,
+    root: WorkspaceRoot,
     path: String,
     start_line: i64,
     limit: i64,
@@ -126,7 +126,7 @@ impl ReadTask {
                 "startLine and limit must be positive",
             ));
         }
-        let root = workspace_root(Path::new(&self.root))?;
+        let root = workspace_root(&self.root)?;
         let target = workspace_target(&root, &self.path)?;
         target.regular_file()?;
         let mut file = File::open(&target.location)?;
@@ -184,7 +184,7 @@ impl Task for ReadTask {
 
 #[napi]
 pub fn read_file(
-    root: String,
+    root: WorkspaceRoot,
     path: String,
     start_line: i64,
     limit: i64,

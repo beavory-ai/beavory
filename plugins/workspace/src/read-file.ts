@@ -8,8 +8,8 @@ export const READ_FILE = "read_file";
 const FIRST_LINE = 1;
 const MAX_PAGE_LINES = 2_000;
 
-export function createReadFile({ root }: { root: string }) {
-  const workspaceRoot = resolveWorkspaceRoot(root);
+export function createReadFile({ root, confine = false }: { root: string; confine?: boolean }) {
+  const workspaceRoot = { path: resolveWorkspaceRoot(root), confine };
   return createTool({
     name: READ_FILE,
     description:

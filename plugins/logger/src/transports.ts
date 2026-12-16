@@ -1,10 +1,30 @@
-import { mkdir, open } from "node:fs/promises";
+import { mkdir, open, type FileHandle } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import type { LogEntry } from "./logger.js";
 
 const MAX_BATCH_ENTRIES = 32;
 const MAX_BATCH_BYTES = 256 * 1024;
-const FILE_APPEND_MODE = "a";
+const FILE_APPEND_MODE = "a+";
+const FILE_REPAIR_MODE = "r+";
+const REPAIR_BUFFER_BYTES = 8 * 1024;
+const LINE_FEED = 0x0a;
+// shortcut: shares ownership within one runtime, use OS locking to support external writers.
+const fileWriters = new Map<string, Promise<void>>();
+
+async function completeSize(file: FileHandle, size: number): Promise<number> {
+  if (size === 0) return 0;
+  const buffer = Buffer.allocUnsafe(Math.min(size, REPAIR_BUFFER_BYTES));
+  for (let end = size; end > 0;) {
+    const start = Math.max(0, end - buffer.length);
+    const length = end - start;
+    const { bytesRead } = await file.read(buffer, 0, length, start);
+    if (bytesRead !== length) throw new Error("Log file changed during append");
+    const newline = buffer.subarray(0, length).lastIndexOf(LINE_FEED);
+    if (newline >= 0) return start + newline + 1;
+    end = start;
+  }
+  return 0;
+}
 
 /** A destination for structured log entries, owned and closed by LoggerPlugin. */
 export interface LogTransport {
@@ -136,10 +156,35 @@ export class FileTransport implements LogTransport {
         await mkdir(dirname(first.path), { recursive: true });
         const file = await open(first.path, FILE_APPEND_MODE);
         try {
-          while (written < size) {
-            const { bytesWritten } = await file.write(bytes, written, size - written);
-            if (bytesWritten === 0) throw new Error("Failed to write log batch");
-            written += bytesWritten;
+          const { dev, ino } = await file.stat({ bigint: true });
+          const identity = `${dev}:${ino}`;
+          const previous = fileWriters.get(identity);
+          const writer = Promise.withResolvers<void>();
+          fileWriters.set(identity, writer.promise);
+          try {
+            await previous;
+            const length = (await file.stat()).size;
+            const complete = await completeSize(file, length);
+            if (complete !== length) {
+              // Windows append handles cannot truncate.
+              const repair = await open(first.path, FILE_REPAIR_MODE);
+              try {
+                const stats = await repair.stat({ bigint: true });
+                if (stats.dev !== dev || stats.ino !== ino || stats.size !== BigInt(length))
+                  throw new Error("Log file changed during append");
+                await repair.truncate(complete);
+              } finally {
+                await repair.close();
+              }
+            }
+            while (written < size) {
+              const { bytesWritten } = await file.write(bytes, written, size - written);
+              if (bytesWritten === 0) throw new Error("Failed to write log batch");
+              written += bytesWritten;
+            }
+          } finally {
+            if (fileWriters.get(identity) === writer.promise) fileWriters.delete(identity);
+            writer.resolve();
           }
         } finally {
           await file.close();

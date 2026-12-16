@@ -25,9 +25,11 @@ export async function handleEndpoint(runtime: RuntimeContext, endpoint: Endpoint
   catch (error) {
     const sessionId = request.param(ROUTE_PARAM.SESSION_ID);
     if (sessionId !== undefined && errorInfo(error).code === HTTP_ERROR_CODE.COMMIT_CONFLICT) {
-      const id = controllerId(runtime.registry, request);
-      const session = await runtime.sessions.get(id, sessionId, request.scope);
-      runtime.sessions.invalidate(id, session);
+      // Dropping the stale handle is cleanup; a failed lookup (say, a just-closed Session) must not replace the 409.
+      try {
+        const id = controllerId(runtime.registry, request);
+        runtime.sessions.invalidate(id, await runtime.sessions.get(id, sessionId, request.scope));
+      } catch { }
     }
     throw error;
   }

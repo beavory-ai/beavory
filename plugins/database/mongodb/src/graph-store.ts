@@ -1,7 +1,7 @@
 import { MongoServerError, type ClientSession, type Filter } from "mongodb";
 import { canonicalJson, limitOf, type Scope } from "@tessar/core";
 import {
-  claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
+  assertGraphRunDeletable, claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
   graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
@@ -71,7 +71,9 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
       return graphPage(rows.map((row) => decode<GraphStepRecord>(row)!), limit, binding, (step) => step.index);
     },
     delete: async (graphId, runId, query) => transaction(db, async (session) => {
-      if (!await find(graphId, runId, query?.scope, session)) return false;
+      const run = await find(graphId, runId, query?.scope, session);
+      if (!run) return false;
+      assertGraphRunDeletable(run);
       await steps.deleteMany({ graphId, runId }, { session, collation: SIMPLE_COLLATION });
       await runs.deleteOne({ _id: runKey(graphId, runId) }, { session, collation: SIMPLE_COLLATION });
       return true;

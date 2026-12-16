@@ -1,5 +1,7 @@
 # @tessar/auth-api-key
 
+Keys must be nonempty and fit in a Fetch Authorization header without whitespace.
+
 Verifies an Authorization Bearer API key with a constant-time comparison.
 
 Install this package alongside `@tessar/core`, `@tessar/server` and their required peers.

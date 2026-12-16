@@ -40,6 +40,7 @@ await session.resume({ interruptId, value: { selected: ["postgres"] } });
 Awaiting `resume()` or `recover()` holds the Session's control lock until the execution is admitted or rejected. After a restart, restore the Session with `controller.getSession(id)` first, then resume. A restored Session does not resume unfinished work on its own.
 
 Checkpoints do not make external actions exactly-once. A tool that calls an outside service needs its own idempotency, or the tool recovery contract, so an uncertain outcome after a crash can be reconciled.
+When reconciliation returns `safeToRetry`, the retry uses the original tool call's budget slot.
 
 ## Forks
 

@@ -1,12 +1,13 @@
 import { model as modelHooks, stream as streamHooks } from "../../src/events/type.js";
 import { z } from "zod";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { AgentHarness } from "../../src/testing/harness.js";
 import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { createTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
+import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
   const backend = createMemoryBackend();
@@ -130,9 +131,14 @@ it("reuses a committed model response instead of issuing it again after attachme
     await harness.dispose();
   }
 });
-it("recovers an interrupted model attempt only with policy and preserves retry accounting", async () => {
+it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded newest first", async (interruptedIndex) => {
   const backend = createMemoryBackend(),
     stage = backend.commits.stage;
+  const page = backend.executions.page;
+  backend.executions.page = async (...args) => {
+    const result = await page(...args);
+    return args[0] === "model_attempts" ? { ...result, items: result.items.toReversed() } : result;
+  };
   let failCleanup = false,
     armed = false;
   backend.commits.stage = async (batch) => {
@@ -148,7 +154,8 @@ it("recovers an interrupted model attempt only with policy and preserves retry a
       !armed &&
       batch.checkpoint.execution?.phase === "ModelPending" &&
       batch.records.some(
-        (r) => r.kind === "model_attempts" && r.data.status === "running",
+        (r) => r.kind === "model_attempts" && r.data.status === "running" &&
+          r.data.attemptIndex === interruptedIndex,
       )
     ) {
       failCleanup = true;
@@ -169,6 +176,7 @@ it("recovers an interrupted model attempt only with policy and preserves retry a
     ],
     modelScripts: [
       { error: new TessarError("ProviderError", "failed") },
+      ...(interruptedIndex ? [{ error: new TessarError("ProviderError", "interrupted") }] : []),
       { text: "done" },
     ],
   });
@@ -189,19 +197,26 @@ it("recovers an interrupted model attempt only with policy and preserves retry a
       }),
     );
     const records = await harness.records(stream.id!);
-    expect(records.attempts.map((a) => a.status)).toEqual([
+    const attempts = [...records.attempts].sort((a, b) => a.attemptIndex - b.attemptIndex);
+    expect(attempts.map((a) => a.status)).toEqual([
+      ...(interruptedIndex ? ["failed"] : []),
       "interrupted",
       "succeeded",
     ]);
-    expect(records.attempts[1]!.callId).toBe(records.attempts[0]!.callId);
-    expect(records.attempts[1]!.attemptIndex).toBe(1);
+    expect(attempts.at(-1)!.callId).toBe(attempts[0]!.callId);
+    expect(attempts.at(-1)!.attemptIndex).toBe(interruptedIndex + 1);
   } finally {
     await harness.dispose();
   }
 });
-it("reconciles a completed external tool without dispatching it again", async () => {
+it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at the call limit", async (outcome) => {
   let effects = 0;
+  let time = Date.now();
+  const backend = createMemoryBackend({ clock: { now: () => new Date(time).toISOString() } });
+  if (outcome === "slow") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   const harness = await AgentHarness.create({
+    backend,
+    limits: { maxToolCalls: 1 },
     plugins: [
       {
         id: "tools",
@@ -213,14 +228,21 @@ it("reconciles a completed external tool without dispatching it again", async ()
               schema: z.object({}),
               execute: async () => {
                 effects++;
-                throw new TessarError("StorageUnavailable", "ack lost");
+                if (effects === 1) throw new TessarError("StorageUnavailable", "ack lost");
+                return "retried";
               },
               recovery: {
                 idempotencyKey: (_input, identity) => identity.toolExecutionId,
-                reconcile: async () => ({
-                  status: "completed",
-                  result: "already wrote",
-                }),
+                reconcile: async () => {
+                  if (outcome === "safeToRetry") return { status: outcome };
+                  if (outcome === "slow") {
+                    for (let elapsed = 0; elapsed <= LEASE_TTL_MS; elapsed += LEASE_RENEW_INTERVAL_MS) {
+                      time += LEASE_RENEW_INTERVAL_MS;
+                      await vi.advanceTimersByTimeAsync(LEASE_RENEW_INTERVAL_MS);
+                    }
+                  }
+                  return { status: "completed", result: "already wrote" };
+                },
               },
             }),
           );
@@ -261,12 +283,15 @@ it("reconciles a completed external tool without dispatching it again", async ()
         streamId: stream.id!,
       }),
     );
-    expect(effects).toBe(1);
-    expect((await harness.records(stream.id!)).tools[0]!.status).toBe(
+    expect(effects).toBe(outcome === "safeToRetry" ? 2 : 1);
+    const result = await harness.records(stream.id!);
+    expect(result.tools[0]!.status).toBe(
       "succeeded",
     );
+    expect(result.stream.status).toBe("completed");
   } finally {
     await harness.dispose();
+    vi.useRealTimers();
   }
 });
 it("closes recovery with an unknown tool result and accepts another message in the same thread", async () => {

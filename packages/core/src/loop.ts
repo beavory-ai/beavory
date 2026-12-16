@@ -251,7 +251,7 @@ async function callModel(
     .rows<ModelAttemptRecord>(frame, "model_attempts")
     .filter((a) => a.turnId === position.turnId && a.purpose === "primary");
   if (priorAttempts.length) {
-    attempt.callId = priorAttempts[0]!.callId;
+    attempt.callId = priorAttempts.find((a) => a.attemptIndex === 0)?.callId ?? attempt.callId;
     attempt.attemptIndex = priorAttempts.length;
   }
   context.put(frame, "model_attempts", attempt);

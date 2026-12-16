@@ -6,6 +6,7 @@ import type { Attachment } from "./delivery.js";
 import {
   createFrame,
   loadRecords,
+  watchLease,
   type ExecutionContext,
   type ExecutionFrame,
   type ExecutionRequest,
@@ -227,6 +228,7 @@ export async function prepareRecovery(
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
   try {
+    watchLease(execution, frame);
     if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
       frame.cp.execution!.phase = ExecutionPhase.BeforeStream;
     const plan = planRecovery(
@@ -269,6 +271,7 @@ export async function prepareRecovery(
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {
+    if (frame.heartbeat) clearInterval(frame.heartbeat);
     await execution.runtime.backend.ownership.release(frame.lease);
     throw error;
   }

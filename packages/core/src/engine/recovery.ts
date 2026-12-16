@@ -21,7 +21,7 @@ export function planRecovery(
   if (position.phase === ExecutionPhase.ModelPending) {
     const attempt = attempts
       .filter((a) => a.turnId === position.turnId && a.purpose === "primary")
-      .at(-1);
+      .sort((a, b) => b.attemptIndex - a.attemptIndex)[0];
     return attempt ? { kind: "model", attempt } : { kind: "incompatible" };
   }
   if (position.phase === ExecutionPhase.ToolPending) {

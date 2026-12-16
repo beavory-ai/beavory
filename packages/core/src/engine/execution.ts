@@ -86,7 +86,6 @@ export async function execute(
         prepareRecovery(execution, request, sink, registry),
       );
       execution.active.set(frame.stream.id, frame);
-      watchLease(execution, frame);
       sink.admitted();
       if (frame.cp.execution?.pendingInterruptId) {
         const interrupt = await execution.runtime.backend.executions.get(

@@ -14,7 +14,8 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
   const stage = backend.commits.stage;
   let failNext = true;
   backend.commits.stage = async (batch) => {
-    const atDecision = batch.checkpoint.execution?.handlerCursor?.eventId === streamHooks.before;
+    const cursor = batch.checkpoint.execution?.handlerCursor;
+    const atDecision = cursor?.eventId === streamHooks.before && cursor.nextIndex > 0;
     if (failNext && (saved ? batch.checkpoint.cause === "Terminal" : atDecision)) {
       failNext = false;
       throw new TessarError("StorageUnavailable", "interrupted stream admission");

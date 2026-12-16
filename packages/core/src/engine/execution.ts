@@ -26,6 +26,7 @@ import {
 } from "./delivery.js";
 import {
   createFrame,
+  INITIAL_STREAM_CURSOR,
   watchLease,
   type ExecutionContext,
   type ExecutionFrame,
@@ -164,7 +165,7 @@ export async function execute(
       timing: { completedActiveMs: 0, segmentOpen: true, complete: true },
       streamId,
       turnId: null,
-      phase: ExecutionPhase.BeforeStream,
+      phase: ExecutionPhase.BeforeTurn,
       modelRef: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
       baseInstructions: execution.agent.getInstruction(),
@@ -227,7 +228,7 @@ export async function execute(
     stream.triggerMessageId = transientInput
       ? null
       : (input.messages[0]?.id ?? null);
-    if (input.handled) cp.execution.phase = ExecutionPhase.BeforeTurn;
+    if (!input.handled) cp.execution.handlerCursor = INITIAL_STREAM_CURSOR;
     await execution.commit(frame, "InputCommitted");
     sink.seedState({ messages: signalMessages(frame) });
     frame.admitted = true;

@@ -84,10 +84,10 @@ export async function loop(
       throw new TessarError("Cancelled", "Execution cancelled");
     const position = frame.cp.execution!;
     const cursor = position.handlerCursor;
-    if (position.phase === ExecutionPhase.BeforeStream || cursor?.eventId === streamHooks.before) {
+    if (cursor?.eventId === streamHooks.before) {
       const start = frame.cp.state.messages.findIndex((message) => message.id === frame.stream.triggerMessageId);
-      const payload = cursor?.eventId === streamHooks.before
-        ? cursor.payload as PayloadOf<typeof streamHooks.before>
+      const payload = cursor.payload !== null
+        ? cursor.payload as unknown as PayloadOf<typeof streamHooks.before>
         : { input: initialInput ?? frame.signals?.transientInput ??
             (start < 0 ? [] : frame.cp.state.messages.slice(start)) };
       const result = await context.hook(frame, streamHooks.before, payload);
@@ -95,7 +95,6 @@ export async function loop(
         await context.finish(frame, "stopped", result.reason ?? "PolicyStopped");
         return;
       }
-      position.phase = ExecutionPhase.BeforeTurn;
     }
     if (position.phase === ExecutionPhase.BeforeTurn) {
       if (position.budgets.turns >= position.budgets.limits.maxTurns) {

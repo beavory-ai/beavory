@@ -163,29 +163,36 @@ it("reports failed queued writes without poisoning later destinations", async ()
   ).toEqual(accepted);
 });
 
-it("batches queued lines and acknowledges the written prefix after a short write", async () => {
+it("acknowledges complete lines and repairs a short write before another transport appends", async () => {
   const path = join(await directory(), "app.log");
   const transport = new FileTransport({ path });
+  const other = new FileTransport({ path });
   const first = entry({ payload: { index: 0 } });
   const second = entry({ payload: { index: 1 } });
   const prefix = Buffer.byteLength(JSON.stringify(first) + "\n") + 2;
   const failure = new Error("Write failed after a partial batch");
-  const file = {
-    write: vi.fn().mockResolvedValueOnce({ bytesWritten: prefix }).mockRejectedValueOnce(failure),
-    close: vi.fn().mockResolvedValue(undefined),
-  };
-  vi.mocked(open).mockResolvedValueOnce(file as unknown as Awaited<ReturnType<typeof open>>);
+  const file = await open(path, "a+");
+  const writeBytes = file.write.bind(file);
+  const writer: { write(buffer: Buffer, offset: number, length: number): Promise<{ bytesWritten: number }> } = file;
+  const write = vi.spyOn(writer, "write")
+    .mockImplementationOnce((bytes) => writeBytes(bytes, 0, prefix))
+    .mockRejectedValueOnce(failure);
+  vi.mocked(open).mockResolvedValueOnce(file);
 
   const writes = Promise.allSettled([transport.write(first), transport.write(second)]);
   await transport.close();
 
   const batch = Buffer.from(`${JSON.stringify(first)}\n${JSON.stringify(second)}\n`);
-  expect(file.write).toHaveBeenNthCalledWith(1, batch, 0, batch.length);
-  expect(file.write).toHaveBeenNthCalledWith(2, batch, prefix, batch.length - prefix);
+  expect(write).toHaveBeenNthCalledWith(1, batch, 0, batch.length);
+  expect(write).toHaveBeenNthCalledWith(2, batch, prefix, batch.length - prefix);
   expect(await writes).toEqual([
     { status: "fulfilled", value: undefined },
     { status: "rejected", reason: failure },
   ]);
+  const recovered = entry({ payload: { index: 2 } });
+  await other.write(recovered);
+  await other.close();
+  expect(await readFile(path, "utf8")).toBe(`${JSON.stringify(first)}\n${JSON.stringify(recovered)}\n`);
 });
 
 it("validates transport configuration", () => {

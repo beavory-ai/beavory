@@ -13,7 +13,7 @@ import {
   functionIdentity,
   responseError,
 } from "./response-error.js";
-import { mediaUrl } from "./parts.js";
+import { mediaUrl, REMOTE_FILE_URL } from "./parts.js";
 import type {
   ResponseInput,
   ResponseOutputItem,
@@ -137,8 +137,9 @@ export function encodeInput(
             fail(UNSUPPORTED_CONTEXT, "File input requires user role");
           content.push({
             type: "input_file",
-            file_data: mediaUrl(part),
-            filename: message.id,
+            ...(REMOTE_FILE_URL.test(part.data)
+              ? { file_url: part.data }
+              : { file_data: mediaUrl(part), filename: message.id }),
           });
           break;
         default:

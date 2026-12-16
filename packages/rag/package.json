@@ -1,6 +1,6 @@
 {
   "name": "@tessar/rag",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "description": "Independent RAG tools: document reading and structure-aware chunking with explicit token measurement.",
   "keywords": [

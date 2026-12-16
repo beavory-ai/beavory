@@ -1,6 +1,6 @@
 {
   "name": "@tessar/openai",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "license": "Apache-2.0",
   "description": "OpenAI Responses, Chat Completions and embedding models for Tessar.",
   "keywords": ["tessar","openai","ai-agent","llm","typescript","responses-api","chat-completions","streaming","tool-calling","embeddings","rag","vector-search"],

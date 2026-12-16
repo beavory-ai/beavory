@@ -45,18 +45,10 @@ function validGraphEvent(value: Record<string, unknown>): boolean {
     case GRAPH_EVENT.FAILED:
       return isErrorInfo(value.error);
     case GRAPH_EVENT.SUSPENDED:
-    case GRAPH_EVENT.COMPLETED: {
-      const { result } = value;
-      if (!isObject(result) || !isObject(result.state) || !Array.isArray(result.steps) ||
-        !result.steps.every(step => isObject(step) && Number.isInteger(step.index) && strings(step.nodes) &&
-          isObject(step.state) && isObject(step.updates) && Object.values(step.updates).every(isObject))) return false;
-      if (value.type === GRAPH_EVENT.COMPLETED) return result.status === GRAPH_RESULT_STATUS.COMPLETED;
-      return result.status === GRAPH_RESULT_STATUS.SUSPENDED && Array.isArray(result.interrupts) &&
-        result.interrupts.every(interrupt => isObject(interrupt) && typeof interrupt.id === "string" &&
-          typeof interrupt.node === "string" && Object.hasOwn(interrupt, "payload") &&
-          isObject(interrupt.interruption) && typeof interrupt.interruption.id === "string" &&
-          Number.isInteger(interrupt.interruption.version));
-    }
+      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.SUSPENDED &&
+        isObject(value.result.state) && Array.isArray(value.result.interrupts);
+    case GRAPH_EVENT.COMPLETED:
+      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.COMPLETED && isObject(value.result.state);
     default: return false;
   }
 }

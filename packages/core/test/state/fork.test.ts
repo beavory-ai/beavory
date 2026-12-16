@@ -93,3 +93,20 @@ it("forks at the first checkpoint ending with a message without hydrating every 
   await expect(forks.fork(source.id, { atMessageId: "missing" })).rejects.toMatchObject({ code: "CheckpointNotFound" });
   await backend.close();
 });
+
+it("forks by message with a logarithmic number of history reads", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend),
+    forks = new ForkService(backend);
+  const message = (id: string) => MessageCodec.encode(new HumanMessage(id, { id }));
+  const source = await threads.create({ messages: [message("m0")] });
+  for (let i = 1; i < 256; i++)
+    await threads.mutate(source.id, (cp) => ({ ...cp, state: { ...cp.state, messages: [...cp.state.messages, message("m" + i)] } }));
+  const history = backend.checkpoints.history.bind(backend.checkpoints);
+  let reads = 0;
+  backend.checkpoints.history = (...args) => { reads++; return history(...args); };
+  const fork = await forks.fork(source.id, { atMessageId: "m200" });
+  expect((await backend.checkpoints.get(fork.currentCheckpointId))!.state.messages.at(-1)!.id).toBe("m200");
+  expect(reads).toBeLessThan(20);
+  await backend.close();
+});

@@ -89,7 +89,7 @@ export interface ExecutionHookContext extends HookContext, TrackedServices {
 }
 type EffectRecord = {
   digest: string;
-  status: "pending" | "dispatched" | "completed" | "failed" | "unknown";
+  status: "dispatched" | "completed" | "failed" | "unknown";
   input: JsonValue;
   output?: JsonValue;
   error?: JsonValue;

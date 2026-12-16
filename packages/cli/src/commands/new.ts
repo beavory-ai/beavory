@@ -1,4 +1,4 @@
-import { lstat, mkdir } from "node:fs/promises";
+import { lstat, mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { projectFiles, type ScaffoldMetadata } from "../scaffolding/templates.js";
 import type { ProjectOptions } from "../scaffolding/project-options.js";
@@ -25,6 +25,12 @@ export async function runNew(name: string | undefined, { cwd, metadata, print, c
   }
   const files = projectFiles(name, metadata, options);
   await mkdir(target);
-  for (const [path, content] of Object.entries(files)) await writeProjectFile(target, path, content);
+  try {
+    for (const [path, content] of Object.entries(files)) await writeProjectFile(target, path, content);
+  } catch (error) {
+    // The target was created above, so a failed scaffold leaves nothing behind and can be rerun.
+    await rm(target, { recursive: true, force: true });
+    throw error;
+  }
   print(`Created ${name}.\n\n  cd ${name}\n  npm install\n\nCopy .env.example to .env and fill in the model and selected backend settings.\nThen run: npm start -- "Hello!"`);
 }

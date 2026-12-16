@@ -8,7 +8,7 @@ import {
   type EventContext,
   type PluginContext,
 } from "@tessar/core";
-import { update, type TraceRuntime } from "./trace.js";
+import type { TraceRuntime } from "./trace.js";
 import type { ThreadTraceState } from "./types.js";
 
 /** Persists Thread Turn counters and observes each execution segment. */
@@ -16,7 +16,7 @@ export function registerLifecycleHooks(
   tessar: PluginContext,
   tracing: TraceRuntime,
 ): void {
-  const { executions, links, begin, current, parentTurn, end, finish } =
+  const { executions, links, update, begin, current, parentTurn, end, finish } =
     tracing;
   const savedTrace = tessar.state.define<ThreadTraceState>({
     namespace: "trace",
@@ -147,6 +147,7 @@ export function registerLifecycleHooks(
       turn = state?.turns.get(event.payload.turnId);
     if (!turn) return;
     update(turn.span, "span", {
+      output: turn.output,
       metadata: { usage: event.payload.usage, status: "ended" },
     });
     end(turn.span, event, event.payload.endedAt);
@@ -162,10 +163,8 @@ export function registerLifecycleHooks(
     const turn = state.currentTurn
       ? state.turns.get(state.currentTurn)
       : undefined;
-    if (turn) {
-      turn.output.push(value);
-      update(turn.span, "span", { output: turn.output });
-    }
+    // The Turn span takes its output once, when it ends.
+    turn?.output.push(value);
   });
   tessar.hook(stream.suspended, (event) => {
     finish(event, "suspended");

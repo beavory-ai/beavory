@@ -11,10 +11,11 @@
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
-    "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" }
+    "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" },
+    "./graph": { "types": "./dist/graph.d.ts", "import": "./dist/graph.js" }
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "mongodb": "^6.21.0", "@tessar/rag": "workspace:^" },
-  "peerDependenciesMeta": { "mongodb": { "optional": true }, "@tessar/rag": { "optional": true } },
-  "devDependencies": { "@tessar/core": "workspace:*", "mongodb": "^6.21.0", "@tessar/rag": "workspace:*" },
+  "peerDependencies": { "@tessar/core": "workspace:^", "mongodb": "^6.21.0", "@tessar/rag": "workspace:^", "@tessar/graph": "workspace:^" },
+  "peerDependenciesMeta": { "mongodb": { "optional": true }, "@tessar/rag": { "optional": true }, "@tessar/graph": { "optional": true } },
+  "devDependencies": { "@tessar/core": "workspace:*", "mongodb": "^6.21.0", "@tessar/rag": "workspace:*", "@tessar/graph": "workspace:*" },
   "scripts": { "build": "tsc -p tsconfig.json", "prepack": "tsc -p tsconfig.json && node ../../../scripts/copy-license.mjs", "typecheck": "tsc --noEmit -p tsconfig.json" }
 }

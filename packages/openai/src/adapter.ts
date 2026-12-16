@@ -401,7 +401,9 @@ export class OpenAIAdapter implements ModelAdapter {
             throw responseError(
               this.ref,
               event.response.error?.message ??
-              "OpenAI response did not complete",
+              (event.response.incomplete_details?.reason
+                ? `OpenAI response did not complete: ${event.response.incomplete_details.reason}`
+                : "OpenAI response did not complete"),
               event.response.error?.code ?? "ProviderIncomplete",
             );
           case "error":

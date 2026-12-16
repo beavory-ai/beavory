@@ -1,0 +1,136 @@
+---
+title: Events and hooks
+description: Every built-in event with its kind and payload, and the order a run emits them.
+---
+
+# Events and hooks
+
+Reference for the built-in events a plugin can hook. For how to write a plugin and how the four kinds behave, read [Plugins and hooks](../concepts/plugins-and-hooks.md). Decision values are listed in [Decisions](decisions.md).
+
+Event names are strings. Import the grouped constants (`stream`, `turn`, `model`, `tool`, `thread`, `session` and others) from `@tessar/core` for autocomplete: `thread.beforeDelete === "thread.before-delete"`. Ungrouped names are `ready`, `shutdown`, `diagnostic` and `state.changed`.
+
+Kinds: N is a notification, T a transformation, D a decision, B a barrier. A transformation returns a replacement payload of the same type.
+
+## Order of a run
+
+A typical single-turn run with a tool call emits events in this order:
+
+```text
+input.prepare -> stream.started -> input.received -> stream.before
+  -> turn.start
+  -> model.select -> context.prepare
+  -> model.start -> provider.request
+  -> text.* / reasoning.* / tool.call.*  and model.usage -> model.response
+  -> message.prepare -> message.committed -> model.end
+  -> for each tool call: tool.prepare -> tool.before -> tool.start
+       -> tool.update* -> tool.result -> message.prepare -> message.committed -> tool.end
+  -> turn.end -> turn.decision
+  -> next turn, or stream.end
+```
+
+`model.error` and `model.recover` run when a model attempt fails. `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` and `checkpoint.committed` fire when they occur. Treat the order as a guide: handlers should rely on payload ids, not on neighbours.
+
+## Runtime
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `ready` | N | `{ agentId }` |
+| `shutdown` | B | `{}` |
+| `diagnostic` | N | `{ error: ErrorInfo }` |
+| `state.changed` | N | `{ state: RuntimeState }` |
+
+## Session
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `session.created` | N | `{ model }` |
+| `session.closed` | N | `{}` |
+| `session.model.before-change` | D | `{ previous, model, previousOptions?, options? }` |
+| `session.model.changed` | N | `{ previous, model, previousOptions?, options? }` |
+| `session.thread.before-switch` | D | `{ previousThreadId: string \| null, threadId }` |
+| `session.thread.switched` | N | `{ previousThreadId: string \| null, threadId }` |
+| `session.input.queued` | N | `{ receipt: { id, threadId } }` |
+| `session.input.discarded` | N | `{ receipt: { id, threadId }, cause }` |
+
+## Thread
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `thread.prepare` | T | `CreateThreadOptions` |
+| `thread.started` | N | `ThreadInfo` |
+| `thread.before-fork` | D | `{ threadId, options }` |
+| `thread.forked` | N | `{ threadId, forkedThreadId }` |
+| `thread.before-rename` | D | `{ threadId, title }` |
+| `thread.renamed` | N | `{ threadId, title }` |
+| `thread.before-delete` | D | `{ threadId, permanent? }` |
+| `thread.deleted` | N | `{ threadId, permanent? }` |
+
+## Input and stream
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `input.prepare` | T | `{ messages, handled?: { output }, rejected?: ErrorInfo }` |
+| `input.received` | N | `{ messages }` |
+| `stream.before` | D | `{ input }` |
+| `stream.started` | N | `{ modelRef, checkpointId, startedAt? }` |
+| `stream.end` | N | `{ status, reason, output, usage, error, interrupt, startedAt?, endedAt? }` |
+| `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus, startedAt?, endedAt? }` |
+| `stream.suspended` | N | `{ checkpointId, interrupt }` |
+| `stream.resumed` | N | `{ checkpointId, interruptId, reason }` |
+| `stream.cancel` | N | `{ reason }` |
+
+A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution.
+
+## Turn and context
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `turn.start` | N | `{ turnId, index, startedAt? }` |
+| `turn.end` | N | `{ turnId, usage, startedAt?, endedAt? }` |
+| `turn.decision` | D | `{ turnId, hadTools }` |
+| `context.prepare` | T | `ModelRequest` |
+
+`context.prepare` changes what the model sees; it does not rewrite stored history.
+
+## Model and provider
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `model.select` | D | `{ model }` |
+| `provider.request` | T | `ProviderRequest` |
+| `model.start` | N | `{ attemptId, model, request?, purpose?, turnId?, parentToolExecutionId?, startedAt? }` |
+| `model.response` | T | `ModelResponse` |
+| `model.usage` | N | `{ attemptId, usage, purpose? }` |
+| `model.end` | N | `{ attemptId, response, purpose?, startedAt?, endedAt? }` |
+| `model.error` | N | `{ attemptId, error, purpose?, startedAt?, endedAt? }` |
+| `model.recover` | D | `{ attemptId, error }` |
+
+`purpose` is `"primary"` or `"auxiliary"`, so tracing can tell an agent's own calls from helper calls such as compaction.
+
+## Messages and parts
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `message.prepare` | T | `MessageData` |
+| `message.committed` | N | `{ message, checkpointId }` |
+| `text.start`, `reasoning.start` | N | part identity and `startedAt` |
+| `text.delta`, `reasoning.delta` | N | part identity and `delta` |
+| `text.end`, `reasoning.end` | N | part identity, `endedAt`, `status` (`completed` or `interrupted`), `text` |
+| `tool.call.start` | N | part identity, `toolCallId?`, `name?` |
+| `tool.call.end` | N | part identity, `endedAt`, `status`; when completed also `toolCallId`, `name`, `arguments` |
+
+Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`).
+
+## Tools and checkpoints
+
+| Event | Kind | Payload |
+| --- | --- | --- |
+| `tool.prepare` | T | `{ tool, toolCallId, toolExecutionId, arguments }` |
+| `tool.before` | D | `{ tool, toolCallId, toolExecutionId, arguments }` |
+| `tool.start` | N | `{ toolExecutionId, toolCallId, turnId?, name?, arguments?, startedAt? }` |
+| `tool.update` | N | `{ toolExecutionId, progress }` |
+| `tool.result` | T | `MessageData` |
+| `tool.end` | N | `{ toolExecutionId, toolCallId, result, status, error: ErrorInfo \| null, startedAt?, endedAt? }` |
+| `checkpoint.committed` | N | `{ checkpointId, revision }` |
+
+`tool.end` carries `error` when the tool failed; the model still receives `result`. There is no separate `tool.error` event.

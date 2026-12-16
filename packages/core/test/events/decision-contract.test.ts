@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 import { PluginHost } from "../../src/plugins/host.js";
 import type { AnyEvent } from "../../src/events/definition.js";
+import { DECISION_VALUES } from "../../src/events/decision.js";
+import { hookKinds } from "../../src/events/type.js";
 
 it.each([
   ["stream.before", "retry"],
@@ -57,4 +59,46 @@ it.each([
   } finally {
     await host.dispose();
   }
+});
+
+it.each([
+  ["model.select", { decision: "select", model: { providerId: "p", modelId: "m" } }],
+  ["turn.decision", { decision: "continue" }],
+] as const)("keeps an earlier %s choice when a later handler only allows", async (event, choice) => {
+  const host = new PluginHost();
+  await host.attach({
+    id: "choices",
+    setup(tessar) {
+      tessar.hook(event, (() => choice) as any);
+      tessar.hook(event, (() => ({ decision: "allow" })) as any);
+    },
+  });
+  try {
+    await expect(host.dispatch(event, {} as any)).resolves.toEqual(choice);
+  } finally {
+    await host.dispose();
+  }
+});
+
+it("stops consulting decision handlers after a terminal decision", async () => {
+  const host = new PluginHost();
+  let consulted = false;
+  await host.attach({
+    id: "policy",
+    setup(tessar) {
+      tessar.hook("tool.before", () => ({ decision: "deny", reason: "no" }));
+      tessar.hook("tool.before", () => { consulted = true; });
+    },
+  });
+  try {
+    await expect(host.dispatch("tool.before", {} as any)).resolves.toEqual({ decision: "deny", reason: "no" });
+    expect(consulted).toBe(false);
+  } finally {
+    await host.dispose();
+  }
+});
+
+it("declares accepted values for exactly the built-in decision events", () => {
+  const decisions = Object.entries(hookKinds).filter(([, kind]) => kind === "decision").map(([name]) => name);
+  expect(Object.keys(DECISION_VALUES).toSorted()).toEqual(decisions.toSorted());
 });

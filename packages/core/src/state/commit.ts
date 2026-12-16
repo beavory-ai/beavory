@@ -11,6 +11,15 @@ import type {
 } from "./storage-ports.js";
 
 const INVALID_MESSAGE = "InvalidMessage";
+const INVALID_DATA = "InvalidData";
+const NUL = "\u0000";
+
+/** PostgreSQL JSONB cannot store U+0000, so every backend rejects it the same way. */
+const containsNul = (value: unknown): boolean =>
+  typeof value === "string"
+    ? value.includes(NUL)
+    : value !== null && typeof value === "object" &&
+      Object.entries(value).some(([key, item]) => key.includes(NUL) || containsNul(item));
 
 export function buildThreadInfo(
   batch: CommitBatch,
@@ -77,6 +86,7 @@ export function validateBatch(batch: CommitBatch): void {
     pending = new Set<string>(),
     resolved = new Set<string>();
   for (const wire of cp.state.messages) {
+    if (containsNul(wire)) fail(INVALID_MESSAGE, "Message contains U+0000");
     const message = validateMessage(wire);
     if (ids.has(message.id)) fail(INVALID_MESSAGE, "Duplicate message ID");
     ids.add(message.id);
@@ -108,6 +118,8 @@ export function validateBatch(batch: CommitBatch): void {
       entry.id !== ("id" in entry.data ? entry.data.id : entry.id)
     )
       fail("CommitConflict", "Record membership mismatch");
+  if (containsNul({ ...(batch as CommitBatch), checkpoint: { ...cp, state: { ...cp.state, messages: [] } } }))
+    fail(INVALID_DATA, "Commit data contains U+0000");
 }
 export class CommitCoordinator {
   constructor(private readonly backend: StorageBackend) { }

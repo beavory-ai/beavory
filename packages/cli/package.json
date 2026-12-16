@@ -35,6 +35,8 @@
     "@tessar/openai": "workspace:*",
     "@tessar/libsql": "workspace:*",
     "@tessar/postgresql": "workspace:*",
-    "@tessar/mongodb": "workspace:*"
+    "@tessar/mongodb": "workspace:*",
+    "@tessar/graph": "workspace:*",
+    "@tessar/server": "workspace:*"
   }
 }

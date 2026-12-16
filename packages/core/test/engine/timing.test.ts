@@ -42,7 +42,7 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
     for (const record of records.tools) {
       expect(events.find((event) => event.type === "tool.start" && event.payload.toolExecutionId === record.id)!.payload).toMatchObject({ startedAt: record.startedAt });
       expect(events.find((event) => event.type === "tool.end" && event.payload.toolExecutionId === record.id)!.payload).toMatchObject(timing(record));
-      if (fails) expect(events.find((event) => event.type === "tool.error" && event.payload.toolExecutionId === record.id)!.payload).toMatchObject(timing(record));
+      if (fails) expect(events.find((event) => event.type === "tool.end" && event.payload.toolExecutionId === record.id)!.payload).toMatchObject({ error: { source: "tool" } });
     }
   } finally { await h.dispose(); }
 });

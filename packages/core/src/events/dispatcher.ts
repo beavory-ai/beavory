@@ -11,7 +11,7 @@ import type { HookContext } from "../plugins/context.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { ProviderRequest } from "../models/contract.js";
 import { validateProviderRequest } from "../models/provider-request.js";
-import { validateDecision } from "./decision.js";
+import { isTerminalDecision, mergeDecision, validateDecision } from "./decision.js";
 export async function dispatch<D extends AnyEvent>(
   lease: RegistryLease,
   definition: D,
@@ -46,6 +46,7 @@ export async function dispatch<D extends AnyEvent>(
     handlerIndex++;
     if (handlerIndex < ((context.startIndex as number | undefined) ?? 0))
       continue;
+    if (kind === "decision" && isTerminalDecision(current)) break;
     if (
       context.signal?.aborted &&
       kind !== "notification" &&
@@ -66,14 +67,7 @@ export async function dispatch<D extends AnyEvent>(
             ? validateProviderRequest(result, payload as ProviderRequest)
             : result;
       if (kind === "decision" && result !== undefined) {
-        const previous = current as { decision?: string } | undefined;
-        if (
-          !previous ||
-          !["deny", "stop", "reject", "handled"].includes(
-            previous.decision ?? "",
-          )
-        )
-          current = result;
+        current = mergeDecision(current, result);
         if (context.onDecision)
           await (
             context.onDecision as (entry: {

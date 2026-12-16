@@ -6,14 +6,14 @@ import {
   type ModelUsage,
   type PluginContext,
 } from "@tessar/core";
-import { time, update, type TraceRuntime } from "./trace.js";
+import { time, type TraceRuntime } from "./trace.js";
 
 /** Records model requests, retries, usage and time to first output. */
 export function registerModelHooks(
   tessar: PluginContext,
   tracing: TraceRuntime,
 ): void {
-  const { current, parentTurn, start, end, failure } = tracing;
+  const { content, current, update, parentTurn, start, end, failure } = tracing;
   const capturedInstructions = new WeakSet<Span>();
   tessar.hook(model.start, (event) => {
     const state = current(event);
@@ -24,7 +24,7 @@ export function registerModelHooks(
     if (purpose !== "auxiliary" && request) {
       // Keep the first effective primary instructions for root display without
       // replacing the invocation input or letting later Turns overwrite it.
-      if (!capturedInstructions.has(state.root)) {
+      if (content && !capturedInstructions.has(state.root)) {
         state.root.setAttribute(
           "tessar.instructions",
           JSON.stringify(request.instructions),

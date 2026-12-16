@@ -17,6 +17,9 @@ importers:
       '@tessar/libsql':
         specifier: workspace:*
         version: link:plugins/database/libsql
+      '@tessar/logger':
+        specifier: workspace:*
+        version: link:plugins/logger
       '@tessar/mongodb':
         specifier: workspace:*
         version: link:plugins/database/mongodb
@@ -26,9 +29,6 @@ importers:
       '@tessar/opentelemetry':
         specifier: workspace:*
         version: link:packages/opentelemetry
-      '@tessar/plugins':
-        specifier: workspace:*
-        version: link:packages/plugins
       '@tessar/postgresql':
         specifier: workspace:*
         version: link:plugins/database/postgresql
@@ -41,6 +41,9 @@ importers:
       '@tessar/typesafe':
         specifier: workspace:*
         version: link:packages/typesafe
+      '@tessar/workspace':
+        specifier: workspace:*
+        version: link:plugins/workspace
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.2
@@ -117,6 +120,9 @@ importers:
         specifier: workspace:^
         version: link:../core
     devDependencies:
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@tessar/libsql':
         specifier: workspace:*
         version: link:../../plugins/database/libsql
@@ -129,6 +135,9 @@ importers:
       '@tessar/postgresql':
         specifier: workspace:*
         version: link:../../plugins/database/postgresql
+      '@tessar/server':
+        specifier: workspace:*
+        version: link:../server
 
   packages/client: {}
 
@@ -140,6 +149,16 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/graph:
+    dependencies:
+      vitest:
+        specifier: ^5.0.4
+        version: 5.0.4(@opentelemetry/api@1.9.0)(@types/node@24.19.2)(vite@8.3.4(@types/node@24.19.2))
+    devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/openai:
     dependencies:
@@ -173,12 +192,6 @@ importers:
         specifier: workspace:*
         version: link:../core
 
-  packages/plugins:
-    devDependencies:
-      '@tessar/core':
-        specifier: workspace:*
-        version: link:../core
-
   packages/rag:
     dependencies:
       csv-parse:
@@ -204,6 +217,8 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  packages/sandbox: {}
+
   packages/server:
     dependencies:
       fastify:
@@ -216,6 +231,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../graph
       '@types/express':
         specifier: ^5.0.6
         version: 5.0.6
@@ -237,6 +255,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
@@ -249,6 +270,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
@@ -261,6 +285,9 @@ importers:
       '@tessar/core':
         specifier: workspace:*
         version: link:../../../packages/core
+      '@tessar/graph':
+        specifier: workspace:*
+        version: link:../../../packages/graph
       '@tessar/rag':
         specifier: workspace:*
         version: link:../../../packages/rag
@@ -270,6 +297,21 @@ importers:
       pg:
         specifier: ^8.16.3
         version: 8.16.3
+
+  plugins/logger:
+    devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+
+  plugins/workspace:
+    devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   tests/fixtures/apps/cli:
     dependencies:
@@ -282,9 +324,6 @@ importers:
       '@tessar/openai':
         specifier: workspace:*
         version: link:../../../../packages/openai
-      '@tessar/plugins':
-        specifier: workspace:*
-        version: link:../../../../packages/plugins
       libsql:
         specifier: 0.5.29
         version: 0.5.29

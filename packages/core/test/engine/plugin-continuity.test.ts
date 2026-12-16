@@ -5,7 +5,7 @@ import {
 import { z } from "zod";
 import { expect, it } from "vitest";
 import { AgentHarness } from "../../src/testing/harness.js";
-import { ToolDecision } from "../../src/events/type.js";
+import { ToolDecision, TurnDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
@@ -227,7 +227,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
       setup(tessar) {
         tessar.hook(streamHooks.before, () => {
           policyCalls++;
-          return ToolDecision.deny("blocked");
+          return TurnDecision.stop("blocked");
         });
       },
     });

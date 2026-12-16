@@ -81,7 +81,7 @@ export function projectFiles(name: string, metadata: ScaffoldMetadata, options: 
 }
 
 export function componentFile(kind: string, name: string, options: { type?: string; event?: string }, metadata: ScaffoldMetadata): { path: string; content: string } {
-  if (!["agent", "tool", "controller", "session", "plugin"].includes(kind)) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unsupported component kind: ${kind}.`);
+  if (!["agent", "tool", "controller", "session", "plugin", "graph"].includes(kind)) throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, `Unsupported component kind: ${kind}.`);
   if (kind !== "plugin" && (options.type !== undefined || options.event !== undefined)) {
     throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, "--type and --event are only supported for plugins.");
   }

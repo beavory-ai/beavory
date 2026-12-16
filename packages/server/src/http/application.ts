@@ -40,6 +40,7 @@ export class ServerApplication {
           const scope = this.config.auth ? await authenticate(input, this.config.auth) : undefined;
           const result = await handleEndpoint(this.runtime, endpoint, {
             scope,
+            prefix: this.config.prefix ?? "",
             param: name => {
               const value = match.pathname.groups[name];
               if (value === undefined) return;
@@ -54,6 +55,8 @@ export class ServerApplication {
           });
           if ("subscribe" in result)
             return new Response(head ? null : this.transport.open(result.subscribe), { headers: SSE_HEADERS });
+          if ("events" in result)
+            return new Response(head ? null : this.transport.openEvents(result.events), { headers: SSE_HEADERS });
           const { status, payload } = result;
           return head || status === HTTP_STATUS.NO_CONTENT ? new Response(null, { status }) : Response.json(payload, { status });
         });

@@ -1,0 +1,103 @@
+---
+title: Errors
+description: TessarError, ErrorInfo, error sources, instance checks and the codes the HTTP server maps to status codes.
+---
+
+# Errors
+
+Tessar's own errors extend `TessarError`. Failures in events and storage are plain `ErrorInfo` data.
+
+## Check an error
+
+`TessarError.isInstance(value)` checks the actual class and narrows to the class it was called on. Check specific classes before the shared parent.
+
+```ts
+import { TessarError } from "@tessar/core";
+import { TypeSafeAPIError, TypeSafeResponseError } from "@tessar/typesafe";
+import { TessarRagError } from "@tessar/rag";
+
+function handle(error: unknown): void {
+  if (TypeSafeAPIError.isInstance(error)) {
+    console.error(error.status, error.body, error.requestId);
+  } else if (TypeSafeResponseError.isInstance(error)) {
+    console.error(error.body);
+  } else if (TessarRagError.isInstance(error)) {
+    console.error(error.code, error.source, error.details);
+  } else if (TessarError.isInstance(error)) {
+    console.error(error.source, error.code, error.message, error.details);
+  } else if (error instanceof Error) {
+    console.error(error.stack);
+  }
+}
+```
+
+The guard returns false for null, primitives, JSON data and a class loaded from another copy of the package. External SDK exceptions keep their native classes.
+
+## Define your own
+
+```ts
+import { TessarError } from "@tessar/core";
+
+class PermissionFailure extends TessarError {
+  readonly name = "PermissionFailure";
+  constructor(readonly permission: string, cause?: unknown) {
+    super("PermissionDenied", "Permission was denied", {
+      source: "plugin",
+      details: { permission },
+      cause,
+    });
+  }
+}
+```
+
+`new TessarError(code, message, options?)` takes `source`, `details` and `cause` in `options`. Implement `isInstance` only on the base class; subclasses inherit it.
+
+## Sources
+
+`source` identifies where a failure came from, independent of inheritance: `tessar` (default), `provider`, `plugin`, `tool`, `storage` or `application`.
+
+## ErrorInfo
+
+`errorInfo(error, origin?)` and `error.toJSON()` return JSON-safe failure data used in events and storage.
+
+| Field | Type |
+| --- | --- |
+| `source` | one of the sources above |
+| `name`, `code`, `message` | `string` |
+| `retryable` | `boolean` |
+| `details` | `Record<string, unknown>`, optional |
+| `providerId`, `modelId`, `pluginId`, `eventId`, `toolName`, `backendId` | optional origin fields |
+
+An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the original exception while its in-process reference exists; serialized data cannot recreate a provider's class. `stack` and `cause` are not serialized.
+
+## Server error codes
+
+`@tessar/server` throws `TessarServerError` with these codes:
+
+| Code | Meaning |
+| --- | --- |
+| `AgentNotFound` | No agent with that id is registered. |
+| `ControllerNotFound` | No Controller with that id is registered. |
+| `GraphNotFound` | No graph with that id is registered. |
+| `SessionsNotSupported` | The agent has no Controller, so sessions, threads and records are unavailable. |
+| `Unauthorized`, `Forbidden` | The auth provider or `authorize` callback rejected the request. |
+| `InvalidAuthResult` | An auth provider returned an unusable result. |
+| `Disposed` | The runtime has shut down. |
+| `AlreadyListening` | `tessar.listen()` was called a second time on the same runtime. |
+
+## HTTP status mapping
+
+The server converts any thrown error into `{ "error": ErrorInfo }`. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
+
+| Status | Codes |
+| --- | --- |
+| 400 | `InvalidRequest`, `InvalidConfiguration`, `InvalidCursor`, `InvalidData`, `InvalidEvent`, `InvalidMessage`, `InvalidResumeResponse`, `InvalidUsage`, `SchemaIncompatible`, `UnknownTool`, `UnsupportedBoundary`, `UnsupportedModelSelection`, `UnsupportedOption`, `GraphInvalidInput`, `GraphInvalidResume` |
+| 401 | `Unauthorized` |
+| 403 | `Forbidden` |
+| 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
+| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict` |
+| 413 | `PayloadTooLarge` (body over 16 MiB) |
+| 429 | `InputQueueFull` |
+| 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |
+
+A denied operation gate (`deny` from a `*.before-*` hook) surfaces as `OperationDenied` (409).

@@ -8,11 +8,16 @@ import {
 } from "@tessar/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
+import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { contentsInput, vectorsInput, invalid, keys, nonempty, object, predicate, filterTokens, top, textTerms } from "./vector-validation.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const VECTOR_INDEX = "tessar_vector";
 const BM25_INDEX = "tessar_bm25";
+/** MongoDB's `$vectorSearch` accepts at most 10000 ANN candidates. */
+const MAX_VECTOR_CANDIDATES = 10000;
+/** Candidates per requested result; MongoDB recommends 10-20x topK for recall. */
+const VECTOR_CANDIDATE_FACTOR = 20;
 const BM25_TEXT_MAPPING = {
   type: "string", similarity: { type: "bm25" },
   indexOptions: "offsets", store: true, norms: "include",
@@ -177,10 +182,15 @@ export class MongoDBVectorStore implements VectorStore {
     const [vector] = vectorsInput([await this.#embedding.embedQuery(query)], 1);
     this.#assertOpen(); this.#assertModel();
     if (vector!.length !== dimensions) invalid("Query embedding has different dimensions from the collection");
+    // Filtered search ranks the matching subset exactly, like the SQL backends; ANN prefilters can miss matches.
+    const approximate = !tokens.length && topK <= MAX_VECTOR_CANDIDATES;
     const results = await this.#scored([
       {
         $vectorSearch: {
-          index: VECTOR_INDEX, path: "vector", queryVector: vector, exact: true, limit: topK,
+          index: VECTOR_INDEX, path: "vector", queryVector: vector, limit: topK,
+          ...(approximate
+            ? { exact: false, numCandidates: Math.min(MAX_VECTOR_CANDIDATES, topK * VECTOR_CANDIDATE_FACTOR) }
+            : { exact: true }),
           ...(tokens.length ? { filter: { $and: tokens.map(value => ({ filterTokens: { $eq: value } })) } } : {})
         }
       },
@@ -247,7 +257,7 @@ export class MongoDBVectorStore implements VectorStore {
     if (!this.#initializing) this.#initializing = (async () => {
       for (const collection of [this.#metadata, this.#data]) {
         try { await this.#database.database.createCollection(collection.collectionName); }
-        catch (error) { if (!(error instanceof MongoServerError && error.code === 48)) throw error; }
+        catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
       }
       await this.#data.createIndex({ sequence: 1 }, { name: "tessar_sequence", unique: true });
       await this.#metadata.updateOne({ _id: this.#collection }, {
@@ -274,7 +284,7 @@ export class MongoDBVectorStore implements VectorStore {
     let existing = await list();
     if (!existing) {
       try { await this.#data.createSearchIndex({ name, type, definition }); }
-      catch (error) { if (!(error instanceof MongoServerError && error.code === 68)) throw error; }
+      catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
       existing = await list();
     }
     const actualType = existing?.type ?? (Array.isArray(existing?.latestDefinition?.fields) ? "vectorSearch" : "search");

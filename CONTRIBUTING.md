@@ -7,6 +7,7 @@ Tessar in an application, start with the [developer guides](examples/guide/READM
 
 Requires Node.js >=24.22.1 and pnpm 11.5.3.
 
+Standalone plugins live in `plugins/<name>` and publish as `@tessar/<name>`.
 Database plugins live in `plugins/database/<backend>` and keep the package names
 `@tessar/libsql`, `@tessar/postgresql` and `@tessar/mongodb`.
 Authentication integrations live in `integrations/auth/<provider>` and publish as
@@ -55,7 +56,7 @@ operations may differ; libSQL also enables foreign keys for connection integrity
 
 ## Public API changes
 
-[API-REVIEW.md](API-REVIEW.md) records the implemented public surface for comparison
+[api-review.md](docs/api-review.md) records the implemented public surface for comparison
 with agreed behavior; code and generated declarations do not override design decisions.
 [developer guides](examples/guide/README.md) show supported application flows.
 Dated documents under `docs/superpowers/` preserve design history. They do not
@@ -110,18 +111,19 @@ missing, pending or unsuccessful CI run blocks publication; after CI succeeds,
 re-run the failed release workflow without moving the tag.
 
 The release workflow discovers the selected package under
-`packages/*/package.json`, `plugins/database/*/package.json` and
+`packages/*/package.json`, `plugins/*/package.json`, `plugins/database/*/package.json` and
 `integrations/auth/*/package.json`, validates its version, builds the workspace, and
 packs/publishes only that package. Adding a package does not require editing a
 publish list. Legacy `v*` tags no longer trigger publication.
-Stable tags use npm `latest`; prereleases such as `plugins@0.2.0-beta.1` use `next`.
+Stable tags use npm `latest`; prereleases such as `logger@0.2.0-beta.1` use `next`.
 The CLI package `@tessar/cli` remains in `packages/cli` and uses tags such as
 `cli@0.1.0`, producing `tessar-cli-0.1.0.tgz`. Its executable remains `tessar`.
 
 Extensions that use the application's Core runtime declare `@tessar/core` as a
 required `peerDependency: "workspace:^"`, with `devDependency: "workspace:*"` for
 workspace builds/tests. This includes OpenAI, storage backends, OpenTelemetry,
-RAG, TypeSafe and server. The plugins package keeps its optional Core peer.
+RAG, TypeSafe and server. The standalone logger keeps an optional Core peer so
+`PluginManager` can supply the host's Core when loading it into a managed environment.
 Use one compatible application Core version; do not bypass incompatible peer
 requirements with force/override settings. Peer declarations do not make these
 packages independent of Core or guarantee one copy for an incompatible graph.

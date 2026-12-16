@@ -12,4 +12,4 @@ const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID! });
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain
-developer-owned. See the [server authentication guide](../../../examples/guide/auth.md).
+developer-owned. See the [server authentication guide](../../../examples/guide/guides/auth.md).

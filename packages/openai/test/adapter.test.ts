@@ -315,3 +315,33 @@ it("reports incomplete streams and never fabricates missing usage", async () => 
     if (chunk.type === "response")
       expect(chunk.response.usage!.totalTokens).toBeNull();
 });
+it("names why a response is incomplete", async () => {
+  const adapter = new OpenAIAdapter(
+    {
+      apiKey: "fixture",
+      fetch: async () =>
+        fixture([
+          {
+            type: "response.incomplete",
+            response: {
+              id: "resp",
+              status: "incomplete",
+              output,
+              usage: null,
+              incomplete_details: { reason: "max_output_tokens" },
+            },
+          },
+        ]),
+    },
+    ref,
+  );
+  await expect(async () => {
+    for await (const _ of adapter.stream(request, {
+      signal: new AbortController().signal,
+    })) {
+    }
+  }).rejects.toMatchObject({
+    code: "ProviderIncomplete",
+    message: expect.stringContaining("max_output_tokens"),
+  });
+});

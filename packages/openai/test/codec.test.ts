@@ -123,3 +123,32 @@ it("rejects malformed tool arguments and unsupported parts without losing conten
     }),
   ).toThrow();
 });
+it("sends images and files as URLs or data URLs and rejects tool output without a call id", () => {
+  const encode = (messages: ConstructorParameters<typeof HumanMessage>[0][]) =>
+    encodeInput({
+      model: ref,
+      instructions: normalizeInstruction(""),
+      tools: [],
+      messages: messages.map((content) => new HumanMessage(content)),
+    });
+  const [message] = encode([[
+    { type: "image", mediaType: "image/png", data: "http://example.test/a.png" },
+    { type: "image", mediaType: "image/png", data: "aGk=" },
+    { type: "file", mediaType: "application/pdf", data: "aGk=" },
+    { type: "file", mediaType: "application/pdf", data: "data:application/pdf;base64,aGk=" },
+  ]]) as any[];
+  expect(message.content.map((part: any) => part.image_url ?? part.file_data)).toEqual([
+    "http://example.test/a.png",
+    "data:image/png;base64,aGk=",
+    "data:application/pdf;base64,aGk=",
+    "data:application/pdf;base64,aGk=",
+  ]);
+  expect(() =>
+    encodeInput({
+      model: ref,
+      instructions: normalizeInstruction(""),
+      tools: [],
+      messages: [new ToolMessage("ok")],
+    }),
+  ).toThrow(expect.objectContaining({ code: "InvalidMessage" }));
+});

@@ -1,6 +1,6 @@
 # @tessar/cli
 
-Create Tessar projects and project-local TypeScript files, and run a standalone development server. Requires Node.js 24.22.1 or newer.
+Create Tessar projects and project-local TypeScript files, and run registered graphs. The CLI is a development tool: it never adds packages to your project, and it does not run or serve your project. Requires Node.js 24.22.1 or newer.
 
 CLI validation and scaffolding errors use `TessarCLIError`, extending core's
 `TessarError`. Core is installed as a runtime dependency of the CLI. Native
@@ -28,6 +28,10 @@ npm install
 
 Without a global installation, use `npx @tessar/cli new my-agent` or
 `npx @tessar/cli g <kind> <name>`.
+
+`tessar g graph <name>` writes `src/graphs/<name>.ts`. It does not install
+`@tessar/graph` or register the graph; it prints the install command and the line
+to add to `src/index.ts`.
 
 Copy `.env.example` to `.env`, set `OPENAI_API_KEY` and `OPENAI_MODEL`, then run:
 
@@ -131,24 +135,49 @@ after installing a CLI tarball into an isolated prefix. Project composition live
 separately from the prompt flow in `ProjectWizard`, so new choices can be added
 alongside their own templates as the SDK grows.
 
-## Development server
+## Running a project
 
-Install `@tessar/server` in the application and default-export a Tessar instance
-from `src/index.ts`, then run `npx @tessar/cli dev`. The CLI resolves server packages
-from that project, reads optional `.env`, handles TypeScript source and relative
-`.js` imports, and starts HTTP/SSE on Fastify. Invalid exports or startup failures
-exit nonzero. SIGINT/SIGTERM shut down HTTP and runtime. No watch/reload or UI is
-included. Existing scaffolds still run a single SDK prompt with `npm start`;
-add the entry above to expose their runtime as a server. Configure native Fastify
-options, routes, hooks or plugins as shown in the [server guide](../../examples/guide/server.md).
-Use a matching `@tessar/server` version with this CLI. Application integrations
-use their backend's normal command rather than this CLI command.
+The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
+serve your runtime over HTTP/SSE, start it from your own code with
+`await tessar.listen()` on your `Tessar` runtime, or mount it in your app
+with an adapter. See the [server guide](../../examples/guide/guides/server.md).
+A future `tessar dev` will open a playground for looking at agents and runs.
+
+**0.x change:** `tessar dev` used to start the standalone server. Start it from
+your code instead.
 
 ## Source organization
 
 `src/bin.ts` is the executable entry; `src/cli.ts` parses arguments and dispatches
-commands. `commands/` contains new, generate and dev handlers. `development/` owns
-the child runner, which loads the application's self-host entry from `@tessar/server`.
+commands. `commands/` contains the new and generate handlers, and `runner.ts`,
+which starts the child runner. `development/` owns that runner, `graph-runner.ts`,
+and `project.ts`, which loads the project's default `Tessar` export.
 `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
+
+## Graphs
+
+`tessar graph` loads the default `Tessar` export of `src/index.ts`
+and runs its registered graphs in-process. The project installs `@tessar/graph`;
+the CLI uses the project's copy.
+
+```sh
+tessar graph list
+tessar graph run <graphId> (--input <json> | --input-file <path>)
+tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+tessar graph runs <graphId> [--status <status>]
+tessar graph draw <graphId> [-o <file>]
+```
+
+`run` and `resume` print step and node events live. A suspended run prints its
+`runId`, each interrupt's id and payload, and the `resume` command. `--answer`
+applies to the single pending interrupt; `--interrupt <id>` names it explicitly.
+A resume answers every pending interrupt, so with several, pass one JSON object
+keyed by interrupt id. `draw` prints Mermaid, or
+writes it to the `-o` file.
+
+Agent nodes spend real tokens. `resume` and `runs` run in a new process, so they
+need a persistent graph store; runs in `MemoryGraphStore` end with the process.
+A failed run or an error exits with status 1. The command exits when it is done,
+even if the project keeps database connections open.

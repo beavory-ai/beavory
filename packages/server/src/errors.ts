@@ -4,9 +4,12 @@ export const SERVER_ERROR_CODE = {
   DISPOSED: "Disposed",
   AGENT_NOT_FOUND: "AgentNotFound",
   CONTROLLER_NOT_FOUND: "ControllerNotFound",
+  GRAPH_NOT_FOUND: "GraphNotFound",
+  SESSIONS_NOT_SUPPORTED: "SessionsNotSupported",
   UNAUTHORIZED: "Unauthorized",
   FORBIDDEN: "Forbidden",
   INVALID_AUTH_RESULT: "InvalidAuthResult",
+  ALREADY_LISTENING: "AlreadyListening",
 } as const;
 
 export class TessarServerError extends TessarError {

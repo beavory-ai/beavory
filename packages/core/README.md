@@ -7,7 +7,7 @@ tools, hooks, state and checkpoints. Requires Node 24.22.1 or newer.
 error base; concrete subclasses inherit the method and narrow to their own
 fields. Constructor: `new TessarError(code, message, { source?, details?, cause? })`.
 Source defaults to `tessar` and is distinct from inheritance. See the
-[error guide](../../examples/guide/errors.md) for provider and custom subclasses.
+[error guide](../../examples/guide/reference/errors.md) for provider and custom subclasses.
 
 ```sh
 npm install @tessar/core @tessar/openai zod
@@ -34,7 +34,7 @@ continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
 `agent.resume({ threadId, interruptId, value })`, which returns a new event stream
 for the same execution. Session callers use `session.resume()` and their existing
-subscription. See the [tool guide](../../examples/guide/tools.md) for user questions,
+subscription. See the [tool guide](../../examples/guide/concepts/tools.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 
 With only the stream ID, call `await agent.abort(streamId, { reason, scope })`
@@ -70,11 +70,10 @@ console.log(result.output);
 
 Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.
-`tools: { concurrency: 4, addTool }` optionally limits active calls, including
-plugin tools; omit concurrency to execute the model's tool calls without a
-scheduling limit. Tools are authorized before dispatch; results enter the
-conversation in call order after the executions complete. Execution budgets
-such as `limits.maxToolCalls` still apply.
+`tools: { concurrency: 4, addTool }` overrides the default limit of three
+concurrent calls, including plugin tools. Tools are authorized before dispatch
+and results enter the conversation in call order after the executions complete.
+Execution budgets such as `limits.maxToolCalls` still apply.
 
 The Agent constructor's `model` option is required; read it with `agent.getModel()`. `stream(message, options?)` and
 `generate(message, options?)` accept a string, a message, or message history.
@@ -145,6 +144,10 @@ through Controller plugins. Applications supply and own the native database
 connections for durable adapters; dispose the Controller before closing those
 connections.
 
+Node applications can import `PluginManager` from `@tessar/core/plugin` to
+discover local plugins and manage npm plugins. See the
+[plugin guide](../../examples/guide/concepts/plugins-and-hooks.md).
+
 All hooks share `tessar.hook` and one typed EventMap. Import event groups directly:
 
 ```ts
@@ -198,7 +201,7 @@ const failedTools = await thread.listToolExecutions({ status: "failed", limit: 2
 These methods and `thread.listStreams()` accept optional `ExecutionListOptions`
 (`status`, `limit`, `cursor`) and return `{ items, nextCursor }`. Required Stream/Turn
 ID arguments have been removed; records retain those IDs for inspecting relationships.
-See the [storage guide](../../examples/guide/storage.md) for filtering and paging.
+See the [storage guide](../../examples/guide/guides/storage.md) for filtering and paging.
 
 `session.thread.delete()` is a soft delete. `session.thread.purge({ threadId })` permanently
 removes only a deleted, inactive, unowned thread with no retained fork referencing
@@ -215,4 +218,4 @@ Storage adapter authors must implement the new `sessions` CAS port, backend page
 and history queries, `threads.get(..., { includeDeleted })` and `threads.purge`.
 These are breaking storage-port changes; run storage conformance and query tests.
 
-`session.model.info()` returns the current immutable `{ id, name, profile, options? }` snapshot. `session.model.setEffort(level)` maps the level through the selected provider while preserving other options. Providers may omit effort support. Model selection changes emit `session.modelChanged`; native option changes emit `session.model.optionsChanged` after persistence.
+`session.model.info()` returns the current immutable `{ id, name, profile, options? }` snapshot. `session.model.setEffort(level)` maps the level through the selected provider while preserving other options. Providers may omit effort support. Model, connection and option changes emit one `session.model.changed` after persistence.

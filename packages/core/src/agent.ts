@@ -88,6 +88,7 @@ const ERROR_CODE = {
 } as const;
 const SUSPENDED_STATUS = "suspended";
 const DEFAULT_CANCEL_REASON = "Cancelled";
+const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 
 export type ModelSelection = ModelAdapter | Model | ModelRef;
@@ -197,7 +198,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         return name === value.name ? value : new Tool({ ...value, name });
       }),
     );
-    this.toolConcurrency = concurrency ?? Infinity;
+    this.toolConcurrency = concurrency ?? DEFAULT_TOOL_CONCURRENCY;
     this.model = (
       "ref" in options.model ? options.model : immutable(options.model)
     ) as M;
@@ -267,7 +268,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (!owns()) fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     const frame = this.active.get(streamId);
     if (frame && frame.request.threadId === box.threadId) {
-      frame.sink.stream.abort(reason);
+      this.abortSessionStream(frame.sink.stream, reason);
       if (this.controller && frame.stream.status === SUSPENDED_STATUS) {
         // A suspended hook can request abort while its own execution is still unwinding.
         void this.outcomes.get(frame.sink.stream)?.then(async outcome => {
@@ -307,6 +308,16 @@ export class Agent<M extends ModelSelection = ModelSelection> {
           persist,
           async () => {
             let current = findSignalTarget(this, options);
+            // A retained mailbox is stale once another process finished its stream.
+            while (current?.admitted && !current.frame) {
+              const head = await controller.queries.requireThread(
+                options.threadId!,
+                { scope: session.scope() },
+              );
+              if (head.activeStreamId === current.id) break;
+              releaseSignals(this, current.id);
+              current = findSignalTarget(this, options);
+            }
             if (current && !current.accepting) return false;
             if (!current) {
               const head = await controller.queries.requireThread(
@@ -513,8 +524,14 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         services(execution, frame, toolExecutionId),
       finish: (frame, status, reason, error) =>
         finish(execution, frame, status, reason, error),
+      report: (error) => runtime.report(errorInfo(error)),
     };
     return execution;
+  }
+  /** @internal */ abortSessionStream(stream: Stream, reason: string): void {
+    const frame = stream.id ? this.active.get(stream.id) : undefined;
+    if (frame?.sink.stream === stream) frame.cancelReason = reason;
+    stream.abort(reason);
   }
   /** @internal */ async cancel(
     threadId: string,

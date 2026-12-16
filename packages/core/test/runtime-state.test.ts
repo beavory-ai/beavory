@@ -10,6 +10,7 @@ import {
   stream,
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
+import { EventEnvelope } from "../src/events/definition.js";
 import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { fixture } from "./test-fixture.js";
 import { z } from "zod";
@@ -49,7 +50,7 @@ it("publishes immutable incremental snapshots from a standalone stream", async (
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const snapshots: RuntimeState[] = [];
   for await (const event of agent.stream("Hi")) {
-    if (event.type === "state_changed") snapshots.push(event.payload.state);
+    if (event.type === "state.changed") snapshots.push(event.payload.state);
   }
   expect(snapshots.length).toBeGreaterThan(0);
   const partial = snapshots.find((state) => text(state).includes("Hel"))!;
@@ -131,7 +132,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
     });
     let completed = 0;
     const unsubscribe = session.subscribe((event) => {
-      if (event.type === "state_changed") {
+      if (event.type === "state.changed") {
         expect(event.payload.state).toBe(session.state.get());
       }
       if (event.type === stream.end && ++completed === 2) finish();
@@ -207,7 +208,7 @@ it("projects tool progress and committed output without requiring a Session", as
   });
   const states: RuntimeState[] = [];
   for await (const event of agent.stream(new HumanMessage("search")))
-    if (event.type === "state_changed") states.push(event.payload.state);
+    if (event.type === "state.changed") states.push(event.payload.state);
   expect(
     states.some((state) =>
       state.tools.some(
@@ -235,7 +236,7 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
     executions.map(async (execution) => {
       let state: RuntimeState | undefined;
       for await (const event of execution)
-        if (event.type === "state_changed") {
+        if (event.type === "state.changed") {
           expect(event.streamId).toBe(execution.id);
           state = event.payload.state;
         }
@@ -305,7 +306,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
     });
     session.subscribe((event) => {
       if (
-        event.type === "state_changed" &&
+        event.type === "state.changed" &&
         event.payload.state.status === "suspended"
       )
         paused();
@@ -365,7 +366,7 @@ it("delivers text before the provider finishes and preserves detailed events", a
     for await (const event of agent.stream("Hi")) {
       if (event.type === textEvents.delta) delta = true;
       if (
-        event.type === "state_changed" &&
+        event.type === "state.changed" &&
         text(event.payload.state).includes("Hel")
       ) {
         expect(finished).toBe(false);
@@ -436,7 +437,7 @@ it("makes state notifications available to plugins with the Session handle", asy
       {
         id: "state-observer",
         setup(tessar) {
-          tessar.hook("state_changed", (event, context) => {
+          tessar.hook("state.changed", (event, context) => {
             if (event.sessionId)
               seen.push(context.session?.state.get() === event.payload.state);
           });
@@ -458,4 +459,22 @@ it("makes state notifications available to plugins with the Session handle", asy
   } finally {
     await controller.dispose();
   }
+});
+
+it("shares one frozen draft between currentMessage and messages without re-cloning", () => {
+  const view = new StateView();
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  const consume = (chunk: ReturnType<typeof start>) => {
+    const { type, ...payload } = chunk;
+    return view.consume(new EventEnvelope(type, { ...payload, ...part }, {}) as never);
+  };
+  consume(start("answer"));
+  const first = consume(partDelta("answer", "Hel"))!;
+  const next = consume(partDelta("answer", "lo"))!;
+  expect(next.currentMessage).toBe(next.messages.at(-1));
+  expect(Object.isFrozen(next.currentMessage)).toBe(true);
+  expect(text(first)).toEqual(["Hel"]);
+  expect(text(next)).toEqual(["Hello"]);
+  const session = new StateView();
+  expect(session.update({ ...next, queuedInputs: 1 }).currentMessage).toBe(next.currentMessage);
 });

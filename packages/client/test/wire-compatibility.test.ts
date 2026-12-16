@@ -1,6 +1,7 @@
 import { expectTypeOf, test } from "vitest";
 import type * as Core from "@tessar/core";
 import type * as Client from "../src/index.js";
+import type * as Graph from "@tessar/graph";
 
 // Core is a test oracle only; published client declarations must be standalone.
 test("client-owned wire DTOs preserve the current server contract", () => {
@@ -20,4 +21,11 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Client.InputReceipt>().toEqualTypeOf<Client.Serialized<Core.QueuedInputReceipt>>();
   expectTypeOf<Client.ContinuationReceipt>().toEqualTypeOf<Client.Serialized<Core.ExecutionReceipt>>();
   expectTypeOf<Client.ModelInfo>().toEqualTypeOf<Client.Serialized<Core.SessionModelInfo> & { options?: Core.JsonObject }>();
+  expectTypeOf<Client.GraphRunData>().toEqualTypeOf<Client.Serialized<Omit<Graph.GraphRun, "checkpoint">>>();
+  expectTypeOf<Client.GraphStepData>().toEqualTypeOf<Client.Serialized<Graph.GraphStepRecord>>();
+  expectTypeOf<Client.GraphInterruptData>().toEqualTypeOf<Client.Serialized<Graph.GraphInterrupt>>();
+  expectTypeOf<Omit<Client.GraphInfo, "links">>().toEqualTypeOf<Client.Serialized<Graph.GraphDescription>>();
+  expectTypeOf<Client.GraphStreamEvent["type"]>().toEqualTypeOf<Graph.GraphRunnerEvent<unknown>["type"]>();
+  expectTypeOf<Extract<Client.GraphStreamEvent, { type: "graph.suspended" }>["result"]["interrupts"]>()
+    .toEqualTypeOf<readonly Client.GraphInterruptData[]>();
 });

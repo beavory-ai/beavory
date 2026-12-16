@@ -50,9 +50,11 @@ test("application shutdown closes mounted Tessar SSE without disposing the runti
   await server.init();
   const url = await app.listen({ host: "127.0.0.1", port: 0 });
   try {
-    const session = await new TessarClient({ baseURL: url + "/tessar" }).getController("main").createSession();
+    const agent = new TessarClient({ baseURL: url + "/tessar" }).getAgent("assistant");
+    expect((await agent.info()).links).toEqual({ sessions: "/tessar/api/agents/assistant/sessions" });
+    const session = await agent.sessions.create();
     await session.thread.create();
-    const stream = await fetch(`${url}/tessar/api/controllers/main/sessions/${session.id}/state/stream`);
+    const stream = await fetch(`${url}/tessar/api/agents/assistant/sessions/${session.id}/state/stream`);
     const reader = stream.body!.getReader();
     expect((await reader.read()).done).toBe(false);
     const ended = reader.read().then(result => result.done, () => true);

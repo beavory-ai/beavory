@@ -12,4 +12,4 @@ const provider = new JwtAuth({ secret: process.env.JWT_SECRET!, issuer: "app", a
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain
-developer-owned. See the [server authentication guide](../../../examples/guide/auth.md).
+developer-owned. See the [server authentication guide](../../../examples/guide/guides/auth.md).

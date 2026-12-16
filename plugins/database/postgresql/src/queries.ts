@@ -17,7 +17,7 @@ export function scopeFilter(scope: Scope = {}, values: unknown[]): string {
   return `body->'scope' @> $${values.length}::jsonb`;
 }
 export async function page<T>(
-  client: PoolClient,
+  client: Pick<PoolClient, "query">,
   table: string,
   where: string,
   values: unknown[],

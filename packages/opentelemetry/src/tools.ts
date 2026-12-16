@@ -1,12 +1,12 @@
 import { tool, type PluginContext, type Tool } from "@tessar/core";
-import { update, type TraceRuntime } from "./trace.js";
+import type { TraceRuntime } from "./trace.js";
 
 /** Records tool arguments, results, errors and parent Turn relationships. */
 export function registerToolHooks(
   tessar: PluginContext,
   tracing: TraceRuntime,
 ): void {
-  const { current, parentTurn, start, end, failure } = tracing;
+  const { current, update, parentTurn, start, end, failure } = tracing;
   tessar.hook(tool.start, (event, context) => {
     const state = current(event);
     if (!state || state.tools.has(event.payload.toolExecutionId)) return;
@@ -29,10 +29,6 @@ export function registerToolHooks(
       event.payload.startedAt,
     );
     state.tools.set(event.payload.toolExecutionId, span);
-  });
-  tessar.hook(tool.error, (event) => {
-    const span = current(event)?.tools.get(event.payload.toolExecutionId);
-    if (span) failure(span, "tool", event.payload.error);
   });
   tessar.hook(tool.end, (event, context) => {
     const state = current(event);
@@ -62,6 +58,7 @@ export function registerToolHooks(
         toolParameters: definition?.jsonSchema,
       },
     });
+    if (event.payload.error) failure(span, "tool", event.payload.error);
     end(span, event, event.payload.endedAt);
     state.tools.delete(event.payload.toolExecutionId);
     state.calls.delete(event.payload.toolCallId);

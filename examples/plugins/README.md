@@ -27,7 +27,7 @@ const controller = new Controller({
 ```
 
 Choose the plugins your application needs. Controller initialization and disposal
-follow the [normal lifecycle](../guide/plugins.md).
+follow the [normal lifecycle](../guide/concepts/plugins-and-hooks.md).
 
 ## Environment context
 
@@ -66,5 +66,5 @@ Persistence across restarts uses the Controller's configured backend. The respon
 schema uses `zod`.
 
 For external side effects, also define the tool's
-[recovery/reconciliation contract](../guide/tools.md).
+[recovery/reconciliation contract](../guide/concepts/tools.md).
 

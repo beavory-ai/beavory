@@ -105,6 +105,8 @@ export class PluginHost {
         disposed: false,
       };
       const definitions = new Map(this.definitions);
+      // Monotonic so a disposed hook's id is never reused by a later hook.
+      let hookSequence = 0;
       const register = (
         kind: string,
         id: string,
@@ -235,7 +237,7 @@ export class PluginHost {
             version,
             handler,
             pluginId: plugin.id,
-            id: plugin.id + ":" + name + ":" + slot.handlers.length,
+            id: plugin.id + ":" + name + ":" + hookSequence++,
             pluginVersion: plugin.version ?? 1,
             configurationId: plugin.configurationId ?? null,
           };

@@ -74,15 +74,7 @@ export class PluginStateAccess {
     const port = this.ownedPort;
     if (!port) fail(UNSUPPORTED_BOUNDARY, "Owned state port unavailable");
     const key = <T extends JsonValue>(definition: PluginStateDefinition<T>) => {
-      if (
-        !this.definitions.some(
-          (d) =>
-            d.pluginId === definition.pluginId &&
-            d.namespace === definition.namespace &&
-            d.schemaVersion === definition.schemaVersion,
-        )
-      )
-        fail("RegistrationConflict", "Plugin state not registered");
+      this.requireRegistered(definition);
       return {
         ownerType: owner.type,
         ownerId: owner.id,
@@ -126,9 +118,7 @@ export class PluginStateAccess {
       },
     };
   }
-  private resolve<T extends JsonValue>(
-    definition: PluginStateDefinition<T>,
-  ): PluginStateSnapshot {
+  private requireRegistered(definition: PluginStateDefinition<any>): void {
     if (
       !this.definitions.some(
         (d) =>
@@ -138,6 +128,11 @@ export class PluginStateAccess {
       )
     )
       fail("RegistrationConflict", "Plugin state not registered");
+  }
+  private resolve<T extends JsonValue>(
+    definition: PluginStateDefinition<T>,
+  ): PluginStateSnapshot {
+    this.requireRegistered(definition);
     let entry = this.entries.find(
       (s) =>
         s.pluginId === definition.pluginId &&
@@ -185,6 +180,10 @@ export class PluginStateAccess {
       revision: entry.revision + 1,
       data,
     });
+  }
+  /** @internal Drop entries whose owner ended, for every accessor sharing them. */
+  discard(ended: (entry: PluginStateSnapshot) => boolean): void {
+    this.shared.entries = this.entries.filter((entry) => !ended(entry));
   }
   snapshots(): readonly PluginStateSnapshot[] {
     return immutable(this.entries);

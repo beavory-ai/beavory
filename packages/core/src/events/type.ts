@@ -43,11 +43,13 @@ export type SuspendDecision = {
   definitionVersion: number;
 };
 export type StreamDecision =
+  | { decision: "allow" | "stop"; reason?: string }
+  | SuspendDecision;
+export type ToolDecision =
   | { decision: "allow" | "deny" | "stop"; reason?: string }
   | SuspendDecision;
-export type ToolDecision = StreamDecision;
 export type TurnDecision =
-  | { decision: "allow" | "continue" | "deny" | "stop"; reason?: string }
+  | { decision: "allow" | "continue" | "stop"; reason?: string }
   | SuspendDecision;
 export type ModelSelectionDecision =
   | { decision: "allow" }
@@ -58,6 +60,7 @@ export type ModelRecoveryDecision =
   | SuspendDecision;
 export type ControlDecision =
   | StreamDecision
+  | ToolDecision
   | TurnDecision
   | ModelSelectionDecision
   | ModelRecoveryDecision;
@@ -87,7 +90,7 @@ export interface StreamOutcome {
 export const ready = "ready";
 export const shutdown = "shutdown";
 export const diagnostic = "diagnostic";
-export const stateChanged = "state_changed";
+export const stateChanged = "state.changed";
 export const thread = {
   prepare: "thread.prepare",
   started: "thread.started",
@@ -100,17 +103,18 @@ export const thread = {
 } as const;
 export const session = {
   created: "session.created",
-  modelChanged: "session.model-changed",
-  threadSwitched: "session.thread-switched",
-  inputQueued: "session.input-queued",
-  inputDiscarded: "session.input-discarded",
   closed: "session.closed",
   model: {
     beforeChange: "session.model.before-change",
-    optionsChanged: "session.model.options-changed",
+    changed: "session.model.changed",
   },
   thread: {
     beforeSwitch: "session.thread.before-switch",
+    switched: "session.thread.switched",
+  },
+  input: {
+    queued: "session.input.queued",
+    discarded: "session.input.discarded",
   },
 } as const;
 export const input = {
@@ -167,7 +171,6 @@ export const tool = {
   start: "tool.start",
   update: "tool.update",
   end: "tool.end",
-  error: "tool.error",
   result: "tool.result",
 } as const;
 export const checkpoint = {
@@ -186,7 +189,7 @@ type PartHooks = {
 };
 declare module "./definition.js" {
   interface EventMap extends PartHooks {
-    state_changed: HookSpec<{ state: RuntimeState }>;
+    "state.changed": HookSpec<{ state: RuntimeState }>;
     "session.model.before-change": HookSpec<
       {
         previous: ModelRef;
@@ -233,7 +236,8 @@ declare module "./definition.js" {
       ThreadHookContext
     >;
     "session.created": HookSpec<{ model: ModelRef }, void, SessionHookContext>;
-    "session.model-changed": HookSpec<
+    /** The selected model, its options, or both changed. */
+    "session.model.changed": HookSpec<
       {
         previous: ModelRef;
         model: ModelRef;
@@ -243,16 +247,7 @@ declare module "./definition.js" {
       void,
       SessionHookContext
     >;
-    "session.model.options-changed": HookSpec<
-      {
-        model: ModelRef;
-        previousOptions?: JsonObject;
-        options?: JsonObject;
-      },
-      void,
-      SessionHookContext
-    >;
-    "session.thread-switched": HookSpec<
+    "session.thread.switched": HookSpec<
       {
         previousThreadId: string | null;
         threadId: string;
@@ -260,12 +255,12 @@ declare module "./definition.js" {
       void,
       SessionHookContext
     >;
-    "session.input-queued": HookSpec<
+    "session.input.queued": HookSpec<
       { receipt: QueuedInputReceipt },
       void,
       SessionHookContext
     >;
-    "session.input-discarded": HookSpec<
+    "session.input.discarded": HookSpec<
       {
         receipt: QueuedInputReceipt;
         cause: string;
@@ -385,13 +380,9 @@ declare module "./definition.js" {
       toolCallId: string;
       result: MessageData;
       status: string;
+      /** Failure details when the tool failed; the model receives `result`. */
+      error: ErrorInfo | null;
       /** Execution times; notification may follow ordered result publication. */
-      startedAt?: string | null;
-      endedAt?: string | null;
-    }>;
-    "tool.error": HookSpec<{
-      toolExecutionId: string;
-      error: ErrorInfo;
       startedAt?: string | null;
       endedAt?: string | null;
     }>;
@@ -405,7 +396,7 @@ declare module "./definition.js" {
 }
 /** Dispatch behavior is internal metadata; public event identifiers are strings. */
 export const hookKinds: Readonly<Record<string, EventKind>> = Object.freeze({
-  state_changed: "notification",
+  "state.changed": "notification",
   ready: "notification",
   shutdown: "barrier",
   diagnostic: "notification",
@@ -418,11 +409,10 @@ export const hookKinds: Readonly<Record<string, EventKind>> = Object.freeze({
   "thread.before-delete": "decision",
   "thread.deleted": "notification",
   "session.created": "notification",
-  "session.model-changed": "notification",
-  "session.model.options-changed": "notification",
-  "session.thread-switched": "notification",
-  "session.input-queued": "notification",
-  "session.input-discarded": "notification",
+  "session.model.changed": "notification",
+  "session.thread.switched": "notification",
+  "session.input.queued": "notification",
+  "session.input.discarded": "notification",
   "session.closed": "notification",
   "session.model.before-change": "decision",
   "session.thread.before-switch": "decision",
@@ -462,15 +452,24 @@ export const hookKinds: Readonly<Record<string, EventKind>> = Object.freeze({
   "tool.start": "notification",
   "tool.update": "notification",
   "tool.end": "notification",
-  "tool.error": "notification",
   "tool.result": "transformation",
   "checkpoint.committed": "notification",
 });
 export const ToolDecision = {
-  allow: (): OperationDecision => ({ decision: "allow" }),
-  deny: (reason: string): OperationDecision => ({ decision: "deny", reason }),
+  allow: (): { decision: "allow" } => ({ decision: "allow" }),
+  /** Skip this call; the model receives the reason as the tool result. */
+  deny: (reason: string): { decision: "deny"; reason: string } => ({
+    decision: "deny",
+    reason,
+  }),
+  /** End the whole stream. */
+  stop: (reason: string): { decision: "stop"; reason: string } => ({
+    decision: "stop",
+    reason,
+  }),
 };
 export const TurnDecision = {
+  allow: (): { decision: "allow" } => ({ decision: "allow" }),
   continue: (): { decision: "continue" } => ({ decision: "continue" }),
   stop: (reason: string): { decision: "stop"; reason: string } => ({
     decision: "stop",

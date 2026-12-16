@@ -4,7 +4,8 @@ import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { z } from "zod";
 import { start, startServer } from "./helpers.js";
-import { startSelfHost } from "../src/framework/self-host.js";
+import type { Tessar } from "../src/index.js";
+const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });
@@ -163,7 +164,7 @@ test.each([["adapter", startServer], ["self-host", startSelfHost]] as const)("%s
   const remoteAgent = client.getAgent(agent.id);
   const result = await remoteAgent.generate("choose");
   expect(result.status).toBe("suspended");
-  const session = await client.getController(controller.id).createSession();
+  const session = await remoteAgent.sessions.create();
   await session.thread.switch(result.threadId);
   const events = await session.state.stream({ signal: AbortSignal.timeout(3000) });
   const iterator = events[Symbol.asyncIterator]();

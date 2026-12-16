@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { BackgroundCommands } from "./background.js";
 import { CommandOutput } from "./command-output.js";
 import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
+import { Sandbox, type SandboxOptions } from "./sandbox.js";
 import { resolveWorkspaceRoot } from "./workspace.js";
 
 export const EXEC_COMMAND = "exec_command";
@@ -32,6 +33,8 @@ export interface ExecCommandOptions {
   maxOutputBytes?: number;
   /** Extra variables for the command; only basic host variables are inherited. */
   env?: Record<string, string>;
+  /** Run commands in the operating system's sandbox (Linux bubblewrap, macOS sandbox-exec). */
+  sandbox?: true | SandboxOptions;
 }
 
 function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -87,6 +90,7 @@ export function createExecCommand({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
   env,
+  sandbox,
 }: ExecCommandOptions, background?: BackgroundCommands) {
   const cwd = resolveWorkspaceRoot(root);
   if (shell !== undefined && (typeof shell !== "string" || !shell.trim() || shell.includes("\0")))
@@ -99,6 +103,7 @@ export function createExecCommand({
     || Object.values(env).some((value) => typeof value !== "string" || value.includes("\0"))))
     invalidConfiguration("env must map variable names to strings without NUL bytes");
   const childEnv = commandEnv(env);
+  const jail = sandbox === undefined ? undefined : new Sandbox(cwd, sandbox);
 
   return createTool({
     name: EXEC_COMMAND,
@@ -113,14 +118,12 @@ export function createExecCommand({
       if (typeof reason !== "string" || !reason.trim())
         throw new TessarWorkspaceError(INVALID_COMMAND, "A reason for running the command is required", { source: "tool" });
 
-      const run = () => spawn(command, {
-        cwd,
-        env: childEnv,
-        shell: shell ?? true,
-        detached: !WINDOWS,
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const launch = await jail?.wrap(command, shell, childEnv);
+      const stdio: ["ignore", "pipe", "pipe"] = ["ignore", "pipe", "pipe"];
+      const options = { cwd, detached: !WINDOWS, windowsHide: true, stdio };
+      const run = () => launch
+        ? spawn(launch.file, launch.args, { ...options, env: launch.env })
+        : spawn(command, { ...options, env: childEnv, shell: shell ?? true });
       if (detach && background) return background.start(toolExecutionId, run, stopCommand);
       const child = run();
       return new Promise<CommandResult>((resolve, reject) => {

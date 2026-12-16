@@ -15,10 +15,9 @@ const workspace = new WorkspacePlugin(root, { confine: true });
 const read = createReadFile({ root, confine: true });
 ```
 
-`confine` covers `read_file`, `edit_file` and `apply_patch`. It cannot cover
-`exec_command`, because a shell command can open any file the host user can, so
-`WorkspacePlugin` rejects `confine` together with `exec_command`. To isolate
-commands, run the application in a container or sandbox.
+`confine` covers `read_file`, `edit_file` and `apply_patch`. A shell command can
+open any file the host user can, so `WorkspacePlugin` accepts `confine` with
+`exec_command` only when the command runs in its sandbox (see below).
 
 Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
 addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.
@@ -125,6 +124,43 @@ operating-system permissions, so use `tool.before` for policy and approval.
 The command inherits only basic host variables such as `PATH`, `HOME` (or
 `USERPROFILE`), the locale and the temporary directory. Pass `env` to add
 variables, for example `env: { NODE_ENV: "test" }`.
+
+### Sandbox
+
+Set `sandbox` to run every command, including background commands, in the
+operating system's sandbox: bubblewrap (`bwrap`) on Linux and `sandbox-exec` on
+macOS. Windows has no sandbox, and creating the tool there fails with
+`InvalidConfiguration`, as it does on Linux without `bwrap` or user namespaces.
+A command never runs outside the sandbox it was configured with.
+
+```ts
+const workspace = new WorkspacePlugin(root, {
+  confine: true,
+  tools: {
+    exec_command: {
+      sandbox: {
+        allowedDomains: ["registry.npmjs.org", "*.github.com"],
+        denyRead: ["secrets"],
+      },
+    },
+  },
+});
+```
+
+- **Files:** commands can read the file system but write only to `root` and the
+  temporary directory. Tools that write caches under the home directory need
+  those caches inside `root` or the temporary directory.
+- **Hidden paths:** `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`,
+  `~/.docker/config.json`, `~/.npmrc`, `~/.netrc` and `.env*` files in `root` read as
+  empty. `denyRead` adds paths; relative ones start at `root`. Paths are resolved
+  when each command starts, so a file created during a command stays readable to it.
+- **Network:** none by default. `allowedDomains` lets commands reach those hosts
+  through an HTTP proxy that the tool runs, set in `HTTP_PROXY` and
+  `HTTPS_PROXY`; `*.example.com` matches its subdomains. Programs that ignore
+  these variables, and protocols other than HTTP and HTTPS, cannot connect.
+
+`sandbox: true` uses the defaults. The macOS profile has not been verified in
+this repository's tests yet.
 
 ### Background commands
 

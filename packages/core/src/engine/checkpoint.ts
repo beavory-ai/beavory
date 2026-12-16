@@ -12,7 +12,7 @@ import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
 import { type StreamOutcome } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
-import { CommitCoordinator } from "../state/commit.js";
+import { CommitCoordinator, validateMessageHistory } from "../state/commit.js";
 import type {
   Checkpoint,
   CheckpointCause,
@@ -160,19 +160,17 @@ export async function prepareMessage(
 export async function appendMessage(
   execution: ExecutionContext,
   frame: ExecutionFrame,
-  message: MessageData,
+  value: MessageData,
+  change?: () => void,
 ): Promise<void> {
-  const value = await execution.prepareMessage(frame, message);
-  frame.cp.state = {
-    ...frame.cp.state,
-    messages: [...frame.cp.state.messages, value],
-  };
-  if (value.role === "assistant" || value.role === "tool")
-    frame.stream.outputMessageIds = [
-      ...frame.stream.outputMessageIds,
-      value.id,
-    ];
-  await execution.commit(frame, "MessageCommitted");
+  await execution.commit(frame, "MessageCommitted", () => {
+    const messages = [...frame.cp.state.messages, value];
+    validateMessageHistory(messages);
+    change?.();
+    frame.cp.state = { ...frame.cp.state, messages };
+    if (value.role === "assistant" || value.role === "tool")
+      frame.stream.outputMessageIds = [...frame.stream.outputMessageIds, value.id];
+  });
   await execution.hook(frame, messageHooks.committed, {
     message: value,
     checkpointId: frame.cp.id,

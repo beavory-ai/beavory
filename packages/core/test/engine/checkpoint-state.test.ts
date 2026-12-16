@@ -1,7 +1,54 @@
 import { expect, it } from "vitest";
-import { HumanMessage, MessageCodec, checkpoint } from "../../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, checkpoint, createTool, message } from "../../src/index.js";
+import { z } from "zod";
 import type { Checkpoint } from "../../src/state/schema.js";
 import { AgentHarness } from "../../src/testing/harness.js";
+
+it("executes only tool calls that remain in the prepared assistant message", async () => {
+  let calls = 0;
+  let prepares = 0;
+  const h = await AgentHarness.create({
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", name: "write", toolCallId: "call", arguments: {} },
+    ])) } }],
+    plugins: [{ id: "prepare", setup(tessar) {
+      tessar.tools.register(createTool({ name: "write", description: "Write", schema: z.object({}), execute: async () => { calls++; return "done"; } }));
+      tessar.hook(message.prepare, ({ payload }) => {
+        if (payload.role !== "assistant") return payload;
+        prepares++;
+        return { ...payload, content: [{ type: "text", text: "Edited response" }] };
+      });
+    } }],
+  });
+  try {
+    const stream = h.agent.stream("ask");
+    await h.collect(stream);
+    const records = await h.records(stream.id!);
+    expect({ calls, prepares }).toEqual({ calls: 0, prepares: 1 });
+    expect(records.tools).toEqual([]);
+    expect(records.messages.at(-1)?.content).toEqual([{ type: "text", text: "Edited response" }]);
+  } finally { await h.dispose(); }
+});
+
+it("finalizes a duplicate assistant message ID and frees the thread", async () => {
+  const h = await AgentHarness.create({ modelScripts: [
+    { response: { message: MessageCodec.encode(new AssistantMessage("duplicate", { id: "input" })) } },
+    { text: "next answer" },
+  ] });
+  try {
+    const thread = await h.createThread();
+    const stream = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("ask", { id: "input" }))] });
+    await h.collect(stream);
+    const result = await h.records(stream.id!);
+    expect(result.stream).toMatchObject({ status: "failed", error: { code: "InvalidMessage" } });
+    expect(result.attempts[0]).toMatchObject({ status: "failed", responseMessageId: null });
+    expect((await h.backend.threads.get(thread.id))?.activeStreamId).toBeNull();
+    await h.collect(h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("again"))] }));
+    expect(h.provider.calls).toHaveLength(2);
+  } finally { await h.dispose(); }
+});
 
 it("shares unchanged immutable history while keeping retained checkpoints stable", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ text: "answer" }] });

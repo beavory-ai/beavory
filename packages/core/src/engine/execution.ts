@@ -26,6 +26,7 @@ import {
 } from "./delivery.js";
 import {
   createFrame,
+  INITIAL_STREAM_CURSOR,
   watchLease,
   type ExecutionContext,
   type ExecutionFrame,
@@ -67,21 +68,6 @@ export async function execute(
         reason: "response",
       });
       const cursor = frame.cp.execution!.handlerCursor;
-      if (cursor?.eventId === streamHooks.before) {
-        const result = await execution.hook(
-          frame,
-          streamHooks.before,
-          cursor.payload as any,
-        );
-        if (result?.decision === "stop") {
-          await execution.finish(
-            frame,
-            "stopped",
-            result.reason ?? "PolicyStopped",
-          );
-          return;
-        }
-      }
       if (cursor?.eventId === modelHooks.recover) {
         const result = await execution.hook(
           frame,
@@ -101,7 +87,6 @@ export async function execute(
         prepareRecovery(execution, request, sink, registry),
       );
       execution.active.set(frame.stream.id, frame);
-      watchLease(execution, frame);
       sink.admitted();
       if (frame.cp.execution?.pendingInterruptId) {
         const interrupt = await execution.runtime.backend.executions.get(
@@ -131,16 +116,14 @@ export async function execute(
       await loop(frame, execution);
       return;
     }
-    const head = await execution.runtime.backend.threads.get(request.threadId);
-    if (!head) fail("ThreadNotFound", "Thread not found");
-    if (head.activeStreamId)
-      fail("ThreadBusy", "Thread already has unfinished execution");
+    await execution.runtime.queries.requireIdleThread(request.threadId);
     const lease = await execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
       ttlMs: LEASE_TTL_MS,
     });
     pendingLease = lease;
+    const head = await execution.runtime.queries.requireIdleThread(request.threadId);
     const cp = structuredClone(
       (await execution.runtime.backend.checkpoints.get(
         head.currentCheckpointId,
@@ -245,6 +228,7 @@ export async function execute(
     stream.triggerMessageId = transientInput
       ? null
       : (input.messages[0]?.id ?? null);
+    if (!input.handled) cp.execution.handlerCursor = INITIAL_STREAM_CURSOR;
     await execution.commit(frame, "InputCommitted");
     sink.seedState({ messages: signalMessages(frame) });
     frame.admitted = true;
@@ -260,23 +244,12 @@ export async function execute(
     });
     if (input.handled) {
       for (const message of input.handled.output)
-        await execution.appendMessage(frame, message);
+        await execution.appendMessage(frame, await execution.prepareMessage(frame, message));
       await execution.finish(frame, "completed", null);
       if (!frame.stream.endedAt) await loop(frame, execution);
       return;
     }
-    const before = await execution.hook(frame, streamHooks.before, {
-      input: input.messages,
-    });
-    if (before?.decision === "stop") {
-      await execution.finish(
-        frame,
-        "stopped",
-        before.reason ?? "PolicyStopped",
-      );
-      return;
-    }
-    await loop(frame, execution);
+    await loop(frame, execution, input.messages);
   } catch (error) {
     if (error instanceof Suspension) return;
     if (frame?.ownershipError)

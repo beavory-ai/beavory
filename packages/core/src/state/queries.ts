@@ -155,6 +155,11 @@ export class StateQueries {
     if (!info) fail("ThreadNotFound", "Thread does not match query");
     return info;
   }
+  async requireIdleThread(id: string, query: StateQuery = {}): Promise<ThreadInfo> {
+    const info = await this.requireThread(id, query);
+    if (info.activeStreamId) fail("ThreadBusy", "Thread has unfinished execution");
+    return info;
+  }
   async listThreads(
     query: StateQuery & PageOptions = {},
   ): Promise<Page<ThreadInfo>> {

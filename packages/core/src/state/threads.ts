@@ -21,8 +21,9 @@ import type {
 } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
 import { CommitCoordinator, canonicalJson } from "./commit.js";
-import { matchesScope, normalizeScope } from "./scope.js";
+import { normalizeScope } from "./scope.js";
 import { LEASE_TTL_MS } from "./lease.js";
+import { StateQueries } from "./queries.js";
 export interface CreateThreadOptions {
   id?: string;
   title?: string;
@@ -101,17 +102,15 @@ export class ThreadService {
     query: StateQuery = {},
     deleteThread = false,
   ): Promise<void> {
-    const head = await this.backend.threads.get(id);
-    if (!head || !matchesScope(head.scope, query.scope))
-      fail("ThreadNotFound", "Thread does not match query");
-    if (head.activeStreamId)
-      fail("ThreadBusy", "Thread has unfinished execution");
+    const queries = new StateQueries(this.backend);
+    await queries.requireIdleThread(id, query);
     const lease = await this.backend.ownership.acquire({
       threadId: id,
       ownerToken: this.ids.next("owner"),
       ttlMs: LEASE_TTL_MS,
     });
     try {
+      const head = await queries.requireIdleThread(id, query);
       const cp = (await this.backend.checkpoints.get(
         head.currentCheckpointId,
       ))!;

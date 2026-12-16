@@ -156,6 +156,10 @@ released extensions use `^0.1.9`.
 When releasing multiple versions of the same package, finish the earlier
 release first so the `latest` npm tag cannot race backwards.
 
+Push release tags one at a time (`git push origin core@0.1.9`). GitHub creates no
+events for a push of more than three tags, so a combined push starts no release
+workflow; delete such tags from the remote and push them again individually.
+
 Each package needs npm Trusted Publishing configured for GitHub owner
 `tessar-ai`, repository `tessar`, workflow `release.yml`, no environment and
 permission to run `npm publish`. The workflow uses OIDC rather than `NPM_TOKEN`.

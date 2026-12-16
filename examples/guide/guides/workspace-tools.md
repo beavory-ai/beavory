@@ -98,6 +98,8 @@ The model supplies `command` and a short `reason`, which `tool.before` hooks can
 
 Options: `shell` (default `%ComSpec%` or `cmd.exe` on Windows, `/bin/sh` elsewhere), `timeoutMs` (default 30,000; a timeout throws `CommandTimeout`) and `maxOutputBytes` (default 50 KiB, with the last 2,000 lines kept). `truncated` is `true` when output was dropped.
 
+For a dev server or watcher, the model sets `background: true`. The call returns `{ jobId, outputPath }` at once, the model reads the combined output with `read_file`, and when the command exits the Session gets a message with its exit code, which starts a new turn if the agent is idle. `stop_command({ jobId })` stops a command early. Background commands belong to their Session and are stopped, and their output deleted, when it closes. Limits: `maxBackgroundJobs` (default 8 per Session) and `maxBackgroundOutputBytes` (default 10 MiB per command).
+
 The command gets a minimal environment, so host secrets do not leak by default:
 
 - Linux and macOS: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`.

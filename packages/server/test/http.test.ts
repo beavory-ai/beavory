@@ -1,10 +1,32 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
-import type { Tessar } from "../src/index.js";
+import { Tessar } from "../src/index.js";
 import { Agent, Controller } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
+import { Graph, MemoryGraphStore, last } from "@tessar/graph";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
+
+test("HTTP creation and registration reject dot-segment resource IDs", async () => {
+  const agent = new Agent({ id: "assistant", model: new ScriptedProvider([]) });
+  const controller = new Controller({ id: "controller", agent });
+  const host = await start({ controllers: [controller] }); server = host.server;
+  const create = vi.spyOn(controller, "createSession").mockRejectedValue(new Error("Unexpected Session creation"));
+  for (const body of [{ id: "." }, { id: ".." }, { threadId: ".." }]) {
+    expect(await host.request("/api/agents/assistant/sessions", "POST", body))
+      .toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
+  }
+  expect(create).not.toHaveBeenCalled();
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
+  const invalidAgent = new Agent({ id: ".", model: new ScriptedProvider([]) });
+  const invalidController = new Controller({ id: "invalid", agent: invalidAgent });
+  try {
+    expect(() => new Tessar({ agents: [invalidAgent] })).toThrow(invalid);
+    expect(() => new Tessar({ controllers: [invalidController] })).toThrow(invalid);
+    expect(() => new Tessar({ graphs: [{ graph: new Graph({ id: "..", state: { value: last<number>() } }), store: new MemoryGraphStore() }] }))
+      .toThrow(invalid);
+  } finally { await invalidController.dispose(); }
+});
 
 test("Session and Thread routes retain SDK shapes and selection across HTTP requests", async () => {
   const host = await start(); server = host.server;

@@ -33,6 +33,20 @@ it("allows retrying Session creation when initial Thread preparation fails", asy
   } finally { await h.dispose(); }
 });
 
+it("removes the initial Thread when the Session write loses its compare-and-set", async () => {
+  const h = await AgentHarness.create();
+  try {
+    const write = h.backend.sessions.compareAndSet.bind(h.backend.sessions);
+    const conflict = Object.assign(Error("lost"), { code: "CommitConflict" });
+    h.backend.sessions.compareAndSet = () => Promise.reject(conflict);
+    const options = { id: "session", threadId: "first" };
+    await expect(h.controller.createSession(options)).rejects.toBe(conflict);
+    expect(await h.backend.threads.get(options.threadId, { includeDeleted: true })).toBeNull();
+    h.backend.sessions.compareAndSet = write;
+    expect((await h.controller.createSession(options)).thread.getId()).toBe(options.threadId);
+  } finally { await h.dispose(); }
+});
+
 it("persists independent Sessions and restores a selection with stale-writer protection", async () => {
   const h = await AgentHarness.create();
   try {

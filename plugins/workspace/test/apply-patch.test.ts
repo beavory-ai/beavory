@@ -107,18 +107,22 @@ it("preserves the surviving line ending when the last line is removed", async ()
   expect(await readFile(target, "utf8")).toBe("keep\r\n");
 });
 
-it("rejects unsafe paths and exclusive creation over an existing file", async () => {
+it("rejects exclusive creation over an existing file", async () => {
+  await writeFile(join(root, "exists.ts"), "original");
+  await expect(createApplyPatch({ root }).execute({ patch: patch("*** Add File: exists.ts", "+bad") }, context))
+    .rejects.toBeInstanceOf(TessarWorkspaceError);
+  expect(await readFile(join(root, "exists.ts"), "utf8")).toBe("original");
+});
+
+it("writes files outside root through relative, absolute and linked paths", async () => {
   const outside = join(directory, "outside");
   await mkdir(outside);
-  await writeFile(join(root, "exists.ts"), "original");
   await symlink(outside, join(root, "link"), "junction");
   const write = createApplyPatch({ root });
-  for (const path of ["exists.ts", "../outside/test.ts", join(outside, "test.ts"), "link/test.ts"]) {
-    await expect(write.execute({ patch: patch(`*** Add File: ${path}`, "+bad") }, context))
-      .rejects.toBeInstanceOf(TessarWorkspaceError);
+  for (const [path, name] of [["../outside/a.ts", "a.ts"], [join(outside, "b.ts"), "b.ts"], ["link/c.ts", "c.ts"]] as const) {
+    await write.execute({ patch: patch(`*** Add File: ${path}`, "+ok") }, context);
+    expect(await readFile(join(outside, name), "utf8")).toBe("ok\n");
   }
-  await expect(readFile(join(outside, "test.ts"))).rejects.toHaveProperty("code", "ENOENT");
-  expect(await readFile(join(root, "exists.ts"), "utf8")).toBe("original");
 });
 
 it.skipIf(process.platform !== "win32")("checks Windows filenames before writing any file", async () => {

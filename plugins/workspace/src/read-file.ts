@@ -23,7 +23,7 @@ export function createReadFile({ root }: { root: string }) {
     }),
     async execute({ path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, { signal }) {
       signal.throwIfAborted();
-      if (!path.isWellFormed()) invalidPath(`Expected a workspace-relative path: ${path}`);
+      if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       const page = await runFileOperation(signal, (native, token) =>
         native.readFile(workspaceRoot, path, startLine, Math.min(limit, MAX_PAGE_LINES), token),
       );

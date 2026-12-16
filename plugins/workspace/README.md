@@ -1,8 +1,32 @@
 # @tessar/workspace
 
 Configure a local workspace to give an agent tools for reading and editing its
-project and running shell commands. Tool calls start from `root`. Register the
-tools through `WorkspacePlugin` or individually on an Agent.
+project and running shell commands. Relative paths and commands start from
+`root`; absolute paths and paths outside `root` are allowed. Register the tools
+through `WorkspacePlugin` or individually on an Agent.
+
+The tools do not confine the agent to `root`. To restrict paths, add a plugin
+that checks the arguments in `tool.before`:
+
+```ts
+import { relative, resolve } from "node:path";
+import { tool as toolHooks, type Plugin } from "@tessar/core";
+
+const confine = (root: string): Plugin => ({
+  id: "confine-workspace",
+  setup(tessar) {
+    tessar.hook(toolHooks.before, (event) => {
+      const { tool, arguments: input } = event.payload;
+      if (tool.name !== "read_file" && tool.name !== "edit_file") return;
+      const path = relative(root, resolve(root, String(input.path)));
+      if (path.startsWith("..") || resolve(path) === path)
+        return { decision: "deny", reason: "Path is outside the workspace" };
+    });
+  },
+});
+```
+
+Symlinks, `apply_patch` paths and `exec_command` need their own checks in such a policy.
 
 Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
 addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.
@@ -112,7 +136,7 @@ variables, for example `env: { NODE_ENV: "test" }`.
 
 ## `read_file`
 
-Read a UTF-8 text file using a workspace-relative `path` and optional
+Read a UTF-8 text file using a `path` (relative to `root`, or absolute) and optional
 `startLine` and `limit`. Line numbers start at 1. Each page returns up to
 2,000 lines or 50 KiB of text, whichever comes first. Set `limit` to read
 fewer lines.
@@ -143,7 +167,7 @@ The tool accepts `{ patch: string }` and returns `{ paths: string[] }` containin
 *** End Patch
 ```
 
-Use paths relative to `root`. A new file can create missing parent directories. An update matches exact text using the unchanged context lines (prefixed by a space) and the removed lines. Hunks are ordered within a file. The tool checks all changes before writing and reports missing or ambiguous context. It preserves the existing file's UTF-8 BOM and line endings.
+Use paths relative to `root`, or absolute paths. A new file can create missing parent directories. An update matches exact text using the unchanged context lines (prefixed by a space) and the removed lines. Hunks are ordered within a file. The tool checks all changes before writing and reports missing or ambiguous context. It preserves the existing file's UTF-8 BOM and line endings.
 
 The OpenAI adapter sends `apply_patch` as a Tessar function tool.
 
@@ -157,7 +181,7 @@ of three decisions.
 
 | Decision | Result |
 | --- | --- |
-| `{ status: "completed", paths }` | The application confirmed every change. Provide all workspace-relative paths using `/`. Tessar restores the tool result in patch order and continues the original stream. |
+| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/`. Tessar restores the tool result in patch order and continues the original stream. |
 | `{ status: "safeToRetry" }` | The application verified that the whole original patch can run again safely. Tessar runs it once and continues the stream. |
 | `{ status: "unknown" }` | The outcome is uncertain, including a partially applied patch. Tessar closes the old stream and records the uncertain result. |
 
@@ -198,7 +222,7 @@ When the application restores a persisted Session and calls
 `session.recover({ streamId })`, it can reconcile an unconfirmed `edit_file`
 call through `tools.edit_file.reconcile` on `WorkspacePlugin` or
 `reconcileEdit` on `createEditFile`. The callback receives the existing
-`toolExecutionId`, a validated workspace-relative `path`, and the requested
+`toolExecutionId`, a validated `path`, and the requested
 `edits`. It returns one of these decisions.
 
 | Decision | Meaning |
@@ -226,4 +250,4 @@ decisions.set(toolExecutionId, "completed");
 await session.recover({ streamId });
 ```
 
-The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified within the workspace.
+The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.

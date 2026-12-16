@@ -30,8 +30,11 @@ it("runs from the project root and returns stdout, stderr and a nonzero exit cod
     process.exitCode = 7;
   `);
   const result = await createExecCommand({ root }).execute(input, context);
+  const { stdout } = (result.content[0] as unknown as { data: { stdout: string } }).data;
+  // Windows may report the directory by its 8.3 short name (RUNNER~1); compare canonical paths.
+  expect(await realpath(stdout)).toBe(await realpath(root));
   expect(result.content).toEqual([
-    { type: "data", data: { stdout: await realpath(root), stderr: "failed", exitCode: 7, truncated: false } },
+    { type: "data", data: { stdout, stderr: "failed", exitCode: 7, truncated: false } },
   ]);
 });
 

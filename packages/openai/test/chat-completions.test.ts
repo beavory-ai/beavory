@@ -16,6 +16,7 @@ import {
 } from "@tessar/core";
 import { z } from "zod";
 import { OpenAIChat } from "../src/index.js";
+import { encodeInput } from "../src/codec.js";
 
 function sse(chunks: unknown[]) {
   return new Response(
@@ -544,6 +545,20 @@ it("encodes user media without sending application metadata or adding image defa
       ],
     }),
   ).toThrowError(expect.objectContaining({ code: "UnsupportedContext" }));
+});
+
+it("sends remote files as Responses URLs and rejects them in Chat validation", () => {
+  const chat = new OpenAIChat({ api: "chat-completions", apiKey: "test", model: "fixture" });
+  const url = "https://files.example.test/document.pdf";
+  const request = {
+    model: chat.ref,
+    instructions: normalizeInstruction(""),
+    tools: [],
+    messages: [new HumanMessage([{ type: "file", mediaType: "application/pdf", data: url }])],
+  };
+  expect(encodeInput(request)).toMatchObject([{ content: [{ type: "input_file", file_url: url }] }]);
+  expect(encodeInput(request)[0]).not.toHaveProperty("content.0.file_data");
+  expect(() => chat.validate(request)).toThrowError(expect.objectContaining({ code: "UnsupportedContext" }));
 });
 
 it("preserves native Chat reasoning and tool history through Session suspension, resume and queued follow-up", async () => {

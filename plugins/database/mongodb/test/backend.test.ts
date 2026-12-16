@@ -69,6 +69,19 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     async () => (await fixture()).backend,
   );
 
+  it("rejects a state collection with non-simple collation", async () => {
+    const { databaseName, open } = await fixture();
+    const client = new MongoClient(uri!);
+    try {
+      const database = client.db(databaseName);
+      await database.collection("tessar_sessions").drop();
+      await database.createCollection("tessar_sessions", { collation: { locale: "en", strength: 2 } });
+      await expect(open()).rejects.toMatchObject({
+        code: "InvalidConfiguration", message: expect.stringContaining("tessar_sessions must use the simple collation"),
+      });
+    } finally { await client.close(); }
+  });
+
   it("adds independent records to existing databases and retains them across connections", async () => {
     const { databaseName, open } = await fixture();
     const client = new MongoClient(uri!);

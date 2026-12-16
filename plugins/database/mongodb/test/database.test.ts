@@ -20,6 +20,7 @@ function database() {
     client,
     command: vi.fn().mockResolvedValue({ setName: "replica" }),
     createCollection: vi.fn().mockResolvedValue(undefined),
+    listCollections: vi.fn(({ name }: { name: string }) => ({ toArray: async () => [{ name, options: {} }] })),
     collection: vi.fn((name: string) => {
       if (!collections.has(name)) {
         const data = new Map<string, any>();

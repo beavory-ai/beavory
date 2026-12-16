@@ -174,6 +174,7 @@ A client disconnect detaches an SSE viewer; it does not abort or replay executio
 SDK JSON results retain their shapes: arrays, `{ items, nextCursor }` pages,
 `RuntimeState` and `GenerateOutcome`. Class handles become explicit descriptors.
 Commands accept JSON, IDs are path segments, and list options are query parameters.
+Tessar rejects `.` and `..` when registering HTTP Agents or graphs and when an HTTP request creates a path-addressed resource.
 Structured `scope` is JSON encoded. Created resources return 201, admission
 receipts 202, successful void operations 204. Errors return `{ error: ErrorInfo }`.
 Provider failures map to 502, storage unavailable to 503, conflicts/busy to 409,

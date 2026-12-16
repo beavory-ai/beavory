@@ -162,15 +162,16 @@ describe("graph routes", () => {
 
   it("stream sends run.start first and every event in order", async () => {
     const graph = new Graph({ id: "events", state: { log: append<string>() } })
-      .node("a", (_state, ctx) => { ctx.emit({ note: "hi" }); return { log: "a" }; })
+      .node("a", (_state, ctx) => { ctx.emit({ note: "hi" }); ctx.emit(undefined); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const events = await streamEvents(url + "/api/graphs/events/stream", { input: {} });
     expect(events.map((event) => event.type)).toEqual([
-      "run.start", "step.start", "node.event", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.completed",
+      "run.start", "step.start", "node.event", "node.event", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.completed",
     ]);
     expect(events[0]).toMatchObject({ graphId: "events", runId: expect.any(String) });
     expect(events[2]).toMatchObject({ node: "a", data: { note: "hi" } });
+    expect(events[3]).toMatchObject({ node: "a", data: null });
   });
 
   it("checkpoints never reach the client", async () => {

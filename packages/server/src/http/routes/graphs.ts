@@ -12,7 +12,7 @@ const GRAPH_PATH = GRAPHS_PATH + "/:graphId";
 const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "failed", "cancelled"];
-const GRAPH_EVENT = { RUN_START: "run.start", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
+const GRAPH_EVENT = { RUN_START: "run.start", NODE_EVENT: "node.event", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
 
 type Runner = typeof import("@tessar/graph");
 let runner: Promise<Runner> | undefined;
@@ -25,6 +25,7 @@ function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
 }
 function wireEvent(event: GraphRunnerEvent<unknown>): WireEvent {
   if (event.type === GRAPH_EVENT.FAILED) return { ...event, error: safeError(event.error) };
+  if (event.type === GRAPH_EVENT.NODE_EVENT && event.data === undefined) return { ...event, data: null };
   if (event.type === GRAPH_EVENT.SUSPENDED) {
     const { checkpoint: _checkpoint, ...result } = event.result;
     return { ...event, result };

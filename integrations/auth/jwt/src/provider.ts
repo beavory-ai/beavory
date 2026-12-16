@@ -11,13 +11,15 @@ export interface JwtUser extends JWTPayload { sub: string; exp: number }
 export interface JwtAuthOptions { secret: string; issuer?: string; audience?: string }
 export class JwtAuth implements AuthProvider<JwtUser> {
   private readonly key: Uint8Array;
-  private readonly options: Readonly<JwtAuthOptions>;
+  private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
   constructor(options: JwtAuthOptions) {
-    if (!options || typeof options.secret !== "string") throw new TessarServerError(INVALID_CONFIGURATION, "JWT secret is required");
-    this.key = new TextEncoder().encode(options.secret);
-    if (this.key.length < MIN_SECRET_BYTES || [options.issuer, options.audience].some(value => value !== undefined && (typeof value !== "string" || !value.trim())))
+    const secret = options?.secret;
+    if (typeof secret !== "string") throw new TessarServerError(INVALID_CONFIGURATION, "JWT secret is required");
+    const { issuer, audience } = options;
+    this.key = new TextEncoder().encode(secret);
+    if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && (typeof value !== "string" || !value.trim())))
       throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and nonempty issuer/audience when specified");
-    this.options = Object.freeze({ ...options });
+    this.options = Object.freeze({ issuer, audience });
   }
   async authenticate(request: Request): Promise<JwtUser | null> {
     const token = BEARER_PATTERN.exec(request.headers.get(AUTHORIZATION_HEADER) ?? "")?.[1];

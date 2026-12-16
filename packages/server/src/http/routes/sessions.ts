@@ -3,6 +3,7 @@ import { sessionDescriptor } from "../descriptors.js";
 import { body, query, required, bad, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS, SCOPED_PAGE_QUERY_FIELDS, wireModel } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
+import { isDotSegment } from "../../runtime/validation.js";
 import { SERVER_ERROR_CODE, TessarServerError } from "../../errors.js";
 import { AGENT_PATH, SESSIONS_SEGMENT } from "./agents.js";
 import { scoped } from "../access.js";
@@ -23,6 +24,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   const controller = (c: EndpointRequest) => runtimes().controllers.get(controllerId(runtimes(), c))!;
   app.post(SESSIONS_PATH, async c => {
     const options = await body(c, ["id", "scope", "model", "metadata", "threadId"]);
+    if (isDotSegment(options.threadId)) bad("threadId must be an addressable URL segment");
     options.scope = scoped(c.scope, options.scope);
     wireModel(options.model);
     return json(sessionDescriptor(await sessions().create(controllerId(runtimes(), c), options)), HTTP_STATUS.CREATED);

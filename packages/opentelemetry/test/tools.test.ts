@@ -142,7 +142,9 @@ it("exports no prompt, response or tool content when content is false", async ()
     plugins: [new OpenTelemetryPlugin({ realtime: true, content: false, adapters: [new Raw()] })],
   });
   try {
-    expect((await h.agent.generate("SECRET-INPUT")).status).toBe("completed");
+    expect((await h.agent.generate("SECRET-INPUT", {
+      modelOptions: { prediction: { content: "SECRET-PREDICTION" }, user: "SECRET-USER" },
+    })).status).toBe("completed");
   } finally { await h.dispose(); }
   expect(spans.map((span) => span.attributes["gen_ai.operation.name"]))
     .toEqual(expect.arrayContaining(["invoke_agent", "chat", "execute_tool"]));

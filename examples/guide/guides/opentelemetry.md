@@ -82,7 +82,7 @@ new OTLPAdapter({
 });
 ```
 
-Instantiate only the destinations you use. Langfuse needs both keys and Laminar its project key. `OTLPAdapter` can also read the native `OTEL_EXPORTER_OTLP_*` variables. Set `realtime: true` on the plugin to export each finished observation immediately instead of batching; it applies to every adapter. Set `content: false` to keep prompts, instructions, messages, tool arguments and tool results out of every destination; spans keep their structure, identity, timing, usage and errors.
+Instantiate only the destinations you use. Langfuse needs both keys and Laminar its project key. `OTLPAdapter` can also read the native `OTEL_EXPORTER_OTLP_*` variables. Set `realtime: true` on the plugin to export each finished observation immediately instead of batching; it applies to every adapter. Set `content: false` to omit prompts, instructions, messages, model request options, tool arguments and tool results from every destination. Spans keep their structure, identity, timing, usage and errors.
 
 ## Group Session conversations
 

@@ -122,6 +122,8 @@ const storage = new MongoDBStoragePlugin({
 
 MongoDB needs a replica set or sharded deployment that supports transactions. Names default to `tessar_*`. `namespace` prefixes MongoDB and libSQL names (`app_tessar_threads`); PostgreSQL uses a `schema` (default `tessar`).
 
+Use the simple collation for any Tessar state collections you provision in MongoDB.
+
 ## Read stored data
 
 | API | Data |

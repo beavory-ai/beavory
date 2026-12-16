@@ -120,12 +120,12 @@ describe("superstep engine", () => {
     expect(seen).toBe(true);
   });
 
-  it("first failure in definition order is reported", async () => {
+  it("reports the first failure to settle", async () => {
     const graph = new Graph({ id: "g", state: { v: last<number>() } })
       .node("b", async () => { await tick(); throw new Error("b"); })
       .node("c", () => { throw new Error("c"); })
       .edge("b", END).edge("c", END).start(["b", "c"]);
-    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "b" } });
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "c" } });
   });
 
   it("route function throwing is GraphNodeFailed with phase route", async () => {

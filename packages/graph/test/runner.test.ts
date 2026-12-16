@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, resumeGraph, runGraph, type GraphRunnerEvent,
 } from "../src/index.js";
@@ -110,6 +110,39 @@ describe("store-backed runner", () => {
     expect(await store.get("slow", runIdOf(seen))).toMatchObject({ status: "cancelled" });
   });
 
+  it("an already-aborted resume cancels without resolving the interruption", async () => {
+    const resolve = vi.fn(approval.resolve);
+    const interrupt = defineNodeInterruption({ ...approval, resolve });
+    const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
+      .node("ask", (_s, ctx) => ctx.suspend(interrupt, {})).edge("ask", END).interruption(interrupt).start("ask");
+    const store = new MemoryGraphStore();
+    const runId = runIdOf(await collect(runGraph(store, graph, {})));
+    const reason = new Error("stop");
+    await expect(collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }, { signal: AbortSignal.abort(reason) })))
+      .rejects.toBe(reason);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await store.get(graph.id, runId)).toMatchObject({ status: "cancelled" });
+  });
+
+  it.each(["step.start", "step.end"] as const)("caller abort at %s stops further graph work", async (boundary) => {
+    const node = vi.fn(() => ({}));
+    const route = vi.fn((): typeof END => END);
+    const graph = new Graph({ id: "g", state: {} }).node("a", node).edge("a", route, [END]).start("a");
+    const store = new MemoryGraphStore();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const runId = "cancelled";
+    const run = async () => {
+      for await (const event of runGraph(store, graph, {}, { runId, signal: controller.signal })) {
+        if (event.type === boundary) controller.abort(reason);
+      }
+    };
+    await expect(run()).rejects.toBe(reason);
+    expect(node).toHaveBeenCalledTimes(boundary === "step.start" ? 0 : 1);
+    expect(route).not.toHaveBeenCalled();
+    expect(await store.get(graph.id, runId)).toMatchObject({ status: "cancelled" });
+  });
+
   it("a consumer that stops reading finishes the run cancelled", async () => {
     const store = new MemoryGraphStore();
     let runId = "";
@@ -170,6 +203,22 @@ describe("store-backed runner", () => {
     expect(await store.get("approval", runId)).toMatchObject({ status: "suspended", checkpoint: expect.any(Object) });
   });
 
+  it("rejects a pending step at maxSteps before claiming the run", async () => {
+    const resolve = vi.fn(approval.resolve);
+    const interrupt = defineNodeInterruption({ ...approval, resolve });
+    const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
+      .node("first", () => ({})).node("ask", (_s, ctx) => ctx.suspend(interrupt, {}))
+      .edge("first", "ask").edge("ask", END).interruption(interrupt).start("first");
+    const store = new MemoryGraphStore();
+    const runId = runIdOf(await collect(runGraph(store, graph, {})));
+    const suspended = await store.get(graph.id, runId);
+    const answers = { "1:ask": { ok: true } };
+    await expect(collect(resumeGraph(store, graph, runId, answers, { maxSteps: 1 }))).rejects.toEqual(code("GraphStepLimit"));
+    await expect(graph.resume(suspended!.checkpoint!, answers, { maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await store.get(graph.id, runId)).toEqual(suspended);
+  });
+
   it("answers are parsed once per resume", async () => {
     let parses = 0;
     const counted = defineNodeInterruption({ ...approval, response: { ...approval.response, parse: (value) => { parses++; return approval.response.parse(value); } } });
@@ -192,6 +241,19 @@ describe("store-backed runner", () => {
     expect(failed.error.details.steps).toBeUndefined();
     expect(failed.error.details.state).toBeUndefined();
     expect((await store.get("db", runIdOf(events)))!.error).toEqual(failed.error);
+  });
+
+  it("keeps the failure that cancelled its sibling in the stored error", async () => {
+    const store = new MemoryGraphStore();
+    const graph = new Graph({ id: "g", state: {} })
+      .node("waiting", (_s, ctx) => new Promise<never>((_resolve, reject) => {
+        ctx.signal.addEventListener("abort", () => reject(new Error("cancelled by sibling")), { once: true });
+      }))
+      .node("failing", () => { throw new Error("original failure"); })
+      .edge("waiting", END).edge("failing", END).start(["waiting", "failing"]);
+    const events = await collect(runGraph(store, graph, {}));
+    const run = await store.get(graph.id, runIdOf(events));
+    expect(run?.error).toMatchObject({ code: "GraphNodeFailed", details: { node: "failing", cause: { message: "original failure" } } });
   });
 
   it("non-JSON state fails the stored run with GraphInvalidUpdate", async () => {

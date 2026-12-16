@@ -1,6 +1,7 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import * as rag from "../src/index.js";
 import type { Content } from "../src/index.js";
+import * as boundaries from "../src/ingestion/boundaries.js";
 import { pdfFixture } from "./fixtures.js";
 
 const content = (text: string, format: Content["format"] = "text"): Content => ({
@@ -34,6 +35,18 @@ it("counts code points while returning exact UTF-16 positions and overlap", () =
     expect(chunk.text).toBe(original.text.slice(chunk.position.start, chunk.position.end));
     expect(chunk.text.isWellFormed()).toBe(true);
   }
+});
+
+it("splits large Unicode character windows without materializing code point spans", () => {
+  const points = vi.spyOn(boundaries, "codePoints");
+  try {
+    const text = "a\u{1F600}".repeat(100_000);
+    const chunks = new rag.DocumentSplitter({ strategy: "character", maxSize: 1000, overlap: 200 }).chunk(content(text));
+    expect(chunks).toHaveLength(250);
+    expect(chunks[1]?.position).toEqual({ contentIndex: 0, start: 1200, end: 2700 });
+    expect(chunks.at(-1)?.position.end).toBe(text.length);
+    expect(points.mock.calls.length).toBe(0);
+  } finally { points.mockRestore(); }
 });
 
 it("retains page provenance and independent metadata copies for each input", () => {

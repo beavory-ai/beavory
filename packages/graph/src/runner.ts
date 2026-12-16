@@ -1,5 +1,5 @@
 import { assertJson, errorInfo, type ErrorInfo, type JsonObject, type JsonValue, type Scope } from "@tessar/core";
-import { checkMaxSteps, withoutUndefined } from "./engine.js";
+import { withoutUndefined } from "./engine.js";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type RunOptions } from "./events.js";
 import type { Graph } from "./graph.js";

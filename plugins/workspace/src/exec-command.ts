@@ -57,6 +57,7 @@ async function stopCommand(child: ChildProcess): Promise<void> {
     }
     return;
   }
+  // shortcut: taskkill /t cannot reach a tree whose shell already exited; hold a Job Object if background work must die.
   if (child.exitCode !== null || child.signalCode !== null) return;
   const taskkill = join(process.env.SystemRoot ?? WINDOWS_SYSTEM_ROOT, "System32", "taskkill.exe");
   try {

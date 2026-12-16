@@ -21,12 +21,13 @@ const core = files(resolve(root, "packages/core/src")).filter(
 const nodePlugins = resolve(root, "packages/core/src/plugins/node");
 const isNodePlugin = (file) => dirname(file) === nodePlugins;
 for (const file of core) {
+  // shortcut: scans static declarations, use a parser if adding dynamic imports.
   const text = readFileSync(file, "utf8"),
     imports = [
       ...text.matchAll(
-        /\b(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["']/g,
+        /\b(?:import\s*["']([^"']+)["']|(?:import|export)\s+(?!type\b)[^;]*?\bfrom\s*["']([^"']+)["'])/g,
       ),
-    ].map((match) => match[1]);
+    ].map((match) => match[1] ?? match[2]);
   for (const specifier of imports)
     if (
       (specifier.startsWith("node:") && !isNodePlugin(file)) ||

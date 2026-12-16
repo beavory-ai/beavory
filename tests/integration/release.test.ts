@@ -90,15 +90,20 @@ it.each([
   expect(verifyArchive(root, plan, source, files)).toEqual(source);
 });
 
-it("releases the scoped CLI from packages/cli", () => {
+it("requires the executable in the scoped CLI archive", () => {
   const root = fixture();
   mkdirSync(join(root, "packages/cli"));
-  writeFileSync(join(root, "packages/cli/package.json"), JSON.stringify({
+  const packed = {
     ...manifest(root, "core"), name: "@tessar/cli", version: "0.1.0",
-  }));
-  expect(checkRelease({ root, ref: "cli@0.1.0" })).toMatchObject({
+    bin: { tessar: "./dist/bin.js" },
+  };
+  writeFileSync(join(root, "packages/cli/package.json"), JSON.stringify(packed));
+  const plan = checkRelease({ root, ref: "cli@0.1.0" });
+  expect(plan).toMatchObject({
     package: "@tessar/cli", directory: "packages/cli", archive: "dist/release/tessar-cli-0.1.0.tgz",
   });
+  expect(() => verifyArchive(root, plan, packed, files)).toThrow("Missing bin ./dist/bin.js");
+  expect(verifyArchive(root, plan, packed, [...files, "package/dist/bin.js"])).toBe(packed);
 });
 
 it("requires an addon for every supported platform before releasing workspace", () => {

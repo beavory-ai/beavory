@@ -50,7 +50,7 @@ export function registerModelHooks(
         parentToolExecutionId,
         turnId,
         providerId: event.payload.model.providerId,
-        options: request?.options,
+        ...(content && { options: request?.options }),
       },
       parent ??
         (purpose === "auxiliary" && state.currentTurn !== turnId
@@ -59,12 +59,14 @@ export function registerModelHooks(
       {
         model: event.payload.model.modelId,
         input: request,
-        modelParameters: Object.fromEntries(
-          Object.entries(request?.options ?? {}).filter(
-            ([, value]) =>
-              typeof value === "string" || typeof value === "number",
-          ),
-        ) as Record<string, string | number>,
+        ...(content && {
+          modelParameters: Object.fromEntries(
+            Object.entries(request?.options ?? {}).filter(
+              ([, value]) =>
+                typeof value === "string" || typeof value === "number",
+            ),
+          ) as Record<string, string | number>,
+        }),
       },
       event.payload.startedAt,
     );

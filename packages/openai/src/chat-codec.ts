@@ -14,7 +14,7 @@ import {
   functionArguments,
   functionIdentity,
 } from "./response-error.js";
-import { mediaUrl } from "./parts.js";
+import { mediaUrl, REMOTE_FILE_URL } from "./parts.js";
 
 const UNSUPPORTED_CONTEXT = "UnsupportedContext";
 const CODEC_ID = "openai.chat-completions";
@@ -150,8 +150,11 @@ export function encodeChatMessages(
             url: mediaUrl(part),
           },
         };
-      if (part.type === "file")
+      if (part.type === "file") {
+        if (REMOTE_FILE_URL.test(part.data))
+          fail(UNSUPPORTED_CONTEXT, "Chat Completions requires inline file data for file parts");
         return { type: "file" as const, file: { file_data: mediaUrl(part) } };
+      }
       return fail(UNSUPPORTED_CONTEXT, "Unsupported Chat user content");
     });
     messages.push({ role: "user", content });

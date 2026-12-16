@@ -65,6 +65,9 @@ Session event without a Thread. IDs are encoded as portable filenames, while
 the original IDs remain in the JSON. Each FileTransport writes in queue order
 and combines consecutive entries that are already waiting for the same file.
 `write()` completes after its entry is written, and `close()` waits for pending writes.
+The transport repairs an incomplete final line before appending. Transports in
+one runtime share writer ownership. Use a separate log file for each process or
+worker thread.
 
 For another destination, implement the exported `LogTransport` contract:
 

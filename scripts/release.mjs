@@ -115,6 +115,11 @@ export function verifyArchive(root, plan, packed, files) {
       files.includes("package/" + target.replace(/^\.\//, "")),
       "Missing export " + target,
     );
+  for (const target of exportTargets(packed.bin))
+    assert.ok(
+      files.includes("package/" + target.replace(/^\.\//, "")),
+      "Missing bin " + target,
+    );
   if (plan.package === "@tessar/workspace") {
     for (const platform of ["darwin", "linux", "win32"])
       for (const arch of ["arm64", "x64"])

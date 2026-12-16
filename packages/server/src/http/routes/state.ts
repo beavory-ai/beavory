@@ -1,15 +1,20 @@
 import { json, type EndpointRouter } from "../endpoint.js";
 import { EventEnvelope, stateChanged } from "@tessar/core";
+import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
-import { SESSION_PATH } from "./sessions.js";
-import { safeState, ROUTE_PARAM } from "../protocol.js";
+import { controllerId as controllerOf, SESSION_PATH } from "./sessions.js";
+import { query, safeState, ROUTE_PARAM } from "../protocol.js";
 
-export function registerState(app: EndpointRouter, sessions: () => SessionRegistry, hub: ThreadStateHub) {
-  app.get(SESSION_PATH + "/state", async c => json(safeState(await hub.getSnapshot(c.param(ROUTE_PARAM.CONTROLLER_ID)!,
-    await sessions().get(c.param(ROUTE_PARAM.CONTROLLER_ID)!, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope)))));
+export function registerState(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry, hub: ThreadStateHub) {
+  app.get(SESSION_PATH + "/state", async c => {
+    query(c, []);
+    const controllerId = controllerOf(runtimes(), c);
+    return json(safeState(await hub.getSnapshot(controllerId, await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope))));
+  });
   app.get(SESSION_PATH + "/state/stream", async c => {
-    const controllerId = c.param(ROUTE_PARAM.CONTROLLER_ID)!;
+    query(c, []);
+    const controllerId = controllerOf(runtimes(), c);
     const session = await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
     await hub.getSnapshot(controllerId, session);
     return { subscribe: (push, end) => {

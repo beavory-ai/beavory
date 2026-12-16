@@ -20,6 +20,7 @@ import type {
   SessionHookHandle,
   ThreadHookHandle,
 } from "../plugins/context.js";
+import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../state/lease.js";
 
 export type ExecutionRequest = (
   | {
@@ -57,6 +58,7 @@ export interface ExecutionFrame {
   commitQueue?: Promise<void>;
   heartbeat?: ReturnType<typeof setInterval>;
   ownershipError?: ErrorInfo;
+  cancelReason?: string;
   request: ExecutionRequest;
   sink: Attachment;
   registry: RegistryLease;
@@ -204,7 +206,7 @@ export function watchLease(
 ): void {
   if (frame.heartbeat) return;
   frame.heartbeat = setInterval(() => {
-    void execution.runtime.backend.ownership.renew(frame.lease, 30000).then(
+    void execution.runtime.backend.ownership.renew(frame.lease, LEASE_TTL_MS).then(
       (lease) => {
         frame.lease = lease;
       },
@@ -216,7 +218,7 @@ export function watchLease(
         frame.sink.controller.abort("OwnershipLost");
       },
     );
-  }, 10000);
+  }, LEASE_RENEW_INTERVAL_MS);
 }
 
 /** Account only observed attachment time; a crashed open segment is incomplete. */

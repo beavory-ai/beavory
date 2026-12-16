@@ -1,12 +1,13 @@
 import { json, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { body, query, required, ROUTE_PARAM, HTTP_STATUS, SCOPED_PAGE_QUERY_FIELDS } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
-import { CONTROLLER_PATH } from "./controllers.js";
+import { AGENT_PATH } from "./agents.js";
+import { controllerId } from "./sessions.js";
 import { scoped } from "../access.js";
 
 export function registerRecords(app: EndpointRouter, runtimes: () => RuntimeRegistry) {
-  const store = (c: EndpointRequest) => required(runtimes().records.get(c.param(ROUTE_PARAM.CONTROLLER_ID)!));
-  const path = CONTROLLER_PATH + "/records/:namespace";
+  const store = (c: EndpointRequest) => required(runtimes().records.get(controllerId(runtimes(), c)));
+  const path = AGENT_PATH + "/records/:namespace";
   app.post(path, async c => {
     const value = await body(c, ["id", "scope", "data"]);
     value.scope = scoped(c.scope, value.scope);

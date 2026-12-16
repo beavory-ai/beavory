@@ -68,3 +68,26 @@ it("keeps clone isolation for opaque mutable descendants outside the proven JSON
     expect(dates.every(value => value === 0)).toBe(true);
   } finally { await h.dispose(); }
 });
+
+it("drops stream- and turn-owned plugin state when the stream ends", async () => {
+  const h = await AgentHarness.create({
+    modelScripts: [{ text: "answer" }],
+    plugins: [{ id: "scoped", setup(tessar) {
+      const state = tessar.state.define({ namespace: "scoped", schemaVersion: 1, initial: { value: 0 } });
+      tessar.hook("turn.start", (event, context) => {
+        context.state.update(state, { value: 1 });
+        context.state.withOwner({ type: "stream", id: event.streamId! }).update(state, { value: 2 });
+        context.state.withOwner({ type: "turn", id: event.payload.turnId }).update(state, { value: 3 });
+      });
+    } }],
+  });
+  try {
+    const thread = await h.createThread();
+    await h.collect(h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("question"))],
+    }));
+    const owners = (await h.checkpoint(thread.id)).state.pluginStates.map(entry => entry.ownerType);
+    expect(owners).toEqual(["thread"]);
+  } finally { await h.dispose(); }
+});

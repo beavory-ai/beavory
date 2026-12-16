@@ -1,7 +1,8 @@
 import { MongoServerError, type Collection } from "mongodb";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
-import type { Row } from "./queries.js";
+import { SIMPLE_COLLATION, type Row } from "./queries.js";
+import { MONGO_ERROR_CODE } from "./error-codes.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
@@ -54,12 +55,7 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     staging,
     pieces,
   ]) {
-    try {
-      await db.createCollection(collection.collectionName);
-    } catch (error) {
-      if (!(error instanceof MongoServerError && error.code === 48))
-        throw error;
-    }
+    await createCollection(db, collection.collectionName);
   }
   await threads.createIndex({ deleted: 1, sortDate: 1, id: 1 });
   await threads.createIndex({
@@ -90,6 +86,7 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     sortDate: 1,
     id: 1,
   });
+  await sessions.createIndex({ agentId: 1, sortDate: 1, id: 1 });
   await sessions.createIndex({ selectedThreadId: 1 });
   await records.createIndex({ namespace: 1, sortDate: 1, id: 1 });
   await records.createIndex({
@@ -122,4 +119,33 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     staging,
     pieces,
   };
+}
+
+export const GRAPH_COLLECTION = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
+/** Collections must exist before transactions write to them; an existing one is kept as it is. */
+async function createCollection(db: Database["database"], name: string): Promise<void> {
+  try { await db.createCollection(name); }
+  catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
+}
+
+/** Graph run collections; created on demand by the graph store, so state-only applications never get them. */
+export async function initializeGraphSchema({ database: db, prefix }: Database): Promise<{ runs: Collection<Row>; steps: Collection<Row> }> {
+  const hello = await db.command({ hello: 1 });
+  if (!hello.setName && hello.msg !== "isdbgrid")
+    fail(INVALID_CONFIGURATION, "MongoDB storage requires a replica set or sharded deployment supporting transactions");
+  const runs = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.RUNS}`),
+    steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
+  for (const collection of [runs, steps]) {
+    await createCollection(db, collection.collectionName);
+    // Run and step ids are matched byte for byte, including by the unique _id index, which uses the collection's default collation.
+    const [info] = await db.listCollections({ name: collection.collectionName }).toArray();
+    const locale = (info as { options?: { collation?: { locale?: string } } } | undefined)?.options?.collation?.locale;
+    if (locale !== undefined && locale !== SIMPLE_COLLATION.locale)
+      fail(INVALID_CONFIGURATION, `${collection.collectionName} must use the simple collation, not ${locale}`);
+  }
+  await runs.createIndex({ graphId: 1, sortDate: -1, runId: -1 });
+  await runs.createIndex({ graphId: 1, status: 1, sortDate: -1, runId: -1 });
+  await runs.createIndex({ graphId: 1, scopeTokens: 1, sortDate: -1, runId: -1 });
+  await steps.createIndex({ graphId: 1, runId: 1, index: 1 });
+  return { runs, steps };
 }

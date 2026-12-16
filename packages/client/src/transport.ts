@@ -8,7 +8,7 @@ export interface TessarClientOptions {
   fetch?: typeof globalThis.fetch;
 }
 export interface RequestOptions { signal?: AbortSignal }
-export const HTTP_METHOD = { GET: "GET", POST: "POST", DELETE: "DELETE" } as const;
+export const HTTP_METHOD = { GET: "GET", POST: "POST", PUT: "PUT", PATCH: "PATCH", DELETE: "DELETE" } as const;
 export const MIME = { JSON: "application/json", SSE: "text/event-stream" } as const;
 export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type" } as const;
 const NO_CONTENT = 204;

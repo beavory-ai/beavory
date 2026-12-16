@@ -75,10 +75,10 @@ test("unmatched requests do not restore sessions before authentication", async (
   const restore = vi.spyOn(controller, "getSession");
   host = await start({ controllers: [controller], server: { auth: { provider } } });
   for (const [method, path] of [["OPTIONS", "/state"], ["GET", "/unknown"]]) {
-    expect((await fetch(host.url + "/api/controllers/protected/sessions/missing" + path, { method })).status).toBe(404);
+    expect((await fetch(host.url + "/api/agents/protected-agent/sessions/missing" + path, { method })).status).toBe(404);
   }
   expect(restore).not.toHaveBeenCalled();
-  expect((await fetch(host.url + "/api/controllers/protected/sessions/missing/state")).status).toBe(401);
+  expect((await fetch(host.url + "/api/agents/protected-agent/sessions/missing/state")).status).toBe(401);
   expect(restore).not.toHaveBeenCalled();
 });
 

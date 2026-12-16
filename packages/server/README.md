@@ -5,7 +5,7 @@ Requires Node.js >=24.22.1.
 
 Optional `server.auth` accepts an `AuthProvider` and optional `authorize` and `scope`
 callbacks. It protects built-in runtime endpoints; custom routes and OpenAPI remain
-developer-owned. See the [authentication guide](../../examples/guide/auth.md) for
+developer-owned. See the [authentication guide](../../examples/guide/guides/auth.md) for
 custom providers and integrations under `integrations/auth/`.
 
 ## Runtime and standalone development
@@ -20,14 +20,19 @@ import { assistant } from "./agents/assistant.js";
 export default new Tessar({ agents: [assistant] });
 ```
 
-```sh
-npx @tessar/cli dev
+```ts
+// src/server.ts
+import tessar from "./index.js";
+
+const server = await tessar.listen(); // or tessar.listen(8080, "0.0.0.0")
+console.log(`Tessar listening at ${server.url}`);
+process.once("SIGINT", () => void server.shutdown());
 ```
 
-The CLI loads that default export, reads the project's optional `.env`, registers
-the HTTP routes on Fastify and listens on `127.0.0.1:4117`. It supports local TypeScript files with
-ESM `.js` imports through Node's type transformation. There is no watch/reload,
-path-alias resolution, JSX compilation or playground in this release.
+`tessar.listen(port?, hostname?)` registers the HTTP routes on Fastify and listens
+on `127.0.0.1:4117` by default; port `0` selects a free port. Call it once per
+runtime; a second call rejects with `AlreadyListening`. Build and run it like any Node program. There is no playground in
+this release.
 
 `new Tessar()` registers and begins initializing runtimes; it does not open a port.
 Register arrays of Agents, Controllers, or both. Independent Agents stay independent;
@@ -41,16 +46,17 @@ including Controller-owned Agents. Missing IDs throw `TessarServerError` with
 `AgentNotFound` or `ControllerNotFound`. For SDK use before adapter initialization,
 await the Controller's existing `initialize()` method before executing operations
 on a Controller-owned Agent. Independent Agents use their normal core lifecycle.
-Agent descriptors omit `controllerId` when no Controller is registered for them.
-`/api/controllers` lists only explicitly registered Controllers; Session, Thread
-and records APIs require one. Direct independent Agent calls do not gain Session
+Agent descriptors carry `links.sessions` only when a Controller is registered for
+them; Session, Thread and records APIs require one and otherwise answer 404
+`SessionsNotSupported`. Controllers are an SDK concept and do not appear in URLs. Direct independent Agent calls do not gain Session
 queues, persisted conversation history or model selection from an implicit host.
 `tessar.shutdown()` disposes explicit Controllers and shuts down independent Agents.
 
-Optional self-host configuration contains `hostname`, `port`, `prefix`,
-`openapiPath`, `auth`, `fastifyOptions` and `configure`. Port defaults to `4117`. `port: 0`
-selects a free port. The CLI handles SIGINT/SIGTERM, stops HTTP/SSE, then calls
-`tessar.shutdown()`. Startup failures print the original exception and exit nonzero.
+Optional `server` configuration contains `prefix`, `openapiPath`, `auth`,
+`fastifyOptions` and `configure`; adapters read the first three. The listening
+address belongs to `listen()`. `server.shutdown()` stops HTTP/SSE, then calls
+`tessar.shutdown()`. A failed `listen()`, such as a port in use, rejects with
+the original error and keeps the runtime, so you can call `listen()` again.
 Borrowed database connections remain developer-owned.
 
 ```ts
@@ -73,12 +79,14 @@ export default new Tessar({
 listening in the configured prefix and accepts native routes, plugins, hooks,
 schemas, decorators and error handlers. A hook added directly to `app` applies
 to built-in endpoints below that scope. Registered plugins use Fastify's own
-encapsulation rules. Install the Fastify plugins your project uses. The CLI
-owns listening and shutdown. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
+encapsulation rules. Install the Fastify plugins your project uses. `listen()`
+owns listening; the `shutdown()` it returns closes it. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
 
 Move old self-host `server.routes` and `server.middlewares` into `configure`,
 using Fastify route and hook signatures. Existing applications register custom
-routes and middleware with their framework.
+routes and middleware with their framework. Move `server.hostname` and
+`server.port` to `tessar.listen(port, hostname)`; the `@tessar/server/self-host`
+entry and `startSelfHost` are removed.
 
 ## Existing applications
 
@@ -178,19 +186,19 @@ reconnect restores the current handle without replaying failed input.
 | Namespace | Operations |
 | --- | --- |
 | `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream`, `/resume`, `/signals`; POST `/streams/:streamId/abort` |
-| `/api/controllers` | List; `/:controllerId` configuration |
-| `/api/controllers/:controllerId/sessions` | GET list; POST create; `/:sessionId` descriptor |
-| Session suffix | POST `/close`, `/follow-up`, `/resume`, `/recover`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; POST `/model/switch`, `/model/effort` |
-| Session `/threads` | GET list; POST create; `/:threadId` descriptor; POST Session `/thread/switch` |
-| Thread suffix | POST `/rename`, `/fork`, `/purge`; DELETE Thread; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
+| `/api/agents/:agentId/sessions` | GET list; POST create; `/:sessionId` descriptor |
+| Session suffix | POST `/close`, `/follow-up`, `/resume`, `/recover`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
+| Session `/threads` | GET list; POST create; `/:threadId` descriptor |
+| Thread suffix | PATCH Thread `{ title }` (rename); DELETE Thread, `?permanent=true` purges an already deleted Thread; POST `/fork`; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |
-| Controller `/records/:namespace` | POST append; GET list; GET `/:recordId` |
+| `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId` |
+| `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream`; GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/resume`, `/resume/stream` |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept
 `status`, `limit` and `cursor`, with the SDK's existing bounds and cursor binding.
 
 Session input queues and selections are independent. Sessions selecting the same
-Thread see its admitted execution state. SSE sends `event: state_changed` with
+Thread see its admitted execution state. SSE sends `event: state.changed` with
 an EventEnvelope containing `payload.state`, followed by current updates.
 Reconnect receives a fresh snapshot; event IDs are observation markers, not replay
 cursors. Disconnecting never aborts/replays execution. Explicit abort is separate.
@@ -210,6 +218,13 @@ change its persisted status; a Session can still read its actual state/result.
 Pending input capacity errors return HTTP 429 with code `InputQueueFull`; rejected
 input is not admitted. Tessar shutdown clears cached handles and ends Session viewers.
 
+The Session handle cache and the live state behind `/state/stream` belong to one
+process. With several processes or replicas behind a load balancer, route every
+`/api/agents/:agentId/sessions/:sessionId/...` request, including its SSE, to the
+same process (sticky routing by Session ID), and send Agent abort requests to the
+process running that execution. Other processes do not see its live state changes;
+only persisted data is shared, through your storage backend.
+
 Built-in JSON endpoints limit request bodies to 16 MiB of UTF-8 bytes and return
 HTTP 413 with code `PayloadTooLarge` above that limit. Streaming reads enforce the
 limit even without Content-Length or when its value understates the body size.
@@ -225,7 +240,7 @@ Controller lifecycle and Thread handle disposal remain local configuration.
 No RAG, browser UI, authentication service or CLI watch mode is added by this package.
 Remote consumers can use the separate [@tessar/client](../client/README.md) HTTP/SSE SDK.
 
-See the [server guide](../../examples/guide/server.md) for a complete usage flow.
+See the [server guide](../../examples/guide/guides/server.md) for a complete usage flow.
 
 Server-owned validation and resource errors use the exported `TessarServerError`,
 which extends `TessarError` from core. Core, provider and I/O exceptions retain

@@ -20,8 +20,9 @@ import type { StorageBackend } from "../state/storage-ports.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { InterruptionDefinition } from "./interrupt.js";
 import type { ControlDecision } from "../events/type.js";
-import { validateDecision } from "../events/decision.js";
+import { isTerminalDecision, validateDecision } from "../events/decision.js";
 import { ExecutionPhase, type InterruptRecord } from "../state/schema.js";
+import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
 
@@ -186,7 +187,7 @@ export async function restoreFrame(
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
-    ttlMs: 30000,
+    ttlMs: LEASE_TTL_MS,
   });
   try {
     const records = await loadRecords(execution, request.threadId, request.streamId);
@@ -260,7 +261,8 @@ export async function prepareRecovery(
         );
       frame.cp.execution!.phase = ExecutionPhase.BeforeModel;
     }
-    if (plan.kind === "tools") await recoverTools(frame, execution);
+    if (plan.kind === "tools" && !(await recoverTools(frame, execution)))
+      return frame;
     frame.stream.status = "running";
     await execution.commit(frame, "Resumed");
     return frame;
@@ -276,17 +278,18 @@ export async function prepareResume(
   sink: Attachment,
   registry: RegistryLease,
 ): Promise<ExecutionFrame> {
-  const existing = execution.resumeAdmissions.get(request.interruptId);
-  if (existing) {
-    await existing;
-    fail("AlreadyResumed", "Another response was already committed");
-  }
+  let existing: Promise<ExecutionFrame> | undefined;
+  // A failed admission leaves the interrupt pending, so the next caller re-validates.
+  while ((existing = execution.resumeAdmissions.get(request.interruptId)))
+    if (await existing.then(() => true, () => false))
+      fail("AlreadyResumed", "Another response was already committed");
   const pending = prepareResumeFrame(execution, request, sink, registry);
   execution.resumeAdmissions.set(request.interruptId, pending);
   try {
     return await pending;
   } finally {
-    execution.resumeAdmissions.delete(request.interruptId);
+    if (execution.resumeAdmissions.get(request.interruptId) === pending)
+      execution.resumeAdmissions.delete(request.interruptId);
   }
 }
 
@@ -317,7 +320,7 @@ async function prepareResumeFrame(
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
-    ttlMs: 30000,
+    ttlMs: LEASE_TTL_MS,
   });
   try {
     const { interrupt, decision, value } = await validateResume(
@@ -389,9 +392,7 @@ async function prepareResumeFrame(
       if (!cursor) fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Missing continuation cursor");
       const previous = cursor.decisions.at(-2) as ControlDecision | undefined;
       resolved =
-        previous && ["deny", "stop"].includes(previous.decision)
-          ? previous
-          : decision;
+        isTerminalDecision(previous) ? previous! : decision;
       cursor.decisions = [
         ...cursor.decisions.slice(0, -1),
         resolved as unknown as JsonValue,

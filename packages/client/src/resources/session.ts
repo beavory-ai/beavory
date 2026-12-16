@@ -19,9 +19,9 @@ export class SessionClient {
     list: (options?: RequestOptions): Promise<readonly ModelInfo[]> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.MODELS], options),
     switch: (modelId: string, options: RequestOptions & { options?: JsonObject } = {}): Promise<void> => {
       const { signal, options: modelOptions } = options;
-      return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.MODEL, RESOURCE.SWITCH], { signal, body: { modelId, options: modelOptions } });
+      return this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL], { signal, body: { modelId, options: modelOptions } });
     },
-    setEffort: (level: string, options?: RequestOptions): Promise<void> => this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.MODEL, RESOURCE.EFFORT], { ...options, body: { level } }),
+    setEffort: (level: string, options?: RequestOptions): Promise<void> => this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL, RESOURCE.EFFORT], { ...options, body: { level } }),
   };
   readonly state = {
     get: (options?: RequestOptions): Promise<State> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE], options),
@@ -42,17 +42,17 @@ export class SessionClient {
       return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.THREADS], { signal, query });
     },
     switch: async (id: string, options?: RequestOptions): Promise<ThreadClient> => {
-      const value = await this.transport.request<ThreadDescriptor>(HTTP_METHOD.POST, [...this.path, RESOURCE.THREAD, RESOURCE.SWITCH], { ...options, body: { threadId: resourceId(id) } });
+      const value = await this.transport.request<ThreadDescriptor>(HTTP_METHOD.PUT, [...this.path, RESOURCE.THREAD], { ...options, body: { threadId: resourceId(id) } });
       return this.thread.get(value.id);
     },
-    rename: (title: string, options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.THREADS, options.threadId, RESOURCE.RENAME], { signal: options.signal, body: { title } }),
+    rename: (title: string, options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.PATCH, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal, body: { title } }),
     fork: async (options: ForkOptions): Promise<ThreadClient> => {
       const { signal, threadId, ...body } = options;
       const value = await this.transport.request<ThreadDescriptor>(HTTP_METHOD.POST, [...this.path, RESOURCE.THREADS, threadId, RESOURCE.FORK], { signal, body });
       return this.thread.get(value.id);
     },
     delete: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal }),
-    purge: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.THREADS, options.threadId, RESOURCE.PURGE], { signal: options.signal, body: {} }),
+    purge: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal, query: { permanent: true } }),
   };
   private post<T>(resource: string, body: unknown, options?: RequestOptions): Promise<T> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, resource], { ...options, body });

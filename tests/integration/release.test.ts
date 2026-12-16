@@ -15,7 +15,7 @@ const { checkRelease, verifyArchive, checkRegistry } = await import(script);
 afterEach(() => vi.unstubAllGlobals());
 
 function fixture(
-  versions = { core: "0.1.4", opentelemetry: "0.1.0", plugins: "0.8.0" },
+  versions = { core: "0.1.4", opentelemetry: "0.1.0", logger: "0.1.0" },
 ) {
   const root = mkdtempSync(join(tmpdir(), "tessar-release-test-"));
   onTestFinished(() => {
@@ -74,6 +74,7 @@ const files = [
 
 it.each([
   ["integrations/auth", "jwt", "auth-jwt"],
+  ["plugins", "compaction", "compaction"],
   ["plugins/database", "libsql", "libsql"],
 ])("discovers scoped packages nested under %s", (parent, leaf, name) => {
   const root = fixture();
@@ -100,6 +101,23 @@ it("releases the scoped CLI from packages/cli", () => {
   });
 });
 
+it("requires an addon for every supported platform before releasing workspace", () => {
+  const root = fixture();
+  const directory = join(root, "plugins", "workspace");
+  mkdirSync(directory, { recursive: true });
+  const source = { ...manifest(root, "core"), name: "@tessar/workspace", version: "0.1.0" };
+  writeFileSync(join(directory, "package.json"), JSON.stringify(source));
+  const plan = checkRelease({ root, ref: "workspace@0.1.0" });
+  expect(plan.archive).toBe("dist/release/tessar-workspace-0.1.0.tgz");
+  const binaries = [
+    "darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64",
+  ].map((target) => `package/dist/native/${target}.node`);
+
+  expect(() => verifyArchive(root, plan, source, [...files, ...binaries.slice(0, -1)]))
+    .toThrow("Missing @tessar/workspace addon for win32-x64");
+  expect(verifyArchive(root, plan, source, [...files, ...binaries])).toBe(source);
+});
+
 it.each([
   ["0.1.0", "latest"],
   ["0.2.0-beta.1", "next"],
@@ -107,7 +125,7 @@ it.each([
   const root = fixture({
     core: "0.1.4",
     opentelemetry: version,
-    plugins: "3.2.1",
+    logger: "3.2.1",
   });
   expect(checkRelease({ root, ref: "opentelemetry@" + version })).toEqual({
     package: "@tessar/opentelemetry",
@@ -197,12 +215,12 @@ it("validates packed dependencies against their own workspace versions, independ
 
 it("preserves independently versioned workspace peer ranges", () => {
   const root = fixture();
-  patch(root, "plugins", {
+  patch(root, "logger", {
     peerDependencies: { "@tessar/core": "workspace:^" },
   });
-  const plan = checkRelease({ root, ref: "plugins@0.8.0" });
+  const plan = checkRelease({ root, ref: "logger@0.1.0" });
   const packed = {
-    ...manifest(root, "plugins"),
+    ...manifest(root, "logger"),
     peerDependencies: { "@tessar/core": "^0.1.4" },
   };
   expect(verifyArchive(root, plan, packed, files)).toBe(packed);

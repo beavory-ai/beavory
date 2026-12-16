@@ -88,6 +88,8 @@ export function applyPatch(
 }
 const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_METADATA_PARTITION = "registration";
+/** Resolved profiles retained per resolver; the oldest is evicted first. */
+export const MAX_CACHED_PROFILES = 1024;
 
 export class ProfileResolver {
   /** @internal */ catalog: CatalogSnapshot;
@@ -189,8 +191,12 @@ export class ProfileResolver {
           });
         }
       }
-      if (!this.detached.has(provider) && !signal?.aborted && generation === this.generation)
+      if (!this.detached.has(provider) && !signal?.aborted && generation === this.generation) {
+        this.cache.delete(key);
+        if (this.cache.size >= MAX_CACHED_PROFILES)
+          this.cache.delete(this.cache.keys().next().value!);
         this.cache.set(key, { profile, fetchedAt: Date.parse(this.now()) });
+      }
       return profile;
     })();
     this.pending.set(key, promise);

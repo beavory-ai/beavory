@@ -1,25 +1,45 @@
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
 import { MIME, HEADER, isObject } from "./transport.js";
-import type { StateEvent } from "./types.js";
+import type { GraphStreamEvent, StateEvent } from "./types.js";
 
-const STATE_CHANGED = "state_changed";
+const STATE_CHANGED = "state.changed";
 const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
+const GRAPH_EVENT_TYPES = new Set([
+  "run.start", "step.start", "node.event", "node.end", "step.end", "graph.suspended", "graph.completed", "graph.failed",
+]);
 export interface StateStream extends AsyncIterable<StateEvent> { }
+export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
+/** Turns one SSE event into a value, or `undefined` to skip it. */
+type Parse<T> = (event: string, data: string) => T | undefined;
 
-export async function stateStream(response: Response, signal?: AbortSignal): Promise<StateStream> {
+export function stateStream(response: Response, signal?: AbortSignal): Promise<StateStream> {
+  return open(response, signal, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined);
+}
+
+/** Every SSE event of a graph stream is a graph event named by its own `type`. */
+export function graphEventStream(response: Response, signal?: AbortSignal): Promise<GraphEventStream> {
+  return open(response, signal, (event, data) => {
+    const value = parseJson(data);
+    if (!isObject(value) || value.type !== event || !GRAPH_EVENT_TYPES.has(event))
+      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
+    return value as GraphStreamEvent;
+  });
+}
+
+async function open<T>(response: Response, signal: AbortSignal | undefined, parse: Parse<T>): Promise<AsyncIterable<T>> {
   if (response.headers.get(HEADER.CONTENT_TYPE)?.split(";")[0]?.trim().toLowerCase() !== MIME.SSE || !response.body) {
     await response.body?.cancel();
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Expected an SSE response body");
   }
-  return new StreamReader(response.body.getReader(), signal);
+  return new StreamReader(response.body.getReader(), parse, signal);
 }
 
-class StreamReader implements StateStream {
+class StreamReader<T> implements AsyncIterable<T> {
   private consumed = false;
   private cleanup?: Promise<void>;
-  private readonly iterator: AsyncGenerator<StateEvent>;
-  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly signal?: AbortSignal) {
+  private readonly iterator: AsyncGenerator<T>;
+  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal) {
     this.iterator = this.decode();
     if (signal?.aborted) this.abort();
     else signal?.addEventListener(ABORT_EVENT, this.abort, { once: true });
@@ -32,8 +52,8 @@ class StreamReader implements StateStream {
       finally { this.reader.releaseLock(); }
     })();
   }
-  [Symbol.asyncIterator](): AsyncIterator<StateEvent> {
-    if (this.consumed) throw new TessarClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "State stream already has a consumer");
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    if (this.consumed) throw new TessarClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "Stream already has a consumer");
     this.consumed = true;
     return {
       next: async () => {
@@ -46,21 +66,29 @@ class StreamReader implements StateStream {
       },
     };
   }
-  private async *decode(): AsyncGenerator<StateEvent> {
+  private async *decode(): AsyncGenerator<T> {
     const decoder = new TextDecoder();
-    let line = "", event = "", data: string[] = [], skipLF = false;
+    const lineBreak = /\r\n?|\n/g;
+    let buffer = "", event = "", data: string[] = [], skipLF = false;
     try {
       while (true) {
         this.signal?.throwIfAborted();
         const { value, done } = await this.reader.read();
         this.signal?.throwIfAborted();
-        const text = done ? decoder.decode() : decoder.decode(value, { stream: true });
-        for (const character of text) {
-          if (skipLF && character === "\n") { skipLF = false; continue; }
-          skipLF = character === "\r";
-          if (character !== "\r" && character !== "\n") { line += character; continue; }
+        let text = done ? decoder.decode() : decoder.decode(value, { stream: true });
+        // A CR that ended the previous chunk already ended its line; skip the LF of a split CRLF.
+        if (skipLF && text) { skipLF = false; if (text[0] === "\n") text = text.slice(1); }
+        // The carried-over partial line has no line break: scan only the new text.
+        lineBreak.lastIndex = buffer.length;
+        buffer += text;
+        let start = 0;
+        for (let match = lineBreak.exec(buffer); match; match = lineBreak.exec(buffer)) {
+          const line = buffer.slice(start, match.index);
+          start = lineBreak.lastIndex;
+          skipLF = match[0] === "\r" && start === buffer.length;
           if (!line) {
-            if (event === STATE_CHANGED && data.length) yield parseEvent(data.join("\n"));
+            const value = data.length ? this.parse(event, data.join("\n")) : undefined;
+            if (value !== undefined) yield value;
             event = ""; data = [];
           } else if (!line.startsWith(":")) {
             const colon = line.indexOf(":");
@@ -70,18 +98,21 @@ class StreamReader implements StateStream {
             if (field === SSE_FIELD.EVENT) event = content;
             else if (field === SSE_FIELD.DATA) data.push(content);
           }
-          line = "";
         }
+        buffer = buffer.slice(start);
         if (done) return;
       }
     } finally { await this.stop(); }
   }
 }
 
-function parseEvent(text: string): StateEvent {
-  let value: unknown;
-  try { value = JSON.parse(text); }
+function parseJson(text: string): unknown {
+  try { return JSON.parse(text); }
   catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid SSE JSON", { cause }); }
+}
+
+function parseEvent(text: string): StateEvent {
+  const value = parseJson(text);
   if (!isObject(value) || value.type !== STATE_CHANGED || typeof value.timestamp !== "string" ||
     !isObject(value.payload) || !isObject(value.payload.state) ||
     typeof value.payload.state.status !== "string" || !Array.isArray(value.payload.state.messages) ||

@@ -1,3 +1,4 @@
+import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { MongoServerError, type ClientSession } from "mongodb";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
@@ -30,7 +31,7 @@ export async function storageTransaction<T>(
   try {
     return await transaction(db, action);
   } catch (error) {
-    if (error instanceof MongoServerError && error.code === 11000)
+    if (error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY)
       fail("CommitConflict", "Storage identity or revision already exists");
     throw error;
   }

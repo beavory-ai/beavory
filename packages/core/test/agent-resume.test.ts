@@ -332,3 +332,33 @@ it("releases a waiting standalone runtime after direct cancellation", async () =
     await agent.shutdown();
   }
 });
+
+it("agent.abort cancels a running tool with its reason like session.abort", async () => {
+  const running = Promise.withResolvers<void>();
+  const toolReturn = Promise.withResolvers<string>();
+  const cancels: string[] = [];
+  const write = createTool({
+    name: "write", description: "Write", schema: z.object({}),
+    async execute() { running.resolve(); return toolReturn.promise; },
+    recovery: { idempotencyKey: (_, context) => context.toolExecutionId, async reconcile() { return { status: "unknown" }; } },
+  });
+  const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([
+    { type: "tool-call", name: "write", toolCallId: "write-1", arguments: {} },
+  ])) } }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { write } });
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+    id: "cancel-observer",
+    setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
+  }] });
+  try {
+    await controller.initialize();
+    const stream = agent.stream("write");
+    const done = collect(stream);
+    await running.promise;
+    await agent.abort(stream.id!, { reason: "Esc" });
+    const end = (await done).find(event => event.type === events.end)!;
+    expect(end.payload.status).toBe("cancelled");
+    expect(cancels).toEqual(["Esc"]);
+    expect((await controller.queries.requireThread(stream.threadId!)).activeStreamId).toBeNull();
+  } finally { toolReturn.resolve("late"); await controller.dispose(); }
+});

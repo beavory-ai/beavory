@@ -107,6 +107,10 @@ export function createMemoryBackend(
       ? (records.get(id) ?? [])
       : [];
   };
+  const discardStaged = (commitId: string) => {
+    staged.delete(commitId);
+    stagedFingerprints.delete(commitId);
+  };
   const allRecords = (checkpointId?: string) =>
     checkpointId
       ? (records.get(checkpointId) ?? [])
@@ -434,8 +438,12 @@ export function createMemoryBackend(
             fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
         }
         const head = heads.get(batch.threadId);
-        if ((head?.revision ?? 0) !== batch.expectedRevision || head?.deleted)
+        if ((head?.revision ?? 0) !== batch.expectedRevision || head?.deleted) {
+          // Revisions only grow while the Thread exists, so this batch can never publish.
+          if ((head?.revision ?? 0) > batch.expectedRevision || head?.deleted)
+            discardStaged(batch.commitId);
           fail(ERROR_CODE.COMMIT_CONFLICT, "Head revision changed");
+        }
         if (
           batch.checkpoint.parentCheckpointId !==
           (head?.currentCheckpointId ?? null)
@@ -490,8 +498,10 @@ export function createMemoryBackend(
           batch.commitId,
           stagedFingerprints.get(batch.commitId)!,
         );
-        stagedFingerprints.delete(batch.commitId);
-        staged.delete(batch.commitId);
+        // Batches staged against an older revision of this Thread can never publish.
+        for (const [id, other] of staged)
+          if (other.threadId === batch.threadId && other.expectedRevision < cp.revision)
+            discardStaged(id);
         return receipt;
       },
     },

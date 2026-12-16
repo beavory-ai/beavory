@@ -86,7 +86,7 @@ it("correlates primary and concurrent auxiliary lifecycle events with their exac
     const deltas = events.filter(event => event.type === "text.delta");
     expect(deltas.filter(event => event.payload.purpose === "auxiliary").map(event => event.payload.delta)).toContain("private first");
     expect(events.filter(event => event.type === "model.usage")).toHaveLength(4);
-    expect(events.filter(event => event.type === "state_changed").at(-1)?.payload.state.messages
+    expect(events.filter(event => event.type === "state.changed").at(-1)?.payload.state.messages
       .flatMap(message => message.content).filter(part => part.type === "text").map(part => part.text)).toContain("public answer");
   } finally {
     await harness.dispose();
@@ -114,7 +114,7 @@ it("reports auxiliary errors without turning a caught helper failure into a conv
     expect(failure?.payload).toMatchObject({ purpose: "auxiliary", error: { message: "helper failed" } });
     const attempt = (await harness.records(stream.id!)).attempts.find((record) => record.purpose === "auxiliary")!;
     expect(failure!.payload).toMatchObject({ startedAt: attempt.startedAt, endedAt: attempt.endedAt });
-    const states = events.filter(event => event.type === "state_changed").map(event => event.payload.state);
+    const states = events.filter(event => event.type === "state.changed").map(event => event.payload.state);
     expect(states.every(state => state.error === null)).toBe(true);
     expect(states.at(-1)?.status).toBe("completed");
   } finally {

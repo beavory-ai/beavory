@@ -1,0 +1,160 @@
+# Workspace, Sandbox and Code Mode
+
+Tessar applications can adopt each capability independently. Workspace selects
+where tools work. A sandbox supplies an isolated execution environment. Code Mode
+runs scripts that compose tools exposed by the application.
+
+| Capability | Responsibilities | Composition |
+| --- | --- | --- |
+| `@tessar/workspace` | Register tools for reading, editing and running commands in a project. | The default environment is a local directory. A future adapter can use a sandbox or another environment selected by the application. |
+| Sandbox | Provide an execution environment and enforce its filesystem, network and process permissions. | Applications can use a sandbox directly or supply it to Workspace. The application or provider owns its lifecycle. |
+| Code Mode | Discover allowed tools, expose their signatures to the model and execute model-authored scripts in isolation. | The script runner exposes selected tools through Tessar's execution path. These can come from the application, MCP or Workspace. |
+
+A script that calls `create_event()` uses the calendar tool without a project
+workspace. A script that calls `read_file()` gets the result from the Workspace
+tool through the same tool boundary. The script runner only needs access to the
+exposed functions. The Workspace tool owns access to the project files.
+
+### Using Sandbox with a Tessar agent or tool
+
+- **Whole agent.** Launch the program that creates and runs the Agent inside the
+  sandbox. Its loop, in-process tools and child processes run under the same
+  restrictions.
+- **One tool.** Keep the Agent in the host process. Its tool's `execute()`
+  handler launches a program inside the sandbox and returns the result. The
+  handler itself runs on the host. To isolate the whole tool implementation,
+  put that implementation in the sandboxed program.
+
+Both arrangements use the standalone Sandbox API. The caller selects the
+program and owns the sandbox lifecycle.
+
+## Local Workspace
+
+Rename `@tessar/fs` to `@tessar/workspace` and expose `WorkspacePlugin`,
+`WorkspaceOptions` and `TessarWorkspaceError`. Keep the existing constructor
+and per-tool configuration.
+
+```ts
+import { WorkspacePlugin } from "@tessar/workspace";
+
+const workspace = new WorkspacePlugin("./project", {
+  tools: { apply_patch: false },
+});
+```
+
+The filesystem tools are `read_file`, `edit_file` and `apply_patch`. Their
+arguments, results, error codes and cancellation behavior stay the same. Keep
+the standalone factories and reconciliation callbacks. The plugin ID is
+`workspace`. Keep the tool names and configuration identity used to recover
+checkpoints created by `fs`. The native crate is `tessar_workspace`. Use
+`workspace@<version>` for release tags and retain the current native artifact
+matrix.
+
+## Command execution
+
+`exec_command` accepts a `command` string and a required human-readable `reason`.
+The command runs in the project root used by the file tools. The reason is
+available to policy and approval hooks. The tool uses the shell default of the
+machine running Tessar, `%ComSpec%` (with `cmd.exe` as fallback) on Windows and
+`/bin/sh` on macOS and Linux. Applications can configure `shell`, `timeoutMs`
+and `maxOutputBytes` when creating the tool.
+
+Defaults are 30 seconds and a tail of 2,000 lines or 50 KiB of output across
+both streams, whichever limit is reached first.
+
+The result contains `stdout`, `stderr`, `exitCode` and `truncated`. A nonzero
+exit code is a command result. A timeout rejects with `CommandTimeout`. A tool
+abort rejects with the signal's reason. Cancellation targets the foreground
+process tree.
+`exec_command` is disabled on `WorkspacePlugin` unless `tools.exec_command` is
+`true` or an options object. The command inherits only basic host variables
+(`PATH`, home, locale and temporary directory); `env` adds others.
+`createExecCommand()` also works independently with `Agent.tools`.
+
+A host process runs with the application's operating-system permissions. Use
+`tool.before` to apply application policy and request approval. Future background
+jobs and scheduling are independent of Workspace. A Workspace tool can use a
+background job capability when the application provides one.
+
+For a future remote environment, file tools and commands must see the same
+project instance. Resolve paths relative to the root inside the selected
+environment. The first concrete provider will determine how project data arrives
+and how changes can be retrieved. A checkout, an uploaded snapshot and a shared
+mount have different persistence and synchronization semantics.
+
+## Linux MicroVM Sandbox
+
+`@tessar/sandbox` is planned as a standalone TypeScript package for creating
+isolated execution environments. Each sandbox boots a Linux guest kernel and
+root filesystem under Firecracker with KVM. The TypeScript runner manages the VM on a
+Linux host with `/dev/kvm`. Linux clients can run it on the same host. Clients
+on Windows, macOS or a separate Linux machine connect to a Linux runner after
+the remote protocol is available. Workspace and Code Mode can use Sandbox
+independently of their other execution options.
+
+Start with Linux x86_64. The runner uses an explicit Firecracker binary, a guest
+kernel image and an ext4 root filesystem at boot. These are runtime assets.
+The first boot profile has one vCPU, 128 MiB RAM, a read-only root filesystem
+and no virtual network device. The host observes boot via serial output, and a
+trusted guest init verifies file permissions and the device configuration.
+The [Firecracker host prerequisites](https://github.com/firecracker-microvm/firecracker/blob/main/docs/getting-started.md)
+apply independently of the host Linux distribution.
+
+The [TypeScript runner](../packages/sandbox/src/boot.ts) accepts the three
+artifact paths and runs one guest to shutdown. The
+[boot test](../packages/sandbox/test/boot.sh) creates an ext4
+image from a static Linux build of its fixture init. It verifies a real KVM
+boot, then checks the lifetime of the VMM when the guest hangs or its runner
+exits. The test needs Node.js, Bash, `mke2fs` and access to `/dev/kvm`.
+To stop Firecracker automatically on runner death, launch the runner under a
+systemd service with `KillMode=control-group`.
+The test passed on Ubuntu WSL2 x86_64 with Firecracker 1.18.0 and a Linux
+6.1.102 guest kernel. The WSL test ran as root because the development user
+could not open `/dev/kvm`.
+
+A future guest service will start programs and return their exit status, stdout
+and stderr over a private vsock. A sandbox retains its private storage between
+commands. Callers can import files and export artifacts before closing it.
+Prepared images supply the guest toolchain. Environment values are explicit and
+credential resolution stays with a broker on the host. Any outbound access must
+be enabled and restricted by policy outside the guest.
+
+The runner will own timeout, cancellation and VM shutdown. Before accepting
+untrusted workloads, configure Firecracker's jailer, bound host output and
+verify that terminating the VM releases processes and private storage.
+[Firecracker production host requirements](https://github.com/firecracker-microvm/firecracker/blob/main/docs/prod-host-setup.md)
+
+### Remote execution and instance ownership
+
+The Linux runner will authenticate callers and authorize each operation against
+the microVM's owner. One runner can host multiple independent guests up to its
+configured capacity. Files installed or modified in one guest remain private to
+that instance. A remote caller transfers inputs and retrieves results explicitly.
+The deployment chooses where new sandboxes run.
+
+## Script execution
+
+Code Mode needs an isolated script runner and a way to invoke the allowed tools
+through the existing Tessar execution path. Each invocation must preserve input
+validation, policy and traceability. Tools requiring human approval can stay in
+the direct tool path until script suspension and resumption have a defined
+contract. `tool.before` governs the invocation. The chosen execution environment
+enforces what the running code can access.
+
+Tool discovery should provide the signatures relevant to the task. A script can
+combine results and return a concise summary. Measure model round trips and
+context size on dependent tool calls and compare them with the existing tool
+loop. Backend selection and the Code Mode API are separate decisions from the
+local Workspace rename.
+
+## References
+
+- [gVisor OCI runtime and filesystem bundle](https://gvisor.dev/docs/user_guide/quick_start/oci/)
+- [E2B TypeScript SDK](https://github.com/e2b-dev/E2B/tree/main/packages/js-sdk)
+- [E2B template builds](https://e2b.dev/resources/introducing-build-system-2-0)
+- [Mastra filesystem and mounts](https://mastra.ai/docs/sandbox/filesystem)
+- [Mastra sandboxes](https://mastra.ai/docs/sandbox/overview)
+- [Strands Box](https://strandsagents.com/docs/user-guide/box/how-box-works/)
+- [Strands Shell](https://strandsagents.com/docs/user-guide/shell/how-it-works/)
+- [Mastra Code Mode](https://mastra.ai/docs/agents/code-mode)
+- [Cloudflare Code Mode](https://blog.cloudflare.com/code-mode/)

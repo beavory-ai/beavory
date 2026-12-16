@@ -46,8 +46,8 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | `@tessar/core/testing` | ScriptedProvider, AgentHarness, ModelScript |
 | `@tessar/core/testing/storage-conformance` | initialBatch, storageConformance |
 | `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
-| `@tessar/plugins` | PluginManager, PluginManagerOptions |
-| `@tessar/plugins/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
+| `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
+| `@tessar/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
 | `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter và các type cấu hình |
 | `@tessar/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
 | `@tessar/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
@@ -601,7 +601,7 @@ Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel
 
 `new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
-Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/opentelemetry.md).
+Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/guides/opentelemetry.md).
 
 Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
@@ -673,7 +673,7 @@ ID mặc định UUID, createdAt ISO tự sinh. Cặp namespace/ID trùng báo
 tại; bỏ scope nghĩa là không lọc theo user. List bắt buộc namespace, limit mặc
 định 50, tối đa 200; thứ tự tăng dần createdAt rồi ID, cursor gắn namespace/scope.
 Không tự lưu mọi model call, không đưa data vào messages/checkpoint và không bị
-xóa theo Thread. Xem [storage guide](../examples/guide/storage.md#store-independent-json-records).
+xóa theo Thread. Xem [storage guide](../examples/guide/guides/storage.md).
 
 Backend tự implement contract; ứng dụng thông thường dùng Session/Thread thay vì gọi trực tiếp các port. Cơ chế lưu records/checkpoint có thể được inspect qua các data type public trong phụ lục; không expose constructor coordinator/runtime nội bộ.
 
@@ -3013,11 +3013,11 @@ export declare function errorFromInfo(info: ErrorInfo): unknown;
 không suy từ quan hệ kế thừa. TypeSafeAPIError/TypeSafeResponseError kế thừa
 `.isInstance()` và giữ source provider. Guard kiểm tra class thực tế, không so
 name/errorId và không nhận JSON ErrorInfo là instance. Native cause/stack có trên
-exception nhưng chưa được serialize vào ErrorInfo. Xem [hướng dẫn lỗi](../examples/guide/errors.md).
+exception nhưng chưa được serialize vào ErrorInfo. Xem [hướng dẫn lỗi](../examples/guide/reference/errors.md).
 
 ### PluginManager options
 
-Nguồn: [packages/plugins/src/index.ts](packages/plugins/src/index.ts).
+Nguồn: [entry quản lý plugin của Core](../packages/core/src/plugins/node/index.ts).
 
 ```ts
 export interface PluginManagerOptions {
@@ -3028,7 +3028,7 @@ export interface PluginManagerOptions {
 
 ### Logger types
 
-Nguồn: `packages/plugins/src/build-in/logger.ts` và `logger-transports.ts`.
+Nguồn: [entry của logger](../plugins/logger/src/index.ts).
 
 ```ts
 export type LogLevel = "debug" | "info" | "warn" | "error";
@@ -3540,7 +3540,7 @@ class LaminarAdapter extends OTLPAdapter {
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not
 Tessar root exports. Platform options use environment fallbacks as documented in
 the [package README](../packages/opentelemetry/README.md). Shared GenAI fields
-cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/opentelemetry.md)
+cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/guides/opentelemetry.md)
 for Agent/Session flows, destination setup and migration from `@tessar/langfuse`.
 
 Each invocation has an Agent-rooted trace. Langfuse Sessions group traces by Tessar
@@ -3594,7 +3594,7 @@ cleanup completes. Late cancellation does not alter a completed result.
 
 Source variants are exclusive, including in the exported TypeScript types.
 Readers return text/Markdown and actual source provenance, not embedding chunks.
-The [guide](../examples/guide/rag.md) and [package README](../packages/rag/README.md)
+The [guide](../examples/guide/guides/rag.md) and [package README](../packages/rag/README.md)
 document format support, MIME selection and extraction limits. There is no OCR,
 model invocation, auto-persistence or retrieval workflow in this increment.
 

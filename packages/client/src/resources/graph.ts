@@ -1,0 +1,57 @@
+import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
+import { graphEventStream, type GraphEventStream } from "../sse.js";
+import { RESOURCE } from "./paths.js";
+import type { JsonValue } from "../wire.js";
+import type { GraphInfo, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+
+/** Answers keyed by interrupt id, as listed in a suspended run's `interrupts`. */
+export type GraphAnswers = Record<string, JsonValue>;
+
+export class GraphClient {
+  private readonly path: readonly string[];
+  constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.GRAPHS, id]; }
+  info(options?: RequestOptions): Promise<GraphInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
+  /** Runs to the end or to a suspension; a failed run resolves with `status: "failed"`. */
+  run(input: JsonValue, options: GraphRunOptions = {}): Promise<GraphRunData> {
+    const { signal, scope } = options;
+    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal, body: { input, scope } });
+  }
+  /** Leaving the stream does not cancel the run: read it later with `runs.get(runId).info()`. */
+  async stream(input: JsonValue, options: GraphRunOptions = {}): Promise<GraphEventStream> {
+    const { signal, scope } = options;
+    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal, body: { input, scope } }, MIME.SSE);
+    return graphEventStream(response, signal);
+  }
+  readonly runs = {
+    get: (runId: string): GraphRunClient => new GraphRunClient(this.transport, [...this.path, RESOURCE.RUNS, resourceId(runId)], runId),
+    list: (options: GraphRunsOptions = {}): Promise<Page<GraphRunData>> => {
+      const { signal, ...query } = options;
+      return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.RUNS], { signal, query });
+    },
+  };
+}
+
+export class GraphRunClient {
+  constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
+  info(options: GraphRunOptions = {}): Promise<GraphRunData> {
+    const { signal, ...query } = options;
+    return this.transport.request(HTTP_METHOD.GET, this.path, { signal, query });
+  }
+  steps(options: ScopedPageOptions = {}): Promise<Page<GraphStepData>> {
+    const { signal, ...query } = options;
+    return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STEPS], { signal, query });
+  }
+  resume(answers: GraphAnswers, options: GraphRunOptions = {}): Promise<GraphRunData> {
+    const { signal, scope } = options;
+    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME], { signal, body: { answers, scope } });
+  }
+  async resumeStream(answers: GraphAnswers, options: GraphRunOptions = {}): Promise<GraphEventStream> {
+    const { signal, scope } = options;
+    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME, RESOURCE.STREAM], { signal, body: { answers, scope } }, MIME.SSE);
+    return graphEventStream(response, signal);
+  }
+  delete(options: GraphRunOptions = {}): Promise<void> {
+    const { signal, ...query } = options;
+    return this.transport.request(HTTP_METHOD.DELETE, this.path, { signal, query });
+  }
+}

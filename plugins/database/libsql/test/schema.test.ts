@@ -42,3 +42,21 @@ it("initializes the current schema as v1 with tessar_ tables and indexes", async
     db.close();
   }
 });
+
+// These statements mirror the backend's purge, publish and ID lookup queries.
+it("indexes record lookups by ID and the JSON paths purge and publish filter on", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    await initializeSchema(openDatabase({ database: db }));
+    const plan = (sql: string) =>
+      (db.prepare("EXPLAIN QUERY PLAN " + sql).all() as { detail: string }[]).map(row => row.detail).join("\n");
+    expect(plan("SELECT r.body FROM tessar_streams r CROSS JOIN tessar_threads t ON r.thread_id=t.id WHERE r.id='s' AND r.to_revision IS NULL AND t.deleted=0"))
+      .toMatch(/USING INDEX tessar_streams_id/);
+    expect(plan("SELECT 1 FROM tessar_threads WHERE json_extract(body,'$.parentThreadId')='t' OR json_extract(body,'$.sourceCheckpointId') IN (SELECT +id FROM tessar_checkpoints WHERE thread_id='t') LIMIT 1"))
+      .toMatch(/USING INDEX tessar_threads_parent[\s\S]*USING INDEX tessar_threads_source/);
+    expect(plan("DELETE FROM tessar_staging WHERE json_extract(body,'$.threadId')='t'"))
+      .toMatch(/USING INDEX tessar_staging_thread/);
+  } finally {
+    db.close();
+  }
+});

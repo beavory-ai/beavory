@@ -41,5 +41,5 @@ not requirements for completing this debt.
   RAG API changes. Passing the old required-ID argument is rejected; update callers
   to pass no arguments or the options object.
 
-See the [storage guide](../examples/guide/storage.md) for usage and the
+See the [storage guide](../examples/guide/guides/storage.md) for usage and the
 [debt ledger](technical-debt.md) for completion evidence and test limitations.

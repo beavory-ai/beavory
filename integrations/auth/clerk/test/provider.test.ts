@@ -21,3 +21,10 @@ test("Clerk verifies session claims and configured authorized parties", async ()
   expect(await auth.authenticate(new Request("http://test"))).toBeNull();
   expect(() => new ClerkAuth({ issuer: "http://insecure.example" })).toThrow();
 });
+test("Clerk fails closed when its JWKS endpoint is unavailable instead of rejecting the user", async () => {
+  const request = new Request("http://test", { headers: { authorization: "Bearer " + await token() } });
+  for (const response of [new Response("down", { status: 503 }), new Response("not json"), Response.json({ keys: "broken" })]) {
+    const auth = new ClerkAuth({ issuer: ISSUER, fetch: async () => response });
+    await expect(auth.authenticate(request)).rejects.toThrow();
+  }
+});

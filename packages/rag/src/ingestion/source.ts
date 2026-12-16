@@ -8,6 +8,9 @@ import { TessarRagError } from "../errors.js";
 import type { ReadSource } from "./types.js";
 import { keys, object } from "./validation.js";
 
+/** Remote bodies are untrusted; local paths stay unbounded unless maxBytes is set. */
+const DEFAULT_URL_MAX_BYTES = 100 * 1024 * 1024;
+
 export const MIME_TYPE = {
   TEXT: "text/plain",
   MARKDOWN: "text/markdown",
@@ -185,11 +188,9 @@ export async function loadSource(
         ? fileMime(url.pathname)
         : mimeOf(type);
     return {
-      data: maxBytes === undefined
-        ? new Uint8Array(await response.arrayBuffer())
-        : response.body
-          ? await readBounded(response.body as import("node:stream/web").ReadableStream<Uint8Array>, maxBytes)
-          : new Uint8Array(),
+      data: response.body
+        ? await readBounded(response.body as import("node:stream/web").ReadableStream<Uint8Array>, maxBytes ?? DEFAULT_URL_MAX_BYTES)
+        : new Uint8Array(),
       mimeType,
       uri: url.href,
     };

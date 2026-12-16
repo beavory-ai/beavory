@@ -1,0 +1,59 @@
+import type { ErrorInfo, JsonObject, JsonValue, Page, PageOptions, Scope, StateQuery } from "@tessar/core";
+import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "./events.js";
+
+export const GRAPH_RUN_STATUS = {
+  RUNNING: "running",
+  SUSPENDED: "suspended",
+  COMPLETED: "completed",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const;
+export type GraphRunStatus = (typeof GRAPH_RUN_STATUS)[keyof typeof GRAPH_RUN_STATUS];
+
+export interface GraphRun {
+  graphId: string;
+  runId: string;
+  scope: Scope;
+  status: GraphRunStatus;
+  version: number;
+  input: JsonValue;
+  state: JsonObject | null;
+  interrupts: GraphInterrupt[];
+  checkpoint: GraphCheckpoint | null;
+  error: ErrorInfo | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface GraphStepRecord {
+  graphId: string;
+  runId: string;
+  index: number;
+  nodes: string[];
+  updates: Record<string, JsonObject>;
+  state: JsonObject;
+  createdAt: string;
+}
+export type GraphRunOutcome =
+  | { status: "suspended"; state: JsonObject; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint }
+  | { status: "completed"; state: JsonObject }
+  | { status: "failed" | "cancelled"; error: ErrorInfo };
+export interface CreateGraphRun {
+  graphId: string;
+  runId?: string;
+  scope?: Scope;
+  input: JsonValue;
+}
+export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & StateQuery & PageOptions;
+
+/** Persistence for graph runs. `claim`, `step` and `finish` compare-and-set on `version`. */
+export interface GraphStore {
+  create(run: CreateGraphRun): Promise<GraphRun>;
+  claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun>;
+  step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun>;
+  finish(graphId: string, runId: string, version: number, outcome: GraphRunOutcome): Promise<GraphRun>;
+  get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;
+  list(query: GraphRunsQuery): Promise<Page<GraphRun>>;
+  steps(graphId: string, runId: string, query?: StateQuery & PageOptions): Promise<Page<GraphStepRecord>>;
+  delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean>;
+  close(): Promise<void>;
+}

@@ -40,7 +40,7 @@ Ngày ghi nhận: 2026-10-14.
   purpose auxiliary do runtime xác định. Helper không tự chạy context.prepare.
 - Session.model có get/name/info/list/switch/setEffort. Info là snapshot model đang
   dùng và native options. Effort mapping thuộc adapter, không có effort state riêng.
-  Model/connection đổi phát modelChanged; options đổi phát model.optionsChanged sau
+  Model/connection/options đổi phát một session.model.changed sau
   persistence. Per-stream override không thay cấu hình Session.
 - Session.isIdle() nghĩa là không chạy và không có input xếp hàng. Suspended không
   có queue là idle; không cung cấp running() trùng nghĩa.
@@ -451,7 +451,7 @@ vẫn cần thiết kế; chưa coi các cơ chế đó là khả năng đã tri
 ## Nợ kỹ thuật TD-001: phân phối, cài đặt và nạp plugin
 
 Ngày ghi nhận: 2026-10-15. Cập nhật: người dùng yêu cầu trả nợ; đã triển khai
-`@tessar/plugins` cho Node/npm CLI. Phạm vi hoãn bên dưới là ghi nhận lịch sử.
+`@tessar/core/plugin` cho Node/npm CLI. Phạm vi hoãn bên dưới là ghi nhận lịch sử.
 Standalone executable cần kiểm chứng riêng theo runtime đóng gói được chọn.
 
 Phạm vi để phase sau:

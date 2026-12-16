@@ -15,6 +15,10 @@ from its root. The driver is an optional peer installed explicitly by consumers
 and a development dependency for tests. Core is required at runtime through a
 compatible peer dependency, shared with the application.
 
+## Graph runs
+
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
+
 ## Independent vector storage
 
 `LibsqlVectorStore` embeds and stores content independently from agent state.
@@ -275,8 +279,9 @@ and scopes all indexes and metadata. Namespaces must match
 
 Messages and trace records have revision intervals instead of one copy per
 checkpoint. Public checkpoints still hydrate complete logical history. Successful
-publication removes staging; receipt fingerprints continue rejecting a changed
-payload with the same commit ID. Session selection writes use transactional CAS.
+publication removes its staging and any of the Thread's batches staged against an
+older revision, which can never publish; receipt fingerprints continue rejecting a
+changed payload with the same published commit ID. Session selection writes use transactional CAS.
 There is no `agents` table.
 
 History and record pages use bounded SQL queries and indexed parent/date/ID
@@ -293,12 +298,12 @@ Lease fencing counters survive purge. A stale lease cannot regain ownership when
 the same thread ID and owner token are reused. Publication checks ownership again
 before committing; an expired lease rolls back the complete publication.
 
-See the [storage guide](../../../examples/guide/storage.md) for persistent conversations
+See the [storage guide](../../../examples/guide/guides/storage.md) for persistent conversations
 and restoring a Session after restart.
 
 Independent JSON records are available through `backend.records.append/get/list`
 or `tessar.storage.records` after Controller initialization. They use one
 `tessar_records` table and do not require a Session/Thread or become checkpoint
 state. Initialization adds the table/index to existing stores without resetting
-data. See [independent records](../../../examples/guide/storage.md#store-independent-json-records)
+data. See [independent records](../../../examples/guide/guides/storage.md)
 for parameters, scope filtering and cursor pagination.

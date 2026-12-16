@@ -115,7 +115,7 @@ describe("MongoDBVectorStore", () => {
     expect((await f.store.list()).map(r => r.id)).toEqual([ids[1]]);
   });
 
-  it("checks vector index readiness each call and filters before exact topK", async () => {
+  it("checks vector index readiness each call, filters before exact topK and approximates unfiltered search", async () => {
     const f = fixture(); const [id] = await f.store.insert([f.content]);
     await expect(f.store.search("hello")).rejects.toMatchObject({ code: "InvalidState" });
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
@@ -136,6 +136,12 @@ describe("MongoDBVectorStore", () => {
     await expect(f.store.search("hello")).rejects.toMatchObject({ code: "InvalidState" });
     index.statusDetail[0].mainIndex.definitionVersion.version = 2;
     await expect(f.store.search("hello")).resolves.toHaveLength(1);
+    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: false, limit: 5, numCandidates: 100 });
+    await f.store.search("hello", { topK: 600 });
+    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: false, limit: 600, numCandidates: 10000 });
+    await f.store.search("hello", { topK: 10001 });
+    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: true, limit: 10001 });
+    expect(f.data().pipeline[0].$vectorSearch).not.toHaveProperty("numCandidates");
     index.latestDefinition = { fields: [] };
     await expect(f.store.search("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.data().createSearchIndex).toHaveBeenCalledOnce();

@@ -64,6 +64,13 @@ export function stateTool(record: ToolExecutionRecord): StateTool {
   };
 }
 
+/** Reuse proven JSON snapshots by reference; copy anything else. */
+function owned<T>(value: T): Readonly<T> {
+  return value !== null && typeof value === "object" && jsonSnapshots.has(value)
+    ? value
+    : immutable(value);
+}
+
 /** @internal Shared projection for standalone streams and Session snapshots. */
 export class StateView {
   private value: RuntimeState = immutable({
@@ -81,16 +88,14 @@ export class StateView {
   update(patch: Partial<RuntimeState>): RuntimeState {
     if (!jsonSnapshots.has(this.value))
       return (this.value = immutable({ ...this.value, ...patch }));
-    const { messages, ...rest } = patch;
-    const next = { ...this.value, ...immutable(rest) };
-    if (Object.hasOwn(patch, "messages"))
-      next.messages = jsonSnapshots.has(messages!) ? messages! : immutable(messages!);
-    return (this.value = freezeSnapshot(next, true));
+    const next: Record<string, unknown> = { ...this.value, ...patch };
+    for (const key of Object.keys(patch)) next[key] = owned(next[key]);
+    return (this.value = freezeSnapshot(next, true) as unknown as RuntimeState);
   }
   private upsert(
     message: MessageData | RuntimeMessage,
   ): readonly RuntimeMessage[] {
-    message = immutable(message);
+    message = owned(message);
     const messages = this.value.messages.some((value) => value.id === message.id)
       ? this.value.messages.map((value) =>
         value.id === message.id ? message : value,
@@ -194,9 +199,11 @@ export class StateView {
                   : "",
           };
         }
+        // Only the changed part is copied; unchanged parts stay shared frozen snapshots.
+        part = immutable(part);
         if (index < 0) content.push(part);
         else content[index] = part;
-        draft = { ...draft, content };
+        draft = freezeSnapshot({ ...draft, content }, true);
         return this.update({
           currentMessage: draft,
           messages: this.upsert(draft),
@@ -255,15 +262,8 @@ export class StateView {
                 ...tool,
                 status: event.payload.status,
                 result: event.payload.result,
+                ...(event.payload.error ? { error: event.payload.error } : {}),
               }
-              : tool,
-          ),
-        });
-      case toolEvents.error:
-        return this.update({
-          tools: this.value.tools.map((tool) =>
-            tool.id === event.payload.toolExecutionId
-              ? { ...tool, status: "failed", error: event.payload.error }
               : tool,
           ),
         });

@@ -180,4 +180,4 @@ Both TypeSafe error classes extend `TessarError` with source `provider` and inhe
 `.isInstance(value: unknown)`. `TypeSafeAPIError.isInstance(error)` narrows to its
 HTTP fields; `TessarError.isInstance(error)` recognizes either subclass. Checking
 the shared base does not imply a core-origin failure. No errorId or name-based
-matching is involved. See the [error guide](../../examples/guide/errors.md).
+matching is involved. See the [error guide](../../examples/guide/reference/errors.md).

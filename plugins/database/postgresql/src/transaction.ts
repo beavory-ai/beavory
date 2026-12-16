@@ -10,8 +10,10 @@ export async function transaction<T>(
   const client = await db.pool.connect();
   let discard: Error | true | undefined;
   try {
+    // Writes read after taking their locks, so they must see what the previous lock holder committed:
+    // READ COMMITTED explicitly, whatever the server's default_transaction_isolation is.
     await client.query(
-      keys ? "BEGIN" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      keys ? "BEGIN ISOLATION LEVEL READ COMMITTED" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
     // Sorted resource locks also serialize creation, where no row exists to lock yet.
     for (const key of [...new Set(keys ?? [])].sort())

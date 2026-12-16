@@ -105,13 +105,13 @@ Các nhóm dưới đây bao phủ đủ 46 event; không yêu cầu một plugi
 | Nhóm | Event | Khả năng cần bảo toàn |
 | --- | --- | --- |
 | Framework/UI (4) | `ready`, `shutdown`, `diagnostic`, `stateChanged` | Khởi động/tắt runtime, lỗi quan sát được và snapshot realtime cho UI |
-| Session (6) | `session.created`, `session.modelChanged`, `session.threadSwitched`, `session.inputQueued`, `session.inputDiscarded`, `session.closed` | Các thay đổi riêng của Session; UI và plugin không phải suy ra lựa chọn/queue/lifecycle từ text message |
+| Session (6) | `session.created`, `session.model.changed`, `session.thread.switched`, `session.input.queued`, `session.input.discarded`, `session.closed` | Các thay đổi riêng của Session; UI và plugin không phải suy ra lựa chọn/queue/lifecycle từ text message |
 | Thread (5) | `thread.prepare`, `thread.started`, `thread.forked`, `thread.renamed`, `thread.deleted` | Chuẩn bị dữ liệu khởi tạo và quan sát thay đổi cuộc hội thoại; không giả định có Session |
 | Input/Stream (9) | `input.prepare`, `input.received`, `stream.before`, `stream.started`, `stream.end`, `stream.error`, `stream.suspended`, `stream.resumed`, `stream.cancel` | Xử lý input, gate cả lượt, và quan sát tiến trình/kết quả/interrupt/cancel của execution |
 | Loop/context (4) | `turn.start`, `turn.end`, `turn.decision`, `context.prepare` | Đơn vị Turn, quyền yêu cầu tiếp tục/dừng, context window và tập tool model được thấy |
 | Model (7) | `model.select`, `model.start`, `model.end`, `model.response`, `model.usage`, `model.error`, `model.recover` | Routing từng lần gọi, request/response/usage cho trace, sửa response trước tạo tool records, và phục hồi attempt |
 | Message (3) | `message.prepare`, `message.delta`, `message.committed` | Chuẩn hóa message, quan sát phần tăng thêm và biết message đã commit |
-| Tool/checkpoint (8) | `tool.prepare`, `tool.before`, `tool.start`, `tool.update`, `tool.end`, `tool.error`, `tool.result`, `checkpoint.committed` | Chuẩn hóa arguments, permission/approval, tiến độ/kết quả thực thi, sửa output và mốc persistence |
+| Tool/checkpoint (7) | `tool.prepare`, `tool.before`, `tool.start`, `tool.update`, `tool.end` (kèm `error`), `tool.result`, `checkpoint.committed` | Chuẩn hóa arguments, permission/approval, tiến độ/kết quả thực thi, sửa output và mốc persistence |
 
 Đặc biệt, giữ các ranh giới sau dù không có built-in tương ứng:
 
@@ -126,7 +126,7 @@ Các nhóm dưới đây bao phủ đủ 46 event; không yêu cầu một plugi
 - Lọc tool khác permission: gộp tools.select vào context.prepare vẫn cho plugin
   chọn tool model được thấy. Tool.before giữ quyền chặn thực thi độc lập; không
   hứa chỉ ẩn tool là đã có policy chặn.
-- Notification model/tool không bị thay hết bằng `state_changed`: snapshot UI
+- Notification model/tool không bị thay hết bằng `state.changed`: snapshot UI
   không cung cấp nguyên vẹn request, error hoặc số liệu của từng attempt.
 
 Tổng kiểm kê: 46 giữ + 10 cần chứng minh nhu cầu + 4 notification cần hợp nhất
@@ -182,7 +182,7 @@ Audit cũng phải tìm thông tin runtime đang làm mất, không chỉ tìm e
 | Nhận reasoning tăng dần | message.delta có partKind reasoning, partId và delta | Đã có thông tin; không cần thêm reasoning.delta chỉ để lặp cùng dữ liệu |
 | Biết reasoning part bắt đầu/kết thúc | ModelChunk chỉ có message-delta, usage và response; không có part start/end | Thiếu lifecycle thật. Consumer suy ra lần đầu có delta nhưng không biết chính xác part đóng lúc nào. Model kết thúc không thay cho reasoning part kết thúc |
 | Phân biệt nhiều reasoning/text part theo thời gian | Có partId khi delta tới, nhưng không có contract vòng đời đầy đủ | Cần thiết kế lifecycle content part chung hoặc reasoning lifecycle rõ ràng; không tự kết luận reasoning end chỉ vì text xuất hiện. Đây là phần cần review xuyên adapter/core/consumer |
-| Nhận thay đổi effort của Session | session.modelChanged đã có previousOptions/options và vẫn phát khi switch cùng model ID với options khác | Nhu cầu có thật nhưng event chuyên biệt chưa bổ sung thông tin riêng. Tên event hiện tại chưa thể hiện rõ cả thay đổi options |
+| Nhận thay đổi effort của Session | session.model.changed đã có previousOptions/options và vẫn phát khi switch cùng model ID với options khác | Nhu cầu có thật nhưng event chuyên biệt chưa bổ sung thông tin riêng. Tên event hiện tại chưa thể hiện rõ cả thay đổi options |
 | Biết effort thực tế của một lần gọi | model.start có request.options | Phân biệt options dùng riêng cho attempt với thay đổi cấu hình Session. Hai Stream có thể override effort khác nhau; không có một effort level toàn Agent đang đổi qua lại |
 
 Đề xuất: bổ sung phần thông tin lifecycle đang thiếu tại contract streaming, rồi

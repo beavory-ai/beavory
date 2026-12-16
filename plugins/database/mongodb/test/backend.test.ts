@@ -535,4 +535,25 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       slow.mockRestore();
     }
   });
+
+  it("leaves lease documents alone for missing threads and indexes session pages without scope", async () => {
+    const { databaseName, backend } = await fixture();
+    const client = new MongoClient(uri!);
+    try {
+      await client.connect();
+      const database = client.db(databaseName);
+      const value: SessionRecord = {
+        id: "session", agentId: "agent", scope: {}, metadata: {}, selectedThreadId: "missing-thread",
+        selectedModel: { ref: { providerId: "test", modelId: "test" } },
+        revision: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01",
+      };
+      await expect(backend.sessions.compareAndSet(value, 0)).rejects.toMatchObject({ code: "ThreadNotFound" });
+      await expect(backend.threads.purge("missing-thread")).rejects.toMatchObject({ code: "ThreadNotFound" });
+      expect(await database.collection("tessar_leases").countDocuments()).toBe(0);
+      expect((await database.collection("tessar_sessions").indexes()).map((index) => index.key))
+        .toContainEqual({ agentId: 1, sortDate: 1, id: 1 });
+    } finally {
+      await client.close();
+    }
+  });
 });

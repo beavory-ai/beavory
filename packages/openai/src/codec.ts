@@ -13,12 +13,14 @@ import {
   functionIdentity,
   responseError,
 } from "./response-error.js";
+import { mediaUrl } from "./parts.js";
 import type {
   ResponseInput,
   ResponseOutputItem,
 } from "openai/resources/responses/responses";
 
 const UNSUPPORTED_CONTEXT = "UnsupportedContext";
+const INVALID_MESSAGE = "InvalidMessage";
 const CODEC_ID = "openai.responses";
 interface Continuity {
   codec: typeof CODEC_ID;
@@ -76,9 +78,11 @@ export function encodeInput(
           UNSUPPORTED_CONTEXT,
           "OpenAI tool output currently requires text or JSON data parts",
         );
+      if (!message.toolCallId)
+        fail(INVALID_MESSAGE, "Tool history requires toolCallId");
       input.push({
         type: "function_call_output",
-        call_id: message.toolCallId!,
+        call_id: message.toolCallId,
         output: message.content
           .map((p) =>
             p.type === "text"
@@ -124,10 +128,7 @@ export function encodeInput(
             fail(UNSUPPORTED_CONTEXT, "Image input requires user role");
           content.push({
             type: "input_image",
-            image_url:
-              part.data.startsWith("https:") || part.data.startsWith("data:")
-                ? part.data
-                : `data:${part.mediaType};base64,${part.data}`,
+            image_url: mediaUrl(part),
             detail: "auto",
           });
           break;
@@ -136,7 +137,7 @@ export function encodeInput(
             fail(UNSUPPORTED_CONTEXT, "File input requires user role");
           content.push({
             type: "input_file",
-            file_data: part.data,
+            file_data: mediaUrl(part),
             filename: message.id,
           });
           break;

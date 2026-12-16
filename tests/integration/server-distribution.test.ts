@@ -24,7 +24,7 @@ test("server tarball installs independently and public declarations compile", as
   const directory = await mkdtemp(join(tmpdir(), "tessar-server-package-"));
   try {
     const archives: string[] = [];
-    for (const path of ["packages/core", "packages/server", "integrations/auth/api-key", "packages/cli"]) {
+    for (const path of ["packages/core", "packages/server", "integrations/auth/api-key"]) {
       await execute(process.execPath, [resolve("scripts/copy-license.mjs")], { cwd: resolve(path), windowsHide: true });
       const packed = await command(["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", directory], resolve(path));
       archives.push(resolve(directory, JSON.parse(packed.stdout).filename));
@@ -36,14 +36,15 @@ test("server tarball installs independently and public declarations compile", as
     const workspaceServer = JSON.parse(await readFile(resolve("packages/server/package.json"), "utf8"));
     await writeFile(join(project, "package.json"), JSON.stringify({
       private: true, type: "module", packageManager: "pnpm@11.5.3",
-      dependencies: { "@tessar/core": `file:${archives[0]}`, "@tessar/server": `file:${archives[1]}`, "@tessar/auth-api-key": `file:${archives[2]}`, "@tessar/cli": `file:${archives[3]}`, fastify: workspaceServer.dependencies.fastify, zod: external.zod }
+      dependencies: { "@tessar/core": `file:${archives[0]}`, "@tessar/server": `file:${archives[1]}`, "@tessar/auth-api-key": `file:${archives[2]}`, fastify: workspaceServer.dependencies.fastify, zod: external.zod }
     }));
     await writeFile(join(project, "pnpm-workspace.yaml"), JSON.stringify({ overrides: external }));
     await command(["install", "--prefer-offline", "--ignore-scripts"], project);
     const manifest = JSON.parse(await readFile(join(project, "node_modules/@tessar/server/package.json"), "utf8"));
     expect(manifest.peerDependencies["@tessar/core"]).not.toContain("workspace:");
     expect(manifest.exports["./standalone"]).toBeUndefined();
-    for (const adapter of ["./hono", "./express", "./fastify", "./self-host"]) {
+    expect(manifest.exports["./self-host"]).toBeUndefined();
+    for (const adapter of ["./hono", "./express", "./fastify"]) {
       expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].import))).toBe(true);
       expect(existsSync(join(project, "node_modules/@tessar/server", manifest.exports[adapter].types))).toBe(true);
     }
@@ -63,7 +64,7 @@ import { Tessar, TessarServerAdapter } from "@tessar/server";
 import Fastify from "fastify";
 import { TessarServer as FastifyServer } from "@tessar/server/fastify";
 import type { TessarRequestHandler } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{port:0,
+const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{
   auth: { provider: new ApiKeyAuth({ key: "packed-key", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
 class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
   protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
@@ -84,31 +85,34 @@ await tessar.shutdown();
 `);
     await execute(process.execPath, [resolve("node_modules/typescript/bin/tsc"), "--noEmit", "--strict", "--skipLibCheck", "--target", "ES2023", "--module", "NodeNext", "usage.ts"], { cwd: project, windowsHide: true });
     await execute(process.execPath, ["usage.ts"], { cwd: project, windowsHide: true, timeout: 10000 });
-    await mkdir(join(project, "src"));
-    await writeFile(join(project, "src/index.ts"), `
+    // A developer starts the standalone host from their own code.
+    await writeFile(join(project, "serve.mjs"), `
 import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Tessar } from "@tessar/server";
-export default new Tessar({ agents: [new Agent({ id: "packed", model: new ScriptedProvider([]) })],
-  server: { port: 0, configure(app) {
+const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new ScriptedProvider([]) })],
+  server: { configure(app) {
     app.register(async plugin => { plugin.get("/health", async () => ({ status: "fastify" })); });
   } },
 });
+const server = await tessar.listen(0);
+console.log("Tessar listening at " + server.url);
+process.once("message", () => void server.shutdown());
 `);
-    const cli = spawn(process.execPath, [join(project, "node_modules/@tessar/cli/dist/bin.js"), "dev"], {
+    const host = spawn(process.execPath, ["serve.mjs"], {
       cwd: project, stdio: ["ignore", "pipe", "pipe", "ipc"], windowsHide: true,
     });
-    const exited = new Promise<number | null>((resolve, reject) => { cli.once("exit", resolve); cli.once("error", reject); });
+    const exited = new Promise<number | null>((resolve, reject) => { host.once("exit", resolve); host.once("error", reject); });
     let stdout = "", stderr = "";
-    cli.stdout!.on("data", chunk => { stdout += chunk; });
-    cli.stderr!.on("data", chunk => { stderr += chunk; });
+    host.stdout!.on("data", chunk => { stdout += chunk; });
+    host.stderr!.on("data", chunk => { stderr += chunk; });
     try {
       await expect.poll(() => stdout.match(/Tessar listening at (http:\/\/[^\s]+)/)?.[1], { timeout: 10000 }).toBeTruthy();
       const baseURL = stdout.match(/Tessar listening at (http:\/\/[^\s]+)/)![1];
       expect(await fetch(baseURL + "/health").then(response => response.json())).toEqual({ status: "fastify" });
       expect(await fetch(baseURL + "/api/agents").then(response => response.json())).toMatchObject([{ id: "packed" }]);
     } finally {
-      if (cli.connected) cli.send("shutdown");
+      if (host.connected) { host.send("shutdown"); host.disconnect(); }
       expect(await exited, stderr).toBe(0);
     }
   } finally {

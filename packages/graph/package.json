@@ -1,0 +1,59 @@
+{
+  "name": "@tessar/graph",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "description": "Graph workflows for Tessar: typed state, conditional and parallel steps, node-level suspend and resume.",
+  "keywords": [
+    "tessar",
+    "graph",
+    "workflow",
+    "orchestration",
+    "agents",
+    "typescript",
+    "ai"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "files": [
+    "dist"
+  ],
+  "homepage": "https://github.com/tessar-ai/tessar/tree/release/packages/graph#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tessar-ai/tessar.git",
+    "directory": "packages/graph"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    }
+  },
+  "peerDependencies": {
+    "@tessar/core": "workspace:^",
+    "vitest": "^5.0.4"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@tessar/core": "workspace:*"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

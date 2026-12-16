@@ -502,3 +502,37 @@ export type SignalTarget = {
   threadId: string;
   streamId?: never;
 };
+
+// Graph runs, as `@tessar/graph` stores them; the server never sends a run's checkpoint.
+export type GraphRunStatus = "running" | "suspended" | "completed" | "failed" | "cancelled";
+
+export interface GraphInterrupt {
+  id: string;
+  node: string;
+  interruption: { id: string; version: number };
+  payload: JsonValue;
+}
+
+export interface GraphRun {
+  graphId: string;
+  runId: string;
+  scope: Scope;
+  status: GraphRunStatus;
+  version: number;
+  input: JsonValue;
+  state: JsonObject | null;
+  interrupts: GraphInterrupt[];
+  error: ErrorInfo | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GraphStepRecord {
+  graphId: string;
+  runId: string;
+  index: number;
+  nodes: string[];
+  updates: Record<string, JsonObject>;
+  state: JsonObject;
+  createdAt: string;
+}

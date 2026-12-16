@@ -43,8 +43,8 @@ continued interaction after reload or disconnection. CLI-only demonstrations
 are insufficient evidence for closing this debt.
 
 The standalone server API and HTTP mapping are documented in the
-[server guide](../examples/guide/server.md) and [package README](../packages/server/README.md).
-Existing-server integration and the [client SDK](../examples/guide/client.md)
+[server guide](../examples/guide/guides/server.md) and [package README](../packages/server/README.md).
+Existing-server integration and the [client SDK](../examples/guide/guides/client.md)
 are implemented. Browser UI end-to-end verification is still outstanding.
 Independent Agents are exposed without implicit
 Controllers; Session/Thread operations use explicitly registered Controllers.
@@ -84,7 +84,7 @@ passed. Live PostgreSQL/MongoDB checks were skipped because no test URLs were
 configured; the shared regression runs for those backends when configured.
 
 See the [final API inventory](list-api-review.md) and
-[storage guide](../examples/guide/storage.md). Additional query capabilities require
+[storage guide](../examples/guide/guides/storage.md). Additional query capabilities require
 a concrete use case and separate design; they are not outstanding TD-004 work.
 
 ## TD-005 — Local IPC and synchronized CLI tabs
@@ -156,6 +156,73 @@ layout, adapters and infrastructure provisioning are not yet decided.
 Completion requires building and starting an artifact in a clean production
 environment and verifying a deployment through the agreed adapter. Running
 `tessar dev` alone is not evidence of production deployment support.
+
+## TD-007 — Workspace documents and original file attachments
+
+**Status:** deferred. **Scope:** document extraction and provider attachments
+for tools working with files in a developer-configured workspace.
+
+### Gap
+
+`@tessar/workspace` reads UTF-8 text. `DocumentReader` in `@tessar/rag` already extracts
+text from PDF, DOCX and XLSX. A scanned PDF can have no extractable text.
+The OpenAI Responses adapter handles file parts in user messages and currently
+handles text and JSON in tool results.
+
+### Direction
+
+- Reuse local document extraction when a tool needs text from a document.
+- Explore an opt-in fallback for a valid PDF with no extractable text. Let
+  the app control whether the original bytes can go to the provider and set a
+  file size limit. Keep workspace path validation in effect.
+- Support file parts in OpenAI Responses tool outputs with the original tool
+  call ID, filename and MIME type. Verify original Word and Excel attachments
+  with a compatible provider.
+
+## TD-008 — CLI development workflow
+
+**Status:** decided (2026-12-15). **Scope:** `@tessar/cli`. Production build and
+start remain TD-006.
+
+The CLI is a development tool. It creates projects (`tessar new`), generates files
+(`tessar generate`, including `graph`) and runs registered graphs
+(`tessar graph`). It never adds packages to a project; when something is missing
+it prints what to install.
+
+### Decided
+
+- **The CLI does not run or serve a project.**
+  - The old `tessar dev`, which started the standalone server, is removed.
+  - A short-lived `tessar server`, and a `tessar dev` script runner with reload,
+    were built and then removed.
+
+  Running belongs to the developer:
+  - `npm start` for scripts;
+  - `await tessar.listen(port?, hostname?)`, or an adapter, for
+    HTTP/SSE.
+
+  Integrations consume the HTTP/SSE API and build their own UI.
+- **A future `tessar dev` will open a playground** for looking at agents and runs.
+  Chat and inspecting stored Sessions, Threads or history belong there, not in CLI
+  commands.
+  - The playground must never be a project dependency, because production does
+    not need it.
+  - Whether it is a hosted UI or ships inside the CLI is open.
+- **`tessar new` adds no `dev` script and no package.** `tessar generate graph`
+  prints the `@tessar/graph` install command and the registration line.
+
+### Gap
+
+- The playground and the `tessar dev` that opens it.
+- `@tessar/core/plugin` `PluginManager` can discover, install, update and remove
+  plugins, but the CLI has no command for it.
+- There is no command to export the OpenAPI document to a file, and no
+  environment check.
+
+### Direction
+
+Design the playground first; it decides what `tessar dev` does. Design the other
+commands when a concrete use case appears, without adding packages to a project.
 
 ## Boundaries
 

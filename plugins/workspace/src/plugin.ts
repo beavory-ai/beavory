@@ -80,6 +80,8 @@ export class WorkspacePlugin implements Plugin {
     this.configurationId = JSON.stringify({
       root: workspaceRoot,
       tools: writers.map(({ name }) => name).toSorted(),
+      // A write interrupted under one boundary must not resume under another.
+      ...(confine && { confine }),
     });
   }
 

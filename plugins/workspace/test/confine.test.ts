@@ -51,3 +51,9 @@ it("refuses to confine a workspace that can run commands", () => {
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   expect(() => new WorkspacePlugin(root, { confine: true })).not.toThrow();
 });
+
+it("changes the plugin configuration identity only when confined", () => {
+  const open = new WorkspacePlugin(root).configurationId;
+  expect(new WorkspacePlugin(root, { confine: false }).configurationId).toBe(open);
+  expect(new WorkspacePlugin(root, { confine: true }).configurationId).not.toBe(open);
+});

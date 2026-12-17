@@ -254,6 +254,33 @@ remotely) and passes `sandboxConformance` from `@tessar/sandbox/testing`. Then
 Workspace and Code Mode use it with no changes. Add the jailer and network policy
 before accepting untrusted code, then the remote runner.
 
+## TD-010 — Race-free workspace file confinement
+
+**Status:** open (2026-12-17). **Scope:** `@tessar/workspace` native file tools
+(`plugins/workspace/native/src/lib.rs`).
+
+With `confine` on, the Rust file tools resolve a path (canonicalize, or check
+the parent), check that it is under the root, and then open, rename or
+hard-link it by path.
+
+### Gap
+
+- The check and the use are separate steps. A command running at the same
+  time, inside a sandbox that can write the root, can swap a directory under
+  the root for a symlink to a host path (`~/.ssh`, say) between them, so
+  `read_file`, `apply_patch` and `edit_file` may read or write outside the
+  root.
+- `confine` is therefore not a hard boundary against hostile commands; the
+  Workspace README says so.
+
+### Direction
+
+Resolve every path relative to an open handle on the root, never by path:
+`openat2` with `RESOLVE_BENEATH` (and `RESOLVE_NO_MAGICLINKS`) on Linux,
+per-component `openat` with `O_NOFOLLOW` on macOS, and handle-relative opens
+(`NtCreateFile` with a root directory handle, refusing reparse points) on
+Windows. Renames and links then use the `*at` forms on the same handles.
+
 ## Boundaries
 
 Preserve the minimal core and the "anything are plugin" direction. Server,

@@ -108,6 +108,21 @@ the top of the root, ...) apply to commands only. The file tools are bounded by
 including `.env`. Disable `read_file` or check paths in `tool.before` if the
 model must not see such files.
 
+`confine` checks paths, then opens them by path. A command running at the same
+time can swap a directory under the root for a symlink in between, so `confine`
+is not a hard boundary against hostile commands
+([TD-010](../../docs/technical-debt.md#td-010--race-free-workspace-file-confinement)).
+
+With `DockerSandbox`, a top-level `.env*` file that appears after the sandbox
+started, or a hidden one that is replaced, makes every later `exec_command`
+(and Code Mode's `run_code`) fail with `SandboxRestartRequired`. The model can
+cause this itself: `cp .env.example .env`, or `apply_patch` or `edit_file`
+creating or rewriting any `.env*` file such as `.env.example`. The plugins hold
+the sandbox and `close()` is final, so recovering means closing the sandbox and
+building a new sandbox, new plugins and a new Controller. Create the `.env*`
+files the project needs before starting, or use `LocalSandbox`, which hides new
+files without a restart.
+
 File tools run on the host in Rust against `sandbox.hostRoot`. When the sandbox
 sees the project at another path, as `DockerSandbox` does on Windows
 (`/workspace`), the tools accept both `/workspace/src/a.ts` and the Windows

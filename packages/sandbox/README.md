@@ -167,7 +167,8 @@ directly; it needs neither the Docker CLI nor an SDK.
   proxy and network, if any). Only `root` is mounted, so the rest of the host,
   including your home directory, is out of reach. Commands use the image's
   environment plus `env`. On Linux they run as your user and group, so files
-  they create stay yours.
+  they create stay yours, with `HOME=/tmp` (your uid is usually not in the
+  image, whose home directory it could not write); `env` can override it.
 - **Paths.** On Linux and macOS `root` is mounted at the same path. On Windows
   it is mounted at `/workspace`: `sandbox.root` is `/workspace` and
   `sandbox.hostRoot` the Windows path.
@@ -179,12 +180,34 @@ directly; it needs neither the Docker CLI nor an SDK.
 - **Denied paths are fixed at start.** Denied files under `root` are hidden
   when the container is created. If a denied path appears later (a new `.env`,
   say), or a hidden one is replaced, `spawn` rejects with
-  `SandboxRestartRequired`; close the sandbox and create a new one.
+  `SandboxRestartRequired`; close the sandbox and create a new one. The
+  model's own commands and file tools trigger this too (`cp .env.example .env`,
+  or Workspace's `apply_patch` and `edit_file` writing any top-level `.env*`
+  file), and every later `spawn` fails. Because plugins hold the instance and
+  `close()` is final, a new sandbox means new Workspace and Code Mode plugins
+  and a new Controller. Create the `.env*` files you need before `start()`, or
+  use `LocalSandbox`, which recomputes denied paths for every command.
 - **Images.** `start()` pulls a missing image. Pulls send no registry
   credentials, so pull private images yourself first.
 - **Limits of `kill()`.** `kill()` ends the command's process group and every
   process that inherited its marker variable. A process that leaves the group
   and scrubs or hides its environment survives until `close()`.
+- **Docker restarts.** If Docker stops the container (Docker Desktop
+  restarted, say), the next `spawn` starts it once and retries. If that start
+  fails, `spawn` rejects with `SandboxEngineFailed`; restart the sandbox. The
+  proxy container for `allowedDomains` is not started again, so with allowed
+  domains restart the sandbox after Docker restarts.
+- **Leftovers after a crash.** `close()` removes everything; an application
+  that crashes or is stopped (Ctrl+C) before `close()` leaves its containers
+  and network behind. Every one carries the `tessar.sandbox` label, so remove
+  them with:
+
+  ```sh
+  docker rm -f $(docker ps -aq --filter label=tessar.sandbox)
+  docker network rm $(docker network ls -q --filter label=tessar.sandbox)
+  ```
+
+  This removes the sandboxes of every running application too.
 - **Late output.** Output that background children write after the main process
   exits may be cut off: Docker stops relaying an exec's output about two
   seconds after its main process exits.
@@ -262,6 +285,8 @@ that a command:
 - cannot read `.env` or a denied directory, nor a `.env.local` created after
   start (rejecting the spawn with `SandboxRestartRequired` also passes);
 - dies with its whole tree on `kill()` within 5 seconds, reporting exit code 137;
+- leaves nothing running in the background once it has exited and `kill()`
+  returned;
 - killed by `SIGTERM` reports 143;
 - and that concurrent `start()` calls share one start.
 

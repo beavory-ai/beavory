@@ -34,7 +34,8 @@ listed tool, so the model sees names, descriptions and input types.
 
 A script is the body of an async function. It calls `await codemode.<name>(input)`
 and returns a JSON value. A tool name that is not a JavaScript identifier is
-called as `codemode["name"](input)`. No variables survive between `run_code`
+called as `codemode["name"](input)`. A call without an argument, such as
+`codemode.list()`, sends `{}`. No variables survive between `run_code`
 calls.
 
 A completed run returns `{ result, logs }` to the model. A failure returns
@@ -44,6 +45,19 @@ Error names are `CodeTimeout`, `CodeValueTooLarge`, `CodeReplayDiverged`,
 of an error the script threw. Calling a function that is not declared fails inside
 the script as a `TypeError` (`codemode.<name> is not a function`), which the
 script can catch.
+
+While a script runs, `run_code` emits progress through its `emit` (core's
+`tool.update`) for each inner call that runs:
+
+- `{ tool, seq, status: "started" }` before the tool runs;
+- `{ tool, seq, progress }` for each progress value the inner tool emits;
+- `{ tool, seq, status: "completed" }` when it returns, including a return that
+  pauses the run, or `{ tool, seq, status: "failed" }` when it throws or its
+  result is rejected.
+
+`seq` is the call's position in the script. A call answered from the journal
+on replay does not run and emits nothing, so each tool run reports its status
+once.
 
 One `CodeModePlugin` per Controller: a second one, or another tool named
 `run_code`, fails with `RegistrationConflict`. Invalid options throw
@@ -114,7 +128,11 @@ Notes:
 - Stored call records are kept in the thread's plugin state, per `run_code`
   call, through core's tracked effects. Pruning them is future work.
 - Calls are stored only when a tool can pause (`requireApproval` is set, or a
-  listed tool has `resume` or `resumeSchema`). Otherwise calls run directly.
+  listed tool has `resume` or `resumeSchema`), and on every resume, so a
+  configuration change between the pause and the resume does not run completed
+  calls again. Otherwise calls run directly.
+- Each stored call writes the thread's checkpoint twice, and its record lasts
+  as long as the thread. Long threads with many stored calls grow storage.
 - A call that completed before a process crash does not run again on recovery.
   A call that was running during the crash fails as recovery required.
 
@@ -146,14 +164,19 @@ The host aborts `signal` on a timeout, a value over the cap, a pending
 approval, or when `run_code` is aborted. The executor must then stop the script
 and release its resources. It should reject with `signal.reason` when the
 signal aborts; a timeout or value-cap stop wins however the executor settles.
+A stored call waits for the tool to settle before `run_code` returns, so if an
+inner tool ignores the abort, the timeout result arrives only when that tool
+finishes.
 
 `NodeProcessExecutor` runs each script in a new Node child process started with
 `--permission` (no file access, child processes or worker threads), an empty
 environment and a 128 MiB heap. Inside it the script runs in a `node:vm`
 context that has only `codemode` and a capturing `console`: no `process`,
-`require`, `fetch`, `eval`, `Function` or dynamic `import`. A child that exits
-unexpectedly rejects `run_code` with `CodeExecutorExited`, naming the exit code
-or signal.
+`require`, `fetch` or dynamic `import`. `eval` and `Function` exist but throw
+`EvalError`, because code generation from strings is disabled. A child that
+exits unexpectedly rejects `run_code` with `CodeExecutorExited`, naming the exit
+code or signal. A child that sends a malformed message is killed, and
+`run_code` rejects with `CodeExecutorInvalidMessage`.
 
 ## Warnings
 
@@ -170,3 +193,6 @@ or signal.
   crashes while a script runs and the run is not stored (no tool can pause, or
   `createRunCode()` without the plugin), core runs `run_code` again and inner
   calls that already completed may run a second time.
+- **A busy child can outlive a dead host.** The host kills the child on a
+  timeout or abort. If the host process itself dies while a script loops, the
+  child can keep running until it is stopped from outside.

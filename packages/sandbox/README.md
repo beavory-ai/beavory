@@ -1,10 +1,39 @@
 # @tessar/sandbox
 
-Linux microVM sandbox for Tessar, built on Firecracker and KVM. **In development:**
-this package is private and has no public API yet. It currently contains only the
-boot runner from phase 1 of the sandbox plan. See
+Sandboxes for the commands Tessar agents run. The package defines the `Sandbox`
+interface, ships `LocalSandbox`, and provides a conformance suite for sandboxes
+you write yourself. Tessar covers only some isolation needs; any class that
+implements `Sandbox` and passes `sandboxConformance` can be used instead.
+
+```ts
+import { LocalSandbox } from "@tessar/sandbox";
+
+const sandbox = new LocalSandbox({ root: "/path/to/project", allowedDomains: ["registry.npmjs.org"] });
+await sandbox.start();
+const child = await sandbox.spawn("sh", { args: ["-c", "npm test"] });
+console.log(await new Response(child.stdout).text(), await child.exited);
+await sandbox.close();
+```
+
+`LocalSandbox` (`isolation: "process"`, `location: "local"`) runs on Linux with
+bubblewrap and on macOS with `sandbox-exec`; elsewhere its constructor throws
+`InvalidConfiguration`. Commands write only to `root` and the temporary directory,
+have no network except `allowedDomains` through an HTTP proxy, and cannot read
+`denyRead` paths, the default secret list (`~/.ssh`, `~/.aws`, ...) or `.env*`
+files at the top of `root`. `kill()` stops the whole process tree.
+
+Check your own sandbox with the public suite (Vitest):
+
+```ts
+import { sandboxConformance } from "@tessar/sandbox/testing";
+
+sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
+```
+
+The package also holds the Firecracker boot runner from phase 1 of the microVM
+plan. It is not exported. See
 [Workspace, Sandbox and Code Mode](../../docs/workspace-sandbox-code-mode.md#linux-microvm-sandbox)
-for the design and the planned guest service.
+for that design.
 
 ## Boot runner
 

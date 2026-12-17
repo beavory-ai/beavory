@@ -9,7 +9,8 @@ const PATCH_INSTRUCTIONS = "Supply a patch bounded by *** Begin Patch and *** En
   "Use *** Add File: <path> with + lines for new files, or *** Update File: <path> with @@ hunks and exact context, - and + lines. " +
   "Use relative paths and include enough context to locate each change uniquely.";
 
-const FILE_HEADER = /^(\*\*\* (?:Add|Update) File: )(.*?)(?=\r?$)/gm;
+// Matched per "\n"-split line, as the native parser splits; the m flag would also break at \r, U+2028 and U+2029.
+const FILE_HEADER = /^(\*\*\* (?:Add|Update) File: )(.*?)(\r?)$/;
 
 export type PatchRecoveryDecision =
   | { status: typeof RECOVERY.COMPLETED; paths: readonly string[] }
@@ -28,7 +29,8 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
   const workspace = new FileRoot(location);
   const writes = new FileWriteQueue(workspace);
   // File headers are the only patch lines that start with "***"; hunk lines start with a space, - or +.
-  const hostPatch = (patch: string) => patch.replace(FILE_HEADER, (_line, header: string, path: string) => header + workspace.toHost(path));
+  const hostPatch = (patch: string) => patch.split("\n").map((line) =>
+    line.replace(FILE_HEADER, (_line, header: string, path: string, end: string) => header + workspace.toHost(path) + end)).join("\n");
   return createTool({
     name: APPLY_PATCH,
     exclusive: true,

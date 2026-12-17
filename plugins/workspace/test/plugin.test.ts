@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import type { PluginContext } from "@tessar/core";
+import { AgentHarness } from "@tessar/core/testing";
 import type { Tool, ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -66,6 +67,8 @@ it("needs exactly one of root or sandbox", () => {
   expect(() => new WorkspacePlugin({})).toThrow(invalid);
   // The 0.2 positional root.
   expect(() => new WorkspacePlugin(root as never)).toThrow(invalid);
+  expect(() => new WorkspacePlugin({ root, tools: { exec_command: "yes" as never } })).toThrow(invalid);
+  expect(() => new WorkspacePlugin({ sandbox: { ...fakeSandbox(), start: undefined } as never })).toThrow(invalid);
   expect(() => new WorkspacePlugin({ root, tools: { exec_command: { sandbox: true } as never } }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("LocalSandbox") }));
 });
@@ -131,4 +134,32 @@ it("still needs a sandbox for a confined file tool beside exec_command", () => {
     expect(() => new WorkspacePlugin({ root, tools: { [name]: { confine: true } } }))
       .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("sandbox") }));
   expect(() => new WorkspacePlugin({ root, tools: { read_file: { confine: true }, exec_command: false } })).not.toThrow();
+});
+
+it("fails Controller initialization with the sandbox's start error and registers no tools", async () => {
+  const failure = new Error("engine unreachable");
+  const sandbox = fakeSandbox({ start: vi.fn(async () => { throw failure; }) });
+  await expect(AgentHarness.create({ plugins: [new WorkspacePlugin({ sandbox })] })).rejects.toBe(failure);
+  await expect(registered(new WorkspacePlugin({ sandbox }))).rejects.toBe(failure);
+  const tools: Tool[] = [];
+  await new WorkspacePlugin({ sandbox }).setup({
+    tools: { register: (tool: Tool) => tools.push(tool) }, hook: () => {}, defer: () => {},
+  } as unknown as PluginContext).catch(() => {});
+  expect(tools).toEqual([]);
+});
+
+it("translates sandbox paths against the resolved host root", async () => {
+  const tools = await registered(new WorkspacePlugin({ sandbox: fakeSandbox({ hostRoot: relative(process.cwd(), root) }) }));
+  expect(await text(tools.get("read_file"), { path: "/workspace/a.txt" })).toEqual({ type: "data", data: { text: "inside", nextLine: null } });
+});
+
+it("rewrites only patch file headers, not added text that looks like one", async () => {
+  const tools = await registered(new WorkspacePlugin({ sandbox: fakeSandbox() }));
+  for (const separator of ["\r", "\u2028", "\u2029"]) {
+    const body = `x${separator}*** Add File: /workspace/z`;
+    const patch = ["*** Begin Patch", "*** Add File: /workspace/c.txt", `+${body}`, "*** End Patch"].join("\n");
+    await tools.get("apply_patch")!.execute({ patch }, context);
+    expect(await readFile(join(root, "c.txt"), "utf8")).toBe(`${body}\n`);
+    await rm(join(root, "c.txt"));
+  }
 });

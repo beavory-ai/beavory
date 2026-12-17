@@ -21,7 +21,8 @@ export interface FileLocation {
 }
 
 export function validateSandbox(sandbox: Sandbox): void {
-  if (sandbox === null || typeof sandbox !== "object" || typeof sandbox.spawn !== "function")
+  if (sandbox === null || typeof sandbox !== "object" || typeof sandbox.spawn !== "function"
+    || typeof sandbox.start !== "function")
     invalidConfiguration("sandbox must implement the Sandbox interface");
   if (sandbox.location !== "local")
     invalidConfiguration("Workspace does not support remote sandboxes: its file tools need the project directory on the host");
@@ -32,7 +33,8 @@ export function validateSandbox(sandbox: Sandbox): void {
 /** Resolves the host root and the path translation between the model's paths and host paths. */
 export class FileRoot {
   readonly root: WorkspaceRoot;
-  readonly #sandbox?: Sandbox;
+  /** The sandbox root and the resolved host root, when a sandbox is used. */
+  readonly #paths?: { root: string; hostRoot: string };
 
   constructor({ root, sandbox, confine }: FileLocation) {
     if ((root === undefined) === (sandbox === undefined))
@@ -40,17 +42,17 @@ export class FileRoot {
     if (sandbox !== undefined) validateSandbox(sandbox);
     if (confine !== undefined && typeof confine !== "boolean") invalidConfiguration("confine must be a boolean");
     this.root = { path: resolveWorkspaceRoot(sandbox ? sandbox.hostRoot! : root!), confine: confine ?? sandbox !== undefined };
-    this.#sandbox = sandbox;
+    if (sandbox) this.#paths = { root: sandbox.root, hostRoot: this.root.path };
   }
 
   /** A path the model gave, as the host sees it. */
   toHost(path: string): string {
-    return this.#sandbox ? toHost(path, this.#sandbox) : path;
+    return this.#paths ? toHost(path, this.#paths) : path;
   }
 
   /** A host path or message, as the model sees it. */
   toModel(text: string): string {
-    return this.#sandbox ? toSandbox(text, this.#sandbox) : text;
+    return this.#paths ? toSandbox(text, this.#paths) : text;
   }
 }
 

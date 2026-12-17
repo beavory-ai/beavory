@@ -75,7 +75,7 @@ export class WorkspacePlugin implements Plugin {
           invalidConfiguration(`Unknown workspace tool: ${name}`);
     }
     const exec = execOptions(tools?.[EXEC_COMMAND]);
-    if (exec && "sandbox" in exec)
+    if (exec !== null && typeof exec === "object" && "sandbox" in exec)
       invalidConfiguration("tools.exec_command.sandbox was removed: pass a sandbox, such as a LocalSandbox, to WorkspacePlugin");
     // An unsandboxed shell reaches any file the host user can, so confining a file tool beside one would mislead.
     if (!sandbox && exec !== false && [tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined))

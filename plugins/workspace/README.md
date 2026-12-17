@@ -102,6 +102,12 @@ and paths outside `root`. A shell command can open any file the host user can,
 so the plugin refuses a confined file tool beside `exec_command` unless you pass
 a sandbox (or disable `exec_command`).
 
+A sandbox's `denyRead` list and its default secret list (`~/.ssh`, `.env*` at
+the top of the root, ...) apply to commands only. The file tools are bounded by
+`confine`, that is by the root: they can read and edit any file under it,
+including `.env`. Disable `read_file` or check paths in `tool.before` if the
+model must not see such files.
+
 File tools run on the host in Rust against `sandbox.hostRoot`. When the sandbox
 sees the project at another path, as `DockerSandbox` does on Windows
 (`/workspace`), the tools accept both `/workspace/src/a.ts` and the Windows
@@ -328,8 +334,13 @@ The application can also page through `thread.listToolExecutions({ status: "inte
 ## Migrating from 0.2
 
 - `new WorkspacePlugin(root, options)` becomes `new WorkspacePlugin({ root, ...options })`.
-  The `configurationId` for the same root and tools is unchanged, so saved
-  checkpoints still resume.
+  The `configurationId` for the same root and tools is unchanged, so a
+  checkpoint interrupted while `exec_command` was off (the 0.2 default) still
+  resumes. A checkpoint interrupted while `exec_command` was enabled cannot
+  resume after the upgrade (`ResumeIncompatible`), because the tool's schema
+  changed. Likewise, a 0.3 checkpoint saved with the defaults cannot resume if
+  `exec_command` is disabled later, since the plugin's command hooks are part
+  of it.
 - `exec_command` (with `stop_command` and `command_output`) is now on by
   default. Set `tools: { exec_command: false }` to keep the 0.2 behavior.
   `exec_command: true` is still accepted.

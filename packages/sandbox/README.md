@@ -96,9 +96,9 @@ the sandbox.
   (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
   matches subdomains.
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
-  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`, every
-  `.env*` entry at the top of `root`, and your `denyRead` (relative paths start
-  at `root`).
+  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
+  `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of
+  `root`, and your `denyRead` (relative paths start at `root`).
 - `spawn` resolves `file` through the sandbox's own PATH and runs it with the
   sandbox's base environment plus `env`, which adds to and overrides the base
   but never replaces it.

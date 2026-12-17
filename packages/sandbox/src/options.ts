@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { invalidConfiguration } from "./errors.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
-export const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc"];
+export const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.git-credentials"];
 const ENV_FILE_PREFIX = ".env";
 
 export function stringList(value: unknown, name: string): readonly string[] {

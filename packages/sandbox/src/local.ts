@@ -11,13 +11,13 @@ import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
 export interface LocalSandboxOptions {
-  /** The project directory. Commands may write only here, in the sandbox's own temporary directory and in the package caches. */
+  /** The project directory. Commands may write only here and in the sandbox's own temporary directory (and the host's package caches with `writableCaches`). */
   root: string;
   /** Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains. None by default, so no network. */
   allowedDomains?: readonly string[];
   /** Files and directories hidden from commands, added to the defaults. Relative paths start at root. */
   denyRead?: readonly string[];
-  /** Lets commands write the package caches in the home directory (`~/.npm`, `~/.cache`, ...) that exist. Default true; false leaves the whole home directory read-only. */
+  /** Lets commands write the host's package caches in the home directory (`~/.npm`, `~/.cache`, ...) that exist, where they can plant code the host runs later. Default false: commands get their own caches in the sandbox's temporary directory and the home directory stays read-only. */
   writableCaches?: boolean;
 }
 
@@ -57,9 +57,16 @@ const MASKED_PATHS = [
 // Every Unix socket under these is hidden too, for daemons not listed above (systemd, snapd, polkit, Docker Desktop's
 // WSL sockets). systemd-resolved's socket would resolve, and so leak, any name for a command without network.
 const SOCKET_DIRECTORIES = ["/run", "/mnt/wsl"];
-// Package manager caches in the home directory, writable unless writableCaches is false. pnpm's store only:
+// Package manager caches in the home directory, writable with writableCaches. pnpm's store only:
 // ~/.local/share/pnpm is usually PNPM_HOME, on the host's PATH, where a command could plant programs the host runs.
 const WRITABLE_CACHES = ["~/.npm", "~/.cache", "~/.local/share/pnpm/store", "~/.cargo/registry", "~/go/pkg"];
+// Without writableCaches, package managers get their caches here, under the sandbox's temporary directory, by these variables.
+// Not CARGO_HOME: it also holds cargo's configuration and installed programs, which commands would lose.
+const CACHE_DIRECTORY = ".caches";
+const CACHE_VARIABLES = {
+  npm_config_cache: "npm", XDG_CACHE_HOME: "xdg-cache", XDG_DATA_HOME: "xdg-data", PIP_CACHE_DIR: "pip",
+  GOCACHE: "go-build", GOMODCACHE: "go-mod", COREPACK_HOME: "corepack",
+};
 const LOOPBACK = "127.0.0.1";
 const PROXY_DIRECTORY_PREFIX = "tessar-proxy-";
 const PROXY_SOCKET = "proxy.sock";
@@ -147,7 +154,7 @@ export class LocalSandbox implements Sandbox {
   constructor(options: LocalSandboxOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("LocalSandbox options must be an object");
-    const { root, allowedDomains, denyRead, writableCaches = true } = options;
+    const { root, allowedDomains, denyRead, writableCaches = false } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("LocalSandbox needs root, the project directory");
     this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
@@ -183,7 +190,7 @@ export class LocalSandbox implements Sandbox {
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
     const cwd = resolve(this.root, options.cwd ?? ".");
-    const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...options.env }, started);
+    const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...this.#caches(started.temporary), ...options.env }, started);
     const { options: launcherOptions } = command;
     // NUL would split an option and inject others through the descriptor.
     if (launcherOptions?.some((option) => option.includes("\0"))) invalidConfiguration("spawn env must not contain NUL bytes");
@@ -242,6 +249,14 @@ export class LocalSandbox implements Sandbox {
       removeTemporary();
       throw error;
     }
+  }
+
+  /** The variables that move package caches into the sandbox's temporary directory, as commands see it; none with writableCaches. */
+  #caches(temporary: string): Record<string, string> {
+    if (this.#writableCaches) return {};
+    // On Linux commands see the temporary directory at the host's temporary directory path.
+    const directory = join(process.platform === "linux" ? this.#temporary : temporary, CACHE_DIRECTORY);
+    return Object.fromEntries(Object.entries(CACHE_VARIABLES).map(([name, path]) => [name, join(directory, path)]));
   }
 
   async #listen(): Promise<Proxy | undefined> {
@@ -329,7 +344,7 @@ export class LocalSandbox implements Sandbox {
       const command = proxy === undefined ? [file, ...args] : [process.execPath, "-e", BRIDGE];
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
-    // shortcut: macOS profile is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
+    // shortcut: macOS profile (and the cache variables there) is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
     const parameters = {
       ROOT: this.root, TMP: temporary,
       ...Object.fromEntries(caches.map(({ path }, index) => [`CACHE${index}`, path])),

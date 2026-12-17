@@ -4,7 +4,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { LocalSandbox, type SandboxProcess } from "../src/index.js";
 import { findExecutable } from "../src/local.js";
@@ -205,24 +205,80 @@ it.runIf(SUPPORTED)("gives each sandbox its own temporary directory, kept until 
   }
 });
 
-it.runIf(SUPPORTED)("lets commands write the package caches unless writableCaches is false", async () => {
+it.runIf(SUPPORTED)("lets commands write the host's package caches only with writableCaches: true", async () => {
   const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
   const saved = process.env.HOME;
   const write = 'echo probe > "$HOME/.cache/tessar-probe"; echo probe > "$HOME/tessar-probe"; echo probe > "$HOME/.cache/denied/planted"';
   try {
     await mkdir(join(home, ".cache", "denied"), { recursive: true });
     process.env.HOME = home;
-    sandbox = new LocalSandbox({ root, denyRead: ["~/.cache/denied"] });
+    sandbox = new LocalSandbox({ root });
+    await run(await shell(write));
+    await expect(stat(join(home, ".cache", "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await sandbox.close();
+    sandbox = new LocalSandbox({ root, denyRead: ["~/.cache/denied"], writableCaches: true });
     await run(await shell(write));
     expect(await readFile(join(home, ".cache", "tessar-probe"), "utf8")).toBe("probe\n");
     await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
     await expect(stat(join(home, ".cache", "denied", "planted"))).rejects.toHaveProperty("code", "ENOENT");
-    await sandbox.close();
-    await rm(join(home, ".cache", "tessar-probe"));
-    sandbox = new LocalSandbox({ root, writableCaches: false });
-    await run(await shell(write));
-    await expect(stat(join(home, ".cache", "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
-    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+  } finally {
+    process.env.HOME = saved;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+/** Every path under `directory`, to compare before and after. */
+async function tree(directory: string): Promise<string[]> {
+  return (await readdir(directory, { recursive: true })).sort();
+}
+
+it.runIf(SUPPORTED)("gives commands their own package caches by default, kept between commands", async () => {
+  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const saved = process.env.HOME;
+  try {
+    await mkdir(join(home, ".npm"));
+    await mkdir(join(home, ".cache"));
+    const before = await tree(home);
+    process.env.HOME = home;
+    sandbox = new LocalSandbox({ root });
+    const variables = ["npm_config_cache", "XDG_CACHE_HOME", "XDG_DATA_HOME", "PIP_CACHE_DIR", "GOCACHE", "GOMODCACHE", "COREPACK_HOME"];
+    const printed = (await run(await shell(variables.map((name) => `printenv ${name}`).join("; ")))).stdout.trim().split("\n");
+    expect(printed).toHaveLength(variables.length);
+    for (const path of printed) expect(path.startsWith(home)).toBe(false);
+    const name = `tessar-cache-${randomUUID()}`;
+    for (const variable of variables)
+      expect((await run(await shell(`mkdir -p "$${variable}" && echo kept > "$${variable}/${name}"`))).exitCode).toBe(0);
+    for (const variable of variables)
+      expect((await run(await shell(`cat "$${variable}/${name}"`))).stdout).toBe("kept\n");
+    const overridden = await sandbox.spawn("/bin/sh", { args: ["-c", "printenv npm_config_cache"], env: { npm_config_cache: "/elsewhere" } });
+    expect((await run(overridden)).stdout).toBe("/elsewhere\n");
+    expect(await tree(home)).toEqual(before);
+  } finally {
+    process.env.HOME = saved;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+const NPM = join(dirname(process.execPath), "npm");
+
+it.runIf(SUPPORTED && existsSync(NPM))("lets npm fill its cache without writing the host's", async () => {
+  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const saved = process.env.HOME;
+  try {
+    await mkdir(join(home, ".npm"));
+    const before = await tree(home);
+    await mkdir(join(root, "probe"));
+    await writeFile(join(root, "probe", "package.json"), JSON.stringify({ name: "tessar-probe", version: "1.0.0" }));
+    process.env.HOME = home;
+    sandbox = new LocalSandbox({ root });
+    const env = { PATH: `${dirname(process.execPath)}:${process.env.PATH}` };
+    const npm = (command: string) => sandbox!.spawn("/bin/sh", { args: ["-c", `"${NPM}" ${command} 2>&1`], env });
+    expect((await run(await npm("pack ./probe"))).exitCode).toBe(0);
+    const added = await run(await npm("cache add ./tessar-probe-1.0.0.tgz"));
+    expect(added.exitCode, added.stdout).toBe(0);
+    expect((await run(await npm("cache ls"))).stdout).toContain("tessar-probe");
+    expect(await tree(home)).toEqual(before);
   } finally {
     process.env.HOME = saved;
     await rm(home, { recursive: true, force: true });

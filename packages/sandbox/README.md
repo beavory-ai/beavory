@@ -91,8 +91,8 @@ the sandbox.
 - Commands start in `root` and can read and write it; a file a command writes
   there appears at the same relative path on the host. Nothing is written to
   the host outside `root`, except, for `LocalSandbox`, its own temporary
-  directory (removed by `close()`) and the package caches in your home
-  directory (unless `writableCaches: false`).
+  directory (removed by `close()`) and, only with `writableCaches: true`, the
+  package caches in your home directory.
 - The temporary directory (`$TMPDIR`, else `/tmp`) keeps files between
   commands of the same sandbox until `close()`.
 - No network, except to the hosts in `allowedDomains` through an HTTP proxy
@@ -121,15 +121,15 @@ new LocalSandbox({ root, allowedDomains?, denyRead?, writableCaches? })
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `root` | required | The project directory. Commands may write only here, in the sandbox's own temporary directory and in the package caches. |
+| `root` | required | The project directory. Commands may write only here and in the sandbox's own temporary directory. |
 | `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy. |
 | `denyRead` | none | Paths hidden from commands, added to the defaults. |
-| `writableCaches` | `true` | Lets commands write the package caches in your home directory; `false` leaves the whole home directory read-only. |
+| `writableCaches` | `false` | `true` lets commands write the package caches in your home directory, where they can plant code the host runs later. By default commands get their own caches in the sandbox's temporary directory and the home directory stays read-only. |
 
 `LocalSandbox` runs each command under the operating system's sandbox. The rest
-of the host filesystem stays readable but not writable, apart from `root`, the
-sandbox's temporary directory and the package caches, and the denied paths,
-which are unreadable. On Linux it
+of the host filesystem stays readable but not writable, apart from `root` and the
+sandbox's temporary directory (and the host's package caches with
+`writableCaches: true`), and the denied paths, which are unreadable. On Linux it
 looks for `bwrap` in `/usr/bin`, `/bin` and `/usr/local/bin` first, then in the
 host's PATH, skipping relative entries and directories inside `root`, the
 temporary directory or a writable cache, so a command cannot plant its own launcher; the
@@ -145,17 +145,25 @@ hidden too.
   directory path (so `TMPDIR` keeps working); other sandboxes' directories and
   host sockets there stay out of sight. Files in it last until `close()`. On
   macOS `TMPDIR` points at it, and `/tmp` stays the host's, read-only.
-- **Package caches.** With `writableCaches` (the default), those of `~/.npm`,
-  `~/.cache`, `~/.local/share/pnpm/store`, `~/.cargo/registry` and `~/go/pkg`
-  that exist are writable, so `npm install` and similar tools work; missing
-  ones are not created. Denied paths inside them stay hidden. The rest of the
-  home directory is read-only, including `~/.local/share/pnpm` itself, which is
-  usually on your PATH. A writable cache can be poisoned: a command can plant
-  files there that later builds and tools on the host, outside the sandbox,
-  pick up (`~/.cache` also holds Go's build cache and the package managers
-  Corepack runs, for example). Set
-  `writableCaches: false` to prevent it; package managers then need a cache
-  under `root` (`npm_config_cache`, say) or fail.
+- **Package caches.** By default each command's environment points the
+  package managers' caches into `.caches` in the sandbox's temporary
+  directory: `npm_config_cache`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` (the pnpm
+  store), `PIP_CACHE_DIR`, `GOCACHE`, `GOMODCACHE` and `COREPACK_HOME`. So
+  `npm install` and similar tools work, their caches last until `close()`,
+  and nothing is written to your home directory. `env` overrides them.
+  `CARGO_HOME` is left alone, since it also holds cargo's configuration and
+  installed programs: point it into the temporary directory yourself if cargo
+  must download crates. Each sandbox starts with empty caches, so the first
+  install downloads everything (through `allowedDomains`).
+- **`writableCaches: true`.** Instead of the variables above, those of
+  `~/.npm`, `~/.cache`, `~/.local/share/pnpm/store`, `~/.cargo/registry`
+  and `~/go/pkg` that exist are writable (missing ones are not created);
+  denied paths inside them stay hidden, and `~/.local/share/pnpm` itself,
+  usually on your PATH, stays read-only. This shares your caches but lets a
+  command plant code that the host runs later, outside the sandbox: Corepack
+  runs pnpm and Yarn from `~/.cache/node/corepack`, `npx` runs packages from
+  `~/.npm/_npx`, Go reuses `~/.cache/go-build`. For those tools it comes
+  close to giving up the sandbox; enable it only for commands you trust.
 - **Host sockets.** On Linux `/run/user` (ssh-agent, gpg-agent, the D-Bus
   session bus, Wayland), `/run/dbus`, `/run/docker.sock` (and the target of a
   symbolic link there), `/run/docker`, `/run/containerd`, `/run/podman`,
@@ -168,8 +176,8 @@ hidden too.
   denied (`~/.docker`, which holds Docker Desktop's socket, is in the default
   list); add their paths to `denyRead`.
 
-The macOS profile is not tested in CI, nor are its temporary directory and
-cache rules; check it on a Mac before relying on it.
+The macOS profile is not tested in CI, nor are its temporary directory, the
+cache variables and the `writableCaches` rules; check it on a Mac before relying on it.
 
 ## DockerSandbox
 

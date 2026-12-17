@@ -141,6 +141,14 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       }
     }, CASE_TIMEOUT_MS);
 
+    it("keeps files in the temporary directory between commands", async () => {
+      const current = await open();
+      // TMPDIR, because a macOS sandbox cannot give each sandbox its own /tmp.
+      const path = `"\${TMPDIR:-/tmp}/tessar-kept-${randomUUID()}"`;
+      expect((await output(await shell(current, `echo kept > ${path}`))).exit.exitCode).toBe(0);
+      expect((await output(await shell(current, `cat ${path}`))).stdout).toBe("kept\n");
+    }, CASE_TIMEOUT_MS);
+
     it("has no network", async () => {
       let requests = 0;
       const server: Server = createServer((_request, response) => {

@@ -14,12 +14,18 @@ export function stringList(value: unknown, name: string): readonly string[] {
   return value;
 }
 
-/** The denied paths that exist now, resolved on the host (`~` is the home directory, relative paths start at root), plus every `.env*` entry at the top of root. */
+/** The denied paths that exist now, resolved on the host (see `hostPaths`), plus every `.env*` entry at the top of root. */
 export function hiddenPaths(root: string, denyRead: readonly string[]): { path: string; directory: boolean }[] {
-  const paths = denyRead.map((path) => path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : resolve(root, path));
+  const paths = [...denyRead];
   for (const name of readdirSync(root)) if (name.startsWith(ENV_FILE_PREFIX)) paths.push(join(root, name));
-  return paths.filter((path) => existsSync(path)).map((path) => {
-    const real = realpathSync(path);
-    return { path: real, directory: statSync(real).isDirectory() };
-  });
+  return hostPaths(root, paths);
+}
+
+/** The paths that exist now, resolved on the host: `~` is the home directory, relative paths start at root, symbolic links are followed. */
+export function hostPaths(root: string, paths: readonly string[]): { path: string; directory: boolean }[] {
+  return paths.map((path) => path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : resolve(root, path))
+    .filter((path) => existsSync(path)).map((path) => {
+      const real = realpathSync(path);
+      return { path: real, directory: statSync(real).isDirectory() };
+    });
 }

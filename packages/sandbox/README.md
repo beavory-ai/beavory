@@ -90,8 +90,11 @@ the sandbox.
 
 - Commands start in `root` and can read and write it; a file a command writes
   there appears at the same relative path on the host. Nothing is written to
-  the host outside `root`, except the temporary directory for `LocalSandbox`
-  on macOS (on Linux each command gets a private one).
+  the host outside `root`, except, for `LocalSandbox`, its own temporary
+  directory (removed by `close()`) and the package caches in your home
+  directory (unless `writableCaches: false`).
+- The temporary directory (`$TMPDIR`, else `/tmp`) keeps files between
+  commands of the same sandbox until `close()`.
 - No network, except to the hosts in `allowedDomains` through an HTTP proxy
   (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
   matches subdomains.
@@ -113,35 +116,60 @@ bounded by their `confine` option (the root), not by `denyRead`; see
 ## LocalSandbox
 
 ```ts
-new LocalSandbox({ root, allowedDomains?, denyRead? })
+new LocalSandbox({ root, allowedDomains?, denyRead?, writableCaches? })
 ```
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `root` | required | The project directory. Commands may write only here and in the temporary directory. |
+| `root` | required | The project directory. Commands may write only here, in the sandbox's own temporary directory and in the package caches. |
 | `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy. |
 | `denyRead` | none | Paths hidden from commands, added to the defaults. |
+| `writableCaches` | `true` | Lets commands write the package caches in your home directory; `false` leaves the whole home directory read-only. |
 
 `LocalSandbox` runs each command under the operating system's sandbox. The rest
 of the host filesystem stays readable but not writable, apart from `root`, the
-temporary directory and the denied paths, which are unreadable. On Linux it
+sandbox's temporary directory and the package caches, and the denied paths,
+which are unreadable. On Linux it
 looks for `bwrap` in `/usr/bin`, `/bin` and `/usr/local/bin` first, then in the
-host's PATH, skipping relative entries and directories inside `root` or the
-temporary directory, so a command cannot plant its own launcher; the
+host's PATH, skipping relative entries and directories inside `root`, the
+temporary directory or a writable cache, so a command cannot plant its own launcher; the
 constructor also checks that bubblewrap can create user namespaces. On macOS it
 always uses `/usr/bin/sandbox-exec`. Commands get only `PATH`, `HOME`, `USER`, `LOGNAME`,
 `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR` from the host, plus `env`.
 Denied paths are recomputed for every command, so files created later are
 hidden too.
 
-On Linux each command gets its own empty `/tmp` (files there do not outlive the
-command), and `/run`, `/var/run` and `/mnt/wslg` are replaced by empty
-directories, so host sockets there (Docker, D-Bus, ssh-agent, WSL interop) are
-out of reach. Unix sockets elsewhere under your home directory stay reachable
-unless they are denied (`~/.docker`, which holds Docker Desktop's socket, is in
-the default list); add their paths to `denyRead`.
+- **Temporary directory.** `start()` creates a private directory (mode 0700)
+  in the host's temporary directory, and `close()` removes it. On Linux every
+  command of the sandbox sees it as `/tmp` and at the host's temporary
+  directory path (so `TMPDIR` keeps working); other sandboxes' directories and
+  host sockets there stay out of sight. Files in it last until `close()`. On
+  macOS `TMPDIR` points at it, and `/tmp` stays the host's, read-only.
+- **Package caches.** With `writableCaches` (the default), those of `~/.npm`,
+  `~/.cache`, `~/.local/share/pnpm/store`, `~/.cargo/registry` and `~/go/pkg`
+  that exist are writable, so `npm install` and similar tools work; missing
+  ones are not created. Denied paths inside them stay hidden. The rest of the
+  home directory is read-only, including `~/.local/share/pnpm` itself, which is
+  usually on your PATH. A writable cache can be poisoned: a command can plant
+  files there that later builds and tools on the host, outside the sandbox,
+  pick up (`~/.cache` also holds Go's build cache and the package managers
+  Corepack runs, for example). Set
+  `writableCaches: false` to prevent it; package managers then need a cache
+  under `root` (`npm_config_cache`, say) or fail.
+- **Host sockets.** On Linux `/run/user` (ssh-agent, gpg-agent, the D-Bus
+  session bus, Wayland), `/run/dbus`, `/run/docker.sock` (and the target of a
+  symbolic link there), `/run/docker`, `/run/containerd`, `/run/podman`,
+  `/run/crio`, `/run/secrets`, `/run/WSL` (WSL interop, so commands cannot
+  start Windows programs) and `/mnt/wslg` are hidden, and so is every other
+  Unix socket under `/run` and `/mnt/wsl` (systemd, snapd, polkit, Docker
+  Desktop's WSL sockets, systemd-resolved, which would resolve names for a
+  command that has no network). The rest of `/run` stays readable. Unix
+  sockets elsewhere under your home directory stay reachable unless they are
+  denied (`~/.docker`, which holds Docker Desktop's socket, is in the default
+  list); add their paths to `denyRead`.
 
-The macOS profile is not tested in CI; check it on a Mac before relying on it.
+The macOS profile is not tested in CI, nor are its temporary directory and
+cache rules; check it on a Mac before relying on it.
 
 ## DockerSandbox
 
@@ -276,6 +304,8 @@ that a command:
 - starts in `root` and reports stdout, stderr and its exit code;
 - gets `env` on top of a base environment that keeps `PATH`;
 - has two-way stdin, and its output keeps flowing after stdin closes;
+- finds a file it wrote to the temporary directory (`$TMPDIR`, else `/tmp`) in
+  the next command;
 - writes files visible at the same relative path (on the host, or through
   `files` for a remote sandbox) and nothing in the parent of `root` or the
   home directory;

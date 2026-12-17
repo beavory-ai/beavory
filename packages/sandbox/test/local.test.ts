@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { homedir, tmpdir } from "node:os";
@@ -184,4 +184,67 @@ it.runIf(SUPPORTED && process.platform === "linux")("keeps env values out of the
     .map((pid) => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")));
   await child.kill();
   expect(commandLines.some((line) => line.includes(secret))).toBe(false);
+});
+
+it.runIf(SUPPORTED)("gives each sandbox its own temporary directory, kept until close", async () => {
+  const name = `tessar-own-tmp-${randomUUID()}`;
+  sandbox = new LocalSandbox({ root });
+  const other = new LocalSandbox({ root });
+  try {
+    const directories = process.platform === "linux" ? ["/tmp", "${TMPDIR:-/tmp}"] : ["$TMPDIR"];
+    for (const directory of directories)
+      expect((await run(await shell(`echo kept > "${directory}/${name}" && cat "${directory}/${name}"`))).stdout).toBe("kept\n");
+    expect((await run(await other.spawn("/bin/sh", { args: ["-c", `cat "\${TMPDIR:-/tmp}/${name}"`] }))).stdout).toBe("");
+    const temporary = tmpdir();
+    const owners = (await readdir(temporary)).filter((entry) => existsSync(join(temporary, entry, name)));
+    expect(owners).toHaveLength(1);
+    await sandbox.close();
+    expect(existsSync(join(temporary, owners[0]!))).toBe(false);
+  } finally {
+    await other.close();
+  }
+});
+
+it.runIf(SUPPORTED)("lets commands write the package caches unless writableCaches is false", async () => {
+  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const saved = process.env.HOME;
+  const write = 'echo probe > "$HOME/.cache/tessar-probe"; echo probe > "$HOME/tessar-probe"; echo probe > "$HOME/.cache/denied/planted"';
+  try {
+    await mkdir(join(home, ".cache", "denied"), { recursive: true });
+    process.env.HOME = home;
+    sandbox = new LocalSandbox({ root, denyRead: ["~/.cache/denied"] });
+    await run(await shell(write));
+    expect(await readFile(join(home, ".cache", "tessar-probe"), "utf8")).toBe("probe\n");
+    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(stat(join(home, ".cache", "denied", "planted"))).rejects.toHaveProperty("code", "ENOENT");
+    await sandbox.close();
+    await rm(join(home, ".cache", "tessar-probe"));
+    sandbox = new LocalSandbox({ root, writableCaches: false });
+    await run(await shell(write));
+    await expect(stat(join(home, ".cache", "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+    await expect(stat(join(home, "tessar-probe"))).rejects.toHaveProperty("code", "ENOENT");
+  } finally {
+    process.env.HOME = saved;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it("rejects a writableCaches that is not a boolean", () => {
+  expect(() => new LocalSandbox({ root, writableCaches: "yes" as unknown as boolean })).toThrow(expect.objectContaining({
+    code: "InvalidConfiguration",
+    message: expect.stringContaining("writableCaches"),
+  }));
+});
+
+it.runIf(SUPPORTED && process.platform === "linux")("hides host sockets under /run and WSL interop but keeps the rest of /run", async () => {
+  sandbox = new LocalSandbox({ root });
+  // find takes the type from the directory entry, which still says socket under a mask; test -S checks the file itself.
+  const sockets = await run(await shell(`find /run/ /mnt/wsl -type s -exec sh -c 'for path; do [ -S "$path" ] && echo "$path"; done' sh {} + 2>/dev/null`));
+  expect(sockets.stdout).toBe("");
+  if (existsSync("/run/systemd/resolve"))
+    expect((await run(await shell("test -d /run/systemd/resolve && echo visible"))).stdout).toBe("visible\n");
+  if (existsSync("/run/WSL")) {
+    const result = await run(await shell("/mnt/c/Windows/System32/cmd.exe /c echo tessar-interop"));
+    expect(result.stdout).not.toContain("tessar-interop");
+  }
 });

@@ -1,22 +1,31 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { accessSync, constants as fileConstants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants as fileConstants, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "./options.js";
+import { DEFAULT_DENY_READ, hiddenPaths, hostPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
 export interface LocalSandboxOptions {
-  /** The project directory. Commands may write only here and in the temporary directory. */
+  /** The project directory. Commands may write only here, in the sandbox's own temporary directory and in the package caches. */
   root: string;
   /** Hosts commands may reach through the sandbox's HTTP proxy; `*.example.com` matches subdomains. None by default, so no network. */
   allowedDomains?: readonly string[];
   /** Files and directories hidden from commands, added to the defaults. Relative paths start at root. */
   denyRead?: readonly string[];
+  /** Lets commands write the package caches in the home directory (`~/.npm`, `~/.cache`, ...) that exist. Default true; false leaves the whole home directory read-only. */
+  writableCaches?: boolean;
+}
+
+interface Started {
+  /** The sandbox's own temporary directory on the host, seen by commands as `/tmp` (and, on Linux, at the host's temporary directory). */
+  temporary: string;
+  proxy?: Proxy;
+  release(): void;
 }
 
 interface Proxy {
@@ -37,10 +46,20 @@ const LAUNCHER_ENV = {};
 // bwrap reads its options, NUL-separated, from this descriptor, so env values stay out of the host's process list.
 // The command itself must stay on the command line.
 const ARGUMENTS_FD = 3;
-// Linux paths replaced by an empty private directory per command: they hold host sockets
-// (Docker, D-Bus, systemd, ssh-agent, X11, WSL interop) that would let a command leave the sandbox.
-// shortcut: /run is masked whole; NixOS needs /run/current-system bound back read-only.
-const MASKED_PATHS = ["/tmp", "/run", "/var/run", "/mnt/wslg"];
+const TMP = "/tmp";
+const TEMPORARY_PREFIX = "tessar-sandbox-";
+// Linux paths hidden from commands (directories emptied, files replaced by /dev/null): they hold host control
+// sockets or credentials (container engines, D-Bus, per-user ssh-agent, gpg-agent and Wayland, secrets, WSL interop and WSLg).
+const MASKED_PATHS = [
+  "/run/docker.sock", "/var/run/docker.sock", "/run/docker", "/run/containerd", "/run/podman", "/run/crio",
+  "/run/user", "/run/dbus", "/run/secrets", "/run/WSL", "/mnt/wslg",
+];
+// Every Unix socket under these is hidden too, for daemons not listed above (systemd, snapd, polkit, Docker Desktop's
+// WSL sockets). systemd-resolved's socket would resolve, and so leak, any name for a command without network.
+const SOCKET_DIRECTORIES = ["/run", "/mnt/wsl"];
+// Package manager caches in the home directory, writable unless writableCaches is false. pnpm's store only:
+// ~/.local/share/pnpm is usually PNPM_HOME, on the host's PATH, where a command could plant programs the host runs.
+const WRITABLE_CACHES = ["~/.npm", "~/.cache", "~/.local/share/pnpm/store", "~/.cargo/registry", "~/go/pkg"];
 const LOOPBACK = "127.0.0.1";
 const PROXY_DIRECTORY_PREFIX = "tessar-proxy-";
 const PROXY_SOCKET = "proxy.sock";
@@ -95,7 +114,22 @@ export function findExecutable(name: string, excluded: readonly string[]): strin
   return undefined;
 }
 
-/** Runs commands under the operating system's sandbox (Linux bubblewrap, macOS `sandbox-exec`): writes only to root and the temporary directory, no network but allowed domains, and denied paths hidden. */
+/** The Unix sockets under `directory`, skipping `skipped` directories and those the host user cannot read. */
+function socketsUnder(directory: string, skipped: ReadonlySet<string>): string[] {
+  let entries;
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap((entry) => {
+    const path = join(directory, entry.name);
+    if (entry.isSocket()) return [path];
+    return entry.isDirectory() && !skipped.has(path) ? socketsUnder(path, skipped) : [];
+  });
+}
+
+/** Runs commands under the operating system's sandbox (Linux bubblewrap, macOS `sandbox-exec`): writes only to root, the sandbox's temporary directory and the package caches, no network but allowed domains, and denied paths hidden. */
 export class LocalSandbox implements Sandbox {
   readonly isolation = "process" as const;
   readonly location = "local" as const;
@@ -103,20 +137,22 @@ export class LocalSandbox implements Sandbox {
   readonly hostRoot: string;
   readonly #temporary: string;
   readonly #launcher: string;
-  readonly #masked: readonly string[];
   readonly #allowedDomains: readonly string[];
   readonly #denyRead: readonly string[];
+  readonly #writableCaches: boolean;
   readonly #running = new Set<SandboxProcess>();
-  #started?: Promise<Proxy | undefined>;
+  #started?: Promise<Started>;
   #closed = false;
 
   constructor(options: LocalSandboxOptions) {
     if (options === null || typeof options !== "object" || Array.isArray(options))
       invalidConfiguration("LocalSandbox options must be an object");
-    const { root, allowedDomains, denyRead } = options;
+    const { root, allowedDomains, denyRead, writableCaches = true } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("LocalSandbox needs root, the project directory");
     this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
+    if (typeof writableCaches !== "boolean") invalidConfiguration("sandbox.writableCaches must be a boolean");
+    this.#writableCaches = writableCaches;
     if (process.platform !== "linux" && process.platform !== "darwin")
       invalidConfiguration("LocalSandbox runs on Linux and macOS only; use a container sandbox elsewhere");
     try {
@@ -126,7 +162,8 @@ export class LocalSandbox implements Sandbox {
     }
     this.#temporary = realpathSync(tmpdir());
     if (process.platform === "linux") {
-      const bwrap = findExecutable(BWRAP, [this.root, this.#temporary]);
+      const writable = [this.root, this.#temporary, ...(writableCaches ? hostPaths(this.root, WRITABLE_CACHES).map(({ path }) => path) : [])];
+      const bwrap = findExecutable(BWRAP, writable);
       const probe = bwrap === undefined ? undefined
         : spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"], { encoding: "utf8", env: LAUNCHER_ENV });
       if (bwrap === undefined || probe?.status !== 0)
@@ -136,7 +173,6 @@ export class LocalSandbox implements Sandbox {
       if (!existsSync(SANDBOX_EXEC)) invalidConfiguration(`LocalSandbox needs ${SANDBOX_EXEC}`);
       this.#launcher = SANDBOX_EXEC;
     }
-    this.#masked = [...new Set([this.#temporary, ...MASKED_PATHS].filter((path) => existsSync(path)).map((path) => realpathSync(path)))];
   }
 
   start(): Promise<void> {
@@ -144,10 +180,10 @@ export class LocalSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
-    const proxy = await this.#start();
+    const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
     const cwd = resolve(this.root, options.cwd ?? ".");
-    const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...options.env }, proxy);
+    const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...options.env }, started);
     const { options: launcherOptions } = command;
     // NUL would split an option and inject others through the descriptor.
     if (launcherOptions?.some((option) => option.includes("\0"))) invalidConfiguration("spawn env must not contain NUL bytes");
@@ -174,17 +210,38 @@ export class LocalSandbox implements Sandbox {
   async close(): Promise<void> {
     this.#closed = true;
     await Promise.all([...this.#running].map((child) => child.kill()));
-    const proxy = await this.#started?.catch(() => undefined);
+    const started = await this.#started?.catch(() => undefined);
     this.#started = undefined;
-    proxy?.release();
+    started?.release();
   }
 
-  #start(): Promise<Proxy | undefined> {
+  #start(): Promise<Started> {
     if (this.#closed) return Promise.reject(sandboxClosed());
-    return this.#started ??= this.#listen().catch((error: unknown) => {
+    return this.#started ??= this.#open().catch((error: unknown) => {
       this.#started = undefined;
       throw error;
     });
+  }
+
+  async #open(): Promise<Started> {
+    // mkdtemp creates it with mode 0700.
+    const temporary = mkdtempSync(join(this.#temporary, TEMPORARY_PREFIX));
+    const remove = () => rmSync(temporary, { recursive: true, force: true });
+    process.once("exit", remove);
+    const removeTemporary = () => {
+      remove();
+      process.off("exit", remove);
+    };
+    try {
+      const proxy = await this.#listen();
+      return { temporary, ...(proxy ? { proxy } : {}), release: () => {
+        proxy?.release();
+        removeTemporary();
+      } };
+    } catch (error) {
+      removeTemporary();
+      throw error;
+    }
   }
 
   async #listen(): Promise<Proxy | undefined> {
@@ -243,33 +300,49 @@ export class LocalSandbox implements Sandbox {
   }
 
   /** The launcher's arguments, environment and (Linux) options for the descriptor; the command runs with exactly `env`. */
-  #wrap(file: string, args: readonly string[], cwd: string, env: Record<string, string>, proxy: Proxy | undefined): { args: string[]; env: Record<string, string>; options?: string[] } {
-    // Resolved per command so files created since the last command are covered.
+  #wrap(file: string, args: readonly string[], cwd: string, env: Record<string, string>, { temporary, proxy }: Started): { args: string[]; env: Record<string, string>; options?: string[] } {
+    // Resolved per command so files and sockets created since the last command are covered.
     const hidden = hiddenPaths(this.root, this.#denyRead);
+    const caches = this.#writableCaches ? hostPaths(this.root, WRITABLE_CACHES).filter(({ directory }) => directory) : [];
     if (process.platform === "linux") {
+      const masked = new Map(hostPaths("/", MASKED_PATHS).map((entry) => [entry.path, entry]));
+      const maskedDirectories = new Set([...masked.values()].filter(({ directory }) => directory).map(({ path }) => path));
+      for (const directory of hostPaths("/", SOCKET_DIRECTORIES))
+        for (const path of socketsUnder(directory.path, maskedDirectories)) masked.set(path, { path, directory: false });
+      const hide = ({ path, directory }: { path: string; directory: boolean }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path];
+      // The host's temporary directory shows only this sandbox's, so other sandboxes' files and host sockets there stay out of reach.
+      const temporaryPaths = new Set([...hostPaths("/", [TMP]).map(({ path }) => path), this.#temporary]);
       const variables = proxy === undefined ? env
         : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) };
       const options = [
         "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-        ...this.#masked.flatMap((path) => ["--tmpfs", path]),
+        ...[...masked.values()].flatMap(hide),
+        ...[...temporaryPaths].flatMap((path) => ["--bind", temporary, path]),
         "--bind", this.root, this.root,
+        ...caches.flatMap(({ path }) => ["--bind", path, path]),
         ...(proxy?.directory === undefined ? [] : ["--ro-bind", proxy.directory, proxy.directory]),
-        ...hidden.flatMap(({ path, directory }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path]),
+        ...hidden.flatMap(hide),
         ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
         "--chdir", cwd,
       ];
       const command = proxy === undefined ? [file, ...args] : [process.execPath, "-e", BRIDGE];
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
-    // shortcut: macOS profile is untested in CI; verify on a Mac before relying on it.
-    const parameters = { ROOT: this.root, TMP: this.#temporary, ...Object.fromEntries(hidden.map(({ path }, index) => [`DENY${index}`, path])) };
+    // shortcut: macOS profile is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
+    const parameters = {
+      ROOT: this.root, TMP: temporary,
+      ...Object.fromEntries(caches.map(({ path }, index) => [`CACHE${index}`, path])),
+      ...Object.fromEntries(hidden.map(({ path }, index) => [`DENY${index}`, path])),
+    };
     const profile = [
       "(version 1)",
       "(allow default)",
       "(deny file-write*)",
-      '(allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (subpath "/private/tmp") (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
-      ...hidden.map((_, index) => `(deny file-read* (subpath (param "DENY${index}")))`),
+      '(allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
+      ...caches.map((_, index) => `(allow file-write* (subpath (param "CACHE${index}")))`),
+      // Last, so denied paths inside root or a cache win.
+      ...hidden.map((_, index) => `(deny file-read* file-write* (subpath (param "DENY${index}")))`),
       "(deny network*)",
       ...(proxy === undefined ? [] : [`(allow network-outbound (remote ip "localhost:${proxy.address}"))`]),
     ].join("\n");
@@ -277,7 +350,7 @@ export class LocalSandbox implements Sandbox {
     // sandbox-exec is absolute and SIP strips DYLD_* from it, so the command's env can be its own.
     return {
       args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), file, ...args],
-      env: { ...env, ...proxied },
+      env: { ...env, TMPDIR: temporary, ...proxied },
     };
   }
 }

@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, chmodSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -79,6 +79,8 @@ const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
+const OWNER_ALL = 0o700;
+const PERMISSION_ERRORS = ["EACCES", "EPERM"];
 const NO_SUCH_PROCESS = "ESRCH";
 
 // Runs inside the Linux sandbox, which has only loopback: it relays a local port to the host proxy's
@@ -141,6 +143,39 @@ function keep(path: string): string[] {
     return [];
   }
   return ["--ro-bind", path, path];
+}
+
+/** Removes `directory`. When a command made parts of it unwritable (Go's module cache, `chmod 000`), gives the owner every right on its directories, without following links, and tries again. */
+function removeDirectory(directory: string): void {
+  try {
+    rmSync(directory, { recursive: true, force: true });
+  } catch (error) {
+    if (!PERMISSION_ERRORS.includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    unlock(directory);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+function unlock(directory: string): void {
+  chmodSync(directory, lstatSync(directory).mode | OWNER_ALL);
+  for (const entry of readdirSync(directory, { withFileTypes: true }))
+    if (entry.isDirectory()) unlock(join(directory, entry.name));
+}
+
+/** Removes `directory` when the host process exits, unless the returned function removes it first. */
+function removeOnExit(directory: string): () => void {
+  const atExit = () => {
+    try {
+      removeDirectory(directory);
+    } catch {
+      // The process is exiting; nothing could handle the error.
+    }
+  };
+  process.once("exit", atExit);
+  return () => {
+    process.off("exit", atExit);
+    removeDirectory(directory);
+  };
 }
 
 /** Runs commands under the operating system's sandbox (Linux bubblewrap, macOS `sandbox-exec`): writes only to root, the sandbox's temporary directory and the package caches, no network but allowed domains, and denied paths hidden. */
@@ -240,12 +275,7 @@ export class LocalSandbox implements Sandbox {
   async #open(): Promise<Started> {
     // mkdtemp creates it with mode 0700.
     const temporary = mkdtempSync(join(this.#temporary, TEMPORARY_PREFIX));
-    const remove = () => rmSync(temporary, { recursive: true, force: true });
-    process.once("exit", remove);
-    const removeTemporary = () => {
-      remove();
-      process.off("exit", remove);
-    };
+    const removeTemporary = removeOnExit(temporary);
     try {
       const proxy = await this.#listen();
       return { temporary, ...(proxy ? { proxy } : {}), release: () => {
@@ -279,13 +309,11 @@ export class LocalSandbox implements Sandbox {
       return { address: (server.address() as { port: number }).port, release: stop };
     }
     const directory = mkdtempSync(join(this.#temporary, PROXY_DIRECTORY_PREFIX));
-    const remove = () => rmSync(directory, { recursive: true, force: true });
+    const remove = removeOnExit(directory);
     const release = () => {
       stop();
       remove();
-      process.off("exit", remove);
     };
-    process.once("exit", remove);
     const socket = join(directory, PROXY_SOCKET);
     server.listen(socket);
     try {

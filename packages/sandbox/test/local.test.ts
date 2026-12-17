@@ -338,3 +338,17 @@ it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("c
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it.runIf(SUPPORTED)("removes its temporary directory on close even when commands made parts of it read-only", async () => {
+  const name = `tessar-locked-${randomUUID()}`;
+  sandbox = new LocalSandbox({ root });
+  expect((await run(await shell(`touch "\${TMPDIR:-/tmp}/${name}"`))).exitCode).toBe(0);
+  const temporary = tmpdir();
+  const owners = (await readdir(temporary)).filter((entry) => existsSync(join(temporary, entry, name)));
+  expect(owners).toHaveLength(1);
+  // Go makes its module cache read-only; a command may also lock the whole directory.
+  const lock = 'mkdir -p "$GOMODCACHE/m@v1/sub" && touch "$GOMODCACHE/m@v1/sub/file" && chmod -R a-w "$GOMODCACHE/m@v1" && chmod 000 "${TMPDIR:-/tmp}"';
+  expect((await run(await shell(lock))).exitCode).toBe(0);
+  await sandbox.close();
+  expect(existsSync(join(temporary, owners[0]!))).toBe(false);
+});

@@ -117,6 +117,6 @@ export class Engine {
   }
 
   #failed(method: string, path: string, reply: EngineReply) {
-    return engineFailed(`Docker Engine ${method} ${path} failed with ${reply.status}: ${this.#message(reply)}`);
+    return engineFailed(`Docker Engine ${method} ${path} failed with ${reply.status}: ${this.#message(reply)}`, undefined, { status: reply.status });
   }
 }

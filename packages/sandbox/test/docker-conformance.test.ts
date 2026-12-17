@@ -152,6 +152,13 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
     expect(left.stdout).toBe("0");
   }, CASE_TIMEOUT_MS);
 
+  it("starts its container again once Docker stopped it", async () => {
+    sandbox = new DockerSandbox({ root: directory });
+    const { stdout: id } = await run(await sandbox.spawn("cat", { args: ["/etc/hostname"] }));
+    expect((await engine(`/containers/${id}/stop?t=0`, { method: "POST" })).status).toBeLessThan(BAD_REQUEST);
+    expect(await run(await sandbox.spawn("sh", { args: ["-c", "echo back"] }))).toEqual({ stdout: "back", exitCode: 0 });
+  }, CASE_TIMEOUT_MS);
+
   it("reports processes ended by close() as killed", async () => {
     sandbox = new DockerSandbox({ root: directory });
     const child = await started(sandbox, "echo ready; sleep 300");

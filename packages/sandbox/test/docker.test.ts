@@ -74,3 +74,32 @@ it("refuses to spawn after close", async () => {
   await sandbox.close();
   await expect(sandbox.spawn("true")).rejects.toMatchObject({ code: "SandboxClosed" });
 });
+
+it("asks for a new sandbox when its stopped container cannot start again", async () => {
+  const socketPath = nowhere();
+  let starts = 0;
+  // Answers just enough of the Engine API to start, then reports the container stopped for good.
+  const engine = createServer((incoming, outgoing) => {
+    const url = incoming.url ?? "";
+    incoming.resume().on("end", () => {
+      if (url === "/_ping") return outgoing.end("OK");
+      if (url.startsWith("/containers/json") || url.startsWith("/networks")) return outgoing.end("[]");
+      if (url === "/containers/create") return outgoing.end(JSON.stringify({ Id: "stopped" }));
+      if (url === "/containers/stopped/start" && starts++ === 0) return outgoing.writeHead(204).end();
+      if (url === "/containers/stopped/start") return outgoing.writeHead(500).end(JSON.stringify({ message: "cannot start" }));
+      if (url === "/containers/stopped/exec") return outgoing.writeHead(409).end(JSON.stringify({ message: "container stopped is not running" }));
+      outgoing.end("{}");
+    });
+  });
+  await new Promise<void>((done) => engine.listen(socketPath, done));
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    await expect(sandbox.spawn("true")).rejects.toMatchObject({ code: "SandboxEngineFailed", message: expect.stringContaining("restart the sandbox") });
+    expect(starts).toBe(2);
+  } finally {
+    await sandbox?.close();
+    sandbox = undefined;
+    engine.closeAllConnections();
+    await new Promise<void>((done) => engine.close(() => done()));
+  }
+});

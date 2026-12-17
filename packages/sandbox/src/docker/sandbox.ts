@@ -4,7 +4,7 @@ import type { Socket } from "node:net";
 import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { asUnavailable, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable } from "../errors.js";
+import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
 import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
@@ -50,6 +50,8 @@ const NO_NETWORK = "none";
 const NO_HOST_ADDRESS = { "com.docker.network.bridge.inhibit_ipv4": "true" };
 const DEFAULT_BRIDGE = "bridge";
 const NO_NEW_PRIVILEGES = "no-new-privileges";
+// Docker answers an exec in a stopped container (after Docker Desktop restarts, say) with this status.
+const CONFLICT = 409;
 // Bound read-only over a denied file: reads see an empty file.
 const EMPTY_FILE = "/dev/null";
 // The proxy runs startProxy from the module beside this one: .js when built, .ts when tests run the source.
@@ -284,9 +286,17 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
   }
 
   async #exec(container: string, command: string[], cwd: string, env: Readonly<Record<string, string>> = {}): Promise<{ id: string; socket: Socket }> {
-    const { Id } = await this.#engine.call<{ Id: string }>("POST", `/containers/${container}/exec`, {
+    const create = () => this.#engine.call<{ Id: string }>("POST", `/containers/${container}/exec`, {
       AttachStdin: true, AttachStdout: true, AttachStderr: true, Tty: false, Cmd: command, WorkingDir: cwd,
       Env: Object.entries(env).map(([name, value]) => `${name}=${value}`),
+    });
+    // shortcut: only the command container is started again; with allowedDomains the proxy stays stopped until the sandbox is restarted.
+    const { Id } = await create().catch(async (error: unknown) => {
+      if (!(error instanceof TessarSandboxError) || error.details?.status !== CONFLICT) throw error;
+      await this.#engine.call("POST", `/containers/${container}/start`).catch((cause: unknown) => {
+        throw engineFailed(`The sandbox's container stopped and Docker could not start it again; restart the sandbox (close it and create a new one): ${cause instanceof Error ? cause.message : String(cause)}`, cause);
+      });
+      return create();
     });
     return { id: Id, socket: await this.#engine.upgrade(`/exec/${Id}/start`, { Detach: false, Tty: false }) };
   }

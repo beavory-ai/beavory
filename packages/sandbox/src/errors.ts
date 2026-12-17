@@ -21,8 +21,8 @@ export function sandboxUnavailable(message: string, cause?: unknown): TessarSand
 }
 
 /** A failed call to the engine behind a started sandbox (start() reports these as SandboxUnavailable). */
-export function engineFailed(message: string, cause?: unknown): TessarSandboxError {
-  return new TessarSandboxError(SANDBOX_ENGINE_FAILED, message, { cause });
+export function engineFailed(message: string, cause?: unknown, details?: Record<string, unknown>): TessarSandboxError {
+  return new TessarSandboxError(SANDBOX_ENGINE_FAILED, message, { cause, ...(details ? { details } : {}) });
 }
 
 /** Reports any failure while starting as SandboxUnavailable. */

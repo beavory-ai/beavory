@@ -144,7 +144,10 @@ hidden too.
   command of the sandbox sees it as `/tmp` and at the host's temporary
   directory path (so `TMPDIR` keeps working); other sandboxes' directories and
   host sockets there stay out of sight. Files in it last until `close()`. On
-  macOS `TMPDIR` points at it, and `/tmp` stays the host's, read-only.
+  macOS `TMPDIR` points at it, and `/tmp` stays the host's, read-only. The
+  macOS profile allows reading every path that is not denied, so commands of
+  other sandboxes can read this directory there (but not write it); keep
+  secrets out of it on macOS.
 - **Package caches.** By default each command's environment points the
   package managers' caches into `.caches` in the sandbox's temporary
   directory: `npm_config_cache`, `XDG_CACHE_HOME`, `XDG_DATA_HOME` (the pnpm

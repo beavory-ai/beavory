@@ -20,6 +20,7 @@ const SIGKILL_EXIT = 137;
 const HOST_REPLY = "hello from host";
 const PROXY_READY = "TESSAR_PROXY_READY";
 const LISTENING = "listening on ";
+const OTHER_HOME = "/elsewhere";
 
 /** Sends one Engine API request. */
 function engine<T>(path: string, options: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ status: number; text: string; json: () => T }> {
@@ -150,6 +151,12 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
     }
     const left = await run(await sandbox.spawn("sh", { args: ["-c", "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$f\"; echo; done 2>/dev/null | grep -c '^sleep 30' || true"] }));
     expect(left.stdout).toBe("0");
+  }, CASE_TIMEOUT_MS);
+
+  it("gives commands a writable HOME that env can override", async () => {
+    sandbox = new DockerSandbox({ root: directory });
+    expect((await run(await sandbox.spawn("sh", { args: ["-c", 'touch "$HOME/x" && echo "$HOME"'] }))).exitCode).toBe(0);
+    expect((await run(await sandbox.spawn("sh", { args: ["-c", 'echo "$HOME"'], env: { HOME: OTHER_HOME } }))).stdout).toBe(OTHER_HOME);
   }, CASE_TIMEOUT_MS);
 
   it("starts its container again once Docker stopped it", async () => {

@@ -50,6 +50,8 @@ const NO_NETWORK = "none";
 const NO_HOST_ADDRESS = { "com.docker.network.bridge.inhibit_ipv4": "true" };
 const DEFAULT_BRIDGE = "bridge";
 const NO_NEW_PRIVILEGES = "no-new-privileges";
+// The host uid on Linux is usually not in the image, whose HOME (/) it cannot write; npm, pnpm and git need a writable one.
+const USER_HOME = "HOME=/tmp";
 // Docker answers an exec in a stopped container (after Docker Desktop restarts, say) with this status.
 const CONFLICT = 409;
 // Bound read-only over a denied file: reads see an empty file.
@@ -223,9 +225,9 @@ export class DockerSandbox implements Sandbox {
       const hidden = this.#hidden();
       this.#masked = new Map(hidden.map(({ path }) => [path, identity(path)]));
       const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
-        Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Env: proxy, Labels: labels,
+        Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Labels: labels,
         // Files the commands create stay owned by the developer.
-        ...(process.platform === "linux" ? { User: `${process.getuid!()}:${process.getgid!()}` } : {}),
+        ...(process.platform === "linux" ? { User: `${process.getuid!()}:${process.getgid!()}`, Env: [...proxy, USER_HOME] } : { Env: proxy }),
         HostConfig: {
           Init: true, NetworkMode: network, Memory: this.#memoryBytes, PidsLimit: this.#pidsLimit, SecurityOpt: [NO_NEW_PRIVILEGES],
           Mounts: [

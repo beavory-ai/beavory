@@ -36,11 +36,18 @@ function render(schema: unknown): string {
 function renderObject(s: Schema): string {
   const properties = (s.properties ?? {}) as Record<string, unknown>;
   const required = new Set(Array.isArray(s.required) ? (s.required as string[]) : []);
-  const members = Object.entries(properties).map(
-    ([key, value]) => `${propertyKey(key)}${required.has(key) ? "" : "?"}: ${render(value)}`,
-  );
+  const members = Object.entries(properties).map(([key, value]) => {
+    const description = (value as Schema | null)?.description;
+    const doc = typeof description === "string" && description !== "" ? `${docComment(description)} ` : "";
+    return `${doc}${propertyKey(key)}${required.has(key) ? "" : "?"}: ${render(value)}`;
+  });
   if (members.length === 0) return "{ [key: string]: unknown }";
   return `{ ${members.join("; ")} }`;
+}
+
+// One-line JSDoc that a description cannot close early.
+function docComment(text: string): string {
+  return `/** ${text.replace(/\*\//g, "* /").replace(/\s*\n\s*/g, " ")} */`;
 }
 
 function propertyKey(name: string): string {
@@ -50,7 +57,7 @@ function propertyKey(name: string): string {
 /** Renders the `declare const codemode: { ... };` block the model reads to learn which functions a script can call. */
 export function renderDeclarations(tools: readonly Tool[]): string {
   const lines = tools.map((tool) => {
-    const doc = tool.description ? `  /** ${tool.description.replace(/\*\//g, "* /").replace(/\s*\n\s*/g, " ")} */\n` : "";
+    const doc = tool.description ? `  ${docComment(tool.description)}\n` : "";
     return `${doc}  ${propertyKey(tool.name)}(input: ${render(tool.jsonSchema)}): Promise<unknown>;`;
   });
   return `declare const codemode: {\n${lines.join("\n")}\n};`;

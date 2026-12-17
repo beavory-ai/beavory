@@ -15,6 +15,13 @@ describe("declarations", () => {
     expect(out).toContain("create_event(input: { title: string; start: string; notes?: string }): Promise<unknown>;");
   });
 
+  it("comments properties with their description", () => {
+    const out = renderDeclarations([
+      tool("t", z.object({ limit: z.number().describe("Max items, 1-100"), note: z.string().describe("a */ b\n c") })),
+    ]);
+    expect(out).toContain("t(input: { /** Max items, 1-100 */ limit: number; /** a * / b c */ note: string }): Promise<unknown>;");
+  });
+
   it("maps arrays, enums, unions, numbers, booleans and null", () => {
     const out = renderDeclarations([
       tool("t", z.object({ ids: z.array(z.number()), kind: z.enum(["a", "b"]), v: z.union([z.string(), z.boolean()]), n: z.null() })),

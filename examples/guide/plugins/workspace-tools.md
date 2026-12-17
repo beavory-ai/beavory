@@ -15,7 +15,7 @@ Prerequisites: an Agent and Controller from the [quick start](../docs/quick-star
 npm install @tessar/workspace @tessar/sandbox
 ```
 
-The release includes prebuilt native addons for x64 and arm64 on Windows, macOS and Linux (glibc 2.35 or newer). Building from source needs Rust.
+The file tools are pure TypeScript, so the package installs the same way on every platform Node supports.
 
 ## 2. Register the plugin
 

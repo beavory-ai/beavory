@@ -1,5 +1,9 @@
 # Filesystem tool benchmark
 
+> **Historical.** The results below were measured when `@tessar/workspace` ran
+> its file tools in a Rust addon. The package is now TypeScript on `node:fs`,
+> so running the benchmark today compares two TypeScript implementations.
+
 The benchmark calls `Tool.execute` for `apply_patch` and `edit_file` on the
 original TypeScript implementation and on the Rust-backed `@tessar/workspace` package.
 The TypeScript reference lives in `benchmark/fs-typescript/`. Each pair receives
@@ -42,8 +46,9 @@ Both Rust tools submit the complete operation as one worker job and borrow
 text slices where possible. The timings capture the combined effect of the
 language, allocation and I/O scheduling.
 
-The addon lives in `plugins/workspace/native/`. The benchmark compares tool results,
+The addon lived in `plugins/workspace/native/`. The benchmark compares tool results,
 file bytes and validation error codes through the actual package exports.
-Package tests exercise standalone Agent registration and edit recovery. A Rust
-unit test verifies cancellation after staging and before atomic publication.
+Package tests exercise standalone Agent registration and edit recovery. A unit
+test, then in Rust and now in `plugins/workspace/test/files.test.ts`, verifies
+cancellation after staging and before atomic publication.
 The measured and locally verified target is Windows x64.

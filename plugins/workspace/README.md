@@ -16,10 +16,8 @@ Give an agent tools to read and edit a project and run shell commands in it.
 | none (`{ root }`) | any OS | none: host permissions |
 
 Install with `npm install @tessar/workspace`, plus `@tessar/sandbox` if you use
-a sandbox. The release includes prebuilt Rust addons for x64 and arm64 on
-Windows, macOS, and Linux with glibc 2.35 or newer. Node loads the matching
-addon on first use of a file tool. Rust and Cargo are required when building
-Tessar from source.
+a sandbox. The file tools are pure TypeScript on `node:fs`; the package has no
+native addon or platform-specific build.
 
 ## Controller plugin
 
@@ -123,7 +121,7 @@ building a new sandbox, new plugins and a new Controller. Create the `.env*`
 files the project needs before starting, or use `LocalSandbox`, which hides new
 files without a restart.
 
-File tools run on the host in Rust against `sandbox.hostRoot`. When the sandbox
+File tools run on the host against `sandbox.hostRoot`. When the sandbox
 sees the project at another path, as `DockerSandbox` does on Windows
 (`/workspace`), the tools accept both `/workspace/src/a.ts` and the Windows
 path under `hostRoot`, and report paths, including in errors, in the
@@ -242,7 +240,7 @@ The result is `{ text, nextLine }`. `text` preserves LF and CRLF line endings.
 Pass `nextLine` as `startLine` to read again. A `null` value marks EOF.
 Each page ends at a complete line.
 If the first requested line exceeds 50 KiB, the tool reports `InvalidRead`
-with its line number. The Rust reader scans incrementally, checks cancellation
+with its line number. The reader scans incrementally, checks cancellation
 between reads and allows concurrent readers.
 
 ## `apply_patch`
@@ -305,6 +303,8 @@ that key continue to recover as unknown if the outcome was interrupted.
 ```
 
 Each file change is published atomically. File creation uses a hard link in the target directory; on filesystems without hard links (FAT, exFAT, some network shares) it creates the file exclusively and writes it in place, so a reader may briefly see it partly written. If an I/O failure occurs partway through a multi-file patch, the error includes the paths already written. Tools configured with the same workspace path share a write queue within a process. Coordinate access with any other writers.
+
+An edited file keeps its permission bits. On Windows that means only the read-only attribute: Node cannot set other file attributes, so an edit clears hidden or system on the replaced file.
 
 The tools check the execution's abort signal immediately before each atomic
 file publication. Files published earlier in the patch remain applied.

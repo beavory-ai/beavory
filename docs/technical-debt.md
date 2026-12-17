@@ -256,12 +256,13 @@ before accepting untrusted code, then the remote runner.
 
 ## TD-010 — Race-free workspace file confinement
 
-**Status:** open (2026-12-17). **Scope:** `@tessar/workspace` native file tools
-(`plugins/workspace/native/src/lib.rs`).
+**Status:** open (2026-12-17). **Scope:** `@tessar/workspace` file tools
+(`plugins/workspace/src/files/confine.ts`, `read.ts` and `publish.ts`).
 
-With `confine` on, the Rust file tools resolve a path (canonicalize, or check
-the parent), check that it is under the root, and then open, rename or
-hard-link it by path.
+With `confine` on, the file tools resolve a path by name (`lstat` and
+`fs.realpath.native` on the deepest existing ancestor), check that it is under
+the root, and then open, rename or hard-link the target by path with
+`node:fs`.
 
 ### Gap
 
@@ -275,11 +276,23 @@ hard-link it by path.
 
 ### Direction
 
-Resolve every path relative to an open handle on the root, never by path:
-`openat2` with `RESOLVE_BENEATH` (and `RESOLVE_NO_MAGICLINKS`) on Linux,
-per-component `openat` with `O_NOFOLLOW` on macOS, and handle-relative opens
-(`NtCreateFile` with a root directory handle, refusing reparse points) on
-Windows. Renames and links then use the `*at` forms on the same handles.
+Node has no `openat`/`openat2`, so `RESOLVE_BENEATH` and directory-relative
+opens are out of reach without native code. Within `node:fs`:
+
+- On POSIX, walk the path one component at a time and open each with
+  `fs.constants.O_NOFOLLOW` (plus `O_DIRECTORY` for directories), refusing
+  links, then compare the opened handle's `fstat` device and inode with an
+  `lstat` of the same path before using it. This narrows the window but
+  still uses paths for the final open, rename and link.
+- After opening, check the handle instead of the path: `fstat` the open file
+  and compare it with the checked target, and re-resolve the parent after
+  staging and before `rename`/`link`, failing when it changed.
+- On Windows, Node cannot open relative to a directory handle or refuse
+  reparse points per component; only the same re-check approach applies.
+
+A complete fix needs `openat2` (Linux) or handle-relative opens on every
+platform, which means native code; until then the README keeps calling
+`confine` a guard against mistakes, not against hostile commands.
 
 ## Boundaries
 

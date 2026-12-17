@@ -107,7 +107,7 @@ it("applies a patch after an earlier targeted edit to the same workspace", async
   expect(await readFile(join(root, path), "utf8")).toBe("patched\n");
 });
 
-it("runs both native tools on an Agent without the filesystem plugin", async () => {
+it("runs both file tools on an Agent without the filesystem plugin", async () => {
   const path = "order.ts";
   await writeFile(join(root, path), "original\n");
   const call = (name: string, args: Record<string, string | { oldText: string; newText: string }[]>) => ({

@@ -50,9 +50,8 @@ The filesystem tools are `read_file`, `edit_file` and `apply_patch`. Their
 arguments, results, error codes and cancellation behavior stay the same. Keep
 the standalone factories and reconciliation callbacks. The plugin ID is
 `workspace`. Keep the tool names and configuration identity used to recover
-checkpoints created by `fs`. The native crate is `tessar_workspace`. Use
-`workspace@<version>` for release tags and retain the current native artifact
-matrix.
+checkpoints created by `fs`. The file tools are TypeScript on `node:fs`, with
+no native addon. Use `workspace@<version>` for release tags.
 
 ## Command execution
 

@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { accessSync, chmodSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -79,8 +79,10 @@ const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
-const OWNER_ALL = 0o700;
 const PERMISSION_ERRORS = ["EACCES", "EPERM"];
+// chmod -R does not follow links it meets (GNU, BSD and uutils alike; not every version accepts -P to say so).
+const UNLOCK_ARGS = ["-R", "u+rwX", "--"];
+const UNLOCK_TIMEOUT_MS = 30_000;
 const NO_SUCH_PROCESS = "ESRCH";
 
 // Runs inside the Linux sandbox, which has only loopback: it relays a local port to the host proxy's
@@ -145,44 +147,48 @@ function keep(path: string): string[] {
   return ["--ro-bind", path, path];
 }
 
-/** Removes `directory`. When a command made parts of it unwritable (Go's module cache, `chmod 000`), gives the owner every right on its directories, without following links, and tries again. */
-function removeDirectory(directory: string): void {
+/**
+ * Removes `directory`. When a command made parts of it unwritable (Go's module cache, `chmod 000`), gives the owner
+ * every right in it and tries again. That chmod runs under `launcher` with only `directory` writable: a command that
+ * is still running may swap a directory for a link to the host's while it runs.
+ */
+function removeDirectory(directory: string, launcher: string): void {
   try {
     rmSync(directory, { recursive: true, force: true });
   } catch (error) {
     if (!PERMISSION_ERRORS.includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-    unlock(directory);
+    const chmod = SYSTEM_DIRECTORIES.map((path) => join(path, "chmod")).find((path) => existsSync(path));
+    if (chmod === undefined) throw error;
+    const unlock = [chmod, ...UNLOCK_ARGS, directory];
+    const args = process.platform === "linux"
+      ? ["--ro-bind", "/", "/", "--bind", directory, directory, "--unshare-all", "--die-with-parent", "--", ...unlock]
+      : ["-p", '(version 1) (allow default) (deny file-write*) (allow file-write* (subpath (param "DIR")))', "-D", `DIR=${directory}`, ...unlock];
+    spawnSync(launcher, args, { env: LAUNCHER_ENV, stdio: "ignore", timeout: UNLOCK_TIMEOUT_MS });
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-function unlock(directory: string): void {
-  chmodSync(directory, lstatSync(directory).mode | OWNER_ALL);
-  for (const entry of readdirSync(directory, { withFileTypes: true }))
-    if (entry.isDirectory()) unlock(join(directory, entry.name));
-}
-
-// Directories of open sandboxes, removed by one exit listener if the host process exits before close().
-const removedAtExit = new Set<string>();
+// Directories of open sandboxes and their launchers, removed by one exit listener if the host process exits before close().
+const removedAtExit = new Map<string, string>();
 let exitListener = false;
 
 /** Removes `directory` when the host process exits, unless the returned function removes it first. */
-function removeOnExit(directory: string): () => void {
+function removeOnExit(directory: string, launcher: string): () => void {
   if (!exitListener) {
     exitListener = true;
     process.once("exit", () => {
-      for (const path of removedAtExit) {
+      for (const [path, pathLauncher] of removedAtExit) {
         try {
-          removeDirectory(path);
+          removeDirectory(path, pathLauncher);
         } catch {
           // The process is exiting; nothing could handle the error.
         }
       }
     });
   }
-  removedAtExit.add(directory);
+  removedAtExit.set(directory, launcher);
   return () => {
-    removeDirectory(directory);
+    removeDirectory(directory, launcher);
     removedAtExit.delete(directory);
   };
 }
@@ -284,7 +290,7 @@ export class LocalSandbox implements Sandbox {
   async #open(): Promise<Started> {
     // mkdtemp creates it with mode 0700.
     const temporary = mkdtempSync(join(this.#temporary, TEMPORARY_PREFIX));
-    const removeTemporary = removeOnExit(temporary);
+    const removeTemporary = removeOnExit(temporary, this.#launcher);
     try {
       const proxy = await this.#listen();
       return { temporary, ...(proxy ? { proxy } : {}), release: () => {
@@ -318,7 +324,7 @@ export class LocalSandbox implements Sandbox {
       return { address: (server.address() as { port: number }).port, release: stop };
     }
     const directory = mkdtempSync(join(this.#temporary, PROXY_DIRECTORY_PREFIX));
-    const remove = removeOnExit(directory);
+    const remove = removeOnExit(directory, this.#launcher);
     const release = () => {
       stop();
       remove();

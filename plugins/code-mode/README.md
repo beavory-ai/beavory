@@ -40,8 +40,10 @@ calls.
 A completed run returns `{ result, logs }` to the model. A failure returns
 `{ error: { name, message, line? }, logs }`, so the model can read it and react.
 Error names are `CodeTimeout`, `CodeValueTooLarge`, `CodeReplayDiverged`,
-`CodeApprovalDeclined`, `UnknownTool` and `UnsupportedToolResult`, or the name
-of an error the script threw.
+`CodeApprovalDeclined` and `UnsupportedToolResult`, or the name
+of an error the script threw. Calling a function that is not declared fails inside
+the script as a `TypeError` (`codemode.<name> is not a function`), which the
+script can catch.
 
 One `CodeModePlugin` per Controller: a second one, or another tool named
 `run_code`, fails with `RegistrationConflict`. Invalid options throw

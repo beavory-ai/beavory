@@ -58,6 +58,17 @@ it("fails a second instance with a registration conflict", async () => {
   await controller.dispose();
 });
 
+it("fails when another tool is already named run_code", async () => {
+  const other = createTool({ name: "run_code", description: "Other", schema: any, execute: () => 1 });
+  const controller = new Controller({
+    id: "clash",
+    agent: new Agent({ id: "a", model }),
+    plugins: [{ id: "other", setup: (tessar) => tessar.tools.register(other) }, new CodeModePlugin({ tools: [double] })],
+  });
+  await expect(controller.initialize()).rejects.toMatchObject({ code: "RegistrationConflict" });
+  await controller.dispose();
+});
+
 it("validates options at construction", () => {
   expect(() => new CodeModePlugin({ tools: [] })).toThrowError(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

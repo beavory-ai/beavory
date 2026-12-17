@@ -28,7 +28,8 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
     { type: "tool-call", toolCallId: "edit-order", name: "update_file", arguments: { path, edits } },
   ]));
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, {
+    plugins: [new WorkspacePlugin({
+      root,
       tools: { apply_patch: false, edit_file: { name: "update_file" }, read_file: false, exec_command: false },
     })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],

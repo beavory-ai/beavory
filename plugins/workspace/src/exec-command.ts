@@ -50,8 +50,8 @@ const schema = z.object({
   command: z.string().min(1).describe("Shell command to run from the workspace root"),
   reason: z.string().trim().min(1).describe("Briefly explain why this command is needed"),
 });
-const withBackground = schema.extend({
-  background: z.boolean().optional().describe("Run without waiting; read its output with command_output, and you are told when it exits"),
+const withBackground = (outputTool: string) => schema.extend({
+  background: z.boolean().optional().describe(`Run without waiting; read its output with ${outputTool}, and you are told when it exits`),
 });
 
 export function createExecCommand({
@@ -91,8 +91,8 @@ export function createExecCommand({
     name: EXEC_COMMAND,
     exclusive: true,
     description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."
-      + (background ? " Set background to return at once with a jobId; read its output with command_output; you are told when it exits." : ""),
-    schema: (background ? withBackground : schema) as typeof withBackground,
+      + (background ? ` Set background to return at once with a jobId; read its output with ${background.outputTool}; you are told when it exits.` : ""),
+    schema: (background ? withBackground(background.outputTool) : schema) as ReturnType<typeof withBackground>,
     async execute({ command, reason, background: detach }, { signal, toolExecutionId }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))

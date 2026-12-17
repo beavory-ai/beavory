@@ -1,24 +1,30 @@
 import { session as sessionHooks, tool as toolHooks, type Plugin, type PluginContext } from "@tessar/core";
 import { Tool } from "@tessar/core/tool";
+import type { Sandbox } from "@tessar/sandbox";
 import { APPLY_PATCH, createApplyPatch, type ApplyPatchOptions } from "./apply-patch.js";
 import { BackgroundCommands, COMMAND_OUTPUT, createCommandOutput, createStopCommand, STOP_COMMAND, type BackgroundOptions } from "./background.js";
 import { EDIT_FILE, createEditFile, type EditFileOptions } from "./edit-file.js";
 import { EXEC_COMMAND, createExecCommand, type ExecCommandOptions } from "./exec-command.js";
 import { invalidConfiguration } from "./errors.js";
 import { READ_FILE, createReadFile } from "./read-file.js";
-import { resolveWorkspaceRoot } from "./workspace.js";
+import { resolveWorkspaceRoot, validateSandbox } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND, COMMAND_OUTPUT]);
 type ToolOptions<Options extends object = object> = false | (Options & { name?: string });
-/** Reject paths that resolve outside root, including through links. Off by default. */
+/** Reject paths that resolve outside root, including through links. On by default with a sandbox, off without one. */
 type Confinable = { confine?: boolean };
 
+/** Set exactly one of root and sandbox. */
 export interface WorkspaceOptions {
+  /** Run every tool on the host with the application's operating-system permissions. */
+  root?: string;
+  /** Run commands in this local sandbox; file tools work on its hostRoot and are confined to it by default. */
+  sandbox?: Sandbox;
   tools?: {
     [APPLY_PATCH]?: ToolOptions<Confinable & { reconcile?: ApplyPatchOptions["reconcilePatch"] }>;
     [EDIT_FILE]?: ToolOptions<Confinable & { reconcile?: EditFileOptions["reconcileEdit"] }>;
     [READ_FILE]?: ToolOptions<Confinable>;
-    /** Disabled unless set: commands run with the host's operating-system permissions. */
+    /** Enabled by default; without a sandbox, commands run with the host's operating-system permissions. */
     [EXEC_COMMAND]?: true | ToolOptions<Omit<ExecCommandOptions, "root" | "sandbox"> & BackgroundOptions>;
     /** Registered with exec_command; only renaming applies. */
     [STOP_COMMAND]?: { name?: string };
@@ -39,11 +45,8 @@ function configureTool<Options extends { name?: string }>(
   return name === tool.name ? tool : new Tool({ ...tool, name });
 }
 
-const confined = (options: unknown) => (options as Confinable | undefined)?.confine === true;
-
 function execOptions<Options extends object>(options: true | ToolOptions<Options> | undefined): ToolOptions<Options> {
-  if (options === undefined) return false;
-  return options === true ? {} as Options : options;
+  return options === undefined || options === true ? {} as Options : options;
 }
 
 export class WorkspacePlugin implements Plugin {
@@ -51,9 +54,19 @@ export class WorkspacePlugin implements Plugin {
   readonly configurationId: string;
   readonly #tools: readonly Tool[];
   readonly #background?: { commands: BackgroundCommands; exec: string; stop: string; output: string };
+  readonly #sandbox?: Sandbox;
 
-  constructor(root: string, { tools }: WorkspaceOptions = {}) {
-    const workspaceRoot = resolveWorkspaceRoot(root);
+  constructor(options: WorkspaceOptions) {
+    if (options === null || typeof options !== "object")
+      invalidConfiguration("WorkspacePlugin takes an options object with root or sandbox");
+    const { root, sandbox, tools } = options;
+    if ((root === undefined) === (sandbox === undefined))
+      invalidConfiguration("WorkspacePlugin needs exactly one of root or sandbox");
+    if (sandbox !== undefined) validateSandbox(sandbox);
+    this.#sandbox = sandbox;
+    const workspaceRoot = resolveWorkspaceRoot(sandbox ? sandbox.hostRoot! : root!);
+    const location = sandbox ? { sandbox } : { root: workspaceRoot };
+    const confined = (options: unknown) => (options as Confinable | undefined)?.confine ?? sandbox !== undefined;
     if (tools !== undefined) {
       if (tools === null || typeof tools !== "object" || Array.isArray(tools))
         invalidConfiguration("Workspace tools must be configured with an object");
@@ -62,27 +75,29 @@ export class WorkspacePlugin implements Plugin {
           invalidConfiguration(`Unknown workspace tool: ${name}`);
     }
     const exec = execOptions(tools?.[EXEC_COMMAND]);
+    if (exec && "sandbox" in exec)
+      invalidConfiguration("tools.exec_command.sandbox was removed: pass a sandbox, such as a LocalSandbox, to WorkspacePlugin");
     // An unsandboxed shell reaches any file the host user can, so confining a file tool beside one would mislead.
-    if ([tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined) && exec !== false)
-      invalidConfiguration("A confined file tool cannot sit beside exec_command, whose commands run on the host: disable tools.exec_command");
+    if (!sandbox && exec !== false && [tools?.[READ_FILE], tools?.[EDIT_FILE], tools?.[APPLY_PATCH]].some(confined))
+      invalidConfiguration("A confined file tool beside exec_command needs a sandbox, or commands reach files outside root: pass sandbox or disable tools.exec_command");
     const patch = configureTool(tools?.[APPLY_PATCH], (options) =>
-      createApplyPatch({ root: workspaceRoot, confine: options?.confine, reconcilePatch: options?.reconcile }));
+      createApplyPatch({ ...location, confine: options?.confine, reconcilePatch: options?.reconcile }));
     const edit = configureTool(tools?.[EDIT_FILE], (options) =>
-      createEditFile({ root: workspaceRoot, confine: options?.confine, reconcileEdit: options?.reconcile }));
+      createEditFile({ ...location, confine: options?.confine, reconcileEdit: options?.reconcile }));
     const writers = [patch, edit].filter((tool) => tool !== undefined);
     const confinedWriters = [
       ...(patch && confined(tools?.[APPLY_PATCH]) ? [patch.name] : []),
       ...(edit && confined(tools?.[EDIT_FILE]) ? [edit.name] : []),
     ].toSorted();
     const commands = exec === false ? undefined : new BackgroundCommands(exec, tools?.[COMMAND_OUTPUT]?.name);
-    const execTool = configureTool(exec, (options) => createExecCommand({ ...options, root: workspaceRoot }, commands));
+    const execTool = configureTool(exec, (options) => createExecCommand({ ...options, ...location }, commands));
     const stopTool = commands && configureTool(tools?.[STOP_COMMAND] ?? {}, () => createStopCommand(commands));
     const outputTool = commands && configureTool(tools?.[COMMAND_OUTPUT] ?? {}, () => createCommandOutput(commands));
     if (commands && execTool && stopTool && outputTool)
       this.#background = { commands, exec: execTool.name, stop: stopTool.name, output: outputTool.name };
     this.#tools = [
       ...writers,
-      configureTool(tools?.[READ_FILE], (options) => createReadFile({ root: workspaceRoot, confine: options?.confine })),
+      configureTool(tools?.[READ_FILE], (options) => createReadFile({ ...location, confine: options?.confine })),
       execTool,
       stopTool,
       outputTool,
@@ -93,10 +108,13 @@ export class WorkspacePlugin implements Plugin {
       tools: writers.map(({ name }) => name).toSorted(),
       // A write interrupted under one boundary must not resume under another.
       ...(confinedWriters.length && { confined: confinedWriters }),
+      ...(sandbox && { sandbox: { isolation: sandbox.isolation, root: sandbox.root } }),
     });
   }
 
-  setup(tessar: PluginContext): void {
+  /** Starts the sandbox, so an unavailable one fails Controller initialization; the developer closes it. */
+  async setup(tessar: PluginContext): Promise<void> {
+    await this.#sandbox?.start();
     for (const tool of this.#tools) tessar.tools.register(tool);
     const background = this.#background;
     if (!background) return;

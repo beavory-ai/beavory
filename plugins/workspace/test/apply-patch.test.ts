@@ -25,11 +25,11 @@ afterEach(async () => {
 });
 
 it.each([
-  [undefined, ["apply_patch", "edit_file", "read_file"]],
-  [{ tools: { exec_command: true as const } }, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command", "command_output"]],
+  [undefined, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command", "command_output"]],
+  [{ tools: { exec_command: false as const } }, ["apply_patch", "edit_file", "read_file"]],
   [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" }, stop_command: { name: "halt" }, command_output: { name: "tail" } } }, ["apply_patch", "update_file", "look", "run", "halt", "tail"]],
 ] as const)("registers the defaults for tools without overrides", async (options, names) => {
-  const plugin = new WorkspacePlugin(root, options);
+  const plugin = new WorkspacePlugin({ root, ...options });
   if (options === undefined) {
     expect(plugin.id).toBe("workspace");
     expect(plugin.configurationId).toBe(JSON.stringify({
@@ -59,7 +59,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     { type: "tool-call", toolCallId: "patch-order", name: "apply_patch", arguments: { patch: source } },
   ]));
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { edit_file: false, read_file: false, exec_command: false } })],
+    plugins: [new WorkspacePlugin({ root, tools: { edit_file: false, read_file: false, exec_command: false } })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],
   });
   try {

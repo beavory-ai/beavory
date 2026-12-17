@@ -1,6 +1,6 @@
 ---
 title: Workspace tools
-description: Let an agent read and edit project files and, if you opt in, run shell commands with @tessar/workspace.
+description: Let an agent read and edit project files and run shell commands with @tessar/workspace, in a sandbox or on the host.
 ---
 
 # Workspace tools
@@ -12,28 +12,43 @@ Prerequisites: an Agent and Controller from the [quick start](../docs/quick-star
 ## 1. Install
 
 ```sh
-npm install @tessar/workspace
+npm install @tessar/workspace @tessar/sandbox
 ```
 
 The release includes prebuilt native addons for x64 and arm64 on Windows, macOS and Linux (glibc 2.35 or newer). Building from source needs Rust.
 
 ## 2. Register the plugin
 
+Pass exactly one of `sandbox` or `root`:
+
 ```ts
 import { Agent, Controller } from "@tessar/core";
+import { LocalSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
 
+const sandbox = new LocalSandbox({ root: process.cwd() });
 const agent = new Agent({ id: "workspace-editor", model });
 const controller = new Controller({
   id: "workspace",
   agent,
-  plugins: [new WorkspacePlugin(process.cwd())],
+  plugins: [new WorkspacePlugin({ sandbox })],
 });
 
-await controller.initialize();
+await controller.initialize(); // also starts the sandbox
+// ... when done: await controller.shutdown(); await sandbox.close();
 ```
 
-Relative tool paths resolve from the root you pass; absolute paths and paths outside it are allowed. Set `confine: true` on a tool, for example `tools: { edit_file: { confine: true }, apply_patch: { confine: true } }`, to make it reject paths that resolve outside the root, including through links; leaving `read_file` open lets the agent read elsewhere while writing only inside the root. A confined tool can sit beside `exec_command` only with its `sandbox` option, since an unsandboxed shell can reach any file. The plugin registers `read_file`, `edit_file` and `apply_patch` when the Controller initializes.
+| Sandbox | Runs on | Isolation |
+| --- | --- | --- |
+| `LocalSandbox` | Linux, macOS | process (bubblewrap, `sandbox-exec`) |
+| `DockerSandbox` | any OS with Docker | container |
+| none: `new WorkspacePlugin({ root })` | any OS | none |
+
+Without a sandbox, every tool, including `exec_command`, runs on the host with your operating-system permissions. Use `{ root }` only when you trust the model with your user account or gate calls in `tool.before`.
+
+The plugin registers `read_file`, `edit_file`, `apply_patch`, `exec_command`, `stop_command` and `command_output` when the Controller initializes. You own the sandbox: the plugin starts it but never closes it, so you can share it with Code Mode.
+
+Relative tool paths resolve from the project root. With a sandbox the file tools are confined: they reject paths that resolve outside the root, including through `..` and links; set `tools: { read_file: { confine: false } }` to let the agent read elsewhere. Without a sandbox, absolute paths and paths outside the root are allowed, and a confined file tool needs `exec_command: false`, since an unsandboxed shell can reach any file. When the sandbox sees the project at another path (`DockerSandbox` on Windows uses `/workspace`), the tools accept both forms and report `/workspace/...`.
 
 ## 3. Check it works
 
@@ -48,7 +63,8 @@ await agent.generate("Read package.json and tell me the package name.");
 Set a tool to `false` to remove it. `name` changes the name the model sees.
 
 ```ts
-const workspace = new WorkspacePlugin(root, {
+const workspace = new WorkspacePlugin({
+  sandbox,
   tools: {
     apply_patch: false,
     edit_file: { name: "update_file", reconcile: checkEdit },
@@ -56,7 +72,7 @@ const workspace = new WorkspacePlugin(root, {
 });
 ```
 
-To use tools without the plugin, register factories on the Agent. Each key in `tools` is the advertised name:
+To use tools without the plugin, register factories on the Agent. Each takes `sandbox` or `root`, and each key in `tools` is the advertised name:
 
 ```ts
 import { createEditFile, createReadFile } from "@tessar/workspace";
@@ -65,8 +81,8 @@ const agent = new Agent({
   id: "workspace-editor",
   model,
   tools: {
-    read_file: createReadFile({ root: process.cwd() }),
-    edit_file: createEditFile({ root: process.cwd() }),
+    read_file: createReadFile({ sandbox }),
+    edit_file: createEditFile({ sandbox }),
   },
 });
 ```
@@ -79,30 +95,26 @@ const agent = new Agent({
 
 Writes are atomic per file and keep BOMs and line endings. `apply_patch`, `edit_file` and `exec_command` are exclusive: if the model requests several calls in one turn, each runs alone, so a command never sees a half-written file. `read_file` calls can run together.
 
-## Run commands (opt-in)
+## Run commands
 
-`exec_command` is off unless you enable it, because commands run with your operating-system permissions:
+`exec_command` is on by default. Set `tools: { exec_command: false }` to remove it with `stop_command` and `command_output`, or pass options:
 
 ```ts
-const workspace = new WorkspacePlugin(root, {
-  tools: { exec_command: true },
-});
-
-// or with options
-const tuned = new WorkspacePlugin(root, {
+const workspace = new WorkspacePlugin({
+  sandbox,
   tools: { exec_command: { timeoutMs: 60_000, env: { NODE_ENV: "test" } } },
 });
 ```
 
-The model supplies `command` and a short `reason`, which `tool.before` hooks can read for policy or approval. The result is `{ stdout, stderr, exitCode, truncated }`. A nonzero `exitCode` is a command failure, and `null` means a signal ended it.
+The model supplies `command` and a short `reason`, which `tool.before` hooks can read for policy or approval. The result is `{ stdout, stderr, exitCode, truncated }`. A nonzero `exitCode` is a command failure.
 
-Options: `shell` (default `%ComSpec%` or `cmd.exe` on Windows, `/bin/sh` elsewhere), `timeoutMs` (default 30,000; a timeout throws `CommandTimeout`) and `maxOutputBytes` (default 50 KiB, with the last 2,000 lines kept). `truncated` is `true` when output was dropped.
+Options: `shell` (default `/bin/sh` in a sandbox; on the host `%ComSpec%` or `cmd.exe` on Windows, `/bin/sh` elsewhere), `timeoutMs` (default 30,000; a timeout throws `CommandTimeout`) and `maxOutputBytes` (default 50 KiB, with the last 2,000 lines kept). `truncated` is `true` when output was dropped.
 
-Set `sandbox: true`, or `sandbox: { allowedDomains, denyRead }`, to run commands under bubblewrap on Linux or `sandbox-exec` on macOS: writes are limited to the root and the temporary directory, credential files such as `~/.ssh` and `.env` read as empty, and the network is off except for allowed domains reached through the tool's HTTP proxy. Windows has no sandbox and rejects the option.
+In a sandbox, commands run through `sandbox.spawn` with the sandbox's limits on files, network and secrets; see the [`@tessar/sandbox` README](../../../packages/sandbox/README.md) for what each sandbox allows.
 
-For a dev server or watcher, the model sets `background: true`. The call returns `{ jobId, outputPath }` at once, the model reads the combined output with `read_file`, and when the command exits the Session gets a message with its exit code, which starts a new turn if the agent is idle. `stop_command({ jobId })` stops a command early. Background commands belong to their Session and are stopped, and their output deleted, when it closes. Limits: `maxBackgroundJobs` (default 8 per Session) and `maxBackgroundOutputBytes` (default 10 MiB per command).
+For a dev server or watcher, the model sets `background: true`. The call returns `{ jobId }` at once, the model reads the end of the combined output with `command_output({ jobId })`, and when the command exits the Session gets a message with its exit code, which starts a new turn if the agent is idle. `stop_command({ jobId })` stops a command early. Background commands belong to their Session and are stopped, and their output deleted, when it closes. Limits: `maxBackgroundJobs` (default 8 per Session) and `maxBackgroundOutputBytes` (default 10 MiB per command).
 
-The command gets a minimal environment, so host secrets do not leak by default:
+In a sandbox, commands get the sandbox's own environment plus `env`. On the host they get a minimal environment, so host secrets do not leak by default:
 
 - Linux and macOS: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM`, `TMPDIR`.
 - Windows: `PATH`, `PATHEXT`, `SystemRoot`, `SystemDrive`, `windir`, `ComSpec`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE`, `HOMEPATH`.

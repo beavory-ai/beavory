@@ -50,7 +50,7 @@ it("still accepts absolute and parent paths that stay inside root", async () => 
 
 it("confines each plugin tool on its own, so writes can stay in root while reads go outside", async () => {
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { edit_file: { confine: true }, apply_patch: { confine: true } } })],
+    plugins: [new WorkspacePlugin({ root, tools: { edit_file: { confine: true }, apply_patch: { confine: true }, exec_command: false } })],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "read", name: "read_file", arguments: { path: "../outside/secret.ts" } },
       { type: "tool-call", toolCallId: "edit", name: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
@@ -69,13 +69,14 @@ it("confines each plugin tool on its own, so writes can stay in root while reads
 
 it("refuses a confined tool beside an unsandboxed exec_command", () => {
   for (const name of ["read_file", "edit_file", "apply_patch"] as const)
-    expect(() => new WorkspacePlugin(root, { tools: { [name]: { confine: true }, exec_command: true } }))
+    expect(() => new WorkspacePlugin({ root, tools: { [name]: { confine: true }, exec_command: true } }))
       .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
-  expect(() => new WorkspacePlugin(root, { tools: { read_file: { confine: true } } })).not.toThrow();
+  expect(() => new WorkspacePlugin({ root, tools: { read_file: { confine: true }, exec_command: false } })).not.toThrow();
 });
 
 it("changes the plugin configuration identity only when a write tool is confined", () => {
-  const open = new WorkspacePlugin(root).configurationId;
-  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: false }, read_file: { confine: true } } }).configurationId).toBe(open);
-  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: true } } }).configurationId).not.toBe(open);
+  const open = new WorkspacePlugin({ root }).configurationId;
+  const tools = { exec_command: false } as const;
+  expect(new WorkspacePlugin({ root, tools: { ...tools, edit_file: { confine: false }, read_file: { confine: true } } }).configurationId).toBe(open);
+  expect(new WorkspacePlugin({ root, tools: { ...tools, edit_file: { confine: true } } }).configurationId).not.toBe(open);
 });

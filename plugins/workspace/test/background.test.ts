@@ -34,7 +34,7 @@ const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catc
 
 async function start(scripts: ModelScript[], options: { maxBackgroundJobs?: number } = {}) {
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { exec_command: options } })],
+    plugins: [new WorkspacePlugin({ root, tools: { exec_command: options } })],
     modelScripts: scripts,
   });
   const session = await harness.controller.createSession();
@@ -167,7 +167,7 @@ it("limits background commands per Session", async () => {
 
 it("rejects a background command outside a Session", async () => {
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { exec_command: true } })],
+    plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } })],
     modelScripts: [call("exec_command", background("console.log('ran')")), { text: "done" }],
   });
   try {

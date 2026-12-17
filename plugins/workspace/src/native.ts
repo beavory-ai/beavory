@@ -64,6 +64,8 @@ function fileError(error: Failure, signal: AbortSignal | undefined): unknown {
 export async function runFileOperation<Result extends { error?: undefined }>(
   signal: AbortSignal | undefined,
   operation: (binding: NativeFileSystem, token: Cancellation) => Promise<Result | FailedOperation>,
+  /** Rewrites host paths in failures to the paths the model uses. */
+  display?: { toModel(text: string): string },
 ): Promise<Result> {
   signal?.throwIfAborted();
   const native = nativeFileSystem();
@@ -72,7 +74,15 @@ export async function runFileOperation<Result extends { error?: undefined }>(
   signal?.addEventListener("abort", cancel, { once: true });
   try {
     const result = await operation(native, token);
-    if (result.error) throw fileError(result.error, signal);
+    if (result.error) {
+      const { error } = result;
+      throw fileError(display ? {
+        ...error,
+        message: display.toModel(error.message),
+        ...(error.paths && { paths: error.paths.map((path) => display.toModel(path)) }),
+        ...(error.causeMessage && { causeMessage: display.toModel(error.causeMessage) }),
+      } : error, signal);
+    }
     return result;
   } finally {
     signal?.removeEventListener("abort", cancel);

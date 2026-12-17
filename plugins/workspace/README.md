@@ -1,67 +1,118 @@
 # @tessar/workspace
 
-Configure a local workspace to give an agent tools for reading and editing its
-project and running shell commands. Relative paths and commands start from
-`root`. Register the tools through `WorkspacePlugin` or individually on an Agent.
+Give an agent tools to read and edit a project and run shell commands in it.
 
-By default the file tools also accept absolute paths and paths outside `root`.
-Set `confine: true` on `read_file`, `edit_file` or `apply_patch` to make that
-tool reject any path that resolves outside `root`, including through a symbolic
-link or junction. Each tool is set on its own, so an agent can write only inside
-`root` and still read elsewhere:
+> **Without a sandbox, every tool runs on the host with your application's
+> operating-system permissions.** `new WorkspacePlugin({ root })` enables
+> `exec_command` by default, so the model can run any command your user can,
+> and the file tools accept paths outside `root`. Pass a sandbox from
+> [`@tessar/sandbox`](../../packages/sandbox/README.md) to contain commands, or
+> disable `exec_command` and gate calls with `tool.before`.
 
-```ts
-const workspace = new WorkspacePlugin(root, {
-  tools: { edit_file: { confine: true }, apply_patch: { confine: true } },
-});
+| Sandbox | Runs on | Isolation |
+| --- | --- | --- |
+| `LocalSandbox` | Linux (bubblewrap), macOS (`sandbox-exec`) | process |
+| `DockerSandbox` | any OS with a running Docker Engine (Docker Desktop on Windows) | container |
+| none (`{ root }`) | any OS | none: host permissions |
 
-// Or on a tool registered alone.
-const read = createReadFile({ root, confine: true });
-```
-
-A shell command can open any file the host user can, so `WorkspacePlugin`
-refuses a confined tool beside `exec_command`.
-
-Install with `npm install @tessar/workspace`. The release includes prebuilt Rust
-addons for x64 and arm64 on Windows, macOS, and Linux with glibc 2.35 or newer.
-Node loads the matching addon on first use of a file tool. Rust and Cargo are required when
-building Tessar from source.
+Install with `npm install @tessar/workspace`, plus `@tessar/sandbox` if you use
+a sandbox. The release includes prebuilt Rust addons for x64 and arm64 on
+Windows, macOS, and Linux with glibc 2.35 or newer. Node loads the matching
+addon on first use of a file tool. Rust and Cargo are required when building
+Tessar from source.
 
 ## Controller plugin
 
+Pass exactly one of `root` or `sandbox`.
+
 ```ts
 import { Agent, Controller } from "@tessar/core";
+import { LocalSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
 
+const sandbox = new LocalSandbox({ root: process.cwd() });
 const agent = new Agent({ id: "workspace-editor", model });
 const controller = new Controller({
   id: "workspace",
   agent,
-  plugins: [new WorkspacePlugin(process.cwd())],
+  plugins: [new WorkspacePlugin({ sandbox })],
 });
 
 await controller.initialize();
+// ...
+await controller.shutdown();
+await sandbox.close();
 ```
 
-The plugin registers `apply_patch`, `edit_file` and `read_file` during Controller
-initialization, plus `exec_command` when enabled. Set per-tool options in the optional second argument.
+Or, with no isolation (see the warning above):
 
 ```ts
-const workspace = new WorkspacePlugin(root, {
+const workspace = new WorkspacePlugin({ root: process.cwd() });
+```
+
+The plugin registers `apply_patch`, `edit_file`, `read_file`, `exec_command`,
+`stop_command` and `command_output` during Controller initialization. With a
+sandbox, initialization also awaits `sandbox.start()`, so an unavailable sandbox
+(for example Docker Engine not running) fails `controller.initialize()` instead
+of the first command. The plugin never closes the sandbox: you own it, and one
+sandbox can be shared with other plugins such as Code Mode. Workspace rejects
+sandboxes with `location: "remote"`, because its file tools need the project
+directory on the host.
+
+| Setting | Without a sandbox | With a sandbox |
+| --- | --- | --- |
+| Tools registered | all six | all six |
+| Commands run | on the host, from `root`, with host permissions | through `sandbox.spawn`, from `sandbox.root` |
+| Default shell | `%ComSpec%` (or `cmd.exe`) on Windows, `/bin/sh` elsewhere | `/bin/sh`, resolved in the sandbox |
+| Command environment | basic host variables plus `env` | the sandbox's environment plus `env` |
+| File tools work on | `root` | `sandbox.hostRoot` |
+| `confine` on file tools | `false` | `true` |
+
+Set per-tool options in `tools`:
+
+```ts
+const workspace = new WorkspacePlugin({
+  sandbox,
   tools: {
     apply_patch: false,
     edit_file: { name: "update_file", reconcile: checkEdit },
+    exec_command: { timeoutMs: 60_000 },
   },
 });
 ```
 
-Set a tool to `false` to disable it. `name` changes the name advertised to
-the model. `reconcile` takes the callback for that tool. Tools omitted from
-`options.tools` use their original names and default settings.
+Set a tool to `false` to disable it; `exec_command: false` also removes
+`stop_command` and `command_output`. `name` changes the name advertised to the
+model. `reconcile` takes the callback for that tool. Tools omitted from
+`tools` use their original names and default settings.
+
+## Paths and `confine`
+
+Relative paths start from the workspace root. With `confine` on, a file tool
+rejects any path that resolves outside the root, including through `..`, a
+symbolic link or a junction. Each tool is set on its own, so an agent can write
+only inside the root and still read elsewhere:
+
+```ts
+const workspace = new WorkspacePlugin({ sandbox, tools: { read_file: { confine: false } } });
+```
+
+Without a sandbox, `confine` is off and the file tools accept absolute paths
+and paths outside `root`. A shell command can open any file the host user can,
+so the plugin refuses a confined file tool beside `exec_command` unless you pass
+a sandbox (or disable `exec_command`).
+
+File tools run on the host in Rust against `sandbox.hostRoot`. When the sandbox
+sees the project at another path, as `DockerSandbox` does on Windows
+(`/workspace`), the tools accept both `/workspace/src/a.ts` and the Windows
+path under `hostRoot`, and report paths, including in errors, in the
+`/workspace` form that commands see. Translation happens before the `confine`
+check, so `/workspace/../x` is still outside the root.
 
 ## Standalone Agent
 
-Register the factories you need through `Agent.tools`.
+Register the factories you need through `Agent.tools`. Each takes exactly one of
+`root` or `sandbox`, with the same defaults as the plugin.
 
 ```ts
 import { Agent } from "@tessar/core";
@@ -71,15 +122,17 @@ const agent = new Agent({
   id: "workspace-editor",
   model,
   tools: {
-    read_file: createReadFile({ root: process.cwd() }),
-    edit_file: createEditFile({ root: process.cwd() }),
+    read_file: createReadFile({ sandbox }),
+    edit_file: createEditFile({ sandbox }),
   },
 });
 ```
 
 Each key in `Agent.tools` is the name advertised to the model. For example,
 `tools: { update_file: createEditFile({ root, reconcileEdit: checkEdit }) }`
-registers the edit tool under `update_file` with a recovery callback.
+registers the edit tool under `update_file` with a recovery callback. The file
+factories do not start the sandbox (they only need `hostRoot`);
+`createExecCommand({ sandbox })` starts it on the first command.
 
 ## `exec_command`
 
@@ -93,40 +146,34 @@ for policy and approvals.
 
 The result contains `stdout`, `stderr`, `exitCode` and `truncated`. A nonzero
 `exitCode` reports command failure. If a signal ended the command, `exitCode`
-is `null`. The tool keeps the last 2,000 lines or 50 KiB across both streams by
-default, whichever limit is reached first. It drains all output from the child
-process and sets `truncated` to `true` when it drops output. It favors complete
-lines and keeps a partial tail if no complete line fits. Output is decoded as
-UTF-8.
+is `null` on the host; in a sandbox it is 128 plus the signal number. The tool
+keeps the last 2,000 lines or 50 KiB across both streams by default, whichever
+limit is reached first. It drains all output from the child process and sets
+`truncated` to `true` when it drops output. It favors complete lines and keeps
+a partial tail if no complete line fits. Output is decoded as UTF-8.
 
-The tool uses Node.js's default shell on the machine running Tessar. This is
-`%ComSpec%` (falling back to `cmd.exe`) on Windows and `/bin/sh` on macOS and
-Linux. Set `shell` to select a different executable, `timeoutMs` to set the
-execution deadline (default 30,000 ms), and
-`maxOutputBytes` to change the shared byte cap. A timeout
-throws `CommandTimeout`. An abort uses the supplied `AbortSignal` reason.
-On macOS and Linux the command runs in its own process group, which is stopped
-when the command exits, so background processes it starts (`cmd &`, `nohup`)
-do not outlive the call.
+Set `shell` to select a different executable (see the defaults table),
+`timeoutMs` to set the execution deadline (default 30,000 ms), and
+`maxOutputBytes` to change the shared byte cap. A timeout throws
+`CommandTimeout`. An abort uses the supplied `AbortSignal` reason. When the
+command exits, times out or is aborted, the processes it started are stopped
+with it: through the sandbox's `kill()`, or on macOS and Linux hosts through
+the command's process group, so background processes (`cmd &`, `nohup`) do not
+outlive the call.
 
 ```ts
-const workspace = new WorkspacePlugin(root, {
-  tools: { exec_command: { timeoutMs: 60_000 } },
-});
-
-// Or register only this tool on an Agent.
-const tools = { exec_command: createExecCommand({ root, timeoutMs: 60_000 }) };
+// Register only this tool on an Agent.
+const tools = { exec_command: createExecCommand({ sandbox, timeoutMs: 60_000 }) };
 ```
 
 `apply_patch`, `edit_file` and `exec_command` are exclusive tools: when the
 model requests several calls in one turn, each of them runs alone, so a command
 never observes a half-written file. `read_file` calls can run together.
-`exec_command` is disabled on the plugin unless `tools.exec_command` is set to
-`true` or an options object. Commands run with the host application's
-operating-system permissions, so use `tool.before` for policy and approval.
-The command inherits only basic host variables such as `PATH`, `HOME` (or
-`USERPROFILE`), the locale and the temporary directory. Pass `env` to add
-variables, for example `env: { NODE_ENV: "test" }`.
+Without a sandbox, commands run with the host application's operating-system
+permissions and inherit only basic host variables such as `PATH`, `HOME` (or
+`USERPROFILE`), the locale and the temporary directory. In a sandbox they get
+the sandbox's own environment. Pass `env` to add variables, for example
+`env: { NODE_ENV: "test" }`. Use `tool.before` for policy and approval.
 
 ### Background commands
 
@@ -152,7 +199,7 @@ stop its own commands. When the Session closes, or the Controller shuts down,
 its commands are stopped and their output is deleted. `timeoutMs` does not
 apply to them. Set `maxBackgroundJobs` (default 8 per Session) and
 `maxBackgroundOutputBytes` (default 10 MiB per command, after which the log the
-plugin keeps in the temporary directory is truncated) beside the other
+plugin keeps in the host's temporary directory, outside any sandbox, is truncated) beside the other
 `exec_command` options. Rename the other tools with `tools.stop_command: { name }`
 and `tools.command_output: { name }`.
 Background commands need a Session: `createExecCommand` used alone offers no
@@ -206,7 +253,7 @@ of three decisions.
 
 | Decision | Result |
 | --- | --- |
-| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/`. Tessar restores the tool result in patch order and continues the original stream. |
+| `{ status: "completed", paths }` | The application confirmed every change. Provide every path as it appears in the patch, using `/` (in the `/workspace` form when the sandbox sees the project at another path). Tessar restores the tool result in patch order and continues the original stream. |
 | `{ status: "safeToRetry" }` | The application verified that the whole original patch can run again safely. Tessar runs it once and continues the stream. |
 | `{ status: "unknown" }` | The outcome is uncertain, including a partially applied patch. Tessar closes the old stream and records the uncertain result. |
 
@@ -262,7 +309,8 @@ To continue the original stream, a CLI can ask the user to inspect the file befo
 import { WorkspacePlugin, type EditRecoveryDecision } from "@tessar/workspace";
 
 const decisions = new Map<string, EditRecoveryDecision>();
-const workspace = new WorkspacePlugin(root, {
+const workspace = new WorkspacePlugin({
+  root,
   tools: {
     edit_file: {
       reconcile: ({ toolExecutionId }) => decisions.get(toolExecutionId) ?? "unknown",
@@ -276,3 +324,21 @@ await session.recover({ streamId });
 ```
 
 The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.
+
+## Migrating from 0.2
+
+- `new WorkspacePlugin(root, options)` becomes `new WorkspacePlugin({ root, ...options })`.
+  The `configurationId` for the same root and tools is unchanged, so saved
+  checkpoints still resume.
+- `exec_command` (with `stop_command` and `command_output`) is now on by
+  default. Set `tools: { exec_command: false }` to keep the 0.2 behavior.
+  `exec_command: true` is still accepted.
+- `tools.exec_command.sandbox` is removed. Pass a sandbox to the plugin instead:
+  `sandbox: true` becomes `sandbox: new LocalSandbox({ root })`, and
+  `sandbox: { allowedDomains, denyRead }` becomes
+  `new LocalSandbox({ root, allowedDomains, denyRead })`. With a sandbox the
+  file tools are confined by default.
+- A background call returns `{ jobId }` without `outputPath`; the model reads the
+  output with `command_output({ jobId })` instead of `read_file`.
+- `createReadFile`, `createEditFile`, `createApplyPatch` and `createExecCommand`
+  take exactly one of `root` or `sandbox`.

@@ -46,7 +46,8 @@ export class BackgroundCommands {
   readonly #maxJobs: number;
   readonly #maxLogBytes: number;
   readonly #maxOutputBytes: number;
-  readonly #outputTool: string;
+  /** The output tool's registered name, which exit messages and exec_command's description give the model. */
+  readonly outputTool: string;
   /** One temporary output directory per Session, removed when it closes. */
   readonly #directories = new Map<string, Promise<string>>();
   #next = 0;
@@ -66,7 +67,7 @@ export class BackgroundCommands {
     this.#maxJobs = maxBackgroundJobs;
     this.#maxLogBytes = maxBackgroundOutputBytes;
     this.#maxOutputBytes = maxOutputBytes;
-    this.#outputTool = outputTool;
+    this.outputTool = outputTool;
   }
 
   /** Tool contexts carry no Session, so `tool.before` records which Session made the call. */
@@ -112,7 +113,7 @@ export class BackgroundCommands {
       job.exitCode = exitCode;
       file.end(() => resolve());
       if (job.stopped || session.isDisposed()) return;
-      session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.#outputTool}.`)
+      session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.outputTool}.`)
         .catch(() => {});
     }));
     const job: Job = {

@@ -155,7 +155,7 @@ it("rejects an invalid command or timeout configuration", async () => {
 it("exposes the model's reason to the policy hook before execution", async () => {
   await writeFile(join(root, "command.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("ran", "");');
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { exec_command: true } }), {
+    plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } }), {
       id: "command-policy",
       setup(tessar) {
         tessar.hook(tool.before, ({ payload }) => {

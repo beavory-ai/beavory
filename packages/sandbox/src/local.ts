@@ -1,11 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { accessSync, constants as fileConstants, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
-import { constants, homedir, tmpdir } from "node:os";
+import { accessSync, constants as fileConstants, existsSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { constants, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
+import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -26,8 +27,6 @@ interface Proxy {
   release(): void;
 }
 
-const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc"];
-const ENV_FILE_PREFIX = ".env";
 const BWRAP = "bwrap";
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 // Searched before the host PATH, which may hold directories a command can write (`<root>/node_modules/.bin`).
@@ -94,13 +93,6 @@ export function findExecutable(name: string, excluded: readonly string[]): strin
     }
   }
   return undefined;
-}
-
-function stringList(value: unknown, name: string): readonly string[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim() || item.includes("\0")))
-    invalidConfiguration(`sandbox.${name} must be a list of non-empty strings`);
-  return value;
 }
 
 /** Runs commands under the operating system's sandbox (Linux bubblewrap, macOS `sandbox-exec`): writes only to root and the temporary directory, no network but allowed domains, and denied paths hidden. */
@@ -250,19 +242,10 @@ export class LocalSandbox implements Sandbox {
     return handle;
   }
 
-  /** Existing denied paths, resolved now so files created since the last command are covered. */
-  #hidden(): { path: string; directory: boolean }[] {
-    const paths = this.#denyRead.map((path) => path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : resolve(this.root, path));
-    for (const name of readdirSync(this.root)) if (name.startsWith(ENV_FILE_PREFIX)) paths.push(join(this.root, name));
-    return paths.filter((path) => existsSync(path)).map((path) => {
-      const real = realpathSync(path);
-      return { path: real, directory: statSync(real).isDirectory() };
-    });
-  }
-
   /** The launcher's arguments, environment and (Linux) options for the descriptor; the command runs with exactly `env`. */
   #wrap(file: string, args: readonly string[], cwd: string, env: Record<string, string>, proxy: Proxy | undefined): { args: string[]; env: Record<string, string>; options?: string[] } {
-    const hidden = this.#hidden();
+    // Resolved per command so files created since the last command are covered.
+    const hidden = hiddenPaths(this.root, this.#denyRead);
     if (process.platform === "linux") {
       const variables = proxy === undefined ? env
         : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) };

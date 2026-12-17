@@ -2,7 +2,7 @@
   "name": "@tessar/sandbox",
   "version": "0.1.0",
   "license": "Apache-2.0",
-  "description": "Sandboxes for Tessar commands: the Sandbox interface, LocalSandbox and a conformance suite.",
+  "description": "Sandboxes for Tessar commands: the Sandbox interface, LocalSandbox, DockerSandbox and a conformance suite.",
   "type": "module",
   "engines": { "node": ">=24.22.1" },
   "files": ["dist"],

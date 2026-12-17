@@ -226,14 +226,16 @@ commands when a concrete use case appears, without adding packages to a project.
 
 ## TD-009 — Linux microVM sandbox
 
-**Status:** deferred (2026-12-17) after phase 1. **Scope:** private
-`@tessar/sandbox`; the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
+**Status:** deferred (2026-12-17) after phase 1. **Scope:** `@tessar/sandbox`
+(public since the [sandbox levels design](superpowers/specs/2026-12-17-sandbox-levels-design.md));
+the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
 [design](workspace-sandbox-code-mode.md#linux-microvm-sandbox) stay current.
 
-`@tessar/sandbox` boots one Firecracker guest and waits for it to shut down. The
-lighter OS sandbox for `exec_command` in `@tessar/workspace` (bubblewrap on Linux,
-`sandbox-exec` on macOS) is delivered and covers trusted code on the developer's
-machine.
+`@tessar/sandbox` ships the `Sandbox` interface with `LocalSandbox` (process
+level: bubblewrap on Linux, `sandbox-exec` on macOS) and `DockerSandbox`
+(container level), used by Workspace and Code Mode. Its unexported phase-1 boot
+runner boots one Firecracker guest and waits for it to shut down; there is no
+microVM level yet.
 
 ### Gap
 
@@ -245,9 +247,12 @@ machine.
 
 ### Direction
 
-Resume with phase 2 on a KVM host: a static Rust guest agent over vsock, a private
-data disk per sandbox and `Sandbox.create` / `exec` / `files` / `close`. Add the
-jailer and network policy before accepting untrusted code, then the remote runner.
+Resume with phase 2 on a KVM host: a static Rust guest agent over vsock and a
+`FirecrackerSandbox` class that implements the existing `Sandbox` interface
+(`isolation: "microvm"`; `spawn`, `start`, `close`, and `files` once it runs
+remotely) and passes `sandboxConformance` from `@tessar/sandbox/testing`. Then
+Workspace and Code Mode use it with no changes. Add the jailer and network policy
+before accepting untrusted code, then the remote runner.
 
 ## Boundaries
 

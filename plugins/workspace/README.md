@@ -40,7 +40,7 @@ const controller = new Controller({
 
 await controller.initialize();
 // ...
-await controller.shutdown();
+await controller.dispose();
 await sandbox.close();
 ```
 

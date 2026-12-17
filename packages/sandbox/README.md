@@ -1,35 +1,240 @@
 # @tessar/sandbox
 
 Sandboxes for the commands Tessar agents run. The package defines the `Sandbox`
-interface, ships `LocalSandbox`, and provides a conformance suite for sandboxes
-you write yourself. Tessar covers only some isolation needs; any class that
-implements `Sandbox` and passes `sandboxConformance` can be used instead.
+interface, ships `LocalSandbox` and `DockerSandbox`, and provides a conformance
+suite for sandboxes you write yourself. Workspace and Code Mode run every
+process through whichever sandbox you give them, so switching level is one line.
+
+Install with `npm install @tessar/sandbox`. It needs Node.js 24.22.1 or newer
+and has no runtime dependencies besides `@tessar/core`.
 
 ```ts
-import { LocalSandbox } from "@tessar/sandbox";
+import { DockerSandbox } from "@tessar/sandbox";
 
-const sandbox = new LocalSandbox({ root: "/path/to/project", allowedDomains: ["registry.npmjs.org"] });
+const sandbox = new DockerSandbox({ root: "/path/to/project", allowedDomains: ["registry.npmjs.org"] });
 await sandbox.start();
 const child = await sandbox.spawn("sh", { args: ["-c", "npm test"] });
+await child.stdin.close();
 console.log(await new Response(child.stdout).text(), await child.exited);
 await sandbox.close();
 ```
 
-`LocalSandbox` (`isolation: "process"`, `location: "local"`) runs on Linux with
-bubblewrap and on macOS with `sandbox-exec`; elsewhere its constructor throws
-`InvalidConfiguration`. Commands write only to `root` and the temporary directory,
-have no network except `allowedDomains` through an HTTP proxy, and cannot read
-`denyRead` paths, the default secret list (`~/.ssh`, `~/.aws`, `~/.docker`, ...)
-or `.env*` files at the top of `root`. On Linux each command gets its own empty
-temporary directory (files there do not outlive the command), and `/run`,
-`/var/run` and `/mnt/wslg` are hidden so host sockets (Docker, D-Bus, ssh-agent,
-WSL interop) are out of reach. Unix sockets elsewhere under your home directory
-stay reachable unless they are in the deny list (`~/.docker`, which holds Docker
-Desktop's socket, is); add their paths to `denyRead`. Commands get only the base
-environment (`PATH`, `HOME`, locale, ...) plus the `env` you pass. A process
-killed by a signal reports exit code 128 + the signal number. `kill()` stops the whole process tree.
+## Levels
 
-Check your own sandbox with the public suite (Vitest):
+Each sandbox declares `isolation` (how strongly it separates commands from the
+host) and `location` (whether commands see the host's project directory).
+
+| Level | Class | `isolation` | `location` | Runs on |
+| --- | --- | --- | --- | --- |
+| none | no sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | - | - | any OS; commands run with your operating-system permissions |
+| process | `LocalSandbox` | `"process"` | `"local"` | Linux (bubblewrap), macOS (`sandbox-exec`, untested) |
+| container | `DockerSandbox` | `"container"` | `"local"` | any OS with a running Docker Engine (Docker Desktop on Windows and macOS) |
+| microVM | not yet ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)) | `"microvm"` | | Linux with KVM |
+
+There is no sandbox class for "no isolation": leave the sandbox out instead.
+`LocalSandbox` has no Windows implementation; on Windows use `DockerSandbox`, or
+run your application inside WSL and use `LocalSandbox` there.
+
+## What Tessar provides and what you provide
+
+| Tessar provides | You provide |
+| --- | --- |
+| The `Sandbox` interface and its contract | Sandboxes Tessar does not ship (other container engines, remote services, in-house runners) |
+| `LocalSandbox` (process level) and `DockerSandbox` (container level) | Images with the tools your commands need |
+| The conformance suite, `sandboxConformance` | Creating, sharing and closing sandboxes; one per user or thread if you need it |
+| Workspace and Code Mode support for any conforming sandbox | Access control and policy (`tool.before`, approvals) |
+
+## Lifecycle
+
+Constructors check options and the platform and throw `InvalidConfiguration`
+when the sandbox cannot work here (for example `LocalSandbox` on Windows).
+`start()` prepares the sandbox (`DockerSandbox` checks the engine, pulls the
+image if missing and creates the container); it is idempotent, and concurrent
+calls share one start. `spawn()` calls `start()` if needed. Workspace and Code
+Mode await `start()` in their plugin setup, so problems surface at
+`controller.initialize()`.
+
+You own the sandbox. Plugins start it but never close it, so one instance can be
+shared. `close()` kills running commands and releases everything the sandbox
+holds (the proxy, the container); `start()` and `spawn()` after `close()` reject
+with `SandboxClosed`. Nothing in a sandbox survives `close()`.
+
+```ts
+import { Controller } from "@tessar/core";
+import { CodeModePlugin } from "@tessar/code-mode";
+import { DockerSandbox } from "@tessar/sandbox";
+import { WorkspacePlugin } from "@tessar/workspace";
+
+const sandbox = new DockerSandbox({ root: process.cwd() });
+const controller = new Controller({
+  id: "my-app",
+  agent,
+  plugins: [
+    new WorkspacePlugin({ sandbox }),
+    new CodeModePlugin({ tools: [listEvents], sandbox }),
+  ],
+});
+await controller.initialize(); // starts the sandbox once
+// ...
+await controller.dispose();
+await sandbox.close();
+```
+
+See the [Workspace](../../plugins/workspace/README.md) and
+[Code Mode](../../plugins/code-mode/README.md) READMEs for how each plugin uses
+the sandbox.
+
+## What every sandbox guarantees
+
+- Commands start in `root` and can read and write it; a file a command writes
+  there appears at the same relative path on the host. Nothing is written to
+  the host outside `root`.
+- No network, except to the hosts in `allowedDomains` through an HTTP proxy
+  (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
+  matches subdomains.
+- Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
+  `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`, every
+  `.env*` entry at the top of `root`, and your `denyRead` (relative paths start
+  at `root`).
+- `spawn` resolves `file` through the sandbox's own PATH and runs it with the
+  sandbox's base environment plus `env`, which adds to and overrides the base
+  but never replaces it.
+- A process killed by a signal reports `exitCode` 128 + the signal number and
+  `signal: null`, as shells do (`kill()` gives 137).
+- `kill()` stops the process and everything it started, then resolves.
+
+`denyRead` applies to commands. Workspace's file tools run on the host and are
+bounded by their `confine` option (the root), not by `denyRead`; see
+[Paths and `confine`](../../plugins/workspace/README.md#paths-and-confine).
+
+## LocalSandbox
+
+```ts
+new LocalSandbox({ root, allowedDomains?, denyRead? })
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `root` | required | The project directory. Commands may write only here and in the temporary directory. |
+| `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy. |
+| `denyRead` | none | Paths hidden from commands, added to the defaults. |
+
+`LocalSandbox` runs each command under the operating system's sandbox, with the
+host's filesystem read-only apart from `root`. It looks for its launcher
+(`bwrap`, or `/usr/bin/sandbox-exec` on macOS) in `/usr/bin`, `/bin` and
+`/usr/local/bin` first, then in the host's PATH, skipping relative entries and
+directories inside `root` or the temporary directory, so a command cannot plant
+its own launcher. On Linux the constructor also checks that bubblewrap can
+create user namespaces. Commands get only `PATH`, `HOME`, `USER`, `LOGNAME`,
+`SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR` from the host, plus `env`.
+Denied paths are recomputed for every command, so files created later are
+hidden too.
+
+On Linux each command gets its own empty `/tmp` (files there do not outlive the
+command), and `/run`, `/var/run` and `/mnt/wslg` are replaced by empty
+directories, so host sockets there (Docker, D-Bus, ssh-agent, WSL interop) are
+out of reach. Unix sockets elsewhere under your home directory stay reachable
+unless they are denied (`~/.docker`, which holds Docker Desktop's socket, is in
+the default list); add their paths to `denyRead`.
+
+The macOS profile is not tested in CI; check it on a Mac before relying on it.
+
+## DockerSandbox
+
+```ts
+new DockerSandbox({ root, image?, allowedDomains?, denyRead?, memoryBytes?, pidsLimit?, socketPath? })
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `root` | required | The project directory on the host, bind-mounted read-write into the container. |
+| `image` | `node:24-slim` | The container image. It needs `sh`; Code Mode also needs `node`. |
+| `allowedDomains` | none (no network) | Hosts commands may reach through a proxy container. |
+| `denyRead` | none | Paths under `root` hidden from commands, added to the defaults. |
+| `memoryBytes` | 1 GiB | Container memory limit. |
+| `pidsLimit` | 512 | Most processes the container may run at once. |
+| `socketPath` | `/var/run/docker.sock`, or `//./pipe/docker_engine` on Windows | The Docker Engine socket or named pipe. |
+
+There is no CPU limit. `DockerSandbox` talks to the Docker Engine HTTP API
+directly; it needs neither the Docker CLI nor an SDK.
+
+- **One container per sandbox.** `start()` creates one long-lived container;
+  each `spawn` is an exec in it, and `close()` removes the container (and the
+  proxy and network, if any). Only `root` is mounted, so the rest of the host,
+  including your home directory, is out of reach. Commands use the image's
+  environment plus `env`. On Linux they run as your user and group, so files
+  they create stay yours.
+- **Paths.** On Linux and macOS `root` is mounted at the same path. On Windows
+  it is mounted at `/workspace`: `sandbox.root` is `/workspace` and
+  `sandbox.hostRoot` the Windows path.
+- **Network.** With no `allowedDomains` the container has no network at all.
+  Otherwise it joins an internal network whose only exit is a proxy sidecar
+  container running the same domain filter (a proxy on the host cannot be
+  reached from an internal network on Docker Desktop). The sidecar always uses
+  `node:24-slim`. `host.docker.internal` names the host, if you allow it.
+- **Denied paths are fixed at start.** Denied files under `root` are hidden
+  when the container is created. If a denied path appears later (a new `.env`,
+  say), or a hidden one is replaced, `spawn` rejects with
+  `SandboxRestartRequired`; close the sandbox and create a new one.
+- **Images.** `start()` pulls a missing image. Pulls send no registry
+  credentials, so pull private images yourself first.
+- **Limits of `kill()`.** `kill()` ends the command's process group and every
+  process that inherited its marker variable. A process that leaves the group
+  and scrubs or hides its environment survives until `close()`.
+- **Late output.** Output that background children write after the main process
+  exits may be cut off: Docker stops relaying an exec's output about two
+  seconds after its main process exits.
+
+If the engine cannot be reached or the image cannot be pulled, `start()` (and so
+`controller.initialize()`) rejects with `SandboxUnavailable` naming the socket.
+A failing engine call after start rejects with `SandboxEngineFailed`.
+
+## Errors
+
+Errors are `TessarSandboxError` (a `TessarError`) with these codes:
+
+| Code | When |
+| --- | --- |
+| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor. |
+| `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
+| `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started. |
+| `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
+| `SandboxClosed` | `start()` or `spawn()` after `close()`. |
+
+## Write your own sandbox
+
+Implement `Sandbox` for anything Tessar does not ship: another container engine,
+a remote service, an in-house runner.
+
+```ts
+interface Sandbox {
+  readonly isolation: "process" | "container" | "microvm";
+  readonly location: "local" | "remote";
+  readonly root: string;          // the project directory as commands see it
+  readonly hostRoot?: string;     // the same directory on the host; required when local
+  readonly files?: SandboxFiles;  // read(path) and write(path, data); required when remote
+  start(): Promise<void>;         // idempotent; concurrent calls share one start
+  spawn(file: string, options?: { args?: readonly string[]; cwd?: string; env?: Readonly<Record<string, string>> }): Promise<SandboxProcess>;
+  close(): Promise<void>;
+}
+
+interface SandboxProcess {
+  readonly stdin: WritableStream<Uint8Array>;
+  readonly stdout: ReadableStream<Uint8Array>;
+  readonly stderr: ReadableStream<Uint8Array>;
+  readonly exited: Promise<{ exitCode: number | null; signal: string | null }>;
+  kill(): Promise<void>; // stops the whole process tree
+}
+```
+
+The types are exported from `@tessar/sandbox`. Fail in the constructor with
+`InvalidConfiguration` when the sandbox cannot keep the contract on this
+machine, instead of running in a weaker mode. Workspace accepts only
+`location: "local"` sandboxes; Code Mode needs only `spawn`, with `node` on the
+sandbox's PATH and two-way stdio.
+
+Check your sandbox with the public conformance suite (Vitest is an optional peer
+dependency of this entry):
 
 ```ts
 import { sandboxConformance } from "@tessar/sandbox/testing";
@@ -37,15 +242,42 @@ import { sandboxConformance } from "@tessar/sandbox/testing";
 sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
 ```
 
-The package also holds the Firecracker boot runner from phase 1 of the microVM
-plan. It is not exported. See
-[Workspace, Sandbox and Code Mode](../../docs/workspace-sandbox-code-mode.md#linux-microvm-sandbox)
-for that design.
+The factory receives a fresh project directory (under your home directory, so
+it is outside the temporary directory) and the paths to deny. The suite checks
+that a command:
+
+- starts in `root` and reports stdout, stderr and its exit code;
+- gets `env` on top of a base environment that keeps `PATH`;
+- has two-way stdin, and its output keeps flowing after stdin closes;
+- writes files visible at the same relative path (on the host, or through
+  `files` for a remote sandbox) and nothing on the host outside `root`;
+- cannot reach a server on the host's loopback or external address;
+- cannot connect to a host Unix socket in the temporary directory (not run on
+  Windows hosts);
+- cannot read `.env` or a denied directory, nor a `.env.local` created after
+  start (rejecting the spawn with `SandboxRestartRequired` also passes);
+- dies with its whole tree on `kill()` within 5 seconds, reporting exit code 137;
+- killed by `SIGTERM` reports 143;
+- and that concurrent `start()` calls share one start.
+
+The probes need `sh` and, for the network checks, one of `node`, `bash`, `curl`,
+`wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check); a case
+with none of them fails rather than passing untested. Each case allows 120
+seconds, so a sandbox can pull an image in `start()`.
+
+## Tests
+
+`pnpm test` runs the conformance suite against `LocalSandbox` when bubblewrap
+works (or on macOS) and against `DockerSandbox` when Docker Engine answers on
+its default socket; otherwise those suites skip, and skipped suites verify
+nothing.
 
 ## Boot runner
 
-`src/boot.ts` boots one guest and waits for it to shut down. It requires Linux
-x86_64 with access to `/dev/kvm` and Node.js 24.22.1 or newer:
+The package also holds the Firecracker boot runner from phase 1 of the microVM
+plan ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)). It
+is not exported. `src/boot.ts` boots one guest and waits for it to shut down. It
+requires Linux x86_64 with access to `/dev/kvm`:
 
 ```sh
 node src/boot.ts <firecracker> <linux-kernel> <rootfs.ext4>
@@ -55,11 +287,9 @@ The guest has 1 vCPU, 128 MiB RAM, a read-only root filesystem and no network
 device. Serial output goes to stdout. The runner kills Firecracker if the guest is
 still running after 15 seconds. It exits with 2 for bad usage and 1 for errors.
 
-## Tests
-
-`test/boot.test.ts` runs with the repository's `pnpm test` on any host and checks
-the usage and artifact errors. `test/boot.sh` boots real guests and needs a KVM
-host, `mke2fs` and systemd:
+`test/boot.test.ts` runs with `pnpm test` on any host and checks the usage and
+artifact errors. `test/boot.sh` boots real guests and needs a KVM host, `mke2fs`
+and systemd:
 
 ```sh
 bash test/boot.sh <node> <firecracker> <linux-kernel> <static-guest-init>

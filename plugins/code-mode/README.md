@@ -199,7 +199,7 @@ timeout result arrives only when that tool finishes. A process that exits
 unexpectedly (a script that exhausts its heap, say) rejects `run_code` with
 `CodeExecutorExited`, naming the exit code or signal; the next run starts a new
 process. A process that writes anything to stdout other than a well-formed
-message, or a line longer than 64 MiB, is killed, and `run_code` rejects with
+message, or a line longer than 64 Mi characters, is killed, and `run_code` rejects with
 `CodeExecutorInvalidMessage`.
 
 ## Warnings

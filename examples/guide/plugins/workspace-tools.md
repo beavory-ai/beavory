@@ -35,7 +35,7 @@ const controller = new Controller({
 });
 
 await controller.initialize(); // also starts the sandbox
-// ... when done: await controller.shutdown(); await sandbox.close();
+// ... when done: await controller.dispose(); await sandbox.close();
 ```
 
 | Sandbox | Runs on | Isolation |

@@ -1,0 +1,93 @@
+import type { SandboxExit, SandboxProcess } from "@tessar/sandbox";
+import { describe, expect, it, vi } from "vitest";
+import { StdioExecutor } from "../src/stdio-executor.js";
+
+const encoder = new TextEncoder();
+
+/** A process whose stdout the test writes and whose stdin the test reads. */
+function fakeProcess() {
+  let stdout!: ReadableStreamDefaultController<Uint8Array>;
+  let exit!: (exit: SandboxExit) => void;
+  const written: string[] = [];
+  const exited = new Promise<SandboxExit>((resolve) => exit = resolve);
+  const process: SandboxProcess = {
+    stdin: new WritableStream({ write: (chunk) => void written.push(new TextDecoder().decode(chunk)) }),
+    stdout: new ReadableStream({ start: (controller) => void (stdout = controller) }),
+    stderr: new ReadableStream({ start: (controller) => controller.close() }),
+    exited,
+    kill: vi.fn(async () => exit({ exitCode: 137, signal: null })),
+  };
+  return { process, written, exit, send: (bytes: Uint8Array | string) => stdout.enqueue(typeof bytes === "string" ? encoder.encode(bytes) : bytes) };
+}
+
+function start(fns = {}) {
+  const fake = fakeProcess();
+  const launch = vi.fn(async (_args: string[]) => fake.process);
+  const result = new StdioExecutor(launch).execute("return 1;", fns, AbortSignal.any([]));
+  return { ...fake, launch, result };
+}
+
+describe("StdioExecutor messages", () => {
+  it.each([
+    ["a line that is not JSON", "hello\n"],
+    ["null", "null\n"],
+    ["a string", '"done"\n'],
+    ["an unknown type", '{"type":"other"}\n'],
+    ["a call without an id", '{"type":"call","name":"f","input":{}}\n'],
+    ["a done without logs", '{"type":"done","result":1}\n'],
+    ["a done with a malformed error", '{"type":"done","error":"bad","logs":[]}\n'],
+  ])("ends the run on %s from the child and kills it", async (_label, line) => {
+    const { result, send, process } = start();
+    send(line);
+    await expect(result).rejects.toMatchObject({ code: "CodeExecutorInvalidMessage" });
+    expect(process.kill).toHaveBeenCalled();
+  });
+
+  it("launches node with the restricting flags and sends start as one JSON line", async () => {
+    const { result, send, launch, written } = start({ f: async () => null });
+    await vi.waitFor(() => expect(written.join("")).toContain("\n"));
+    const args = launch.mock.calls[0]![0];
+    expect(args).toEqual(expect.arrayContaining(["--permission", "--disallow-code-generation-from-strings", "--max-old-space-size=128"]));
+    expect(args).toContain("-e");
+    expect(JSON.parse(written.join(""))).toEqual({ type: "start", code: "return 1;", names: ["f"] });
+    send('{"type":"done","result":1,"logs":[]}\n');
+    await expect(result).resolves.toEqual({ result: 1, logs: [] });
+  });
+
+  it("joins a line split across chunks, including inside a multi-byte character", async () => {
+    const { result, send } = start();
+    const bytes = encoder.encode(`${JSON.stringify({ type: "done", result: "é€😀", logs: ["a"] })}\n`);
+    for (const byte of bytes) send(Uint8Array.of(byte));
+    await expect(result).resolves.toEqual({ result: "é€😀", logs: ["a"] });
+  });
+
+  it("accepts a well-formed done message", async () => {
+    const { result, send } = start();
+    send(`${JSON.stringify({ type: "done", error: { name: "Error", message: "x", line: 1 }, logs: ["a"] })}\n`);
+    await expect(result).resolves.toEqual({ error: { name: "Error", message: "x", line: 1 }, logs: ["a"] });
+  });
+
+  it("rejects with CodeExecutorExited when the child exits first", async () => {
+    const { result, exit } = start();
+    exit({ exitCode: 134, signal: null });
+    await expect(result).rejects.toMatchObject({ code: "CodeExecutorExited", message: expect.stringContaining("code 134") });
+  });
+
+  it("rejects on abort while the sandbox is still launching and kills the late process", async () => {
+    const { process } = fakeProcess();
+    let launched!: (child: SandboxProcess) => void;
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const result = new StdioExecutor(() => new Promise((resolve) => launched = resolve)).execute("", {}, controller.signal);
+    controller.abort(reason);
+    await expect(result).rejects.toBe(reason);
+    launched(process);
+    await vi.waitFor(() => expect(process.kill).toHaveBeenCalled());
+  });
+
+  it("names node when the sandbox cannot find it", async () => {
+    const { result, exit } = start();
+    exit({ exitCode: 127, signal: null });
+    await expect(result).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("node") });
+  });
+});

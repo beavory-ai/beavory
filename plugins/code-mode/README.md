@@ -136,47 +136,67 @@ Notes:
 - A call that completed before a process crash does not run again on recovery.
   A call that was running during the crash fails as recovery required.
 
-## Executors
+## Sandbox
 
-Script execution sits behind a small interface, so a sandbox can replace the
-default `NodeProcessExecutor`:
+Each script runs in a new `node` process started with `--permission` (no file
+access, child processes or worker threads), code generation from strings
+disabled and a 128 MiB heap. Inside it the script runs in a `node:vm` context
+that has only `codemode` and a capturing `console`: no `process`, `require`,
+`fetch` or dynamic `import`. `eval` and `Function` exist but throw `EvalError`.
+The host passes the bootstrap on the command line (no file is written) and
+exchanges one JSON message per line over the process's stdin and stdout.
+
+Without a sandbox, that process is this Node binary on the host, with an empty
+environment. Pass `sandbox` to run it inside any
+[`@tessar/sandbox`](../../packages/sandbox/README.md) sandbox instead:
 
 ```ts
-interface CodeExecutor {
-  execute(
-    code: string,
-    fns: Readonly<Record<string, (input: JsonValue) => Promise<JsonValue>>>,
-    signal: AbortSignal,
-  ): Promise<ExecuteResult>;
-}
-type ExecuteResult =
-  | { result: JsonValue; logs: string[] }
-  | { error: { name: string; message: string; line?: number }; logs: string[] };
+import { CodeModePlugin } from "@tessar/code-mode";
+import { DockerSandbox } from "@tessar/sandbox";
+import { WorkspacePlugin } from "@tessar/workspace";
+
+const sandbox = new DockerSandbox({ root: process.cwd() });
+const controller = new Controller({
+  id: "my-app",
+  agent: assistant,
+  plugins: [
+    new WorkspacePlugin({ sandbox }),
+    new CodeModePlugin({ tools: [listEvents, createEvent], sandbox }),
+  ],
+});
+await controller.initialize();
+// ...
+await controller.dispose();
+await sandbox.close();
 ```
 
-An executor only runs JavaScript. It exposes `fns` to the script as
-`codemode.<name>` and returns what the script returned or threw. Tool lookup,
-validation, credentials, ordering, replay, approval, the timeout, the value cap
-and `transformResult` all stay on the host, so tool secrets never enter the
-executor.
+One sandbox can be shared with Workspace, as above; it starts once. The plugin
+awaits `sandbox.start()` during `controller.initialize()`, so an unavailable
+sandbox fails there. `createRunCode({ tools, sandbox })` used without the plugin
+starts it on the first run. Neither closes the sandbox: you own it.
 
-The host aborts `signal` on a timeout, a value over the cap, a pending
-approval, or when `run_code` is aborted. The executor must then stop the script
-and release its resources. It should reject with `signal.reason` when the
-signal aborts; a timeout or value-cap stop wins however the executor settles.
-A stored call waits for the tool to settle before `run_code` returns, so if an
-inner tool ignores the abort, the timeout result arrives only when that tool
-finishes.
+A sandbox works with Code Mode when:
 
-`NodeProcessExecutor` runs each script in a new Node child process started with
-`--permission` (no file access, child processes or worker threads), an empty
-environment and a 128 MiB heap. Inside it the script runs in a `node:vm`
-context that has only `codemode` and a capturing `console`: no `process`,
-`require`, `fetch` or dynamic `import`. `eval` and `Function` exist but throw
-`EvalError`, because code generation from strings is disabled. A child that
-exits unexpectedly rejects `run_code` with `CodeExecutorExited`, naming the exit
-code or signal. A child that sends a malformed message is killed, and
-`run_code` rejects with `CodeExecutorInvalidMessage`.
+- `node` (24.22.1 or newer, for `--permission`) is on the sandbox's PATH. The
+  default `DockerSandbox` image has it. When the sandbox cannot find `node`
+  (exit code 127), the run fails with `InvalidConfiguration`.
+- Its processes have two-way stdio: `stdin` reaches the process and `stdout`
+  comes back while it runs.
+
+The script behaves the same at every level, and still cannot read files even
+in a sandbox shared with Workspace. Inner tools always run on the host, so tool
+credentials never enter the sandbox. Tool lookup, validation, ordering, replay,
+approval, the timeout, the value cap and `transformResult` also stay on the
+host.
+
+The host kills the process on a timeout, a value over the cap, a pending
+approval, or when `run_code` is aborted. A stored call waits for the tool to
+settle before `run_code` returns, so if an inner tool ignores the abort, the
+timeout result arrives only when that tool finishes. A process that exits
+unexpectedly (a script that exhausts its heap, say) rejects `run_code` with
+`CodeExecutorExited`, naming the exit code or signal; the next run starts a new
+process. A process that writes anything to stdout other than a well-formed
+message is killed, and `run_code` rejects with `CodeExecutorInvalidMessage`.
 
 ## Warnings
 
@@ -188,7 +208,7 @@ code or signal. A child that sends a malformed message is killed, and
 - **`node:vm` is not a security boundary.** A script that escapes it reaches
   the child process. That process cannot read or write files or start
   processes, but it can still open network connections. Do not run hostile
-  code with the default executor; use a sandbox executor for that.
+  code without a sandbox; pass one that isolates the process for that.
 - **Calls can repeat after a crash outside a suspension.** If the process
   crashes while a script runs and the run is not stored (no tool can pause, or
   `createRunCode()` without the plugin), core runs `run_code` again and inner

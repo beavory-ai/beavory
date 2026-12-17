@@ -1,4 +1,5 @@
-// Child entry for NodeProcessExecutor. Under --permission it cannot read other files, so it imports only node: built-ins.
+// Child bootstrap for StdioExecutor, passed with -e. It cannot read other files, so it imports only node: built-ins.
+import { createInterface } from "node:readline";
 import { format, types } from "node:util";
 import vm from "node:vm";
 
@@ -15,8 +16,9 @@ const logs: string[] = [];
 const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
 let nextId = 0;
 
+// One JSON object per line; JSON.stringify escapes newlines, and stdout carries nothing else.
 function send(message: object): void {
-  process.send!(message);
+  process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
 function toJson(value: unknown): unknown {
@@ -70,7 +72,8 @@ async function start(code: string, names: string[]): Promise<void> {
 
 // A rejection the script leaves unhandled must not crash the child before it reports.
 process.on("unhandledRejection", () => {});
-process.on("message", (message: HostMessage) => {
+createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
+  const message = JSON.parse(line) as HostMessage;
   if (message.type === MESSAGE.start) {
     void start(message.code, message.names);
     return;

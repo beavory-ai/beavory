@@ -1,8 +1,13 @@
-import { Agent, AssistantMessage, Controller, createTool, HumanMessage, MessageCodec, stream as events, type JsonValue } from "@tessar/core";
+import { Agent, AssistantMessage, Controller, createTool, HumanMessage, MessageCodec, stream as events, type JsonValue, type Plugin } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
-import { expect, it } from "vitest";
+import type { Sandbox } from "@tessar/sandbox";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { CodeModePlugin, type CodeExecutor } from "../src/index.js";
+import type { CodeExecutor } from "../src/executor.js";
+import { spawnNode } from "../src/host-process.js";
+import { CodeModePlugin } from "../src/index.js";
+import { createCallEffect } from "../src/journal.js";
+import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 
 const model = { providerId: "scripted", modelId: "test" };
 const any = z.looseObject({});
@@ -14,17 +19,17 @@ const double = createTool({
   execute: ({ n }) => n * 2,
 });
 
-function callRunCode(code: string) {
+function callRunCode(code: string, id = "call-0") {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: "call-0", name: "run_code", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "run_code", arguments: { code } }]),
       ),
     },
   };
 }
 
-async function drive(plugin: CodeModePlugin, code: string, responses: JsonValue[] = []) {
+async function drive(plugin: Plugin, code: string, responses: JsonValue[] = []) {
   const harness = await AgentHarness.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin] });
   try {
     const thread = await harness.createThread();
@@ -106,9 +111,56 @@ it("approves and replays with an in-process executor", async () => {
       })().then((result) => resolve({ result, logs: [] }), reject);
     }),
   };
-  const plugin = new CodeModePlugin({ tools: [read, send], requireApproval: ["send"], executor });
+  const options: CodeModeOptions = { tools: [read, send], requireApproval: ["send"] };
+  // CodeModePlugin's setup, with the test's executor in place of the Node child.
+  const plugin: Plugin = {
+    id: "code-mode",
+    setup: (tessar) => {
+      const journal = createCallEffect();
+      tessar.effects.register(journal.effect);
+      tessar.tools.register(buildRunCode(options, journal, executor));
+    },
+  };
   const data = await drive(plugin, "ignored", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
   expect(reads).toBe(1);
   expect(sent).toEqual([{ a: 1 }]);
 });
+
+/** A sandbox that runs node on the host, as LocalSandbox would. */
+function hostSandbox(): Sandbox & { start: ReturnType<typeof vi.fn> } {
+  return {
+    isolation: "process",
+    location: "local",
+    root: ".",
+    hostRoot: ".",
+    start: vi.fn(async () => {}),
+    close: async () => {},
+    spawn: async (_file, options) => spawnNode([...options!.args!]),
+  };
+}
+
+it("starts the sandbox once in setup", async () => {
+  const sandbox = hostSandbox();
+  const data = await drive(new CodeModePlugin({ tools: [double], sandbox }), "return await codemode.double({ n: 2 });");
+  expect(data).toEqual({ result: 4, logs: [] });
+  expect(sandbox.start).toHaveBeenCalledTimes(1);
+});
+
+it("runs the next script after a child exhausts its heap in the sandbox", async () => {
+  const codes = ["const a = []; while (true) a.push(new Array(1e6).fill(1));", "return 1 + 1;"];
+  const harness = await AgentHarness.create({
+    modelScripts: [...codes.map((code, n) => callRunCode(code, `call-${n}`)), { text: "done" }],
+    plugins: [new CodeModePlugin({ tools: [double], sandbox: hostSandbox() })],
+  });
+  try {
+    const thread = await harness.createThread();
+    await harness.collect(harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model }));
+    const [crashed, next] = [1, 2].map((call) => harness.provider.calls[call]!.messages.findLast((m) => m.role === "tool")!);
+    // Core reports a thrown tool error by its message; CodeExecutorExited's names the exit.
+    expect(JSON.stringify(crashed!.content)).toContain("code executor exited unexpectedly");
+    expect((next!.content[0] as { data: unknown }).data).toEqual({ result: 2, logs: [] });
+  } finally {
+    await harness.dispose();
+  }
+}, 30_000);

@@ -1,16 +1,19 @@
 import { createTool, TessarError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@tessar/core";
 import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { Sandbox } from "@tessar/sandbox";
 import { z } from "zod";
 import { runCodeDescription } from "./declarations.js";
 import { invalidConfiguration, TessarCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
-import { NodeProcessExecutor } from "./node-executor.js";
+import { spawnNode } from "./host-process.js";
+import { StdioExecutor } from "./stdio-executor.js";
 
 export const RUN_CODE = "run_code";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_VALUE_LENGTH = 1_000_000;
 const LOGS_DROPPED_MARKER = "[earlier console output dropped]";
+const NODE = "node";
 const CODE_TIMEOUT = "CodeTimeout";
 const CODE_VALUE_TOO_LARGE = "CodeValueTooLarge";
 const UNSUPPORTED_TOOL_RESULT = "UnsupportedToolResult";
@@ -26,7 +29,8 @@ export interface CodeModeOptions {
   requireApproval?: readonly string[];
   timeoutMs?: number;
   transformResult?: (result: JsonValue) => JsonValue;
-  executor?: CodeExecutor;
+  /** Runs scripts with this sandbox's `node`; without one they run in a Node child on the host. */
+  sandbox?: Sandbox;
 }
 
 /** Runs inner calls through core's tracked effects so a run can pause for approval and replay (CodeModePlugin). */
@@ -109,7 +113,8 @@ export function createRunCode(options: CodeModeOptions): Tool {
   return buildRunCode(options);
 }
 
-export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): Tool {
+/** `executor` replaces the Node child in tests. */
+export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor): Tool {
   const { tools, requireApproval = [], timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
   if (!Array.isArray(tools) || tools.length === 0) invalidConfiguration("tools must list at least one tool");
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -118,9 +123,12 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): T
     if (!byName.has(name)) invalidConfiguration(`requireApproval names ${name}, which is not in tools`);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
-  if (options.executor !== undefined && typeof options.executor?.execute !== "function")
-    invalidConfiguration("executor must have an execute function");
-  const executor = options.executor ?? new NodeProcessExecutor();
+  if ("executor" in options) invalidConfiguration("executor was removed; pass sandbox to run scripts in a sandbox");
+  const { sandbox } = options;
+  if (sandbox !== undefined && typeof sandbox?.spawn !== "function") invalidConfiguration("sandbox must have a spawn function");
+  const runner = executor ?? new StdioExecutor(sandbox === undefined
+    ? async (args) => spawnNode(args)
+    : (args) => sandbox.spawn(NODE, { args }));
   const approval = new Set(requireApproval);
   const canPause = approval.size > 0 || tools.some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
 
@@ -245,7 +253,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): T
       () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
       timeoutMs,
     );
-    const settled = await executor.execute(code, fns, signal).then(
+    const settled = await runner.execute(code, fns, signal).then(
       (outcome) => ({ outcome }),
       (error: unknown) => ({ error }),
     );

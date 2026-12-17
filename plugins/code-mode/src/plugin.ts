@@ -13,7 +13,9 @@ export class CodeModePlugin implements Plugin {
     this.#options = options;
   }
 
-  setup(tessar: PluginContext): void {
+  async setup(tessar: PluginContext): Promise<void> {
+    // Starts here so an unreachable engine fails initialization, not the first run.
+    await this.#options.sandbox?.start();
     const journal = createCallEffect();
     tessar.effects.register(journal.effect);
     tessar.tools.register(buildRunCode(this.#options, journal));

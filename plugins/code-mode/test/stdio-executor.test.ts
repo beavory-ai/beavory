@@ -1,13 +1,14 @@
 import type { JsonValue } from "@tessar/core";
 import { describe, expect, it } from "vitest";
 import type { CodeFunctions } from "../src/executor.js";
-import { NodeProcessExecutor } from "../src/node-executor.js";
+import { spawnNode } from "../src/host-process.js";
+import { StdioExecutor } from "../src/stdio-executor.js";
 
 function run(code: string, fns: CodeFunctions = {}, signal = AbortSignal.any([])) {
-  return new NodeProcessExecutor().execute(code, fns, signal);
+  return new StdioExecutor(async (args) => spawnNode(args)).execute(code, fns, signal);
 }
 
-describe("NodeProcessExecutor", () => {
+describe("StdioExecutor on the host", () => {
   it("returns the script's value and console output", async () => {
     const fns = { add: async (i: JsonValue) => (i as { x: number }).x + 1 };
     await expect(
@@ -54,6 +55,13 @@ describe("NodeProcessExecutor", () => {
     await expect(
       run("try { await codemode.f({}); } catch (e) { return e.message; }", fns),
     ).resolves.toEqual({ result: "[object Object]", logs: [] });
+  });
+
+  it("carries long multi-byte values both ways", async () => {
+    const text = "é€😀".repeat(100_000);
+    const fns = { echo: async (input: JsonValue) => input };
+    await expect(run(`const t = ${JSON.stringify(text)}; const back = await codemode.echo({ t }); return back.t === t ? back.t : "changed";`, fns))
+      .resolves.toEqual({ result: text, logs: [] });
   });
 
   it("keeps calls in invocation order", async () => {

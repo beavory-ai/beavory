@@ -3,7 +3,10 @@ import { createTool, ToolMessage, type JsonValue, type Tool } from "@tessar/core
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createRunCode, type CodeExecutor } from "../src/index.js";
+import type { Sandbox, SandboxSpawnOptions } from "@tessar/sandbox";
+import type { CodeExecutor } from "../src/executor.js";
+import { spawnNode } from "../src/host-process.js";
+import { createRunCode } from "../src/index.js";
 import { buildRunCode } from "../src/run-code.js";
 
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
@@ -202,8 +205,27 @@ describe("createRunCode", () => {
     const executor: CodeExecutor = {
       execute: async (_code, fns) => ({ result: await fns.double!({ n: 4 }), logs: ["fake"] }),
     };
-    const result = await createRunCode({ tools: [double], executor }).execute({ code: "" }, context);
+    const result = await buildRunCode({ tools: [double] }, undefined, executor).execute({ code: "" }, context);
     expect(data(result)).toEqual({ result: 8, logs: ["fake"] });
+  });
+
+  it("runs scripts with the sandbox's node", async () => {
+    const spawned: [string, SandboxSpawnOptions | undefined][] = [];
+    const sandbox: Sandbox = {
+      isolation: "process",
+      location: "local",
+      root: ".",
+      hostRoot: ".",
+      start: async () => {},
+      close: async () => {},
+      spawn: async (file, options) => {
+        spawned.push([file, options]);
+        return spawnNode([...options!.args!]);
+      },
+    };
+    const result = await createRunCode({ tools: [double], sandbox }).execute({ code: "return await codemode.double({ n: 1 });" }, context);
+    expect(data(result)).toEqual({ result: 2, logs: [] });
+    expect(spawned).toEqual([["node", { args: expect.arrayContaining(["--permission", "--disallow-code-generation-from-strings", "--max-old-space-size=128"]) }]]);
   });
 
   it("ends the run on timeout or cap whatever error the executor rejects with", async () => {
@@ -215,9 +237,9 @@ describe("createRunCode", () => {
       }),
     });
     const echo = createTool({ name: "echo", description: "Echo", schema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
-    const timedOut = await createRunCode({ tools: [list], executor: stubborn(), timeoutMs: 50 }).execute({ code: "" }, context);
+    const timedOut = await buildRunCode({ tools: [list], timeoutMs: 50 }, undefined, stubborn()).execute({ code: "" }, context);
     expect(data(timedOut)).toMatchObject({ error: { name: "CodeTimeout" } });
-    const tooLarge = await createRunCode({ tools: [echo], executor: stubborn((fns) => void fns.echo!({ s: "x".repeat(1_000_001) }).catch(() => {})) })
+    const tooLarge = await buildRunCode({ tools: [echo] }, undefined, stubborn((fns) => void fns.echo!({ s: "x".repeat(1_000_001) }).catch(() => {})))
       .execute({ code: "" }, context);
     expect(data(tooLarge)).toMatchObject({ error: { name: "CodeValueTooLarge" } });
   });
@@ -238,7 +260,9 @@ describe("createRunCode", () => {
       .toThrow(expect.objectContaining({ ...invalid, message: expect.stringContaining("not in tools") }));
     expect(() => createRunCode({ tools: [list], timeoutMs: 0 })).toThrow(expect.objectContaining(invalid));
     expect(() => createRunCode({ tools: [list], timeoutMs: 2_147_483_648 })).toThrow(expect.objectContaining(invalid));
-    expect(() => createRunCode({ tools: [list], executor: {} as CodeExecutor })).toThrow(expect.objectContaining(invalid));
+    // @ts-expect-error The executor option was removed in favour of sandbox.
+    expect(() => createRunCode({ tools: [list], executor: {} })).toThrow(expect.objectContaining({ ...invalid, message: expect.stringContaining("sandbox") }));
+    expect(() => createRunCode({ tools: [list], sandbox: {} as Sandbox })).toThrow(expect.objectContaining({ ...invalid, message: expect.stringContaining("sandbox") }));
     expect(() => createRunCode({ tools: [list], requireApproval: ["list"] }))
       .toThrow(expect.objectContaining({ ...invalid, message: expect.stringContaining("CodeModePlugin") }));
   });

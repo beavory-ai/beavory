@@ -18,7 +18,7 @@ type Container = Json[] | { [key: string]: Json };
 
 /**
  * Shrinks a JSON value until its serialization fits the token budget, keeping it valid JSON.
- * Halves the longest array, then cuts the longest string, then drops object keys.
+ * Halves every array, then every long string, then every object's keys (with markers saying how much was dropped).
  * The input is never mutated: shrinking works on a copy.
  */
 export function truncateResult(value: JsonValue, options: TruncateOptions = {}): JsonValue {
@@ -28,9 +28,11 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
   const dropped = new Map<Container, number>();
 
   while (JSON.stringify(root.v).length > budget) {
-    let array: Json[] | undefined;
-    let object: { [key: string]: Json } | undefined;
-    let slot: { holder: Container | typeof root; key: string | number; length: number } | undefined;
+    // Every pass halves all shrinkable arrays (then all long strings, then all objects),
+    // so the number of passes is logarithmic in the size of the value.
+    const arrays: Json[][] = [];
+    const objects: Array<{ [key: string]: Json }> = [];
+    const slots: Array<{ holder: Container | typeof root; key: string | number }> = [];
     const realItems = (a: Json[]) => a.length - (dropped.has(a) ? 1 : 0);
     const realKeys = (o: object) => Object.keys(o).filter((k) => k !== TRUNCATED_KEY || !dropped.has(o as Container));
 
@@ -43,9 +45,9 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
       const holder = holders.pop() as Container | typeof root;
       const key = keys.pop() as string | number;
       if (typeof node === "string") {
-        if (node.length >= MIN_CUT_LENGTH && node.length > (slot?.length ?? 0)) slot = { holder, key, length: node.length };
+        if (node.length >= MIN_CUT_LENGTH) slots.push({ holder, key });
       } else if (Array.isArray(node)) {
-        if (realItems(node) >= 2 && (!array || node.length > array.length)) array = node;
+        if (realItems(node) >= 2) arrays.push(node);
         node.forEach((item, i) => {
           stack.push(item);
           holders.push(node);
@@ -53,7 +55,7 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
         });
       } else if (node !== null && typeof node === "object") {
         const ks = realKeys(node);
-        if (ks.length >= 2 && (!object || ks.length > realKeys(object).length)) object = node;
+        if (ks.length >= 2) objects.push(node);
         for (const k of Object.keys(node)) {
           stack.push(node[k] as Json);
           holders.push(node);
@@ -62,24 +64,31 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
       }
     }
 
-    if (array) {
-      const had = dropped.get(array) ?? 0;
-      if (dropped.has(array)) array.pop();
-      const cut = Math.floor(array.length / 2);
-      const total = had + array.length - cut;
-      array.length = cut;
-      array.push(`${TRUNCATED_MARKER} ${total} more items`);
-      dropped.set(array, total);
-    } else if (slot) {
-      const text = (slot.holder as Record<string | number, Json>)[slot.key] as string;
-      (slot.holder as Record<string | number, Json>)[slot.key] = `${text.slice(0, Math.floor(text.length / 2))}${TRUNCATED_MARKER}`;
-    } else if (object) {
-      const ks = realKeys(object);
-      const cut = Math.floor(ks.length / 2);
-      const total = (dropped.get(object) ?? 0) + ks.length - cut;
-      for (const k of ks.slice(cut)) delete object[k];
-      object[TRUNCATED_KEY] = `${TRUNCATED_MARKER} ${total} more keys`;
-      dropped.set(object, total);
+    if (arrays.length > 0) {
+      for (const array of arrays) {
+        const had = dropped.get(array) ?? 0;
+        if (dropped.has(array)) array.pop();
+        const cut = Math.floor(array.length / 2);
+        const total = had + array.length - cut;
+        array.length = cut;
+        array.push(`${TRUNCATED_MARKER} ${total} more items`);
+        dropped.set(array, total);
+      }
+    } else if (slots.length > 0) {
+      for (const { holder, key } of slots) {
+        const h = holder as Record<string | number, Json>;
+        const text = h[key] as string;
+        h[key] = `${text.slice(0, Math.floor(text.length / 2))}${TRUNCATED_MARKER}`;
+      }
+    } else if (objects.length > 0) {
+      for (const object of objects) {
+        const ks = realKeys(object);
+        const cut = Math.floor(ks.length / 2);
+        const total = (dropped.get(object) ?? 0) + ks.length - cut;
+        for (const k of ks.slice(cut)) delete object[k];
+        object[TRUNCATED_KEY] = `${TRUNCATED_MARKER} ${total} more keys`;
+        dropped.set(object, total);
+      }
     } else {
       return TRUNCATED_MARKER;
     }

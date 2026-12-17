@@ -52,4 +52,18 @@ describe("truncateResult", () => {
       expect(size(out)).toBeLessThanOrEqual(200);
     }
   });
+
+  it("truncates wide values quickly", () => {
+    const inputs: JsonValue[] = [
+      Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`k${i}`, "x".repeat(100)])),
+      Array.from({ length: 10_000 }, (_, i) => ({ id: i, text: "y".repeat(100) })),
+    ];
+    for (const input of inputs) {
+      const start = performance.now();
+      const out = truncateResult(input, { maxTokens: 100 });
+      expect(performance.now() - start).toBeLessThan(1_000);
+      expect(size(out)).toBeLessThanOrEqual(400);
+      expect(JSON.stringify(out)).toContain(MARKER);
+    }
+  });
 });

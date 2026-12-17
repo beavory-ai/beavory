@@ -352,3 +352,20 @@ it.runIf(SUPPORTED)("removes its temporary directory on close even when commands
   await sandbox.close();
   expect(existsSync(join(temporary, owners[0]!))).toBe(false);
 });
+
+it.runIf(SUPPORTED)("adds at most one exit listener however many sandboxes are open", async () => {
+  const warnings: Error[] = [];
+  const onWarning = (warning: Error) => warnings.push(warning);
+  process.on("warning", onWarning);
+  const before = process.listenerCount("exit");
+  const sandboxes = Array.from({ length: 20 }, () => new LocalSandbox({ root, allowedDomains: ["localhost"] }));
+  try {
+    await Promise.all(sandboxes.map((each) => each.start()));
+    expect(process.listenerCount("exit") - before).toBeLessThanOrEqual(1);
+    await new Promise((done) => setImmediate(done));
+    expect(warnings.filter(({ name }) => name === "MaxListenersExceededWarning")).toEqual([]);
+  } finally {
+    process.off("warning", onWarning);
+    await Promise.all(sandboxes.map((each) => each.close()));
+  }
+});

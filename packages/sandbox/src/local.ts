@@ -162,19 +162,28 @@ function unlock(directory: string): void {
     if (entry.isDirectory()) unlock(join(directory, entry.name));
 }
 
+// Directories of open sandboxes, removed by one exit listener if the host process exits before close().
+const removedAtExit = new Set<string>();
+let exitListener = false;
+
 /** Removes `directory` when the host process exits, unless the returned function removes it first. */
 function removeOnExit(directory: string): () => void {
-  const atExit = () => {
-    try {
-      removeDirectory(directory);
-    } catch {
-      // The process is exiting; nothing could handle the error.
-    }
-  };
-  process.once("exit", atExit);
+  if (!exitListener) {
+    exitListener = true;
+    process.once("exit", () => {
+      for (const path of removedAtExit) {
+        try {
+          removeDirectory(path);
+        } catch {
+          // The process is exiting; nothing could handle the error.
+        }
+      }
+    });
+  }
+  removedAtExit.add(directory);
   return () => {
-    process.off("exit", atExit);
     removeDirectory(directory);
+    removedAtExit.delete(directory);
   };
 }
 

@@ -9,8 +9,9 @@
   "repository": { "type": "git", "url": "git+https://github.com/tessar-ai/tessar.git", "directory": "plugins/workspace" },
   "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
-  "peerDependencies": { "@tessar/core": "workspace:^", "zod": "^4.6.7" },
-  "devDependencies": { "@tessar/core": "workspace:*", "zod": "^4.6.7" },
+  "peerDependencies": { "@tessar/core": "workspace:^", "@tessar/sandbox": "workspace:^", "zod": "^4.6.7" },
+  "peerDependenciesMeta": { "@tessar/sandbox": { "optional": true } },
+  "devDependencies": { "@tessar/core": "workspace:*", "@tessar/sandbox": "workspace:*", "zod": "^4.6.7" },
   "scripts": {
     "build:native": "node scripts/build-native.mjs",
     "build": "tsc -p tsconfig.json && pnpm run build:native",

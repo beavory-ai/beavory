@@ -1,15 +1,17 @@
-import type { ChildProcessByStdio } from "node:child_process";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Readable } from "node:stream";
 import type { SessionHookHandle } from "@tessar/core";
 import { createTool } from "@tessar/core/tool";
+import type { SandboxProcess } from "@tessar/sandbox";
 import { z } from "zod";
+import { CommandOutput, readOutput } from "./command-output.js";
 import { invalidConfiguration, TessarWorkspaceError } from "./errors.js";
+import { DEFAULT_MAX_OUTPUT_BYTES, type ExecCommandOptions } from "./exec-command.js";
 
 export const STOP_COMMAND = "stop_command";
+export const COMMAND_OUTPUT = "command_output";
 const DEFAULT_MAX_BACKGROUND_JOBS = 8;
 const DEFAULT_MAX_BACKGROUND_OUTPUT_BYTES = 10 * 1024 * 1024;
 const OUTPUT_DIRECTORY_PREFIX = "tessar-commands-";
@@ -27,10 +29,13 @@ export interface BackgroundOptions {
   maxBackgroundOutputBytes?: number;
 }
 
-type Child = ChildProcessByStdio<null, Readable, Readable>;
 interface Job {
   sessionId: string;
+  running: boolean;
   stopped: boolean;
+  exitCode: number | null;
+  /** Both streams interleaved, as in the log file; command_output returns its tail. */
+  output: CommandOutput;
   stop(): Promise<void>;
 }
 
@@ -39,21 +44,29 @@ export class BackgroundCommands {
   readonly #owners = new Map<string, SessionHookHandle>();
   readonly #jobs = new Map<string, Job>();
   readonly #maxJobs: number;
+  readonly #maxLogBytes: number;
   readonly #maxOutputBytes: number;
+  readonly #outputTool: string;
   /** One temporary output directory per Session, removed when it closes. */
   readonly #directories = new Map<string, Promise<string>>();
   #next = 0;
 
+  /** `maxOutputBytes` is exec_command's: command_output keeps the same tail. `outputTool` names command_output in exit messages. */
   constructor({
     maxBackgroundJobs = DEFAULT_MAX_BACKGROUND_JOBS,
     maxBackgroundOutputBytes = DEFAULT_MAX_BACKGROUND_OUTPUT_BYTES,
-  }: BackgroundOptions = {}) {
+    maxOutputBytes = DEFAULT_MAX_OUTPUT_BYTES,
+  }: BackgroundOptions & Pick<ExecCommandOptions, "maxOutputBytes"> = {}, outputTool = COMMAND_OUTPUT) {
     if (!Number.isSafeInteger(maxBackgroundJobs) || maxBackgroundJobs < 1)
       invalidConfiguration("maxBackgroundJobs must be a positive safe integer");
     if (!Number.isSafeInteger(maxBackgroundOutputBytes) || maxBackgroundOutputBytes < 1)
       invalidConfiguration("maxBackgroundOutputBytes must be a positive safe integer");
+    if (!Number.isSafeInteger(maxOutputBytes) || maxOutputBytes < 1)
+      invalidConfiguration("maxOutputBytes must be a positive safe integer");
     this.#maxJobs = maxBackgroundJobs;
-    this.#maxOutputBytes = maxBackgroundOutputBytes;
+    this.#maxLogBytes = maxBackgroundOutputBytes;
+    this.#maxOutputBytes = maxOutputBytes;
+    this.#outputTool = outputTool;
   }
 
   /** Tool contexts carry no Session, so `tool.before` records which Session made the call. */
@@ -69,59 +82,73 @@ export class BackgroundCommands {
     return session;
   }
 
-  async start(
-    toolExecutionId: string,
-    spawnChild: () => Child,
-    stopChild: (child: Child) => Promise<void>,
-  ): Promise<{ jobId: string; outputPath: string }> {
+  async start(toolExecutionId: string, launch: () => Promise<SandboxProcess>): Promise<{ jobId: string }> {
     const session = this.#owner(toolExecutionId);
-    if ([...this.#jobs.values()].filter((job) => job.sessionId === session.id).length >= this.#maxJobs)
+    if ([...this.#jobs.values()].filter((job) => job.sessionId === session.id && job.running).length >= this.#maxJobs)
       throw new TessarWorkspaceError(TOO_MANY_BACKGROUND_COMMANDS,
         `A Session can run at most ${this.#maxJobs} background commands`, { source: "tool" });
     let directory = this.#directories.get(session.id);
     if (!directory) this.#directories.set(session.id, directory = mkdtemp(join(tmpdir(), OUTPUT_DIRECTORY_PREFIX)));
     const jobId = JOB_ID_PREFIX + ++this.#next;
     const outputPath = join(await directory, jobId + OUTPUT_EXTENSION);
+    const child = await launch();
     const file = createWriteStream(outputPath);
-    const child = spawnChild();
+    const output = new CommandOutput(this.#maxOutputBytes);
     let written = 0;
     const write = (chunk: Buffer) => {
-      if (written >= this.#maxOutputBytes) return;
-      const part = chunk.subarray(0, this.#maxOutputBytes - written);
+      output.add("stdout", chunk);
+      if (written >= this.#maxLogBytes) return;
+      const part = chunk.subarray(0, this.#maxLogBytes - written);
       written += part.length;
       file.write(part);
-      if (written >= this.#maxOutputBytes) file.write(TRUNCATED_NOTE);
+      if (written >= this.#maxLogBytes) file.write(TRUNCATED_NOTE);
     };
-    child.stdout.on("data", write);
-    child.stderr.on("data", write);
-    const exited = new Promise<void>((resolve) => {
-      const finish = (exitCode: number | null) => {
-        if (!this.#jobs.delete(jobId)) return;
-        file.end(() => resolve());
-        if (job.stopped || session.isDisposed()) return;
-        session.followUp(`Background command ${jobId} exited with code ${exitCode}. Output: ${outputPath}`)
-          .catch(() => {});
-      };
-      child.once("close", finish);
-      child.once("error", () => finish(null));
-    });
+    const exited = Promise.all([
+      child.exited.catch(() => ({ exitCode: null })),
+      readOutput(child.stdout, write).catch(() => {}),
+      readOutput(child.stderr, write).catch(() => {}),
+    ]).then(([{ exitCode }]) => new Promise<void>((resolve) => {
+      job.running = false;
+      job.exitCode = exitCode;
+      file.end(() => resolve());
+      if (job.stopped || session.isDisposed()) return;
+      session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.#outputTool}.`)
+        .catch(() => {});
+    }));
     const job: Job = {
       sessionId: session.id,
+      running: true,
       stopped: false,
+      exitCode: null,
+      output,
       stop: async () => {
         job.stopped = true;
-        await stopChild(child).catch(() => {});
+        await child.kill().catch(() => {});
         await exited;
       },
     };
+    // shortcut: finished jobs keep their output tail until the Session closes; evict old ones if Sessions run thousands of jobs.
     this.#jobs.set(jobId, job);
-    return { jobId, outputPath };
+    return { jobId };
+  }
+
+  output(toolExecutionId: string, jobId: string): { output: string; truncated: boolean; running: boolean; exitCode: number | null } {
+    const job = this.#job(toolExecutionId, jobId);
+    if (!job)
+      throw new TessarWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No background command ${jobId}`, { source: "tool" });
+    const { stdout, truncated } = job.output.finish();
+    return { output: stdout, truncated, running: job.running, exitCode: job.exitCode };
+  }
+
+  #job(toolExecutionId: string, jobId: string): Job | undefined {
+    const session = this.#owner(toolExecutionId);
+    const job = this.#jobs.get(jobId);
+    return job?.sessionId === session.id ? job : undefined;
   }
 
   async stop(toolExecutionId: string, jobId: string): Promise<void> {
-    const session = this.#owner(toolExecutionId);
-    const job = this.#jobs.get(jobId);
-    if (!job || job.sessionId !== session.id)
+    const job = this.#job(toolExecutionId, jobId);
+    if (!job?.running)
       throw new TessarWorkspaceError(UNKNOWN_BACKGROUND_COMMAND, `No running background command ${jobId}`, { source: "tool" });
     await job.stop();
   }
@@ -130,7 +157,9 @@ export class BackgroundCommands {
   async close(sessionId: string): Promise<void> {
     // A call another hook denied never reaches its tool; drop its claim here.
     for (const [id, session] of this.#owners) if (session.id === sessionId) this.#owners.delete(id);
-    await Promise.all([...this.#jobs.values()].filter((job) => job.sessionId === sessionId).map((job) => job.stop()));
+    const jobs = [...this.#jobs].filter(([, job]) => job.sessionId === sessionId);
+    for (const [jobId] of jobs) this.#jobs.delete(jobId);
+    await Promise.all(jobs.filter(([, job]) => job.running).map(([, job]) => job.stop()));
     const directory = this.#directories.get(sessionId);
     this.#directories.delete(sessionId);
     if (directory) await rm(await directory, { recursive: true, force: true });
@@ -151,6 +180,19 @@ export function createStopCommand(commands: BackgroundCommands) {
     async execute({ jobId }, { toolExecutionId }) {
       await commands.stop(toolExecutionId, jobId);
       return { stopped: jobId };
+    },
+  });
+}
+
+export function createCommandOutput(commands: BackgroundCommands) {
+  return createTool({
+    name: COMMAND_OUTPUT,
+    description: "Read the end of a background command's output (stdout and stderr together) and whether it is still running.",
+    schema: z.object({
+      jobId: z.string().min(1).describe("The jobId exec_command returned"),
+    }),
+    async execute({ jobId }, { toolExecutionId }) {
+      return commands.output(toolExecutionId, jobId);
     },
   });
 }

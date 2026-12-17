@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -29,7 +29,7 @@ const call = (name: string, args: JsonObject): ModelScript => ({
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;
 const background = (script: string) => ({ command: node(script), reason: "Run in the background", background: true });
 const lastMessage = (harness: AgentHarness, index: number): MessageData => harness.provider.calls[index]!.messages.at(-1)!;
-const job = (message: MessageData) => (message.content[0] as unknown as { data: { jobId: string; outputPath: string } }).data;
+const job = (message: MessageData) => (message.content[0] as unknown as { data: { jobId: string } }).data;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 async function start(scripts: ModelScript[], options: { maxBackgroundJobs?: number } = {}) {
@@ -42,27 +42,74 @@ async function start(scripts: ModelScript[], options: { maxBackgroundJobs?: numb
   return { harness, session };
 }
 
-it("runs a command in the background and wakes the Session with its output file when it exits", async () => {
+const commandDirectories = async () =>
+  new Set((await readdir(temporaryRoot)).filter((name) => name.startsWith("tessar-commands-")));
+const output = (message: MessageData) =>
+  (message.content[0] as unknown as { data: { output: string; truncated: boolean; running: boolean; exitCode: number | null } }).data;
+const exists = (path: string) => stat(path).then(() => true, () => false);
+// Prints "ready", then waits for a "go" file in the project before printing "done" and exiting.
+const READY_THEN_GO = "const fs = require('fs'); fs.writeSync(1, 'ready\\n'); fs.writeFileSync('ready', '');"
+  + " const t = setInterval(() => { if (fs.existsSync('go')) { clearInterval(t); console.log('done'); } }, 20)";
+
+it("runs a command in the background, reports its output through command_output and wakes the Session when it exits", async () => {
+  // The output arrives through a pipe shortly after the marker file.
+  const ready = vi.waitFor(async () => expect(await exists(join(root, "ready"))).toBe(true), WAIT).then(() => delay(300));
   const { harness, session } = await start([
-    call("exec_command", background("setTimeout(() => console.log('done'), 300)")),
+    call("exec_command", background(READY_THEN_GO)),
     { text: "started" },
+    { ...call("command_output", { jobId: "job-1" }), gate: ready },
+    { text: "checked" },
     { text: "noticed" },
+    call("command_output", { jobId: "job-1" }),
+    { text: "read" },
   ]);
   try {
     await session.followUp("build it");
-    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(3), WAIT);
-    const { jobId, outputPath } = job(lastMessage(harness, 1));
-    const notice = JSON.stringify(lastMessage(harness, 2).content);
-    expect(notice).toContain(jobId);
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2), WAIT);
+    expect(job(lastMessage(harness, 1))).toEqual({ jobId: "job-1" });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
+    await session.followUp("check it");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(4), WAIT);
+    expect(output(lastMessage(harness, 3))).toEqual({ output: "ready\n", truncated: false, running: true, exitCode: null });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
+    await writeFile(join(root, "go"), "");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(5), WAIT);
+    const notice = JSON.stringify(lastMessage(harness, 4).content);
+    expect(notice).toContain("job-1");
     expect(notice).toContain("exited with code 0");
-    expect(notice).toContain(JSON.stringify(outputPath).slice(1, -1));
-    expect((await readFile(outputPath, "utf8")).trim()).toBe("done");
+    expect(notice).toContain("command_output");
+    expect(notice).not.toContain(temporaryRoot.replaceAll("\\", "\\\\"));
+    expect(notice).not.toContain("tessar-commands-");
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
+    await session.followUp("read it");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(7), WAIT);
+    expect(output(lastMessage(harness, 6))).toEqual({ output: "ready\ndone\n", truncated: false, running: false, exitCode: 0 });
+  } finally { await harness.dispose(); }
+});
+
+it("rejects command_output for another Session's job", async () => {
+  const { harness, session } = await start([
+    call("exec_command", background("setInterval(() => {}, 1000)")),
+    { text: "started" },
+    call("command_output", { jobId: "job-1" }),
+    { text: "refused" },
+  ]);
+  try {
+    await session.followUp("serve");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2), WAIT);
+    expect(job(lastMessage(harness, 1))).toEqual({ jobId: "job-1" });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
+    const other = await harness.controller.createSession();
+    await other.thread.create();
+    await other.followUp("peek");
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(4), WAIT);
+    expect(JSON.stringify(lastMessage(harness, 3).content)).toContain("No background command job-1");
   } finally { await harness.dispose(); }
 });
 
 it("stops a background command without waking the Session", async () => {
   const { harness, session } = await start([
-    call("exec_command", background("console.log(process.pid); setInterval(() => {}, 1000)")),
+    call("exec_command", background("require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)")),
     { text: "started" },
     call("stop_command", { jobId: "job-1" }),
     { text: "stopped" },
@@ -70,10 +117,9 @@ it("stops a background command without waking the Session", async () => {
   try {
     await session.followUp("serve");
     await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2), WAIT);
-    const { jobId, outputPath } = job(lastMessage(harness, 1));
-    expect(jobId).toBe("job-1");
+    expect(job(lastMessage(harness, 1))).toEqual({ jobId: "job-1" });
     let pid = 0;
-    await vi.waitFor(async () => { pid = Number(await readFile(outputPath, "utf8")); expect(pid).toBeGreaterThan(0); }, WAIT);
+    await vi.waitFor(async () => { pid = Number(await readFile(join(root, "pid"), "utf8")); expect(pid).toBeGreaterThan(0); }, WAIT);
     await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
     await session.followUp("stop it");
     await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(4), WAIT);
@@ -84,18 +130,22 @@ it("stops a background command without waking the Session", async () => {
 });
 
 it("stops a Session's background commands and removes their output when it closes", async () => {
+  const before = await commandDirectories();
   const { harness, session } = await start([
-    call("exec_command", background("setInterval(() => console.log('tick'), 50)")),
+    call("exec_command", background("require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => console.log('tick'), 50)")),
     { text: "started" },
   ]);
   try {
     await session.followUp("watch");
     await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2), WAIT);
-    const { outputPath } = job(lastMessage(harness, 1));
-    await vi.waitFor(async () => expect(await readFile(outputPath, "utf8")).toContain("tick"), WAIT);
+    let pid = 0;
+    await vi.waitFor(async () => { pid = Number(await readFile(join(root, "pid"), "utf8")); expect(pid).toBeGreaterThan(0); }, WAIT);
+    const created = [...await commandDirectories()].filter((name) => !before.has(name));
+    expect(created).toHaveLength(1);
     await vi.waitFor(() => expect(session.isIdle()).toBe(true), WAIT);
     await session.close();
-    await vi.waitFor(() => expect(stat(outputPath)).rejects.toHaveProperty("code", "ENOENT"), WAIT);
+    await vi.waitFor(() => expect(alive(pid)).toBe(false), WAIT);
+    await vi.waitFor(async () => expect(await exists(join(temporaryRoot, created[0]!))).toBe(false), WAIT);
   } finally { await harness.dispose(); }
 });
 

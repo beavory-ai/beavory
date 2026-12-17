@@ -26,8 +26,8 @@ afterEach(async () => {
 
 it.each([
   [undefined, ["apply_patch", "edit_file", "read_file"]],
-  [{ tools: { exec_command: true as const } }, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command"]],
-  [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" }, stop_command: { name: "halt" } } }, ["apply_patch", "update_file", "look", "run", "halt"]],
+  [{ tools: { exec_command: true as const } }, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command", "command_output"]],
+  [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" }, stop_command: { name: "halt" }, command_output: { name: "tail" } } }, ["apply_patch", "update_file", "look", "run", "halt", "tail"]],
 ] as const)("registers the defaults for tools without overrides", async (options, names) => {
   const plugin = new WorkspacePlugin(root, options);
   if (options === undefined) {

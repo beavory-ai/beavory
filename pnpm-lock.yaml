@@ -11,6 +11,9 @@ importers:
       '@tessar/client':
         specifier: workspace:*
         version: link:packages/client
+      '@tessar/code-mode':
+        specifier: workspace:*
+        version: link:plugins/code-mode
       '@tessar/core':
         specifier: workspace:*
         version: link:packages/core
@@ -38,6 +41,9 @@ importers:
       '@tessar/rag':
         specifier: workspace:*
         version: link:packages/rag
+      '@tessar/sandbox':
+        specifier: workspace:*
+        version: link:packages/sandbox
       '@tessar/server':
         specifier: workspace:*
         version: link:packages/server

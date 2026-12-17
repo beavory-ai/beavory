@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@tessar/client": "workspace:*",
+    "@tessar/code-mode": "workspace:*",
     "@tessar/core": "workspace:*",
     "@tessar/graph": "workspace:*",
     "@tessar/workspace": "workspace:*",
@@ -28,6 +29,7 @@
     "@tessar/opentelemetry": "workspace:*",
     "@tessar/postgresql": "workspace:*",
     "@tessar/rag": "workspace:*",
+    "@tessar/sandbox": "workspace:*",
     "@tessar/server": "workspace:*",
     "@tessar/libsql": "workspace:*",
     "@tessar/typesafe": "workspace:*",

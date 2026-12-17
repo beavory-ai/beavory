@@ -4,6 +4,7 @@ import type { ToolExecutionContext } from "@tessar/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { createRunCode, type CodeExecutor } from "../src/index.js";
+import { buildRunCode } from "../src/run-code.js";
 
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
 const empty = z.object({});
@@ -171,11 +172,36 @@ describe("createRunCode", () => {
     expect(data(result)).toEqual({ result: 8, logs: ["fake"] });
   });
 
+  it("ends the run on timeout or cap whatever error the executor rejects with", async () => {
+    // A sandbox executor may reject with its own error on abort instead of signal.reason.
+    const stubborn = (call?: (fns: Parameters<CodeExecutor["execute"]>[1]) => void): CodeExecutor => ({
+      execute: (_code, fns, signal) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error("sandbox stopped")), { once: true });
+        call?.(fns);
+      }),
+    });
+    const echo = createTool({ name: "echo", description: "Echo", schema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
+    const timedOut = await createRunCode({ tools: [list], executor: stubborn(), timeoutMs: 50 }).execute({ code: "" }, context);
+    expect(data(timedOut)).toMatchObject({ error: { name: "CodeTimeout" } });
+    const tooLarge = await createRunCode({ tools: [echo], executor: stubborn((fns) => void fns.echo!({ s: "x".repeat(1_000_001) }).catch(() => {})) })
+      .execute({ code: "" }, context);
+    expect(data(tooLarge)).toMatchObject({ error: { name: "CodeValueTooLarge" } });
+  });
+
+  it("aborts inner calls with an Error once the run finishes", async () => {
+    let signal: AbortSignal | undefined;
+    const keep = createTool({ name: "keep", description: "Keep", schema: empty, execute: (_input, ctx) => { signal = ctx.signal; return 1; } });
+    await run([keep], "return await codemode.keep({});");
+    expect(signal?.aborted).toBe(true);
+    expect(signal?.reason).toBeInstanceOf(Error);
+  });
+
   it("validates options", () => {
     const invalid = { code: "InvalidConfiguration" };
     expect(() => createRunCode({ tools: [] })).toThrow(expect.objectContaining(invalid));
     expect(() => createRunCode({ tools: [list, list] })).toThrow(expect.objectContaining(invalid));
-    expect(() => createRunCode({ tools: [list], requireApproval: ["nope"] })).toThrow(expect.objectContaining(invalid));
+    expect(() => buildRunCode({ tools: [list], requireApproval: ["nope"] }))
+      .toThrow(expect.objectContaining({ ...invalid, message: expect.stringContaining("not in tools") }));
     expect(() => createRunCode({ tools: [list], timeoutMs: 0 })).toThrow(expect.objectContaining(invalid));
     expect(() => createRunCode({ tools: [list], timeoutMs: 2_147_483_648 })).toThrow(expect.objectContaining(invalid));
     expect(() => createRunCode({ tools: [list], executor: {} as CodeExecutor })).toThrow(expect.objectContaining(invalid));

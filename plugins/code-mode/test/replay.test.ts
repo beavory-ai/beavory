@@ -1,0 +1,213 @@
+import { AssistantMessage, createTool, HumanMessage, MessageCodec, stream as events, type JsonValue } from "@tessar/core";
+import { AgentHarness } from "@tessar/core/testing";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { createCallEffect } from "../src/journal.js";
+import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
+
+const model = { providerId: "scripted", modelId: "test" };
+const any = z.looseObject({});
+
+function callRunCode(code: string, id: string) {
+  return {
+    response: {
+      message: MessageCodec.encode(
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "run_code", arguments: { code } }]),
+      ),
+    },
+  };
+}
+
+function fixture() {
+  const calls: Record<string, JsonValue[]> = { read: [], send: [], ask: [] };
+  const read = createTool({
+    name: "read",
+    description: "Read",
+    schema: any,
+    execute: (input) => {
+      calls.read!.push(input as JsonValue);
+      return 42;
+    },
+  });
+  const send = createTool({
+    name: "send",
+    description: "Send",
+    schema: any,
+    execute: (input) => {
+      calls.send!.push(input as JsonValue);
+      return "ok";
+    },
+  });
+  const ask = createTool({
+    name: "ask",
+    description: "Ask",
+    schema: z.object({}),
+    resumeSchema: z.string(),
+    execute: (input, context) => {
+      calls.ask!.push(input);
+      return context.suspend({ question: "?" });
+    },
+    resume: (response) => response.toUpperCase(),
+  });
+  return { calls, read, send, ask };
+}
+
+/** Runs the scripted model calling run_code with each code, answering each suspension with the next response. */
+async function drive(options: CodeModeOptions, codes: string | string[], responses: JsonValue[] = []) {
+  let binds = 0;
+  const scripts = [codes].flat().map((code, i) => callRunCode(code, `call-${i}`));
+  const harness = await AgentHarness.create({
+    modelScripts: [...scripts, { text: "done" }],
+    plugins: [{
+      id: "code-mode-test",
+      setup(tessar) {
+        const { effect, bind } = createCallEffect();
+        tessar.effects.register(effect);
+        tessar.tools.register(buildRunCode(options, {
+          effect,
+          bind: (key, run) => {
+            binds++;
+            return bind(key, run);
+          },
+        }));
+      },
+    }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const pending: JsonValue[] = [];
+    let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
+    for (;;) {
+      const collected = await harness.collect(stream);
+      const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
+      if (interrupt === undefined) {
+        expect(collected.find((e) => e.type === events.end)!.payload.status).toBe("completed");
+        break;
+      }
+      pending.push(interrupt.payload);
+      if (pending.length > responses.length) throw new Error(`Unexpected suspension ${JSON.stringify(interrupt.payload)}`);
+      stream = harness.agent.resume({ threadId: thread.id, interruptId: interrupt.id, value: responses[pending.length - 1]! });
+    }
+    expect(pending).toHaveLength(responses.length);
+    const data = harness.provider.calls.slice(1).map((request) => {
+      const message = request.messages.findLast((m) => m.role === "tool")!;
+      return (message.content[0] as { data: unknown }).data;
+    });
+    return { pending, data: data.at(-1), allData: data, binds };
+  } finally {
+    await harness.dispose();
+  }
+}
+
+it("suspends before an approval tool and runs earlier calls once", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
+  const { pending, data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  expect(pending).toEqual([{ tool: "send", kind: "approval", input: { a: 42 } }]);
+  expect(data).toEqual({ result: "sent", logs: [] });
+  expect(calls.read).toEqual([{}]);
+  expect(calls.send).toEqual([{ a: 42 }]);
+});
+
+it("ends the run when approval is declined", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
+  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: false }]);
+  expect(data).toMatchObject({ error: { name: "CodeApprovalDeclined", message: expect.any(String) }, logs: [] });
+  expect(calls.send).toEqual([]);
+  expect(calls.read).toHaveLength(1);
+});
+
+it("handles two approvals in one script", async () => {
+  const { calls, read, send } = fixture();
+  const code = "const a = await codemode.read({}); await codemode.send({ n: 1 }); await codemode.send({ n: 2 }); return a;";
+  const { pending, data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }, { approved: true }]);
+  expect(pending).toEqual([
+    { tool: "send", kind: "approval", input: { n: 1 } },
+    { tool: "send", kind: "approval", input: { n: 2 } },
+  ]);
+  expect(data).toEqual({ result: 42, logs: [] });
+  expect(calls.read).toHaveLength(1);
+  expect(calls.send).toEqual([{ n: 1 }, { n: 2 }]);
+});
+
+it("keeps Promise.all order across replay", async () => {
+  const { calls, read, send } = fixture();
+  const code = "return await Promise.all([codemode.read({ n: 1 }), codemode.send({ n: 2 }), codemode.read({ n: 3 })]);";
+  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  expect(data).toEqual({ result: [42, "ok", 42], logs: [] });
+  expect(calls.read).toEqual([{ n: 1 }, { n: 3 }]);
+  expect(calls.send).toEqual([{ n: 2 }]);
+});
+
+it("resumes an inner tool that suspends on its own", async () => {
+  const { calls, ask } = fixture();
+  const { pending, data } = await drive({ tools: [ask] }, "return await codemode.ask({});", ["yes"]);
+  expect(pending).toEqual([
+    { tool: "ask", input: {}, kind: "suspension", payload: { question: "?" }, resumeSchema: expect.objectContaining({ type: "string" }) },
+  ]);
+  expect(data).toEqual({ result: "YES", logs: [] });
+  expect(calls.ask).toHaveLength(1);
+});
+
+it("asks again on an invalid response", async () => {
+  const approval = fixture();
+  const code = 'await codemode.send({}); return "sent";';
+  const first = await drive({ tools: [approval.send], requireApproval: ["send"] }, code, [{ approved: "maybe" }, { approved: true }]);
+  expect(first.pending).toHaveLength(2);
+  expect(first.pending[0]).not.toHaveProperty("invalidResponse");
+  expect(first.pending[1]).toMatchObject({ tool: "send", kind: "approval", invalidResponse: expect.stringMatching(/./) });
+  expect(first.data).toEqual({ result: "sent", logs: [] });
+  expect(approval.calls.send).toHaveLength(1);
+
+  const suspension = fixture();
+  const second = await drive({ tools: [suspension.ask] }, "return await codemode.ask({});", [5, "yes"]);
+  expect(second.pending[1]).toMatchObject({ tool: "ask", kind: "suspension", payload: { question: "?" }, invalidResponse: expect.stringMatching(/./) });
+  expect(second.data).toEqual({ result: "YES", logs: [] });
+  expect(suspension.calls.ask).toHaveLength(1);
+});
+
+it("ends the run when replay diverges", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'await codemode.read({ r: Math.random() }); await codemode.send({}); return "ok";';
+  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  expect(data).toMatchObject({ error: { name: "CodeReplayDiverged" } });
+  expect(calls.send).toEqual([]);
+  expect(calls.read).toHaveLength(1);
+});
+
+it("journals inner errors so replay reproduces them", async () => {
+  const { calls, send } = fixture();
+  let reads = 0;
+  const flaky = createTool({
+    name: "flaky",
+    description: "Fails the first time",
+    schema: any,
+    execute: () => {
+      if (++reads === 1) throw new Error("boom");
+      return "fine";
+    },
+  });
+  const code = 'let m = "none"; try { m = await codemode.flaky({}); } catch (e) { m = e.message; } await codemode.send({}); return m;';
+  const { data } = await drive({ tools: [flaky, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  expect(data).toEqual({ result: "boom", logs: [] });
+  expect(reads).toBe(1);
+  expect(calls.send).toHaveLength(1);
+});
+
+it("keeps calls of separate run_code executions apart", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
+  const { allData } = await drive({ tools: [read, send], requireApproval: ["send"] }, [code, code], [{ approved: true }, { approved: true }]);
+  expect(allData).toEqual([{ result: "sent", logs: [] }, { result: "sent", logs: [] }]);
+  expect(calls.read).toHaveLength(2);
+  expect(calls.send).toHaveLength(2);
+});
+
+it("runs directly when no tool can pause", async () => {
+  const { calls, read } = fixture();
+  const { data, binds } = await drive({ tools: [read] }, "return await codemode.read({});");
+  expect(data).toEqual({ result: 42, logs: [] });
+  expect(calls.read).toHaveLength(1);
+  expect(binds).toBe(0);
+});

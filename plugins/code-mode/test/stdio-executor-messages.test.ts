@@ -17,13 +17,17 @@ function fakeProcess() {
     exited,
     kill: vi.fn(async () => exit({ exitCode: 137, signal: null })),
   };
-  return { process, written, exit, send: (bytes: Uint8Array | string) => stdout.enqueue(typeof bytes === "string" ? encoder.encode(bytes) : bytes) };
+  return {
+    process, written, exit,
+    send: (bytes: Uint8Array | string) => stdout.enqueue(typeof bytes === "string" ? encoder.encode(bytes) : bytes),
+    fail: (error: Error) => stdout.error(error),
+  };
 }
 
-function start(fns = {}) {
+function start(fns = {}, limits: ConstructorParameters<typeof StdioExecutor>[1] = {}) {
   const fake = fakeProcess();
   const launch = vi.fn(async (_args: string[]) => fake.process);
-  const result = new StdioExecutor(launch).execute("return 1;", fns, AbortSignal.any([]));
+  const result = new StdioExecutor(launch, limits).execute("return 1;", fns, AbortSignal.any([]));
   return { ...fake, launch, result };
 }
 
@@ -43,13 +47,17 @@ describe("StdioExecutor messages", () => {
     expect(process.kill).toHaveBeenCalled();
   });
 
-  it("launches node with the restricting flags and sends start as one JSON line", async () => {
+  it("launches node with the restricting flags, says hello and sends start as one JSON line once the child is ready", async () => {
     const { result, send, launch, written } = start({ f: async () => null });
-    await vi.waitFor(() => expect(written.join("")).toContain("\n"));
+    await vi.waitFor(() => expect(written).toHaveLength(1));
     const args = launch.mock.calls[0]![0];
     expect(args).toEqual(expect.arrayContaining(["--permission", "--disallow-code-generation-from-strings", "--max-old-space-size=128"]));
     expect(args).toContain("-e");
-    expect(JSON.parse(written.join(""))).toEqual({ type: "start", code: "return 1;", names: ["f"] });
+    expect(written[0]).toBe('{"type":"hello"}\n');
+    send('{"type":"ready"}\n');
+    await vi.waitFor(() => expect(written).toHaveLength(2));
+    expect(written[1]!.endsWith("\n")).toBe(true);
+    expect(JSON.parse(written[1]!)).toEqual({ type: "start", code: "return 1;", names: ["f"] });
     send('{"type":"done","result":1,"logs":[]}\n');
     await expect(result).resolves.toEqual({ result: 1, logs: [] });
   });
@@ -88,6 +96,32 @@ describe("StdioExecutor messages", () => {
   it("names node when the sandbox cannot find it", async () => {
     const { result, exit } = start();
     exit({ exitCode: 127, signal: null });
-    await expect(result).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("node") });
+    const error = await result.catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("node") });
+    expect((error as Error).message).not.toContain("stdio");
+  });
+
+  it("names two-way stdio when the child does not answer hello in time, and kills it", async () => {
+    const { result, process } = start({}, { startupTimeoutMs: 50 });
+    await expect(result).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("two-way stdio") });
+    expect(process.kill).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unfinished line", "x".repeat(101)],
+    ["a well-formed line", `${JSON.stringify({ type: "done", result: 1, logs: ["x".repeat(101)] })}\n`],
+  ])("ends the run on %s longer than the limit and kills the child", async (_label, text) => {
+    const { result, send, process } = start({}, { maxLineLength: 100 });
+    send(text);
+    await expect(result).rejects.toMatchObject({ code: "CodeExecutorInvalidMessage" });
+    expect(process.kill).toHaveBeenCalled();
+  });
+
+  it("ends the run when stdout fails", async () => {
+    const { result, fail, process } = start();
+    const error = new Error("broken pipe");
+    fail(error);
+    await expect(result).rejects.toBe(error);
+    expect(process.kill).toHaveBeenCalled();
   });
 });

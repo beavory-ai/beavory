@@ -181,7 +181,10 @@ A sandbox works with Code Mode when:
   default `DockerSandbox` image has it. When the sandbox cannot find `node`
   (exit code 127), the run fails with `InvalidConfiguration`.
 - Its processes have two-way stdio: `stdin` reaches the process and `stdout`
-  comes back while it runs.
+  comes back while it runs. The host sends a hello line before the script and
+  waits up to 30 seconds for the answer (the run's `timeoutMs` still applies,
+  so a shorter timeout ends the run first). Without an answer the run fails
+  with `InvalidConfiguration` and the process is killed.
 
 The script behaves the same at every level, and still cannot read files even
 in a sandbox shared with Workspace. Inner tools always run on the host, so tool
@@ -196,7 +199,8 @@ timeout result arrives only when that tool finishes. A process that exits
 unexpectedly (a script that exhausts its heap, say) rejects `run_code` with
 `CodeExecutorExited`, naming the exit code or signal; the next run starts a new
 process. A process that writes anything to stdout other than a well-formed
-message is killed, and `run_code` rejects with `CodeExecutorInvalidMessage`.
+message, or a line longer than 64 MiB, is killed, and `run_code` rejects with
+`CodeExecutorInvalidMessage`.
 
 ## Warnings
 

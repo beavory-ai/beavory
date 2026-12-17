@@ -5,10 +5,11 @@ import vm from "node:vm";
 
 // Duplicated from the host because this entry cannot import package files.
 const SCRIPT_FILENAME = "run_code.js";
-const MESSAGE = { start: "start", call: "call", result: "result", done: "done" } as const;
+const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
 
 type ErrorInfo = { name: string; message: string; line?: number };
 type HostMessage =
+  | { type: typeof MESSAGE.hello }
   | { type: typeof MESSAGE.start; code: string; names: string[] }
   | { type: typeof MESSAGE.result; id: number; value?: unknown; error?: ErrorInfo };
 
@@ -74,6 +75,10 @@ async function start(code: string, names: string[]): Promise<void> {
 process.on("unhandledRejection", () => {});
 createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
   const message = JSON.parse(line) as HostMessage;
+  if (message.type === MESSAGE.hello) {
+    send({ type: MESSAGE.ready });
+    return;
+  }
   if (message.type === MESSAGE.start) {
     void start(message.code, message.names);
     return;

@@ -9,7 +9,8 @@ export function spawnNode(args: readonly string[]): SandboxProcess {
   const child = spawn(process.execPath, args, { env: {}, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   // A signal ends the child with exitCode null, as it always has on the host.
   const exited = new Promise<SandboxExit>((resolve, reject) => {
-    child.once("error", reject);
+    // `on`, not `once`: a later error (a kill that fails after a spawn error) must not crash the host.
+    child.on("error", reject);
     child.once("exit", (exitCode, signal) => resolve({ exitCode, signal }));
   });
   return {

@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tessar/core";
+import type { SandboxProcess } from "@tessar/sandbox";
 import { describe, expect, it } from "vitest";
 import type { CodeFunctions } from "../src/executor.js";
 import { spawnNode } from "../src/host-process.js";
@@ -87,6 +88,17 @@ describe("StdioExecutor on the host", () => {
     const reason = new Error("stop");
     setTimeout(() => controller.abort(reason), 100);
     await expect(run("while (true) {}", {}, controller.signal)).rejects.toBe(reason);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  it.each([
+    ["stdin never reaches the child", (child: SandboxProcess): SandboxProcess => ({ ...child, stdin: new WritableStream() })],
+    ["stdout never comes back", (child: SandboxProcess): SandboxProcess => ({ ...child, stdout: new ReadableStream() })],
+  ])("fails with InvalidConfiguration when %s", async (_label, broken) => {
+    const started = Date.now();
+    const executor = new StdioExecutor(async (args) => broken(spawnNode(args)), { startupTimeoutMs: 1_000 });
+    await expect(executor.execute("return 1;", {}, AbortSignal.any([])))
+      .rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("two-way stdio") });
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 

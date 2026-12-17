@@ -17,6 +17,10 @@ const NODE_FLAGS = [
   "-e",
 ];
 const COMMAND_NOT_FOUND = 127;
+// How long the child has to answer hello; generous for a cold `docker exec`. The run's own timeout still applies.
+const STARTUP_TIMEOUT_MS = 30_000;
+// Well above the value cap plus logs, which the host trims only after it receives them.
+const MAX_LINE_LENGTH = 64 * 1024 * 1024;
 const CODE_EXECUTOR_EXITED = "CodeExecutorExited";
 const CODE_EXECUTOR_INVALID_MESSAGE = "CodeExecutorInvalidMessage";
 const TYPESCRIPT_EXTENSION = ".ts";
@@ -24,9 +28,10 @@ const LINE_END = "\n";
 // Tests run child.ts from source; builds run child.js.
 const CHILD_ENTRY = new URL(`./child${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
 // Message types, duplicated in child.ts because the child cannot import package files.
-const MESSAGE = { start: "start", call: "call", result: "result", done: "done" } as const;
+const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
 
 type ChildMessage =
+  | { type: typeof MESSAGE.ready }
   | { type: typeof MESSAGE.call; id: number; name: string; input: JsonValue }
   | ({ type: typeof MESSAGE.done } & ExecuteResult);
 
@@ -44,6 +49,7 @@ function childSource(): string {
 function isChildMessage(message: unknown): message is ChildMessage {
   if (typeof message !== "object" || message === null) return false;
   const m = message as Record<string, unknown>;
+  if (m.type === MESSAGE.ready) return true;
   if (m.type === MESSAGE.call) return Number.isInteger(m.id) && typeof m.name === "string" && "input" in m;
   if (m.type !== MESSAGE.done || !Array.isArray(m.logs) || !m.logs.every((log) => typeof log === "string")) return false;
   if ("result" in m) return !("error" in m);
@@ -72,7 +78,7 @@ function errorInfo(error: unknown): { name: string; message: string } {
 
 function exitedError(exitCode: number | null, signal: string | null): TessarCodeModeError {
   if (exitCode === COMMAND_NOT_FOUND)
-    return new TessarCodeModeError(INVALID_CONFIGURATION, "The sandbox could not run node: Code Mode needs node on the sandbox's PATH and two-way stdio.");
+    return new TessarCodeModeError(INVALID_CONFIGURATION, "The sandbox could not run node: Code Mode needs node on the sandbox's PATH.");
   return new TessarCodeModeError(
     CODE_EXECUTOR_EXITED,
     `The code executor exited unexpectedly with ${signal === null ? `code ${exitCode}` : `signal ${signal}`}.`,
@@ -85,9 +91,17 @@ function exitedError(exitCode: number | null, signal: string | null): TessarCode
  */
 export class StdioExecutor implements CodeExecutor {
   readonly #launch: (args: string[]) => Promise<SandboxProcess>;
+  readonly #startupTimeoutMs: number;
+  readonly #maxLineLength: number;
 
-  constructor(launch: (args: string[]) => Promise<SandboxProcess>) {
+  /** `limits` exist for tests. */
+  constructor(
+    launch: (args: string[]) => Promise<SandboxProcess>,
+    { startupTimeoutMs = STARTUP_TIMEOUT_MS, maxLineLength = MAX_LINE_LENGTH }: { startupTimeoutMs?: number; maxLineLength?: number } = {},
+  ) {
     this.#launch = launch;
+    this.#startupTimeoutMs = startupTimeoutMs;
+    this.#maxLineLength = maxLineLength;
   }
 
   async execute(code: string, fns: CodeFunctions, signal: AbortSignal): Promise<ExecuteResult> {
@@ -109,9 +123,17 @@ export class StdioExecutor implements CodeExecutor {
       const reader = child.stdout.getReader();
       const drain = new AbortController();
       let writing = Promise.resolve();
+      let ready = false;
+      const fail = (code: string, message: string) => finish(() => reject(new TessarCodeModeError(code, message)));
+      // Hello and ready prove both directions work before the script is sent.
+      const startup = setTimeout(
+        () => fail(INVALID_CONFIGURATION, `The sandbox process did not answer within ${this.#startupTimeoutMs} ms: Code Mode needs two-way stdio.`),
+        this.#startupTimeoutMs,
+      );
       const finish = (settle: () => void) => {
         if (finished) return;
         finished = true;
+        clearTimeout(startup);
         signal.removeEventListener("abort", onAbort);
         reader.cancel().catch(() => {});
         writer.abort().catch(() => {});
@@ -135,9 +157,16 @@ export class StdioExecutor implements CodeExecutor {
         }
       };
       const receive = (line: string) => {
-        const message = parse(line);
+        const message = line.length > this.#maxLineLength ? undefined : parse(line);
         if (!isChildMessage(message)) {
-          finish(() => reject(new TessarCodeModeError(CODE_EXECUTOR_INVALID_MESSAGE, "The code executor sent a malformed message.")));
+          fail(CODE_EXECUTOR_INVALID_MESSAGE, "The code executor sent a malformed message.");
+          return;
+        }
+        if (message.type === MESSAGE.ready) {
+          if (ready) return;
+          ready = true;
+          clearTimeout(startup);
+          send({ type: MESSAGE.start, code, names: Object.keys(fns) });
           return;
         }
         if (message.type === MESSAGE.call) {
@@ -152,6 +181,7 @@ export class StdioExecutor implements CodeExecutor {
       const read = async () => {
         const decoder = new TextDecoder();
         let parts: string[] = [];
+        let length = 0;
         while (!finished) {
           const { value, done } = await reader.read();
           if (done) return;
@@ -160,9 +190,13 @@ export class StdioExecutor implements CodeExecutor {
             parts.push(text.slice(0, end));
             receive(parts.join(""));
             parts = [];
+            length = 0;
             text = text.slice(end + 1);
           }
-          if (text !== "") parts.push(text);
+          if (text === "" || finished) continue;
+          parts.push(text);
+          length += text.length;
+          if (length > this.#maxLineLength) fail(CODE_EXECUTOR_INVALID_MESSAGE, "The code executor sent a malformed message.");
         }
       };
 
@@ -170,12 +204,12 @@ export class StdioExecutor implements CodeExecutor {
       if (signal.aborted) onAbort();
       // The child writes only warnings to stderr; it is read so a full pipe cannot block the child.
       child.stderr.pipeTo(new WritableStream(), { signal: drain.signal }).catch(() => {});
-      read().catch(() => {});
+      read().catch((error: unknown) => finish(() => reject(error)));
       child.exited.then(
         ({ exitCode, signal: exitSignal }) => finish(() => reject(exitedError(exitCode, exitSignal))),
         (error: unknown) => finish(() => reject(error)),
       );
-      send({ type: MESSAGE.start, code, names: Object.keys(fns) });
+      send({ type: MESSAGE.hello });
     });
   }
 }

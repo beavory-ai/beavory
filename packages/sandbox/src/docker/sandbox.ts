@@ -67,20 +67,22 @@ const HOST_GATEWAY = "host.docker.internal:host-gateway";
 const POLL_MS = 50;
 // runc starts every exec in its own session, so the wrapper's pid is the group kill() signals.
 const PID_DIRECTORY = "/tmp";
-const WRAPPER = 'echo $ > "$1" && shift && exec "$@"';
+const WRAPPER = 'echo $$ > "$1" && shift && exec "$@"';
 // Every process an exec starts inherits this variable; kill() also ends those that left the group (setsid, daemons).
-// shortcut: a process that leaves the group and scrubs its environment escapes kill() until close().
+// shortcut: a process that leaves the group and scrubs its environment, or makes it unreadable (prctl PR_SET_DUMPABLE 0), escapes kill() until close().
 const EXEC_MARKER = "TESSAR_EXEC";
 const KILL_TRIES = 20;
 const KILL_RETRY_SECONDS = 0.1;
-// $1 is the marker, $2 the pid file (which the command may have deleted).
-const KILL_SCRIPT = `marker="${EXEC_MARKER}=$1"; [ -s "$2" ] && kill -9 -"$(cat "$2")" 2>/dev/null
+// $1 is the marker, $2 the pid file (which the command may have deleted). Each pass retries the group too,
+// in case the wrapper writes its pid file after the first pass; at least two passes run.
+const KILL_SCRIPT = `marker="${EXEC_MARKER}=$1"
 i=0; while [ $i -lt ${KILL_TRIES} ]; do
-  found=; for environ in /proc/[0-9]*/environ; do
+  found=; [ -s "$2" ] && kill -9 -"$(cat "$2")" 2>/dev/null && found=1
+  for environ in /proc/[0-9]*/environ; do
     grep -qF "$marker" "$environ" 2>/dev/null || continue
     pid=\${environ#/proc/}; kill -9 "\${pid%/environ}" 2>/dev/null && found=1
   done
-  [ -z "$found" ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
+  [ -z "$found" ] && [ $i -gt 0 ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
 done`;
 // kill() resolves after this even if the process outlives the kill exec.
 const KILL_TIMEOUT_MS = 4_000;

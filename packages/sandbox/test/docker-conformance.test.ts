@@ -138,6 +138,20 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
     expect(left.stdout).toBe("0");
   }, CASE_TIMEOUT_MS);
 
+  it("kill() stops processes in the group that dropped the environment", async () => {
+    sandbox = new DockerSandbox({ root: directory });
+    const main = await sandbox.spawn("env", { args: ["-i", "sleep", "303"] });
+    const parent = await started(sandbox, "env -i sleep 304 & echo ready; sleep 305");
+    for (const child of [main, parent]) {
+      const killing = Date.now();
+      await child.kill();
+      expect(Date.now() - killing).toBeLessThan(KILL_DEADLINE_MS);
+      expect(await child.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
+    }
+    const left = await run(await sandbox.spawn("sh", { args: ["-c", "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < \"$f\"; echo; done 2>/dev/null | grep -c '^sleep 30' || true"] }));
+    expect(left.stdout).toBe("0");
+  }, CASE_TIMEOUT_MS);
+
   it("reports processes ended by close() as killed", async () => {
     sandbox = new DockerSandbox({ root: directory });
     const child = await started(sandbox, "echo ready; sleep 300");

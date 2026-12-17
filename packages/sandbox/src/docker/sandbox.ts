@@ -293,8 +293,7 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
 
   #track(container: string, id: string, socket: Socket, killCommand: string[]): SandboxProcess {
     const { stdout, stderr } = demux(socket);
-    let ended = false;
-    const exited = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id)).finally(() => ended = true);
+    const exited = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id));
     const handle: SandboxProcess = {
       stdin: new WritableStream<Uint8Array>({
         // An empty write would read as end of input on a named pipe (see Engine.closeWrite).
@@ -306,8 +305,8 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       stdout,
       stderr,
       exited,
+      // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
-        if (ended) return;
         // The container may already be gone (close()); then the process is too.
         const killing = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
           killer.on("error", () => undefined).resume();

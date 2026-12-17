@@ -21,6 +21,8 @@ const CASE_TIMEOUT_MS = 120_000;
 const KILL_DEADLINE_MS = 5_000;
 const MARKER_DELAY_SECONDS = 1;
 const MARKER_WAIT_MS = 2_500;
+// Long enough that the command has exited and kill() returned before the background process writes.
+const BACKGROUND_DELAY_SECONDS = 3;
 const PROBE_TIMEOUT_SECONDS = 3;
 const PROBE_SOCKET_PREFIX = "tessar-conformance-socket-";
 const PROBE_SOCKET = "probe.sock";
@@ -222,6 +224,16 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       expect(await child.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
       expect(Date.now() - started).toBeLessThan(KILL_DEADLINE_MS);
       await new Promise((done) => setTimeout(done, MARKER_WAIT_MS));
+      expect(await readBack(current, "marker.txt")).toBeUndefined();
+    }, CASE_TIMEOUT_MS);
+
+    it("kills what a command left in the background after it exited", async () => {
+      const current = await open();
+      // Output goes elsewhere so the command's streams, and so its exit, do not wait for the background process.
+      const child = await shell(current, `(sleep ${BACKGROUND_DELAY_SECONDS} && echo late > marker.txt) >/dev/null 2>&1 &`);
+      expect((await output(child)).exit.exitCode).toBe(0);
+      await child.kill();
+      await new Promise((done) => setTimeout(done, BACKGROUND_DELAY_SECONDS * 1000 + MARKER_WAIT_MS));
       expect(await readBack(current, "marker.txt")).toBeUndefined();
     }, CASE_TIMEOUT_MS);
 

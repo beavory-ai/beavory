@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
+import { createServer as createSocketServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
@@ -299,8 +300,41 @@ it.runIf(SUPPORTED && process.platform === "linux")("hides host sockets under /r
   expect(sockets.stdout).toBe("");
   if (existsSync("/run/systemd/resolve"))
     expect((await run(await shell("test -d /run/systemd/resolve && echo visible"))).stdout).toBe("visible\n");
+  if (existsSync("/etc/resolv.conf"))
+    expect((await run(await shell("cat /etc/resolv.conf"))).stdout).toBe(await readFile("/etc/resolv.conf", "utf8"));
   if (existsSync("/run/WSL")) {
     const result = await run(await shell("/mnt/c/Windows/System32/cmd.exe /c echo tessar-interop"));
     expect(result.stdout).not.toContain("tessar-interop");
+  }
+});
+
+const WSL_SHARED = "/mnt/wsl";
+
+it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("cannot reach a host socket created under a hidden directory after the command started", async () => {
+  sandbox = new LocalSandbox({ root });
+  const directory = join(WSL_SHARED, `tessar-late-${randomUUID()}`);
+  const socket = join(directory, "late.sock");
+  const host = createSocketServer((connection) => connection.end());
+  const child = await sandbox.spawn(process.execPath, { args: ["-e", `
+    process.stdout.write("ready\\n");
+    process.stdin.once("data", () => {
+      const connection = require("node:net").connect(process.argv[1]);
+      connection.on("connect", () => { process.stdout.write("CONNECTED\\n"); connection.destroy(); process.exit(); });
+      connection.on("error", (error) => { process.stdout.write(error.code + "\\n"); process.exit(); });
+    });`, socket] });
+  try {
+    const reader = child.stdout.getReader();
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe("ready\n");
+    await mkdir(directory);
+    await new Promise<void>((done) => host.listen(socket, done));
+    const writer = child.stdin.getWriter();
+    await writer.write(new TextEncoder().encode("go\n"));
+    let output = "";
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) output += new TextDecoder().decode(chunk.value);
+    expect(output).not.toBe("");
+    expect(output).not.toContain("CONNECTED");
+  } finally {
+    host.close();
+    await rm(directory, { recursive: true, force: true });
   }
 });

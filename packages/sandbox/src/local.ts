@@ -1,6 +1,6 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { accessSync, constants as fileConstants, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
@@ -48,15 +48,17 @@ const LAUNCHER_ENV = {};
 const ARGUMENTS_FD = 3;
 const TMP = "/tmp";
 const TEMPORARY_PREFIX = "tessar-sandbox-";
-// Linux paths hidden from commands (directories emptied, files replaced by /dev/null): they hold host control
-// sockets or credentials (container engines, D-Bus, per-user ssh-agent, gpg-agent and Wayland, secrets, WSL interop and WSLg).
-const MASKED_PATHS = [
-  "/run/docker.sock", "/var/run/docker.sock", "/run/docker", "/run/containerd", "/run/podman", "/run/crio",
-  "/run/user", "/run/dbus", "/run/secrets", "/run/WSL", "/mnt/wslg",
+// Linux paths hidden from commands (directories emptied, files replaced by /dev/null). /run and /mnt/wsl are emptied whole:
+// host daemons (container engines, D-Bus, ssh-agent, systemd-resolved, which would resolve names for a command without
+// network, WSL interop, Docker Desktop) keep sockets there and may add new ones while a command runs. Docker's socket
+// is listed for the target of a link there; WSLg holds the host's display and audio sockets.
+const MASKED_PATHS = ["/run", "/var/run", "/mnt/wsl", "/mnt/wslg", "/run/docker.sock", "/var/run/docker.sock"];
+// Put back into the emptied directories when present: files /etc/resolv.conf may link to, and NixOS's system profile
+// and setuid wrappers. A directory is put back only if it holds no socket when the command starts.
+const KEPT_PATHS = [
+  "/run/systemd/resolve/stub-resolv.conf", "/run/systemd/resolve/resolv.conf", "/run/resolvconf/resolv.conf",
+  "/run/NetworkManager/resolv.conf", "/mnt/wsl/resolv.conf", "/run/current-system", "/run/wrappers",
 ];
-// Every Unix socket under these is hidden too, for daemons not listed above (systemd, snapd, polkit, Docker Desktop's
-// WSL sockets). systemd-resolved's socket would resolve, and so leak, any name for a command without network.
-const SOCKET_DIRECTORIES = ["/run", "/mnt/wsl"];
 // Package manager caches in the home directory, writable with writableCaches. pnpm's store only:
 // ~/.local/share/pnpm is usually PNPM_HOME, on the host's PATH, where a command could plant programs the host runs.
 const WRITABLE_CACHES = ["~/.npm", "~/.cache", "~/.local/share/pnpm/store", "~/.cargo/registry", "~/go/pkg"];
@@ -121,19 +123,24 @@ export function findExecutable(name: string, excluded: readonly string[]): strin
   return undefined;
 }
 
-/** The Unix sockets under `directory`, skipping `skipped` directories and those the host user cannot read. */
-function socketsUnder(directory: string, skipped: ReadonlySet<string>): string[] {
-  let entries;
+/** The bubblewrap options that put `path` back as it is on the host: a link as the same link, a file or a socket-free directory read-only. */
+function keep(path: string): string[] {
+  let stats;
   try {
-    entries = readdirSync(directory, { withFileTypes: true });
+    stats = lstatSync(path);
   } catch {
     return [];
   }
-  return entries.flatMap((entry) => {
-    const path = join(directory, entry.name);
-    if (entry.isSocket()) return [path];
-    return entry.isDirectory() && !skipped.has(path) ? socketsUnder(path, skipped) : [];
-  });
+  if (stats.isSymbolicLink()) return ["--symlink", readlinkSync(path), path];
+  if (stats.isFile()) return ["--ro-bind", path, path];
+  if (!stats.isDirectory()) return [];
+  try {
+    // Without following links; an unreadable directory might hold a socket, so it stays hidden.
+    if (readdirSync(path, { withFileTypes: true, recursive: true }).some((entry) => entry.isSocket())) return [];
+  } catch {
+    return [];
+  }
+  return ["--ro-bind", path, path];
 }
 
 /** Runs commands under the operating system's sandbox (Linux bubblewrap, macOS `sandbox-exec`): writes only to root, the sandbox's temporary directory and the package caches, no network but allowed domains, and denied paths hidden. */
@@ -320,10 +327,8 @@ export class LocalSandbox implements Sandbox {
     const hidden = hiddenPaths(this.root, this.#denyRead);
     const caches = this.#writableCaches ? hostPaths(this.root, WRITABLE_CACHES).filter(({ directory }) => directory) : [];
     if (process.platform === "linux") {
-      const masked = new Map(hostPaths("/", MASKED_PATHS).map((entry) => [entry.path, entry]));
-      const maskedDirectories = new Set([...masked.values()].filter(({ directory }) => directory).map(({ path }) => path));
-      for (const directory of hostPaths("/", SOCKET_DIRECTORIES))
-        for (const path of socketsUnder(directory.path, maskedDirectories)) masked.set(path, { path, directory: false });
+      const masked = [...new Map(hostPaths("/", MASKED_PATHS).map((entry) => [entry.path, entry])).values()];
+      const emptied = masked.filter(({ directory }) => directory).map(({ path }) => `${path}/`);
       const hide = ({ path, directory }: { path: string; directory: boolean }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path];
       // The host's temporary directory shows only this sandbox's, so other sandboxes' files and host sockets there stay out of reach.
       const temporaryPaths = new Set([...hostPaths("/", [TMP]).map(({ path }) => path), this.#temporary]);
@@ -332,7 +337,8 @@ export class LocalSandbox implements Sandbox {
       const options = [
         "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-        ...[...masked.values()].flatMap(hide),
+        ...masked.filter(({ path }) => !emptied.some((directory) => path.startsWith(directory))).flatMap(hide),
+        ...KEPT_PATHS.flatMap(keep),
         ...[...temporaryPaths].flatMap((path) => ["--bind", temporary, path]),
         "--bind", this.root, this.root,
         ...caches.flatMap(({ path }) => ["--bind", path, path]),

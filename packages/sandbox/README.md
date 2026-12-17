@@ -164,17 +164,22 @@ hidden too.
   runs pnpm and Yarn from `~/.cache/node/corepack`, `npx` runs packages from
   `~/.npm/_npx`, Go reuses `~/.cache/go-build`. For those tools it comes
   close to giving up the sandbox; enable it only for commands you trust.
-- **Host sockets.** On Linux `/run/user` (ssh-agent, gpg-agent, the D-Bus
-  session bus, Wayland), `/run/dbus`, `/run/docker.sock` (and the target of a
-  symbolic link there), `/run/docker`, `/run/containerd`, `/run/podman`,
-  `/run/crio`, `/run/secrets`, `/run/WSL` (WSL interop, so commands cannot
-  start Windows programs) and `/mnt/wslg` are hidden, and so is every other
-  Unix socket under `/run` and `/mnt/wsl` (systemd, snapd, polkit, Docker
-  Desktop's WSL sockets, systemd-resolved, which would resolve names for a
-  command that has no network). The rest of `/run` stays readable. Unix
-  sockets elsewhere under your home directory stay reachable unless they are
-  denied (`~/.docker`, which holds Docker Desktop's socket, is in the default
-  list); add their paths to `denyRead`.
+- **Host sockets.** On Linux each command gets an empty, private `/run`
+  (also `/var/run`) and `/mnt/wsl`, so the host's sockets there are out of
+  reach, including those a daemon creates while the command runs: ssh-agent,
+  gpg-agent, D-Bus, Wayland, container engines, systemd, snapd, polkit,
+  systemd-resolved (which would resolve names for a command that has no
+  network), WSL interop (so commands cannot start Windows programs) and Docker
+  Desktop's WSL sockets. A few entries are put back read-only when they exist:
+  the `resolv.conf` files `/etc/resolv.conf` may link to (under
+  `/run/systemd/resolve`, `/run/resolvconf`, `/run/NetworkManager` and
+  `/mnt/wsl`), and NixOS's `/run/current-system` and `/run/wrappers`, as
+  links or, for a directory, only if it holds no socket when the command
+  starts. `/mnt/wslg` is hidden too, and so is the target of a
+  `/run/docker.sock` link outside `/run`. Unix sockets elsewhere under your
+  home directory stay reachable unless they are denied (`~/.docker`, which
+  holds Docker Desktop's socket, is in the default list); add their paths to
+  `denyRead`.
 
 The macOS profile is not tested in CI, nor are its temporary directory, the
 cache variables and the `writableCaches` rules; check it on a Mac before relying on it.

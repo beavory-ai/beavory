@@ -1,7 +1,8 @@
 import { resolve } from "node:path";
 import type { Sandbox } from "@tessar/sandbox";
 import { invalidConfiguration } from "./errors.js";
-import { runFileOperation, type Cancellation, type FileResult, type NativeFileSystem, type WorkspaceRoot } from "./native.js";
+import type { WorkspaceRoot } from "./files/confine.js";
+import { runFileOperation, type Check } from "./files/failure.js";
 import { toHost, toSandbox } from "./paths.js";
 
 const pendingWrites = new Map<string, Promise<void>>();
@@ -67,12 +68,12 @@ export class FileWriteQueue {
 
   run(
     signal: AbortSignal | undefined,
-    operation: (root: WorkspaceRoot, binding: NativeFileSystem, token: Cancellation) => Promise<FileResult>,
+    operation: (root: WorkspaceRoot, check: Check) => Promise<string[]>,
   ): Promise<string[]> {
     signal?.throwIfAborted();
     const work = (pendingWrites.get(this.#key) ?? Promise.resolve()).then(async () =>
-      (await runFileOperation(signal, (binding, token) => operation(this.#root.root, binding, token), this.#root))
-        .paths.map((path) => this.#root.toModel(path)),
+      (await runFileOperation(signal, (check) => operation(this.#root.root, check), this.#root))
+        .map((path) => this.#root.toModel(path)),
     );
     const settled = work.then(() => { }, () => { });
     pendingWrites.set(this.#key, settled);

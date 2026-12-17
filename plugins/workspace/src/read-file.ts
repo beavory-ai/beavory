@@ -1,7 +1,8 @@
 import { createTool } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidPath } from "./errors.js";
-import { runFileOperation } from "./native.js";
+import { runFileOperation } from "./files/failure.js";
+import { readFile } from "./files/read.js";
 import { FileRoot, type FileLocation } from "./workspace.js";
 
 export const READ_FILE = "read_file";
@@ -24,10 +25,9 @@ export function createReadFile(location: FileLocation) {
     async execute({ path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
-      const page = await runFileOperation(signal, (native, token) =>
-        native.readFile(workspace.root, workspace.toHost(path), startLine, Math.min(limit, MAX_PAGE_LINES), token),
+      return runFileOperation(signal, (check) =>
+        readFile(workspace.root, workspace.toHost(path), startLine, Math.min(limit, MAX_PAGE_LINES), check),
       workspace);
-      return { text: page.text, nextLine: page.nextLine ?? null };
     },
   });
 }

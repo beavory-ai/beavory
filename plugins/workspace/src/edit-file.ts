@@ -1,6 +1,7 @@
 import { createTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
+import { editFile, findEditTarget } from "./files/edit.js";
 import { RECOVERY } from "./recovery.js";
 import { FileRoot, FileWriteQueue, type FileLocation } from "./workspace.js";
 
@@ -41,14 +42,14 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
-      const [edited] = await writes.run(signal, (root, native, token) => native.editFile(root, workspace.toHost(path), edits, token));
+      const [edited] = await writes.run(signal, (root, check) => editFile(root, workspace.toHost(path), edits, check));
       return editResult(edited!);
     },
     recovery: {
       idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
-        const paths = await writes.run(undefined, (root, native) => native.findEditTarget(root, workspace.toHost(path))).catch(() => []);
+        const paths = await writes.run(undefined, (root) => findEditTarget(root, workspace.toHost(path))).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });

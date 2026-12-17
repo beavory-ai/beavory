@@ -1,6 +1,7 @@
 import { createTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPatch } from "./errors.js";
+import { applyPatch, findPatchTargets } from "./files/patch.js";
 import { RECOVERY } from "./recovery.js";
 import { FileRoot, FileWriteQueue, type FileLocation } from "./workspace.js";
 
@@ -9,7 +10,7 @@ const PATCH_INSTRUCTIONS = "Supply a patch bounded by *** Begin Patch and *** En
   "Use *** Add File: <path> with + lines for new files, or *** Update File: <path> with @@ hunks and exact context, - and + lines. " +
   "Use relative paths and include enough context to locate each change uniquely.";
 
-// Matched per "\n"-split line, as the native parser splits; the m flag would also break at \r, U+2028 and U+2029.
+// Matched per "\n"-split line, as the patch parser splits; the m flag would also break at \r, U+2028 and U+2029.
 const FILE_HEADER = /^(\*\*\* (?:Add|Update) File: )(.*?)(\r?)$/;
 
 export type PatchRecoveryDecision =
@@ -39,16 +40,14 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
     async execute({ patch }, { signal }) {
       signal.throwIfAborted();
       if (!patch.isWellFormed()) invalidPatch("Patch must be UTF-8 text");
-      const paths = await writes.run(signal, (root, native, token) => native.applyPatch(root, hostPatch(patch), token));
+      const paths = await writes.run(signal, (root, check) => applyPatch(root, hostPatch(patch), check));
       return { paths };
     },
     recovery: {
       idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
       async reconcile({ id, input: { patch } }) {
         if (!reconcilePatch || !patch.isWellFormed()) return { status: RECOVERY.UNKNOWN };
-        const paths = await writes.run(undefined, (root, native) =>
-          native.findPatchTargets(root, hostPatch(patch)),
-        ).catch(() => []);
+        const paths = await writes.run(undefined, (root) => findPatchTargets(root, hostPatch(patch))).catch(() => []);
         if (!paths.length) return { status: RECOVERY.UNKNOWN };
         const decision = await reconcilePatch({ toolExecutionId: id, patch });
         if (decision?.status === RECOVERY.SAFE_TO_RETRY) return { status: RECOVERY.SAFE_TO_RETRY };

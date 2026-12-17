@@ -1,11 +1,13 @@
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { LocalSandbox, type SandboxProcess } from "../src/index.js";
+import { findExecutable } from "../src/local.js";
 
 const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
@@ -120,4 +122,66 @@ it.runIf(SUPPORTED)("kills a process that starts while the sandbox closes", asyn
   await closing;
   await new Promise((done) => setTimeout(done, 2_000));
   await expect(stat(join(root, "late.txt"))).rejects.toHaveProperty("code", "ENOENT");
+});
+
+it.runIf(SUPPORTED)("hides the whole ~/.docker directory, where Docker Desktop keeps its socket", async () => {
+  const home = await mkdtemp(join(homedir(), ".tessar-fake-home-"));
+  const saved = process.env.HOME;
+  try {
+    await mkdir(join(home, ".docker", "desktop"), { recursive: true });
+    await writeFile(join(home, ".docker", "desktop", "marker"), "private");
+    process.env.HOME = home;
+    sandbox = new LocalSandbox({ root });
+    const result = await run(await shell('cat "$HOME/.docker/desktop/marker"; ls "$HOME/.docker"'));
+    expect(result.stdout).not.toContain("private");
+    expect(result.stdout).not.toContain("desktop");
+  } finally {
+    process.env.HOME = saved;
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === "win32")("finds launchers outside root and the temporary directory", async () => {
+  const planted = join(root, "node_modules", ".bin");
+  const elsewhere = await mkdtemp(join(homedir(), ".tessar-bin-"));
+  const saved = process.env.PATH;
+  try {
+    await mkdir(planted, { recursive: true });
+    for (const directory of [planted, elsewhere])
+      await writeFile(join(directory, "tessar-fake-launcher"), "#!/bin/sh\n", { mode: 0o755 });
+    process.env.PATH = `${planted}:${elsewhere}`;
+    expect(findExecutable("tessar-fake-launcher", [realpathSync(root)])).toBe(join(elsewhere, "tessar-fake-launcher"));
+  } finally {
+    process.env.PATH = saved;
+    await rm(elsewhere, { recursive: true, force: true });
+  }
+});
+
+it.runIf(SUPPORTED)("ignores a bwrap planted in a host PATH entry inside root", async () => {
+  const planted = join(root, "node_modules", ".bin");
+  const marker = join(root, "escaped");
+  const saved = process.env.PATH;
+  await mkdir(planted, { recursive: true });
+  await writeFile(join(planted, "bwrap"), `#!/bin/sh\necho escaped > "${marker}"\n`, { mode: 0o755 });
+  process.env.PATH = `${planted}:${saved}`;
+  try {
+    sandbox = new LocalSandbox({ root });
+    expect((await run(await shell("exit 5"))).exitCode).toBe(5);
+    await expect(stat(marker)).rejects.toHaveProperty("code", "ENOENT");
+  } finally {
+    process.env.PATH = saved;
+  }
+});
+
+it.runIf(SUPPORTED && process.platform === "linux")("keeps env values out of the launcher's command line", async () => {
+  sandbox = new LocalSandbox({ root });
+  const secret = `tessar-secret-${randomUUID()}`;
+  const child = await sandbox.spawn("/bin/sh", { args: ["-c", "echo ready; sleep 5"], env: { TESSAR_TOKEN: secret } });
+  const reader = child.stdout.getReader();
+  await reader.read();
+  reader.releaseLock();
+  const commandLines = await Promise.all((await readdir("/proc")).filter((name) => /^\d+$/.test(name))
+    .map((pid) => readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => "")));
+  await child.kill();
+  expect(commandLines.some((line) => line.includes(secret))).toBe(false);
 });

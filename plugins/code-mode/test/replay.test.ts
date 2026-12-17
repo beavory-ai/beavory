@@ -1,4 +1,4 @@
-import { AssistantMessage, createTool, HumanMessage, MessageCodec, stream as events, type JsonValue } from "@tessar/core";
+import { AssistantMessage, createTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, type JsonValue } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -52,9 +52,15 @@ function fixture() {
   return { calls, read, send, ask };
 }
 
-/** Runs the scripted model calling run_code with each code, answering each suspension with the next response. */
-async function drive(options: CodeModeOptions, codes: string | string[], responses: JsonValue[] = []) {
+/**
+ * Runs the scripted model calling run_code with each code, answering each suspension with the next response.
+ * `resumeOptions` stands for a deployment whose configuration changed before the resume.
+ */
+async function drive(options: CodeModeOptions, codes: string | string[], responses: JsonValue[] = [], resumeOptions = options) {
   let binds = 0;
+  // What each journaled closure did: returned a value to store, or threw.
+  const outcomes: Array<{ key: string; stored?: unknown; threw?: true }> = [];
+  const progress: JsonValue[] = [];
   const scripts = [codes].flat().map((code, i) => callRunCode(code, `call-${i}`));
   const harness = await AgentHarness.create({
     modelScripts: [...scripts, { text: "done" }],
@@ -63,12 +69,30 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
       setup(tessar) {
         const { effect, bind } = createCallEffect();
         tessar.effects.register(effect);
-        tessar.tools.register(buildRunCode(options, {
+        const journal = {
           effect,
-          bind: (key, run) => {
+          bind: (key: string, run: () => Promise<JsonValue>) => {
             binds++;
-            return bind(key, run);
+            return bind(key, async () => {
+              try {
+                const stored = await run();
+                outcomes.push({ key, stored });
+                return stored;
+              } catch (error) {
+                outcomes.push({ key, threw: true });
+                throw error;
+              }
+            });
           },
+        };
+        const first = buildRunCode(options, journal);
+        const later = buildRunCode(resumeOptions, journal);
+        tessar.tools.register(createTool({
+          name: first.name,
+          description: first.description,
+          schema: first.schema,
+          execute: (input, context) => first.execute(input, context),
+          resume: (response, input, context) => later.resume!(response, input, context),
         }));
       },
     }],
@@ -79,6 +103,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
     let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
     for (;;) {
       const collected = await harness.collect(stream);
+      for (const e of collected) if (e.type === toolHooks.update) progress.push((e.payload as { progress: JsonValue }).progress);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
       if (interrupt === undefined) {
         expect(collected.find((e) => e.type === events.end)!.payload.status).toBe("completed");
@@ -93,7 +118,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
       const message = request.messages.findLast((m) => m.role === "tool")!;
       return (message.content[0] as { data: unknown }).data;
     });
-    return { pending, data: data.at(-1), allData: data, binds };
+    return { pending, data: data.at(-1), allData: data, binds, outcomes, progress };
   } finally {
     await harness.dispose();
   }
@@ -210,4 +235,34 @@ it("runs directly when no tool can pause", async () => {
   expect(data).toEqual({ result: 42, logs: [] });
   expect(calls.read).toHaveLength(1);
   expect(binds).toBe(0);
+});
+
+it("reports progress for calls that run and none for replayed ones", async () => {
+  const { read, send } = fixture();
+  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
+  const { progress } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  expect(progress).toEqual([
+    { tool: "read", seq: 0, status: "started" },
+    { tool: "read", seq: 0, status: "completed" },
+    { tool: "send", seq: 1, status: "started" },
+    { tool: "send", seq: 1, status: "completed" },
+  ]);
+});
+
+it("never stores a result over the value cap", async () => {
+  const { send } = fixture();
+  const large = createTool({ name: "large", description: "Large", schema: any, execute: () => "x".repeat(1_000_001) });
+  const code = 'try { await codemode.large({}); } catch {} await codemode.send({}); return "sent";';
+  const { data, outcomes } = await drive({ tools: [large, send], requireApproval: ["send"] }, code);
+  expect(data).toMatchObject({ error: { name: "CodeValueTooLarge" } });
+  expect(outcomes).toEqual([{ key: expect.stringMatching(/:0$/), threw: true }]);
+});
+
+it("replays completed calls when the resuming configuration cannot pause", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
+  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }], { tools: [read, send] });
+  expect(data).toEqual({ result: "sent", logs: [] });
+  expect(calls.read).toEqual([{}]);
+  expect(calls.send).toEqual([{ a: 42 }]);
 });

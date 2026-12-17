@@ -84,7 +84,41 @@ describe("createRunCode", () => {
     const outer = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
     await run([probe], "await codemode.probe({}); await codemode.probe({}); return 0;", outer);
     expect(ids).toEqual(["exec:0", "exec:1"]);
-    expect(emitted[0]).toEqual({ tool: "probe", seq: 0, progress: { step: 1 } });
+    expect(emitted).toContainEqual({ tool: "probe", seq: 0, progress: { step: 1 } });
+  });
+
+  it("emits a status before and after each inner call", async () => {
+    const emitted: JsonValue[] = [];
+    const probe = createTool({
+      name: "probe",
+      description: "Probe",
+      schema: z.object({ fail: z.boolean() }),
+      execute: ({ fail }, ctx) => {
+        ctx.emit({ step: 1 });
+        if (fail) throw new Error("no");
+        return 1;
+      },
+    });
+    const outer = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    await run([probe], "await codemode.probe({ fail: false }); try { await codemode.probe({ fail: true }); } catch {} return 0;", outer);
+    expect(emitted).toEqual([
+      { tool: "probe", seq: 0, status: "started" },
+      { tool: "probe", seq: 0, progress: { step: 1 } },
+      { tool: "probe", seq: 0, status: "completed" },
+      { tool: "probe", seq: 1, status: "started" },
+      { tool: "probe", seq: 1, progress: { step: 1 } },
+      { tool: "probe", seq: 1, status: "failed" },
+    ]);
+  });
+
+  it("lets the script catch an inner tool's error", async () => {
+    const fail = createTool({ name: "fail", description: "Fail", schema: empty, execute: () => { throw new Error("boom"); } });
+    expect(await run([fail], "try { await codemode.fail({}); } catch (e) { return e.message; }")).toEqual({ result: "boom", logs: [] });
+  });
+
+  it("sends {} for a call without input and keeps an explicit null", async () => {
+    const code = 'const a = await codemode.list(); let b = "accepted"; try { await codemode.list(null); } catch { b = "rejected"; } return { a, b };';
+    expect(await run([list], code)).toEqual({ result: { a: [1, 2, 3], b: "rejected" }, logs: [] });
   });
 
   it("returns text and data tool results", async () => {

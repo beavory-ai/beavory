@@ -2,7 +2,7 @@ import { Agent, AssistantMessage, Controller, createTool, HumanMessage, MessageC
 import { AgentHarness } from "@tessar/core/testing";
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { CodeModePlugin } from "../src/index.js";
+import { CodeModePlugin, type CodeExecutor } from "../src/index.js";
 
 const model = { providerId: "scripted", modelId: "test" };
 const any = z.looseObject({});
@@ -81,4 +81,34 @@ it("approves through the plugin", async () => {
   const data = await drive(plugin, "const a = await codemode.read({}); await codemode.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
   expect(reads).toBe(1);
+});
+
+it("says a suspending tool without resume cannot continue in a script", async () => {
+  const ask = createTool({ name: "ask", description: "Ask", schema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+  const data = await drive(new CodeModePlugin({ tools: [ask] }), "try { await codemode.ask({}); } catch (e) { return e.message; }");
+  expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
+  expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });
+});
+
+it("approves and replays with an in-process executor", async () => {
+  let reads = 0;
+  const sent: JsonValue[] = [];
+  const read = createTool({ name: "read", description: "Read", schema: any, execute: () => ++reads });
+  const send = createTool({ name: "send", description: "Send", schema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
+  // Ignores the code: calls read, then send with read's result, then returns it. Rejects with signal.reason on abort.
+  const executor: CodeExecutor = {
+    execute: (_code, fns, signal) => new Promise((resolve, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      (async () => {
+        const a = await fns.read!({});
+        await fns.send!({ a });
+        return a;
+      })().then((result) => resolve({ result, logs: [] }), reject);
+    }),
+  };
+  const plugin = new CodeModePlugin({ tools: [read, send], requireApproval: ["send"], executor });
+  const data = await drive(plugin, "ignored", [{ approved: true }]);
+  expect(data).toEqual({ result: 1, logs: [] });
+  expect(reads).toBe(1);
+  expect(sent).toEqual([{ a: 1 }]);
 });

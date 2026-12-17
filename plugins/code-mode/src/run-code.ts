@@ -18,6 +18,8 @@ const CODE_REPLAY_DIVERGED = "CodeReplayDiverged";
 const CODE_APPROVAL_DECLINED = "CodeApprovalDeclined";
 const COMMIT_CONFLICT = "CommitConflict";
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
+// Progress `run_code` emits around each inner call that runs; a replayed call emits none.
+const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
 
 export interface CodeModeOptions {
   tools: readonly Tool[];
@@ -120,13 +122,14 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): T
     invalidConfiguration("executor must have an execute function");
   const executor = options.executor ?? new NodeProcessExecutor();
   const approval = new Set(requireApproval);
-  // Only runs that can pause pay for two storage writes per call.
-  const journaled = journal !== undefined
-    && (approval.size > 0 || tools.some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined));
+  const canPause = approval.size > 0 || tools.some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
   async function run(code: string, context: ToolExecutionContext, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
     if (size(code) > MAX_VALUE_LENGTH) return failure(tooLarge("The code"), []);
+    // Only runs that can pause pay for two storage writes per call. A resume always replays its journal, even when the
+    // configuration changed since the pause and no tool can pause any more, so completed calls do not run again.
+    const journaled = journal !== undefined && (canPause || response !== undefined);
     // Aborted with a TessarCodeModeError on timeout, an oversized value, decline or divergence, which becomes the result,
     // or with a PendingCall, which becomes the suspension.
     const stop = new AbortController();
@@ -156,35 +159,56 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): T
         unbind();
       }
     };
-    const toStored = (result: unknown): Stored => {
+    // Runs an inner tool, reporting its status through run_code's emit.
+    const track = async <T>(tool: Tool, n: number, work: () => Promise<T>): Promise<T> => {
+      const status = (status: string) => context.emit({ tool: tool.name, seq: n, status });
+      status(CALL_STATUS.started);
+      try {
+        const result = await work();
+        status(CALL_STATUS.completed);
+        return result;
+      } catch (error) {
+        status(CALL_STATUS.failed);
+        throw error;
+      }
+    };
+    const capped = (tool: Tool, value: JsonValue): JsonValue => {
+      if (size(value) > MAX_VALUE_LENGTH) end(tooLarge(`The result of ${tool.name}`));
+      return value;
+    };
+    // Checks the cap before the journal stores anything, so an oversized result is never persisted.
+    const toStored = (tool: Tool, result: unknown): Stored => {
       if (result instanceof ToolSuspension) return { $codeModeSuspended: result.payload };
-      return { value: result instanceof ToolMessage ? toolValue(result) : result as JsonValue };
+      return { value: capped(tool, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
     };
     // Applies the held response to the call that needs a person.
-    const answer = async (tool: Tool, input: unknown, inner: ToolExecutionContext, marker: Marker): Promise<Stored> => {
+    const answer = async (tool: Tool, n: number, input: unknown, inner: ToolExecutionContext, marker: Marker): Promise<Stored> => {
       const value = held!.value;
       held = undefined;
       if ("$codeModeApproval" in marker) {
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
         if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${tool.name} was declined.`));
-        return toStored(await tool.execute(input, inner));
+        return track(tool, n, async () => toStored(tool, await tool.execute(input, inner)));
       }
       const parsed = tool.resumeSchema === undefined ? { success: true as const, data: value } : tool.resumeSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
-      return toStored(tool.resume === undefined ? parsed.data : await tool.resume(parsed.data, input, inner));
+      const resume = tool.resume;
+      if (resume === undefined) return toStored(tool, parsed.data);
+      return track(tool, n, async () => toStored(tool, await resume(parsed.data, input, inner)));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.
     const journaledCall = async (tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
       const base = `${context.toolExecutionId}:${n}`;
       let stored = await step(base, tool.name, raw, async () => {
         if (held !== undefined) end(diverged(`The script made a call to ${tool.name} that it did not make before pausing.`));
-        return approval.has(tool.name) ? { $codeModeApproval: true } : toStored(await tool.execute(input, inner));
+        if (approval.has(tool.name)) return { $codeModeApproval: true };
+        return track(tool, n, async () => toStored(tool, await tool.execute(input, inner)));
       });
       for (let r = 0; !("value" in stored); r++) {
         if (held === undefined) end(new PendingCall(pendingPayload(tool, raw, stored)));
         const marker = stored;
-        stored = await step(`${base}:resume:${r}`, tool.name, raw, () => answer(tool, input, inner, marker));
+        stored = await step(`${base}:resume:${r}`, tool.name, raw, () => answer(tool, n, input, inner, marker));
       }
       return stored.value;
     };
@@ -200,16 +224,16 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal): T
         suspend: (payload) => new ToolSuspension(payload),
       };
       const parsed = tool.schema.parse(input);
-      let value: JsonValue;
-      if (journaled) value = await journaledCall(tool, n, input, parsed, inner);
-      else {
+      // Journaled results are checked against the cap before they are stored.
+      if (journaled) return journaledCall(tool, n, input, parsed, inner);
+      return track(tool, n, async () => {
         const message = await tool.execute(parsed, inner);
         if (message instanceof ToolSuspension)
-          throw new Error(`${tool.name} needs a person to continue; approval in scripts needs CodeModePlugin.`);
-        value = toolValue(message);
-      }
-      if (size(value) > MAX_VALUE_LENGTH) end(tooLarge(`The result of ${tool.name}`));
-      return value;
+          throw new Error(journal === undefined
+            ? `${tool.name} needs a person to continue; approval in scripts needs CodeModePlugin.`
+            : `${tool.name} suspended, but it declares no resume or resumeSchema, so a script cannot continue it.`);
+        return capped(tool, toolValue(message));
+      });
     };
     const fns: CodeFunctions = Object.fromEntries(tools.map((tool) => [tool.name, (input: JsonValue) => {
       const result = queue.then(() => call(tool, seq++, input));

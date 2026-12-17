@@ -49,6 +49,13 @@ describe("NodeProcessExecutor", () => {
     ).resolves.toEqual({ result: "caught", logs: [] });
   });
 
+  it("survives a fn that throws a value String() cannot convert", async () => {
+    const fns = { f: async () => { throw Object.create(null); } };
+    await expect(
+      run("try { await codemode.f({}); } catch (e) { return e.message; }", fns),
+    ).resolves.toEqual({ result: "[object Object]", logs: [] });
+  });
+
   it("keeps calls in invocation order", async () => {
     const inputs: JsonValue[] = [];
     const fns = { f: async (input: JsonValue) => { inputs.push(input); return null; } };
@@ -81,6 +88,6 @@ describe("NodeProcessExecutor", () => {
       (reason: unknown) => reason,
     );
     expect(error).toMatchObject({ code: "CodeExecutorExited" });
-    expect((error as Error).message).toMatch(/code|signal/);
+    expect((error as Error).message).toMatch(/with (code -?\d+|signal [A-Z]+)\.$/);
   }, 30_000);
 });

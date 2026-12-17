@@ -17,6 +17,7 @@ export default defineConfig({
     { find: "@tessar/graph/testing", replacement: path("./packages/graph/src/testing/index.ts") },
     { find: "@tessar/graph", replacement: path("./packages/graph/src/index.ts") },
     { find: "@tessar/logger", replacement: path("./plugins/logger/src/index.ts") },
+    { find: "@tessar/code-mode", replacement: path("./plugins/code-mode/src/index.ts") },
     { find: "@tessar/opentelemetry", replacement: path("./packages/opentelemetry/src/index.ts") },
     { find: "@tessar/core/testing/storage-conformance", replacement: path("./packages/core/src/testing/storage-conformance.ts") },
     { find: "@tessar/core/testing", replacement: path("./packages/core/src/testing/index.ts") },

@@ -1,0 +1,170 @@
+# @tessar/code-mode
+
+Give the model one tool, `run_code`. The model writes a short JavaScript
+program that calls your tools, combines their results and returns a concise
+value. Several dependent calls cost one model round trip, and only the returned
+value enters the context.
+
+Install with `npm install @tessar/code-mode`. It needs Node.js 24.22.1 or newer.
+
+## Controller plugin
+
+```ts
+import { Controller } from "@tessar/core";
+import { CodeModePlugin, truncateResult } from "@tessar/code-mode";
+
+const controller = new Controller({
+  id: "my-app",
+  agent: assistant,
+  plugins: [
+    new CodeModePlugin({
+      tools: [listEvents, createEvent, sendEmail],
+      requireApproval: ["send_email"],                     // optional
+      timeoutMs: 60_000,                                   // default
+      transformResult: (result) => truncateResult(result), // optional
+    }),
+  ],
+});
+```
+
+The plugin registers `run_code`. The listed tools are callable only from
+scripts; register a tool on the Agent as well if the model should also call it
+directly. The `run_code` description holds a TypeScript declaration of every
+listed tool, so the model sees names, descriptions and input types.
+
+A script is the body of an async function. It calls `await codemode.<name>(input)`
+and returns a JSON value. A tool name that is not a JavaScript identifier is
+called as `codemode["name"](input)`. No variables survive between `run_code`
+calls.
+
+A completed run returns `{ result, logs }` to the model. A failure returns
+`{ error: { name, message, line? }, logs }`, so the model can read it and react.
+Error names are `CodeTimeout`, `CodeValueTooLarge`, `CodeReplayDiverged`,
+`CodeApprovalDeclined`, `UnknownTool` and `UnsupportedToolResult`, or the name
+of an error the script threw.
+
+One `CodeModePlugin` per Controller: a second one, or another tool named
+`run_code`, fails with `RegistrationConflict`. Invalid options throw
+`InvalidConfiguration` from the constructor.
+
+## Without the plugin
+
+```ts
+import { createRunCode } from "@tessar/code-mode";
+
+const runCode = createRunCode({ tools: [listEvents, createEvent] });
+const agent = new Agent({ id: "assistant", model, tools: [runCode] });
+```
+
+`createRunCode()` takes the same options. Only `CodeModePlugin` supports
+approval and tools that suspend: `createRunCode()` rejects `requireApproval`
+with `InvalidConfiguration`, and an inner call to a tool that suspends rejects
+inside the script.
+
+## Limits and defaults
+
+- `timeoutMs`: 60,000. It covers one run of the script; each replay has its
+  own timeout. The child process is killed when it passes.
+- Value cap: no value crossing the boundary may be longer than 1,000,000
+  UTF-16 code units as JSON. That covers the code, each inner input and result,
+  and the returned value. A larger value ends the run with `CodeValueTooLarge`.
+- Logs over the same cap lose their oldest half, repeatedly, until they fit,
+  and an `[earlier console output dropped]` marker takes its place.
+- Inner calls run one at a time, in call order, even under `Promise.all`.
+- Results pass through unchanged unless you set `transformResult`.
+
+`truncateResult(value, { maxTokens })` shrinks a value structurally to about
+`maxTokens * 4` characters (default `maxTokens` 6000, about 24,000 characters).
+It cuts long arrays, strings and objects, keeps the output valid JSON and adds a
+`--- TRUNCATED ---` marker that says how much was dropped.
+
+## Approval with `requireApproval`
+
+Tools named in `requireApproval`, and listed tools that suspend on their own
+(`context.suspend()`), pause the run. `run_code` then suspends the turn like any
+suspending tool, and the application resumes it through the usual resume API.
+
+The suspension payload is typed as `CodeModePending`:
+
+- `{ kind: "approval", tool, input }`. Respond with `{ approved: boolean }`.
+  Declining ends the run with `CodeApprovalDeclined`; calls already made stay
+  done.
+- `{ kind: "suspension", tool, input, payload, resumeSchema }`. `payload` and
+  `resumeSchema` come from the inner tool; respond as that tool expects.
+
+An invalid response suspends again with the same payload plus an
+`invalidResponse` message.
+
+Approval works by replay. When the response arrives, `run_code` runs the script
+again in a new child process. Calls that already finished return their stored
+result without running the tool again. The first call without a stored result is
+the pending one, and the response applies to it. Later calls run live and may
+pause again.
+
+So a script that can pause must be deterministic: it calls tools in a fixed
+order with fixed inputs. Do not let `Date.now()` or `Math.random()` decide which
+calls happen or what they receive. The approval request is stored with the exact
+input the person saw. If the script reaches that call with a different input on
+replay, the run ends with `CodeReplayDiverged` and the tool does not run.
+
+Notes:
+
+- Stored call records are kept in the thread's plugin state, per `run_code`
+  call, through core's tracked effects. Pruning them is future work.
+- Calls are stored only when a tool can pause (`requireApproval` is set, or a
+  listed tool has `resume` or `resumeSchema`). Otherwise calls run directly.
+- A call that completed before a process crash does not run again on recovery.
+  A call that was running during the crash fails as recovery required.
+
+## Executors
+
+Script execution sits behind a small interface, so a sandbox can replace the
+default `NodeProcessExecutor`:
+
+```ts
+interface CodeExecutor {
+  execute(
+    code: string,
+    fns: Readonly<Record<string, (input: JsonValue) => Promise<JsonValue>>>,
+    signal: AbortSignal,
+  ): Promise<ExecuteResult>;
+}
+type ExecuteResult =
+  | { result: JsonValue; logs: string[] }
+  | { error: { name: string; message: string; line?: number }; logs: string[] };
+```
+
+An executor only runs JavaScript. It exposes `fns` to the script as
+`codemode.<name>` and returns what the script returned or threw. Tool lookup,
+validation, credentials, ordering, replay, approval, the timeout, the value cap
+and `transformResult` all stay on the host, so tool secrets never enter the
+executor.
+
+The host aborts `signal` on a timeout, a value over the cap, a pending
+approval, or when `run_code` is aborted. The executor must then stop the script
+and release its resources. It should reject with `signal.reason` when the
+signal aborts; a timeout or value-cap stop wins however the executor settles.
+
+`NodeProcessExecutor` runs each script in a new Node child process started with
+`--permission` (no file access, child processes or worker threads), an empty
+environment and a 128 MiB heap. Inside it the script runs in a `node:vm`
+context that has only `codemode` and a capturing `console`: no `process`,
+`require`, `fetch`, `eval`, `Function` or dynamic `import`. A child that exits
+unexpectedly rejects `run_code` with `CodeExecutorExited`, naming the exit code
+or signal.
+
+## Warnings
+
+- **`tool.before` hooks do not see inner calls.** Hooks such as `block-write`
+  and `tool-approval` from the plugin examples run for `run_code` itself, not
+  for the tools a script calls. A tool that needs approval inside scripts goes
+  in `requireApproval`; a tool you must never run from a script does not go in
+  `tools`.
+- **`node:vm` is not a security boundary.** A script that escapes it reaches
+  the child process. That process cannot read or write files or start
+  processes, but it can still open network connections. Do not run hostile
+  code with the default executor; use a sandbox executor for that.
+- **Calls can repeat after a crash outside a suspension.** If the process
+  crashes while a script runs and the run is not stored (no tool can pause, or
+  `createRunCode()` without the plugin), core runs `run_code` again and inner
+  calls that already completed may run a second time.

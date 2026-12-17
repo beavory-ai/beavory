@@ -145,8 +145,12 @@ enforces what the running code can access.
 Tool discovery should provide the signatures relevant to the task. A script can
 combine results and return a concise summary. Measure model round trips and
 context size on dependent tool calls and compare them with the existing tool
-loop. Backend selection and the Code Mode API are separate decisions from the
-local Workspace rename.
+loop. The `@tessar/code-mode` package implements this as a `run_code` tool. Its
+`CodeExecutor` interface is the boundary where a future sandbox (the microVM or a
+remote one) plugs in, and the default executor is a permission-restricted Node
+child process. Inner calls do not pass through `tool.before`; tools that need
+approval are listed in its `requireApproval` option. Backend selection stays a
+separate decision from the local Workspace rename.
 
 ## References
 

@@ -33,7 +33,7 @@ Deploy
 ## Plugins
 
 - Build a plugin: [Plugins and hooks](plugins/plugins-and-hooks.md), [Writing a plugin](plugins/authoring.md)
-- Official plugins: [Workspace tools](plugins/workspace-tools.md), [Logger](plugins/logger.md)
+- Official plugins: [Workspace tools](plugins/workspace-tools.md), [Logger](plugins/logger.md), [Code Mode](plugins/code-mode.md)
 - [Example plugins](plugins/examples.md)
 
 ## Integrations

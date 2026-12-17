@@ -21,6 +21,7 @@
       "@tessar/graph/testing": ["./packages/graph/src/testing/index.ts"],
       "@tessar/typesafe": ["./packages/typesafe/src/index.ts"],
       "@tessar/logger": ["./plugins/logger/src/index.ts"],
+      "@tessar/code-mode": ["./plugins/code-mode/src/index.ts"],
       "@tessar/workspace": ["./plugins/workspace/src/index.ts"],
       "@tessar/opentelemetry": ["./packages/opentelemetry/src/index.ts"],
       "@tessar/core": [

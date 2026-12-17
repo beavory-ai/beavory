@@ -112,7 +112,8 @@ export function updateText(original: string, hunks: readonly Hunk[], path: strin
       }
     }
     if (matched === undefined) invalidPatch(`Patch context was not found: ${path}`);
-    result.push(...lines.slice(cursor, matched));
+    // A loop, not push(...): spreading a large file's lines into one call overflows the stack.
+    for (let index = cursor; index < matched; index++) result.push(lines[index]!);
     cursor = matched;
     const ending = lines[matched]?.ending || defaultEnding;
     for (const [prefix, text] of hunk.edits) {
@@ -124,7 +125,7 @@ export function updateText(original: string, hunks: readonly Hunk[], path: strin
       }
     }
   }
-  result.push(...lines.slice(cursor));
+  for (let index = cursor; index < lines.length; index++) result.push(lines[index]!);
   let output = original.startsWith(BOM) ? BOM : "";
   result.forEach((line, index) => {
     output += line.text;

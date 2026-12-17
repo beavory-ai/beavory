@@ -107,6 +107,15 @@ it("preserves the surviving line ending when the last line is removed", async ()
   expect(await readFile(target, "utf8")).toBe("keep\r\n");
 });
 
+it("updates a 200,000-line file with a hunk near its end", async () => {
+  const target = join(root, "large.txt");
+  const lines = Array.from({ length: 200_000 }, (_, index) => `line ${index}`);
+  await writeFile(target, `${lines.join("\n")}\n`);
+  await createApplyPatch({ root }).execute({ patch: patch("*** Update File: large.txt", "@@", "-line 199998", "+changed") }, context);
+  lines[199_998] = "changed";
+  expect(await readFile(target, "utf8")).toBe(`${lines.join("\n")}\n`);
+});
+
 it("rejects exclusive creation over an existing file", async () => {
   await writeFile(join(root, "exists.ts"), "original");
   await expect(createApplyPatch({ root }).execute({ patch: patch("*** Add File: exists.ts", "+bad") }, context))

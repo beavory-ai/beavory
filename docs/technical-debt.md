@@ -224,6 +224,31 @@ it prints what to install.
 Design the playground first; it decides what `tessar dev` does. Design the other
 commands when a concrete use case appears, without adding packages to a project.
 
+## TD-009 — Linux microVM sandbox
+
+**Status:** deferred (2026-12-17) after phase 1. **Scope:** private
+`@tessar/sandbox`; the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
+[design](workspace-sandbox-code-mode.md#linux-microvm-sandbox) stay current.
+
+`@tessar/sandbox` boots one Firecracker guest and waits for it to shut down. The
+lighter OS sandbox for `exec_command` in `@tessar/workspace` (bubblewrap on Linux,
+`sandbox-exec` on macOS) is delivered and covers trusted code on the developer's
+machine.
+
+### Gap
+
+- No way to run a command in a guest: no guest agent, vsock protocol or public API.
+- No private writable storage, file transfer, default image or image build.
+- No jailer, cgroup limits or mediated network, so untrusted code is not supported.
+- No remote runner, so Windows and macOS clients cannot use it.
+- Testing needs a Linux x86_64 host with `/dev/kvm`; phase 1 ran on WSL2 as root.
+
+### Direction
+
+Resume with phase 2 on a KVM host: a static Rust guest agent over vsock, a private
+data disk per sandbox and `Sandbox.create` / `exec` / `files` / `close`. Add the
+jailer and network policy before accepting untrusted code, then the remote runner.
+
 ## Boundaries
 
 Preserve the minimal core and the "anything are plugin" direction. Server,

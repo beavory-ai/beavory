@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
 import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable } from "../errors.js";
+import { asUnavailable, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable } from "../errors.js";
 import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
@@ -46,6 +46,8 @@ const PING_TIMEOUT_MS = 3_000;
 const PING_REPLY = "OK";
 const KEEP_ALIVE = ["sleep", "infinity"];
 const NO_NETWORK = "none";
+// No host address on the internal network's bridge: otherwise its gateway IP reaches every host service listening on all interfaces.
+const NO_HOST_ADDRESS = { "com.docker.network.bridge.inhibit_ipv4": "true" };
 const DEFAULT_BRIDGE = "bridge";
 const NO_NEW_PRIVILEGES = "no-new-privileges";
 // Bound read-only over a denied file: reads see an empty file.
@@ -64,13 +66,35 @@ const PROXY_VARIABLES = ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy
 const HOST_GATEWAY = "host.docker.internal:host-gateway";
 const POLL_MS = 50;
 // runc starts every exec in its own session, so the wrapper's pid is the group kill() signals.
-// shortcut: pid files stay in the container's /tmp until close(); a command that deletes its own escapes kill() until then.
 const PID_DIRECTORY = "/tmp";
-const WRAPPER = 'echo $$ > "$1" && shift && exec "$@"';
-// Waits briefly for the pid file of a command killed right after it started.
-const PID_WAIT_TRIES = 50;
-const PID_WAIT_SECONDS = 0.1;
-const KILL_SCRIPT = `i=0; while [ ! -s "$0" ] && [ $i -lt ${PID_WAIT_TRIES} ]; do sleep ${PID_WAIT_SECONDS}; i=$((i + 1)); done; kill -9 -"$(cat "$0")"`;
+const WRAPPER = 'echo $ > "$1" && shift && exec "$@"';
+// Every process an exec starts inherits this variable; kill() also ends those that left the group (setsid, daemons).
+// shortcut: a process that leaves the group and scrubs its environment escapes kill() until close().
+const EXEC_MARKER = "TESSAR_EXEC";
+const KILL_TRIES = 20;
+const KILL_RETRY_SECONDS = 0.1;
+// $1 is the marker, $2 the pid file (which the command may have deleted).
+const KILL_SCRIPT = `marker="${EXEC_MARKER}=$1"; [ -s "$2" ] && kill -9 -"$(cat "$2")" 2>/dev/null
+i=0; while [ $i -lt ${KILL_TRIES} ]; do
+  found=; for environ in /proc/[0-9]*/environ; do
+    grep -qF "$marker" "$environ" 2>/dev/null || continue
+    pid=\${environ#/proc/}; kill -9 "\${pid%/environ}" 2>/dev/null && found=1
+  done
+  [ -z "$found" ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
+done`;
+// kill() resolves after this even if the process outlives the kill exec.
+const KILL_TIMEOUT_MS = 4_000;
+const SIGKILL_EXIT = 137;
+
+/** Changes when a path is replaced, which detaches a mask from it. */
+function identity(path: string): string {
+  try {
+    const { dev, ino } = statSync(path, { bigint: true });
+    return `${dev}:${ino}`;
+  } catch {
+    return "";
+  }
+}
 
 function positiveInteger(value: number | undefined, fallback: number, name: string): number {
   if (value === undefined) return fallback;
@@ -98,8 +122,8 @@ export class DockerSandbox implements Sandbox {
   readonly #denyRead: readonly string[];
   readonly #id = randomUUID();
   readonly #running = new Set<SandboxProcess>();
-  /** Host paths hidden when the container was created. */
-  #masked = new Set<string>();
+  /** Host paths hidden when the container was created, with their identity then. */
+  #masked = new Map<string, string>();
   #started?: Promise<string>;
   #closing?: Promise<void>;
   #closed = false;
@@ -131,14 +155,15 @@ export class DockerSandbox implements Sandbox {
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
     const container = await this.#start();
     if (this.#closed) throw sandboxClosed();
-    // Mounts are fixed when the container is created.
-    const late = this.#hidden().find(({ path }) => !this.#masked.has(path));
+    // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
+    const late = this.#hidden().find(({ path }) => this.#masked.get(path) !== identity(path));
     if (late) throw restartRequired(late.target);
-    const pidFile = posix.join(PID_DIRECTORY, `.tessar-${randomUUID()}.pid`);
+    const marker = randomUUID();
+    const pidFile = posix.join(PID_DIRECTORY, `.tessar-${marker}.pid`);
     let handle: SandboxProcess;
     try {
-      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], posix.resolve(this.root, options.cwd ?? "."), options.env);
-      handle = this.#track(container, exec.id, exec.socket, pidFile);
+      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], posix.resolve(this.root, options.cwd ?? "."), { ...options.env, [EXEC_MARKER]: marker });
+      handle = this.#track(container, exec.id, exec.socket, ["sh", "-c", KILL_SCRIPT, "sh", marker, pidFile]);
     } catch (error) {
       // close() removed the container while the exec started.
       throw this.#closed ? sandboxClosed() : error;
@@ -176,7 +201,9 @@ export class DockerSandbox implements Sandbox {
   /** Creates and starts the container (and the proxy, if domains are allowed); returns the container id. */
   async #create(): Promise<string> {
     const engine = this.#engine;
-    const ping = await engine.send("GET", "/_ping", undefined, PING_TIMEOUT_MS);
+    const ping = await engine.send("GET", "/_ping", undefined, PING_TIMEOUT_MS).catch((error: unknown) => {
+      throw asUnavailable(error);
+    });
     if (ping.text !== PING_REPLY) throw sandboxUnavailable(`Docker Engine at ${engine.socketPath} is not ready: ${ping.status} ${ping.text}`);
     const labels = { [LABEL]: this.#id };
     try {
@@ -185,12 +212,12 @@ export class DockerSandbox implements Sandbox {
       let proxy: string[] = [];
       if (this.#allowedDomains.length) {
         network = `${NETWORK_PREFIX}${this.#id}`;
-        await engine.call("POST", "/networks/create", { Name: network, Internal: true, Labels: labels });
+        await engine.call("POST", "/networks/create", { Name: network, Internal: true, Labels: labels, Options: NO_HOST_ADDRESS });
         const address = await this.#startProxy(network, labels);
         proxy = PROXY_VARIABLES.map((name) => `${name}=${address}`);
       }
       const hidden = this.#hidden();
-      this.#masked = new Set(hidden.map(({ path }) => path));
+      this.#masked = new Map(hidden.map(({ path }) => [path, identity(path)]));
       const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
         Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Env: proxy, Labels: labels,
         // Files the commands create stay owned by the developer.
@@ -207,7 +234,7 @@ export class DockerSandbox implements Sandbox {
       return Id;
     } catch (error) {
       await this.#remove().catch(() => undefined);
-      throw error;
+      throw asUnavailable(error);
     }
   }
 
@@ -216,7 +243,8 @@ export class DockerSandbox implements Sandbox {
     const engine = this.#engine;
     if (PROXY_IMAGE !== this.#image) await engine.pull(PROXY_IMAGE);
     const script = `${readFileSync(PROXY_MODULE, "utf8")}
-startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT}, () => console.log("${PROXY_READY}"));`;
+startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT}, () => console.log(${JSON.stringify([...PROXY_READY])}.join("")));`;
+    // Built at run time above: a proxy that crashes prints its source, which must not read as ready.
     const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
       Image: PROXY_IMAGE, Entrypoint: ["node", "--input-type=module-typescript", "-e", script], Cmd: [],
       Env: [`${PROXY_DOMAINS}=${JSON.stringify(this.#allowedDomains)}`], Labels: labels,
@@ -261,7 +289,7 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     return { id: Id, socket: await this.#engine.upgrade(`/exec/${Id}/start`, { Detach: false, Tty: false }) };
   }
 
-  #track(container: string, id: string, socket: Socket, pidFile: string): SandboxProcess {
+  #track(container: string, id: string, socket: Socket, killCommand: string[]): SandboxProcess {
     const { stdout, stderr } = demux(socket);
     let ended = false;
     const exited = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id)).finally(() => ended = true);
@@ -277,14 +305,13 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       stderr,
       exited,
       kill: async () => {
-        if (!ended) {
-          // The container may already be gone (close()); then the process is too.
-          await this.#exec(container, ["sh", "-c", KILL_SCRIPT, pidFile], this.root).then(({ socket: killer }) => {
-            killer.on("error", () => undefined).resume();
-            return new Promise((done) => killer.once("close", done));
-          }, () => undefined);
-        }
-        await exited;
+        if (ended) return;
+        // The container may already be gone (close()); then the process is too.
+        const killing = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
+          killer.on("error", () => undefined).resume();
+          return new Promise((done) => killer.once("close", done));
+        }, () => undefined);
+        await Promise.race([killing.then(() => exited), sleep(KILL_TIMEOUT_MS, undefined, { ref: false })]);
       },
     };
     this.#running.add(handle);
@@ -296,8 +323,8 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
   async #exitOf(id: string): Promise<SandboxExit> {
     for (; ;) {
       const exec = await this.#engine.call<{ Running: boolean; ExitCode: number | null }>("GET", `/exec/${id}/json`).catch(() => undefined);
-      // Unknown when the engine is gone or the container was removed (close()).
-      if (exec === undefined) return { exitCode: null, signal: null };
+      // close() removed the container, killing the process; otherwise the engine is gone and the exit unknown.
+      if (exec === undefined) return { exitCode: this.#closed ? SIGKILL_EXIT : null, signal: null };
       if (!exec.Running) return { exitCode: exec.ExitCode, signal: null };
       await sleep(POLL_MS);
     }

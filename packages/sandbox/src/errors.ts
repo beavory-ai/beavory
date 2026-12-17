@@ -6,6 +6,7 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SANDBOX_CLOSED = "SandboxClosed";
 const SANDBOX_UNAVAILABLE = "SandboxUnavailable";
 const SANDBOX_RESTART_REQUIRED = "SandboxRestartRequired";
+const SANDBOX_ENGINE_FAILED = "SandboxEngineFailed";
 
 export function invalidConfiguration(message: string, cause?: unknown): never {
   throw new TessarSandboxError(INVALID_CONFIGURATION, message, { cause });
@@ -17,6 +18,17 @@ export function sandboxClosed(): TessarSandboxError {
 
 export function sandboxUnavailable(message: string, cause?: unknown): TessarSandboxError {
   return new TessarSandboxError(SANDBOX_UNAVAILABLE, message, { cause });
+}
+
+/** A failed call to the engine behind a started sandbox (start() reports these as SandboxUnavailable). */
+export function engineFailed(message: string, cause?: unknown): TessarSandboxError {
+  return new TessarSandboxError(SANDBOX_ENGINE_FAILED, message, { cause });
+}
+
+/** Reports any failure while starting as SandboxUnavailable. */
+export function asUnavailable(error: unknown): TessarSandboxError {
+  if (error instanceof TessarSandboxError && error.code === SANDBOX_UNAVAILABLE) return error;
+  return sandboxUnavailable(error instanceof Error ? error.message : String(error), error);
 }
 
 export function restartRequired(path: string): TessarSandboxError {

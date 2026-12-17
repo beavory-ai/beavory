@@ -105,6 +105,18 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       expect((await child.exited).exitCode).toBe(0);
     }, CASE_TIMEOUT_MS);
 
+    it("keeps output flowing after stdin closes", async () => {
+      const current = await open();
+      const child = await shell(current, `cat; sleep ${MARKER_DELAY_SECONDS}; echo after`);
+      const writer = child.stdin.getWriter();
+      // An empty write must not end the input.
+      await writer.write(new Uint8Array(0));
+      await writer.write(new TextEncoder().encode("input\n"));
+      await writer.close();
+      expect(await new Response(child.stdout).text()).toBe("input\nafter\n");
+      expect((await child.exited).exitCode).toBe(0);
+    }, CASE_TIMEOUT_MS);
+
     it("shows files written in root at the same relative path", async () => {
       const current = await open();
       expect((await output(await shell(current, "mkdir -p sub && echo hello > sub/a.txt"))).exit.exitCode).toBe(0);

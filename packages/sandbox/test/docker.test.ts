@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -53,6 +54,19 @@ it("rejects start() quickly with SandboxUnavailable naming Docker when no engine
   await expect(sandbox.start()).rejects.toMatchObject({ code: "SandboxUnavailable", message: expect.stringContaining("Docker") });
   expect(Date.now() - started).toBeLessThan(UNAVAILABLE_DEADLINE_MS);
   await sandbox.close();
+});
+
+it("reports an engine reply that is not JSON as SandboxUnavailable", async () => {
+  const socketPath = nowhere();
+  const engine = createServer((incoming, outgoing) => outgoing.end(incoming.url === "/_ping" ? "OK" : "not json"));
+  await new Promise<void>((done) => engine.listen(socketPath, done));
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    await expect(sandbox.start()).rejects.toMatchObject({ code: "SandboxUnavailable", message: expect.stringContaining("Docker") });
+  } finally {
+    engine.closeAllConnections();
+    await new Promise<void>((done) => engine.close(() => done()));
+  }
 });
 
 it("refuses to spawn after close", async () => {

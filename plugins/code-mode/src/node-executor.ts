@@ -39,18 +39,20 @@ export class NodeProcessExecutor implements CodeExecutor {
         settle();
       };
       const onAbort = () => finish(() => reject(signal.reason));
+      const reply = (message: object) => {
+        if (!finished && child.connected) child.send(message);
+      };
       const call = async (id: number, name: string, input: JsonValue) => {
-        let reply: object;
         try {
           const fn = Object.hasOwn(fns, name) ? fns[name] : undefined;
           if (!fn) throw new TypeError(`codemode.${name} is not a function`);
-          reply = { type: "result", id, value: await fn(input) };
+          // Sending inside the try turns a value IPC cannot serialize (BigInt, circular) into a rejected call.
+          reply({ type: "result", id, value: await fn(input) });
         } catch (error) {
-          reply = error instanceof Error
-            ? { type: "result", id, error: { name: error.name, message: error.message } }
-            : { type: "result", id, error: { name: "Error", message: String(error) } };
+          reply(error instanceof Error
+            ? { type: "result", id, error: { name: String(error.name), message: String(error.message) } }
+            : { type: "result", id, error: { name: "Error", message: String(error) } });
         }
-        if (!finished && child.connected) child.send(reply);
       };
       signal.addEventListener("abort", onAbort, { once: true });
       child.on("message", (message: ChildMessage) => {

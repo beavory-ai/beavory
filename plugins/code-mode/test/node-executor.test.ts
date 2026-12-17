@@ -42,6 +42,13 @@ describe("NodeProcessExecutor", () => {
     ).resolves.toEqual({ result: "nope", logs: [] });
   });
 
+  it("turns a non-JSON fn result into a rejected call", async () => {
+    const fns = { f: async () => 1n as unknown as JsonValue };
+    await expect(
+      run('try { await codemode.f({}); return "no"; } catch (e) { return "caught"; }', fns),
+    ).resolves.toEqual({ result: "caught", logs: [] });
+  });
+
   it("keeps calls in invocation order", async () => {
     const inputs: JsonValue[] = [];
     const fns = { f: async (input: JsonValue) => { inputs.push(input); return null; } };

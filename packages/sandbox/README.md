@@ -57,7 +57,9 @@ Mode await `start()` in their plugin setup, so problems surface at
 You own the sandbox. Plugins start it but never close it, so one instance can be
 shared. `close()` kills running commands and releases everything the sandbox
 holds (the proxy, the container); `start()` and `spawn()` after `close()` reject
-with `SandboxClosed`. Nothing in a sandbox survives `close()`.
+with `SandboxClosed`. Files written under `root` stay on the host; no process
+and nothing private to the sandbox (container, temporary files, proxy)
+survives `close()`.
 
 ```ts
 import { Controller } from "@tessar/core";
@@ -88,7 +90,8 @@ the sandbox.
 
 - Commands start in `root` and can read and write it; a file a command writes
   there appears at the same relative path on the host. Nothing is written to
-  the host outside `root`.
+  the host outside `root`, except the temporary directory for `LocalSandbox`
+  on macOS (on Linux each command gets a private one).
 - No network, except to the hosts in `allowedDomains` through an HTTP proxy
   (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
   matches subdomains.
@@ -119,13 +122,14 @@ new LocalSandbox({ root, allowedDomains?, denyRead? })
 | `allowedDomains` | none (no network) | Hosts commands may reach through the sandbox's HTTP proxy. |
 | `denyRead` | none | Paths hidden from commands, added to the defaults. |
 
-`LocalSandbox` runs each command under the operating system's sandbox, with the
-host's filesystem read-only apart from `root`. It looks for its launcher
-(`bwrap`, or `/usr/bin/sandbox-exec` on macOS) in `/usr/bin`, `/bin` and
-`/usr/local/bin` first, then in the host's PATH, skipping relative entries and
-directories inside `root` or the temporary directory, so a command cannot plant
-its own launcher. On Linux the constructor also checks that bubblewrap can
-create user namespaces. Commands get only `PATH`, `HOME`, `USER`, `LOGNAME`,
+`LocalSandbox` runs each command under the operating system's sandbox. The rest
+of the host filesystem stays readable but not writable, apart from `root`, the
+temporary directory and the denied paths, which are unreadable. On Linux it
+looks for `bwrap` in `/usr/bin`, `/bin` and `/usr/local/bin` first, then in the
+host's PATH, skipping relative entries and directories inside `root` or the
+temporary directory, so a command cannot plant its own launcher; the
+constructor also checks that bubblewrap can create user namespaces. On macOS it
+always uses `/usr/bin/sandbox-exec`. Commands get only `PATH`, `HOME`, `USER`, `LOGNAME`,
 `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR` from the host, plus `env`.
 Denied paths are recomputed for every command, so files created later are
 hidden too.
@@ -195,7 +199,7 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor. |
+| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor, and by `LocalSandbox.spawn` on Linux for an `env` value containing a NUL byte. |
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
@@ -250,7 +254,8 @@ that a command:
 - gets `env` on top of a base environment that keeps `PATH`;
 - has two-way stdin, and its output keeps flowing after stdin closes;
 - writes files visible at the same relative path (on the host, or through
-  `files` for a remote sandbox) and nothing on the host outside `root`;
+  `files` for a remote sandbox) and nothing in the parent of `root` or the
+  home directory;
 - cannot reach a server on the host's loopback or external address;
 - cannot connect to a host Unix socket in the temporary directory (not run on
   Windows hosts);

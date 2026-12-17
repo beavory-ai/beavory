@@ -253,6 +253,15 @@ importers:
         specifier: workspace:*
         version: link:../core
 
+  plugins/code-mode:
+    devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   plugins/database/libsql:
     devDependencies:
       '@tessar/core':

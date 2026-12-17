@@ -1,0 +1,80 @@
+// Child entry for NodeProcessExecutor. Under --permission it cannot read other files, so it imports only node: built-ins.
+import { format, types } from "node:util";
+import vm from "node:vm";
+
+// Duplicated from the host because this entry cannot import package files.
+const SCRIPT_FILENAME = "run_code.js";
+
+type ErrorInfo = { name: string; message: string; line?: number };
+type HostMessage =
+  | { type: "start"; code: string; names: string[] }
+  | { type: "result"; id: number; value?: unknown; error?: ErrorInfo };
+
+const logs: string[] = [];
+const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+let nextId = 0;
+
+function send(message: object): void {
+  process.send!(message);
+}
+
+function toJson(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value ?? null));
+}
+
+function describe(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
+}
+
+function errorInfo(error: unknown): ErrorInfo {
+  if (!types.isNativeError(error)) return { name: "Error", message: describe(error) };
+  const line = /run_code\.js:(\d+)/.exec(String(error.stack))?.[1];
+  return {
+    name: String(error.name),
+    message: String(error.message),
+    ...(line === undefined ? {} : { line: Number(line) - 1 }),
+  };
+}
+
+function call(name: string, input: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const id = nextId++;
+    send({ type: "call", id, name, input: toJson(input) });
+    pending.set(id, { resolve, reject });
+  });
+}
+
+function capture(...args: unknown[]): void {
+  logs.push(format(...args));
+}
+
+async function start(code: string, names: string[]): Promise<void> {
+  try {
+    const codemode = Object.fromEntries(names.map((name) => [name, (input: unknown) => call(name, input)]));
+    const console = { log: capture, info: capture, warn: capture, error: capture, debug: capture };
+    const context = vm.createContext({ codemode, console }, { codeGeneration: { strings: false, wasm: false } });
+    const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: SCRIPT_FILENAME });
+    const value = await script.runInContext(context);
+    send({ type: "done", result: toJson(value), logs });
+  } catch (error) {
+    send({ type: "done", error: errorInfo(error), logs });
+  }
+}
+
+// A rejection the script leaves unhandled must not crash the child before it reports.
+process.on("unhandledRejection", () => {});
+process.on("message", (message: HostMessage) => {
+  if (message.type === "start") {
+    void start(message.code, message.names);
+    return;
+  }
+  const waiter = pending.get(message.id);
+  pending.delete(message.id);
+  if (message.error) waiter?.reject(Object.assign(new Error(message.error.message), { name: message.error.name }));
+  else waiter?.resolve(message.value);
+});

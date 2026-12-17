@@ -1,8 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { accessSync, constants as fileConstants, existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
+import { constants, homedir, tmpdir } from "node:os";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
@@ -21,6 +21,8 @@ export interface LocalSandboxOptions {
 interface Proxy {
   /** The proxy's Unix socket on Linux, or its loopback port on macOS. */
   address: string | number;
+  /** The directory holding the Linux socket, the only part of the host's temporary directory commands see. */
+  directory?: string;
   release(): void;
 }
 
@@ -28,6 +30,13 @@ const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "
 const ENV_FILE_PREFIX = ".env";
 const BWRAP = "bwrap";
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
+const ENV_COMMAND = "/usr/bin/env";
+// Launchers start with no environment, so nothing from the command's env (PATH, LD_PRELOAD) reaches them on the host.
+const LAUNCHER_ENV = {};
+// Linux paths replaced by an empty private directory per command: they hold host sockets
+// (Docker, D-Bus, systemd, ssh-agent, X11, WSL interop) that would let a command leave the sandbox.
+// shortcut: /run is masked whole; NixOS needs /run/current-system bound back read-only.
+const MASKED_PATHS = ["/tmp", "/run", "/var/run", "/mnt/wslg"];
 const LOOPBACK = "127.0.0.1";
 const PROXY_DIRECTORY_PREFIX = "tessar-proxy-";
 const PROXY_SOCKET = "proxy.sock";
@@ -36,6 +45,7 @@ const BRIDGE_SOCKET = "TESSAR_SANDBOX_SOCKET";
 const BRIDGE_FILE = "TESSAR_SANDBOX_FILE";
 const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
+const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
 const NO_SUCH_PROCESS = "ESRCH";
 
@@ -58,8 +68,23 @@ server.listen(0, "${LOOPBACK}", () => {
       process.stderr.write(error.message + "\\n");
       process.exit(${COMMAND_NOT_FOUND});
     })
-    .on("exit", (code, signal) => process.exit(code ?? 128 + (constants.signals[signal] ?? 0)));
+    .on("exit", (code, signal) => process.exit(code ?? ${SIGNAL_EXIT_BASE} + (constants.signals[signal] ?? 0)));
 });`;
+
+/** The absolute path of `name` on the host's own PATH, ignoring relative entries. */
+function findExecutable(name: string): string | undefined {
+  for (const directory of (process.env.PATH ?? "").split(delimiter)) {
+    if (!isAbsolute(directory)) continue;
+    const candidate = join(directory, name);
+    try {
+      accessSync(candidate, fileConstants.X_OK);
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // Not here; keep looking.
+    }
+  }
+  return undefined;
+}
 
 function stringList(value: unknown, name: string): readonly string[] {
   if (value === undefined) return [];
@@ -75,6 +100,8 @@ export class LocalSandbox implements Sandbox {
   readonly root: string;
   readonly hostRoot: string;
   readonly #temporary: string;
+  readonly #launcher: string;
+  readonly #masked: readonly string[];
   readonly #allowedDomains: readonly string[];
   readonly #denyRead: readonly string[];
   readonly #running = new Set<SandboxProcess>();
@@ -89,11 +116,15 @@ export class LocalSandbox implements Sandbox {
     this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     if (process.platform === "linux") {
-      const probe = spawnSync(BWRAP, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"], { encoding: "utf8" });
-      if (probe.status !== 0)
-        invalidConfiguration(`LocalSandbox needs bubblewrap (bwrap) with user namespaces: ${probe.error?.message ?? probe.stderr.trim()}`);
+      const bwrap = findExecutable(BWRAP);
+      const probe = bwrap === undefined ? undefined
+        : spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"], { encoding: "utf8", env: LAUNCHER_ENV });
+      if (bwrap === undefined || probe?.status !== 0)
+        invalidConfiguration(`LocalSandbox needs bubblewrap (bwrap) with user namespaces: ${probe?.error?.message ?? probe?.stderr.trim() ?? "not found on PATH"}`);
+      this.#launcher = bwrap;
     } else if (process.platform === "darwin") {
       if (!existsSync(SANDBOX_EXEC)) invalidConfiguration(`LocalSandbox needs ${SANDBOX_EXEC}`);
+      this.#launcher = SANDBOX_EXEC;
     } else {
       invalidConfiguration("LocalSandbox runs on Linux and macOS only; use a container sandbox elsewhere");
     }
@@ -103,6 +134,7 @@ export class LocalSandbox implements Sandbox {
       invalidConfiguration(`LocalSandbox root ${root} must be an existing directory`, error);
     }
     this.#temporary = realpathSync(tmpdir());
+    this.#masked = [...new Set([this.#temporary, ...MASKED_PATHS].filter((path) => existsSync(path)).map((path) => realpathSync(path)))];
   }
 
   start(): Promise<void> {
@@ -113,11 +145,17 @@ export class LocalSandbox implements Sandbox {
     const proxy = await this.#start();
     if (this.#closed) throw sandboxClosed();
     const cwd = resolve(this.root, options.cwd ?? ".");
-    const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...options.env }, proxy?.address);
+    const args = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...options.env }, proxy);
     // Detached: the command leads its own process group, so kill() reaches everything it started.
-    const child = spawn(command.file, command.args, { cwd, env: command.env, detached: true, stdio: "pipe" });
+    const child = spawn(this.#launcher, args, { cwd, env: LAUNCHER_ENV, detached: true, stdio: "pipe" });
     await once(child, "spawn");
-    return this.#track(child);
+    const handle = this.#track(child);
+    // close() may have run while the child started; it must not outlive the sandbox.
+    if (this.#closed) {
+      await handle.kill();
+      throw sandboxClosed();
+    }
+    return handle;
   }
 
   async close(): Promise<void> {
@@ -164,12 +202,13 @@ export class LocalSandbox implements Sandbox {
       release();
       throw error;
     }
-    return { address: socket, release };
+    return { address: socket, directory, release };
   }
 
   #track(child: ChildProcess): SandboxProcess {
     const pid = child.pid!;
-    const exited = new Promise<SandboxExit>((done) => child.once("exit", (exitCode, signal) => done({ exitCode, signal })));
+    const exited = new Promise<SandboxExit>((done) => child.once("exit", (exitCode, signal) =>
+      done({ exitCode: signal === null ? exitCode : SIGNAL_EXIT_BASE + constants.signals[signal], signal: null })));
     const handle: SandboxProcess = {
       stdin: Writable.toWeb(child.stdin!) as WritableStream<Uint8Array>,
       stdout: Readable.toWeb(child.stdout!) as ReadableStream<Uint8Array>,
@@ -200,22 +239,23 @@ export class LocalSandbox implements Sandbox {
     });
   }
 
-  #wrap(file: string, args: readonly string[], cwd: string, env: Record<string, string>, proxy: string | number | undefined) {
+  /** The launcher's arguments: the command runs with exactly `env`, applied inside the sandbox. */
+  #wrap(file: string, args: readonly string[], cwd: string, env: Record<string, string>, proxy: Proxy | undefined): string[] {
     const hidden = this.#hidden();
     if (process.platform === "linux") {
+      const variables = proxy === undefined ? env
+        : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) };
       const prefix = [
         "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-        "--bind", this.#temporary, this.#temporary, "--bind", this.root, this.root,
+        ...this.#masked.flatMap((path) => ["--tmpfs", path]),
+        "--bind", this.root, this.root,
+        ...(proxy?.directory === undefined ? [] : ["--ro-bind", proxy.directory, proxy.directory]),
         ...hidden.flatMap(({ path, directory }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path]),
+        "--clearenv", ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
         "--chdir", cwd, "--",
       ];
-      if (proxy === undefined) return { file: BWRAP, args: [...prefix, file, ...args], env };
-      return {
-        file: BWRAP,
-        args: [...prefix, process.execPath, "-e", BRIDGE],
-        env: { ...env, [BRIDGE_SOCKET]: String(proxy), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) },
-      };
+      return proxy === undefined ? [...prefix, file, ...args] : [...prefix, process.execPath, "-e", BRIDGE];
     }
     // shortcut: macOS profile is untested in CI; verify on a Mac before relying on it.
     const parameters = { ROOT: this.root, TMP: this.#temporary, ...Object.fromEntries(hidden.map(({ path }, index) => [`DENY${index}`, path])) };
@@ -226,13 +266,10 @@ export class LocalSandbox implements Sandbox {
       '(allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (subpath "/private/tmp") (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
       ...hidden.map((_, index) => `(deny file-read* (subpath (param "DENY${index}")))`),
       "(deny network*)",
-      ...(proxy === undefined ? [] : [`(allow network-outbound (remote ip "localhost:${proxy}"))`]),
+      ...(proxy === undefined ? [] : [`(allow network-outbound (remote ip "localhost:${proxy.address}"))`]),
     ].join("\n");
-    const proxied = proxy === undefined ? {} : Object.fromEntries(PROXY_VARIABLES.map((name) => [name, `http://${LOOPBACK}:${proxy}`]));
-    return {
-      file: SANDBOX_EXEC,
-      args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), file, ...args],
-      env: { ...env, ...proxied },
-    };
+    const proxied = proxy === undefined ? {} : Object.fromEntries(PROXY_VARIABLES.map((name) => [name, `http://${LOOPBACK}:${proxy.address}`]));
+    const variables = Object.entries({ ...env, ...proxied }).map(([name, value]) => `${name}=${value}`);
+    return ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), ENV_COMMAND, "-i", ...variables, file, ...args];
   }
 }

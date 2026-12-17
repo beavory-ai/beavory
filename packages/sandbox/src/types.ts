@@ -9,6 +9,7 @@ export interface SandboxSpawnOptions {
   env?: Readonly<Record<string, string>>;
 }
 
+/** How a process ended. A process killed by a signal reports `exitCode` 128 + the signal number and `signal: null` (as shells do), at every isolation level. */
 export interface SandboxExit {
   exitCode: number | null;
   signal: string | null;

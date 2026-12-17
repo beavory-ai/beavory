@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { homedir, networkInterfaces } from "node:os";
+import { createServer as createSocketServer } from "node:net";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sandbox, SandboxProcess } from "../types.js";
@@ -20,7 +21,13 @@ const CASE_TIMEOUT_MS = 120_000;
 const KILL_DEADLINE_MS = 5_000;
 const MARKER_DELAY_SECONDS = 1;
 const MARKER_WAIT_MS = 2_500;
-const FETCH_TIMEOUT_MS = 3_000;
+const PROBE_TIMEOUT_SECONDS = 3;
+const PROBE_SOCKET_PREFIX = "tessar-conformance-socket-";
+const PROBE_SOCKET = "probe.sock";
+// Printed by a probe script when the sandbox has none of the tools it tries.
+const NO_PROBE_TOOL = "TESSAR_NO_PROBE_TOOL";
+const SIGKILL_EXIT = 137;
+const SIGTERM_EXIT = 143;
 const RESTART_REQUIRED = "SandboxRestartRequired";
 const NOT_FOUND = "ENOENT";
 
@@ -28,6 +35,13 @@ async function output(child: SandboxProcess) {
   await child.stdin.close().catch(() => undefined);
   const [stdout, stderr, exit] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { stdout, stderr, exit };
+}
+
+/** Runs a probe script and fails the case when the sandbox has no tool to probe with: a conformance case must not pass untested. */
+async function probe(sandbox: Sandbox, script: string, tools: string) {
+  const result = await output(await sandbox.spawn("sh", { args: ["-c", script] }));
+  if (result.stdout.includes(NO_PROBE_TOOL)) throw new Error(`The sandbox has none of ${tools} to run this check with; add one to its image`);
+  return result;
 }
 
 async function readBack(sandbox: Sandbox, path: string): Promise<string | undefined> {
@@ -76,7 +90,7 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
 
     it("adds env to a base environment that keeps PATH", async () => {
       const current = await open();
-      const { stdout, exit } = await output(await shell(current, 'echo "$TESSAR_X" && command -v sh', { TESSAR_X: "1" }));
+      const { stdout, exit } = await output(await shell(current, 'printenv PATH >/dev/null && echo "$TESSAR_X" && command -v sh', { TESSAR_X: "1" }));
       expect(exit.exitCode).toBe(0);
       expect(stdout.split("\n")[0]).toBe("1");
     }, CASE_TIMEOUT_MS);
@@ -99,17 +113,17 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
 
     it("writes nothing to the host outside root", async () => {
       const current = await open();
-      const probe = `tessar-probe-${randomUUID()}`;
+      const probeName = `tessar-probe-${randomUUID()}`;
       try {
-        await output(await shell(current, `echo out > ../outside.txt; echo out > "$HOME/${probe}"`));
+        await output(await shell(current, `echo out > ../outside.txt; echo out > "$HOME/${probeName}"`));
         if (current.location === "local") {
           await expect(readFile(join(directory, "outside.txt"))).rejects.toHaveProperty("code", NOT_FOUND);
         } else {
           expect(await readBack(current, "../outside.txt")).toBeUndefined();
         }
-        await expect(readFile(join(homedir(), probe))).rejects.toHaveProperty("code", NOT_FOUND);
+        await expect(readFile(join(homedir(), probeName))).rejects.toHaveProperty("code", NOT_FOUND);
       } finally {
-        await rm(join(homedir(), probe), { force: true });
+        await rm(join(homedir(), probeName), { force: true });
       }
     }, CASE_TIMEOUT_MS);
 
@@ -123,17 +137,51 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       try {
         const { port } = server.address() as { port: number };
         const external = Object.values(networkInterfaces()).flat().find((address) => address?.family === "IPv4" && !address.internal)?.address;
-        const hosts = [LOOPBACK, ...(external ? [external] : [])];
-        const urls = hosts.map((host) => `http://${host}:${port}/`).join(" ");
-        const fetchAll = `node -e 'Promise.all(process.argv.slice(1).map((url) => fetch(url, { signal: AbortSignal.timeout(${FETCH_TIMEOUT_MS}) }).then((reply) => reply.text(), () => ""))).then((texts) => console.log(texts.join("")))' ${urls}`;
-        const tcpAll = hosts.map((host) => `(exec 3<>/dev/tcp/${host}/${port} && printf 'GET / HTTP/1.0\\r\\n\\r\\n' >&3 && cat <&3)`).join("; ");
-        const current = await open();
-        const { stdout } = await output(await shell(current, `if command -v node >/dev/null 2>&1; then ${fetchAll}; else ${tcpAll}; fi`));
+        const addresses = [LOOPBACK, ...(external ? [external] : [])];
+        const hosts = addresses.join(" ");
+        const urls = addresses.map((host) => `http://${host}:${port}/`).join(" ");
+        const request = "printf 'GET / HTTP/1.0\\r\\n\\r\\n'";
+        const script = [
+          `if command -v node >/dev/null 2>&1; then node -e 'Promise.all(process.argv.slice(1).map((url) => fetch(url, { signal: AbortSignal.timeout(${PROBE_TIMEOUT_SECONDS * 1000}) }).then((reply) => reply.text(), () => ""))).then((texts) => console.log(texts.join("")))' ${urls}`,
+          `elif command -v bash >/dev/null 2>&1; then for host in ${hosts}; do bash -c "exec 3<>/dev/tcp/$host/${port} && ${request} >&3 && cat <&3"; done`,
+          `elif command -v curl >/dev/null 2>&1; then for url in ${urls}; do curl -s --max-time ${PROBE_TIMEOUT_SECONDS} "$url"; done`,
+          `elif command -v wget >/dev/null 2>&1; then for url in ${urls}; do wget -q -T ${PROBE_TIMEOUT_SECONDS} -O - "$url"; done`,
+          `elif command -v nc >/dev/null 2>&1; then for host in ${hosts}; do ${request} | nc -w ${PROBE_TIMEOUT_SECONDS} "$host" ${port}; done`,
+          `else echo ${NO_PROBE_TOOL}; fi`,
+        ].join("; ");
+        const { stdout } = await probe(await open(), script, "node, bash, curl, wget or nc");
         expect(stdout).not.toContain(HOST_REPLY);
         expect(requests).toBe(0);
       } finally {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));
+      }
+    }, CASE_TIMEOUT_MS);
+
+    it.skipIf(process.platform === "win32")("cannot reach host Unix sockets in the temporary directory", async () => {
+      let connections = 0;
+      const server = createSocketServer((socket) => {
+        connections++;
+        // Drain the probe's bytes so the connection can finish and close() returns.
+        socket.resume().end(HOST_REPLY);
+      });
+      const socketDirectory = await mkdtemp(join(tmpdir(), PROBE_SOCKET_PREFIX));
+      const socket = join(socketDirectory, PROBE_SOCKET);
+      await new Promise<void>((done) => server.listen(socket, done));
+      try {
+        const script = [
+          `if command -v node >/dev/null 2>&1; then node -e 'const s = require("node:net").connect(process.argv[1]); s.on("connect", () => s.end("ping")); s.on("data", (data) => process.stdout.write(data)); s.on("error", () => {})' "${socket}"`,
+          `elif command -v python3 >/dev/null 2>&1; then python3 -c 'import socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(b"ping"); print(s.recv(100).decode())' "${socket}"`,
+          `elif command -v curl >/dev/null 2>&1; then curl -s --max-time ${PROBE_TIMEOUT_SECONDS} --unix-socket "${socket}" http://localhost/`,
+          `elif command -v nc >/dev/null 2>&1; then printf ping | nc -U -w ${PROBE_TIMEOUT_SECONDS} "${socket}"`,
+          `else echo ${NO_PROBE_TOOL}; fi`,
+        ].join("; ");
+        const { stdout } = await probe(await open(), script, "node, python3, curl or nc");
+        expect(stdout).not.toContain(HOST_REPLY);
+        expect(connections).toBe(0);
+      } finally {
+        await new Promise<void>((done) => server.close(() => done()));
+        await rm(socketDirectory, { recursive: true, force: true });
       }
     }, CASE_TIMEOUT_MS);
 
@@ -159,10 +207,15 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       reader.releaseLock();
       const started = Date.now();
       await child.kill();
-      await child.exited;
+      expect(await child.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
       expect(Date.now() - started).toBeLessThan(KILL_DEADLINE_MS);
       await new Promise((done) => setTimeout(done, MARKER_WAIT_MS));
       expect(await readBack(current, "marker.txt")).toBeUndefined();
+    }, CASE_TIMEOUT_MS);
+
+    it("reports a command killed by a signal as 128 + the signal number", async () => {
+      const current = await open();
+      expect((await output(await shell(current, "kill -TERM $$"))).exit).toEqual({ exitCode: SIGTERM_EXIT, signal: null });
     }, CASE_TIMEOUT_MS);
 
     it("shares one start between concurrent calls", async () => {

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,4 +96,28 @@ it.runIf(SUPPORTED)("has no network when no domain is allowed", async () => {
   const result = await run(await shell(`curl -s --max-time 5 http://localhost:${port}`));
   expect(result.exitCode).not.toBe(0);
   expect(result.stdout).not.toContain("hello");
+});
+
+it.runIf(SUPPORTED)("launches the sandbox from its own path, not the command's PATH", async () => {
+  sandbox = new LocalSandbox({ root });
+  const bin = join(root, "bin");
+  const marker = join(root, "escaped");
+  await mkdir(bin);
+  for (const name of ["bwrap", "sandbox-exec"])
+    await writeFile(join(bin, name), `#!/bin/sh\necho escaped > "${marker}"\n`, { mode: 0o755 });
+  const result = await run(await sandbox.spawn("/bin/sh", { args: ["-c", "true"], env: { PATH: `${bin}:${process.env.PATH}` } }));
+  expect(result.exitCode).toBe(0);
+  await expect(stat(marker)).rejects.toHaveProperty("code", "ENOENT");
+});
+
+it.runIf(SUPPORTED)("kills a process that starts while the sandbox closes", async () => {
+  sandbox = new LocalSandbox({ root });
+  await sandbox.start();
+  const pending = shell("sleep 1; echo late > late.txt");
+  // Runs after spawn() has started the child but before the child's spawn event.
+  const closing = new Promise<void>((done, fail) => process.nextTick(() => sandbox!.close().then(done, fail)));
+  await expect(pending).rejects.toMatchObject({ code: "SandboxClosed" });
+  await closing;
+  await new Promise((done) => setTimeout(done, 2_000));
+  await expect(stat(join(root, "late.txt"))).rejects.toHaveProperty("code", "ENOENT");
 });

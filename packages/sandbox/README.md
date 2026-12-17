@@ -20,7 +20,12 @@ bubblewrap and on macOS with `sandbox-exec`; elsewhere its constructor throws
 `InvalidConfiguration`. Commands write only to `root` and the temporary directory,
 have no network except `allowedDomains` through an HTTP proxy, and cannot read
 `denyRead` paths, the default secret list (`~/.ssh`, `~/.aws`, ...) or `.env*`
-files at the top of `root`. `kill()` stops the whole process tree.
+files at the top of `root`. On Linux each command gets its own empty temporary
+directory (files there do not outlive the command), and `/run`, `/var/run` and
+`/mnt/wslg` are hidden so host sockets (Docker, D-Bus, ssh-agent, WSL interop)
+are out of reach. Commands get only the base environment (`PATH`, `HOME`, locale,
+...) plus the `env` you pass. A process killed by a signal reports exit code
+128 + the signal number. `kill()` stops the whole process tree.
 
 Check your own sandbox with the public suite (Vitest):
 

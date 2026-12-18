@@ -95,7 +95,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     "CheckpointNotFound", "InterruptNotFound", "StreamNotFound", "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
-    HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", "Cancelled",
+    HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", SERVER_ERROR_CODE.CANCELLED,
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",

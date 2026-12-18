@@ -105,6 +105,7 @@ export interface GraphInfo {
   links: { runs: string };
 }
 export interface GraphRunOptions extends RequestOptions { scope?: Scope }
+export interface GraphAbortOptions extends GraphRunOptions { reason?: string }
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 export interface GraphStepEntry { index: number; nodes: readonly string[]; updates: Readonly<Record<string, JsonObject>>; state: JsonObject }
 /** Graph stream events in the order the server sends them; `run.start` is first and carries the run's id. */

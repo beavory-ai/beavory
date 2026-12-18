@@ -2,7 +2,7 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
 import type { JsonValue } from "../wire.js";
-import type { GraphInfo, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+import type { GraphAbortOptions, GraphInfo, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
 /** Answers keyed by interrupt id, as listed in a suspended run's `interrupts`. */
 export type GraphAnswers = Record<string, JsonValue>;
@@ -49,6 +49,11 @@ export class GraphRunClient {
     const { signal, scope } = options;
     const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME, RESOURCE.STREAM], { signal, body: { answers, scope } }, MIME.SSE);
     return graphEventStream(response, signal);
+  }
+  /** Stops a run in progress on the server and resolves once it is stored as `cancelled`; 409 `GraphRunConflict` if it is not running there. */
+  abort(options: GraphAbortOptions = {}): Promise<void> {
+    const { signal, reason, scope } = options;
+    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.ABORT], { signal, body: { reason, scope } });
   }
   delete(options: GraphRunOptions = {}): Promise<void> {
     const { signal, ...query } = options;

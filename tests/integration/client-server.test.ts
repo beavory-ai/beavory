@@ -3,6 +3,8 @@ import { Agent, Controller, createTool, AssistantMessage, MessageCodec } from "@
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient, TessarClientError, type StateEvent, type StateStream } from "@tessar/client";
 import { z } from "zod";
+import { END, Graph, MemoryGraphStore, last as lastValue } from "@tessar/graph";
+import { Tessar } from "@tessar/server";
 import { start, startServer } from "../../packages/server/test/helpers.js";
 
 let server: Awaited<ReturnType<typeof start>>["server"] | undefined;
@@ -159,4 +161,27 @@ test("explicit Session abort is separate from disconnect", async () => {
   await expect.poll(async () => (await session.state.get()).status).not.toBe("running");
   expect(await session.queue.info()).toEqual({ count: 0, isEmpty: true });
   await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(TessarClientError);
+});
+
+test("a graph run is aborted from the client on the standalone host, and its node observes the abort", async () => {
+  const store = new MemoryGraphStore();
+  let observed: unknown;
+  const graph = new Graph({ id: "waits", state: { v: lastValue<number>() } })
+    .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
+      observed = ctx.signal.reason;
+      reject(ctx.signal.reason);
+    })))
+    .edge("a", END).start("a");
+  const host = await new Tessar({ graphs: [{ graph, store }] }).listen(0, "127.0.0.1");
+  server = host;
+  const client = new TessarClient({ baseURL: host.url }).getGraph("waits");
+  const events = await client.stream({});
+  const iterator = events[Symbol.asyncIterator]();
+  const first = (await iterator.next()).value;
+  expect(first).toMatchObject({ type: "run.start" });
+  const run = client.runs.get((first as { runId: string }).runId);
+  await run.abort({ reason: "user left" });
+  expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
+  expect(await run.info()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });

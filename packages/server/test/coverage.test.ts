@@ -15,7 +15,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   registerAgents(app, unused, new ThreadStateHub()); registerSessions(app, unused, unused);
   registerThreads(app, unused, unused); registerRecords(app, unused);
   registerState(app, unused, unused, new ThreadStateHub());
-  registerGraphs(app, unused, unused);
+  registerGraphs(app, unused, { track: unused, abortGraphRun: unused });
   const a = "/api/agents/:agentId";
   const SESSION_PATH = a + "/sessions/:sessionId";
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
@@ -30,7 +30,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
     `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
     "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
-    `POST ${run}/resume`, `POST ${run}/resume/stream`, `DELETE ${run}`,
+    `POST ${run}/resume`, `POST ${run}/resume/stream`, `POST ${run}/abort`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/tessar");
@@ -59,6 +59,8 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(op(graphPath + "/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
   expect(op(runPath + "/resume", "post").requestBody!.content["application/json"].schema.required).toEqual(["answers"]);
   expect(Object.keys(op(runPath + "/resume", "post").responses)).toContain("200");
+  expect(op(runPath + "/abort", "post").requestBody!.content["application/json"].schema.properties).toHaveProperty("scope");
+  expect(Object.keys(op(runPath + "/abort", "post").responses)).toContain("204");
   expect(op(runPath + "/resume/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
   expect(op(runPath + "/resume/stream", "post").responses["200"]!.description).not.toContain("state.changed");
   expect(op(graphPath + "/runs", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "limit", "cursor", "scope", "status"]);

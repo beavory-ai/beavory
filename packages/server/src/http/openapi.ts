@@ -7,6 +7,7 @@ const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name })
 const array = (items: Schema): Schema => ({ type: "array", items });
 const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
 const GRAPH_RESUME = /^\/api\/graphs\/:graphId\/runs\/:runId\/resume(\/stream)?$/;
+const GRAPH_ABORT = /^\/api\/graphs\/:graphId\/runs\/:runId\/abort$/;
 const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/(stream|runs\/:runId\/resume\/stream)$/;
 const WRITE_METHODS: readonly string[] = ["POST", "PUT", "PATCH"];
 const shape = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required, additionalProperties: false });
@@ -45,6 +46,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
   if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object }, ["input"]);
   if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object }, ["answers"]);
+  if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
     input: ref("Input"), options: shape({
       id: string, model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, scope: object, context: object, limits: object,

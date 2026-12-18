@@ -10,6 +10,7 @@ export const SERVER_ERROR_CODE = {
   FORBIDDEN: "Forbidden",
   INVALID_AUTH_RESULT: "InvalidAuthResult",
   ALREADY_LISTENING: "AlreadyListening",
+  CANCELLED: "Cancelled",
 } as const;
 
 export class TessarServerError extends TessarError {

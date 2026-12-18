@@ -385,6 +385,7 @@ for (const waiting of runs.items) {
 - **`stream()`** yields every event in order: `run.start`, then `step.start`, `node.event`, `node.end` and `step.end` for each step, then `graph.completed`, `graph.suspended` or `graph.failed`. No event is skipped.
 - **`resume(answers)`** answers a suspended run's interrupts, keyed by interrupt ID; `resumeStream(answers)` streams the rest. Resuming a run that is not suspended fails with 409 `GraphRunConflict`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
+- **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. A run that is not running fails with 409 `GraphRunConflict`.
 
 `client.listGraphs()` and `review.info()` describe the graphs, including their input schema and a Mermaid diagram.
 

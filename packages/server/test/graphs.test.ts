@@ -259,6 +259,36 @@ describe("graph routes", () => {
     error.mockRestore();
   });
 
+  it("abort stops a running run: its node observes the abort and the run is stored cancelled", async () => {
+    const store = new MemoryGraphStore();
+    let observed: unknown;
+    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
+        observed = ctx.signal.reason;
+        reject(ctx.signal.reason);
+      })))
+      .edge("a", END).start("a");
+    const auth = {
+      provider: { async authenticate(request: Request) { const id = request.headers.get("x-user"); return id ? { id } : null; } },
+      scope: (user: { id: string }) => ({ userId: user.id }),
+    };
+    const { call } = await serve([{ graph, store }, { graph: linear(), store: new MemoryGraphStore() }], { auth });
+    const pending = call("/api/graphs/waits/run", "POST", { input: {} }, "u1");
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
+    const path = `/api/graphs/waits/runs/${runId}/abort`;
+    expect((await call(path, "POST", {}, "u2")).status).toBe(404);
+    expect((await call(path, "POST", { reason: 1 }, "u1")).status).toBe(400);
+    expect(observed).toBeUndefined();
+    expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
+    expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
+    expect((await store.get("waits", runId)) ).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
+    expect(await pending).toMatchObject({ status: 409, data: { error: { code: "Cancelled", message: "user left" } } });
+    expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    const done = (await call("/api/graphs/linear/run", "POST", { input: {} }, "u1")).data;
+    expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
+  });
+
   it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {
     const store = new MemoryGraphStore();
     const graph = new Graph({ id: "waits", state: { v: last<number>() } })

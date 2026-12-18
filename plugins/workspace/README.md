@@ -178,7 +178,9 @@ Set `shell` to select a different executable (see the defaults table),
 command exits, times out or is aborted, the processes it started are stopped
 with it: through the sandbox's `kill()`, or on macOS and Linux hosts through
 the command's process group, so background processes (`cmd &`, `nohup`) do not
-outlive the call.
+outlive the call. The call returns when the command exits: output that a
+background process still holds open is read for at most half a second more,
+then dropped.
 
 ```ts
 // Register only this tool on an Agent.

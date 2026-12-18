@@ -458,3 +458,80 @@ it.each([false, true])("reports the documented error when resuming after abort (
     await (controller ? controller.dispose() : agent.shutdown());
   }
 });
+
+/** An AbortController whose signal reports which listeners are still attached. */
+function observedSignal() {
+  const control = new AbortController();
+  const live = new Set<unknown>();
+  const signal = control.signal;
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((type: string, listener: EventListener, options?: AddEventListenerOptions) => {
+    live.add(listener);
+    add(type, listener, options);
+  }) as typeof signal.addEventListener;
+  signal.removeEventListener = ((type: string, listener: EventListener, options?: EventListenerOptions) => {
+    live.delete(listener);
+    remove(type, listener, options);
+  }) as typeof signal.removeEventListener;
+  return { control, live };
+}
+
+it.each(["handle", "signal"] as const)(
+  "ignores the old Controller handle's %s after the suspended stream is resumed",
+  async (method) => {
+    const { agent } = fixture();
+    const cancels: string[] = [];
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+      id: "cancel-observer",
+      setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
+    }] });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      const resumed = agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" });
+      const reading = collect(resumed);
+      if (method === "handle") first.abort("stale");
+      else control.abort("stale");
+      const end = (await reading).find((e) => e.type === events.end)!;
+      expect(end.payload.status).toBe("completed");
+      if (method === "handle") first.abort("stale again");
+      await delay(50);
+      expect(cancels).toEqual([]);
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.id!),
+      ).toMatchObject({ status: "completed" });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it.each(["resumed", "aborted", "handle aborted", "disposed"] as const)(
+  "detaches a suspended Controller handle from its signal once it is %s",
+  async (path) => {
+    const { agent } = fixture();
+    const controller = new Controller({ id: randomUUID(), agent });
+    let disposed = false;
+    try {
+      await controller.initialize();
+      const observed = observedSignal();
+      const first = agent.stream("ask", { signal: observed.control.signal });
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      await vi.waitFor(() => expect(observed.live.size).toBe(1));
+      if (path === "resumed")
+        await collect(agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" }));
+      else if (path === "aborted") await agent.abort(first.id!, { reason: "stop" });
+      else if (path === "handle aborted") first.abort("stop");
+      else {
+        disposed = true;
+        await controller.dispose();
+      }
+      await vi.waitFor(() => expect(observed.live.size).toBe(0));
+    } finally {
+      if (!disposed) await controller.dispose();
+    }
+  },
+);

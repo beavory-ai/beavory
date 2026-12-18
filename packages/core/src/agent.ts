@@ -169,7 +169,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   private readonly active = new Map<string, ExecutionFrame>();
   private readonly reservedStreamIds = new Set<string>();
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
-  private readonly suspendedHandles = new Map<string, Stream>();
+  private readonly suspendedHandles = new Map<string, { stream: Stream; detach(): void }>();
   private readonly pendingModels = new Map<string, ModelAdapter>();
   private readonly signalCapacity = new InputCapacity();
   private closed = false;
@@ -431,12 +431,20 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       const stream = sink.stream,
         abort = stream.abort.bind(stream);
       stream.abort = (reason) => {
-        if (this.suspendedHandles.get(stream.id!) === stream && !this.active.has(stream.id!))
+        if (this.suspendedHandles.get(stream.id!)?.stream === stream && !this.active.has(stream.id!))
           this.cancelSuspended(stream, cancelReasonOf(reason), environment);
         else {
           requested ??= cancelReasonOf(reason);
           abort(reason);
         }
+      };
+    }
+    if (handled && request.kind !== "input") {
+      // A continuation takes over from the suspended handle, which then lets go of its signal.
+      const notify = sink.admitted;
+      sink.admitted = () => {
+        this.releaseSuspended(sink.stream.id!);
+        notify();
       };
     }
     if (request.kind === "input") this.reservedStreamIds.add(id!);
@@ -550,21 +558,25 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     signal: AbortSignal | undefined,
     runtime: ExecutionRuntime,
   ): void {
-    if (outcome.status !== SUSPENDED_STATUS || this.active.has(outcome.streamId)) {
-      this.suspendedHandles.delete(outcome.streamId);
-      return;
-    }
-    this.suspendedHandles.set(outcome.streamId, stream);
+    this.releaseSuspended(outcome.streamId);
+    if (outcome.status !== SUSPENDED_STATUS || this.active.has(outcome.streamId)) return;
     // The delivery stops listening when it closes; the waiting handle keeps honouring the signal.
     const reason = requested ?? (signal?.aborted ? cancelReasonOf(signal.reason) : undefined);
-    if (reason !== undefined) this.cancelSuspended(stream, reason, runtime);
-    else
-      signal?.addEventListener("abort", () => stream.abort(cancelReasonOf(signal.reason)), {
-        once: true,
-      });
+    if (reason !== undefined) return this.cancelSuspended(stream, reason, runtime);
+    const listener = () => stream.abort(cancelReasonOf(signal!.reason));
+    signal?.addEventListener("abort", listener, { once: true });
+    this.suspendedHandles.set(outcome.streamId, {
+      stream,
+      detach: () => signal?.removeEventListener("abort", listener),
+    });
+  }
+  /** Forget a suspended handle and detach it from its signal. */
+  private releaseSuspended(streamId: string): void {
+    this.suspendedHandles.get(streamId)?.detach();
+    this.suspendedHandles.delete(streamId);
   }
   private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
-    this.suspendedHandles.delete(stream.id!);
+    this.releaseSuspended(stream.id!);
     void this.cancel(stream.threadId, stream.id!, reason).catch((error) =>
       runtime.report(errorInfo(error)),
     );
@@ -591,7 +603,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         context,
       ),
     ).then(() => {
-      this.suspendedHandles.delete(streamId);
+      this.releaseSuspended(streamId);
       this.reservedStreamIds.delete(streamId);
       releaseSignals(this, streamId, { status: "cancelled" });
     });
@@ -604,7 +616,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     await clearSignals(this);
     await closeStandalone(this);
     this.pendingModels.clear();
-    this.suspendedHandles.clear();
+    for (const id of [...this.suspendedHandles.keys()]) this.releaseSuspended(id);
     this.releaseId();
   }
 }

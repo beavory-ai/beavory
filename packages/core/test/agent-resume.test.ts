@@ -442,3 +442,19 @@ it("refuses agent.resume for a waiting execution that a Session owns, like agent
     await controller.dispose();
   }
 });
+
+it.each([false, true])("reports the documented error when resuming after abort (Controller: %s)", async (controlled) => {
+  const { agent } = fixture();
+  const controller = controlled ? new Controller({ id: randomUUID(), agent }) : undefined;
+  try {
+    await controller?.initialize();
+    const first = await agent.generate("ask");
+    await agent.abort(first.streamId);
+    const answer = { threadId: first.threadId, interruptId: first.interrupt!.id, value: "late" };
+    if (controlled)
+      await expect(collect(agent.resume(answer))).rejects.toMatchObject({ code: "AlreadyResumed" });
+    else expect(() => agent.resume(answer)).toThrow(expect.objectContaining({ code: "ThreadNotFound" }));
+  } finally {
+    await (controller ? controller.dispose() : agent.shutdown());
+  }
+});

@@ -152,7 +152,7 @@ One `CodeModePlugin` per Controller: a second one, or another tool named
 import { createRunCode } from "@tessar/code-mode";
 
 const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } });
-const agent = new Agent({ id: "assistant", model, tools: [runCode] });
+const agent = new Agent({ id: "assistant", model, tools: { codemode: runCode } });
 ```
 
 `createRunCode()` takes the same options. Only `CodeModePlugin` supports

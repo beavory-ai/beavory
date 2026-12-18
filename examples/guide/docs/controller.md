@@ -1,31 +1,24 @@
 ---
 title: Controller
-description: The Controller owns one Agent, its plugins, the storage backend and its Sessions. Set it up, attach plugins, choose storage and shut it down.
+description: Set up the runtime around an Agent. Add plugins and storage, create Sessions, and shut it down cleanly.
 ---
 
 # Controller
 
-A `Controller` is the runtime around one Agent. It owns the Agent for life, sets up plugins, selects the storage backend and creates the [Sessions](sessions-and-threads.md) that hold conversations.
+A `Controller` is the runtime around one [Agent](agents.md). It starts plugins, chooses where state is stored, and creates the [Sessions](sessions-and-threads.md) that hold conversations. You need one when your agent must remember a conversation, run plugins, or keep its state across restarts.
 
-| The Controller owns | What that means |
-| --- | --- |
-| One Agent | Bound when the Controller is built. Another Controller cannot take it. |
-| Plugins | Set up by `initialize()`, attached and detached later, disposed by `dispose()`. |
-| The storage backend | In memory unless a storage plugin registers one. |
-| Sessions | Created, restored and listed through the Controller. |
+These three objects tell one story:
 
-## Why it exists
+- The **Controller** is set up once per Agent. It owns plugins and storage and lives as long as your process.
+- A **Session** is one conversation, for example one chat tab or one job. You create it from the Controller.
+- A **Thread** is that conversation's history. A Session selects one Thread at a time.
 
-An Agent runs on its own: `agent.generate()` needs no setup and remembers nothing. A conversation needs more: storage for history, plugins that run on every execution, and Sessions that queue input. These have a lifecycle of their own. They must start before the first Session and stop after the last one.
+## Quickstart
 
-The Controller holds that lifecycle in one place. The Agent stays a plain loop, and you decide when the runtime around it starts and stops.
-
-Registering an Agent never creates a Controller or a Session. That includes registering `agents` on a `@tessar/server` `Tessar` instance. You create them when you need them.
-
-## Create and initialize one
+Save this as `chat.ts`:
 
 ```ts
-import { Agent, Controller } from "@tessar/core";
+import { Agent, Controller, stream, text } from "@tessar/core";
 import { OpenAIChat } from "@tessar/openai";
 
 const agent = new Agent({
@@ -39,35 +32,41 @@ const controller = new Controller({ id: "my-app", agent });
 
 try {
   await controller.initialize();
-  const session = await controller.createSession({ scope: { userId: "demo-user" } });
-  await session.thread.create({ title: "First chat" });
-  await session.followUp("Hello");
-  // Wait for the stream.end event before disposing; see Sessions and threads.
+  const session = await controller.createSession({ threadId: "first-chat" });
+
+  const done = new Promise<void>(resolve => {
+    session.subscribe(event => {
+      if (event.type === text.delta) process.stdout.write(event.payload.delta);
+      if (event.type === stream.end || event.type === stream.error) resolve();
+    });
+  });
+  await session.followUp("Say hello in five words.");
+  await done;
 } finally {
   await controller.dispose();
 }
 ```
 
-The constructor only checks and reserves. It does no I/O. `initialize()` does the setup work.
+Run it with `node --env-file=.env chat.ts`. The answer streams to your terminal, then the process exits.
 
-## Lifecycle
+The constructor only checks its options. `initialize()` does the setup work, and every other method throws `ControllerNotReady` until it resolves. `followUp()` returns as soon as your message is queued, so wait for the `stream.end` event before you dispose.
 
-| Step | Call | What happens |
-| --- | --- | --- |
-| Build | `new Controller({ id, agent, plugins })` | Reserves the ID and binds the Agent. |
-| Start | `await controller.initialize()` | Sets up plugins in order, selects the storage backend, then emits `ready`. |
-| Check | `controller.isReady()` | `true` between a successful `initialize()` and the start of `dispose()`. |
-| Stop | `await controller.dispose()` | Closes live Sessions, shuts down the Agent, emits `shutdown`, then disposes plugins and the default backend. |
+## When do you need a Controller?
 
-- Call `initialize()` once. Calling it again returns the same promise.
-- Before `initialize()` resolves, every other method except `isReady()` and `dispose()` throws `ControllerNotReady`. After `dispose()` starts, they throw `Disposed`.
-- If a plugin's setup fails, `initialize()` disposes the plugins already set up and rejects.
-- `dispose()` discards input still queued in Sessions and emits `session.closed` for each one. Calling it again returns the same promise.
-- A disposed Controller cannot start again. Build a new one with a new Agent: the old Agent stays bound to the old Controller.
+| You want to | Use |
+| --- | --- |
+| Run one prompt, or pass the history yourself | The Agent alone: `agent.generate()` or `agent.stream()`. No Controller needed. |
+| Keep a conversation going, with history Tessar stores for you | A Controller and a [Session](sessions-and-threads.md). |
+| Run plugins such as the logger, workspace tools or Code Mode | A Controller. Plugins attach to it, not to the Agent. |
+| Keep conversations after a restart | A Controller with a storage plugin. |
+| Serve Sessions over HTTP | A Controller registered on the [server](server/index.md) with `controllers: [...]`. |
+| Run fixed steps in a set order | A [Graph](graph.md). Its nodes can still call Agents. |
 
-Use `try`/`finally` so `dispose()` runs even when setup or a request fails.
+Creating an Agent never creates a Controller, and neither does registering `agents` on the server. You create one when you need it.
 
-## Plugins
+Once an Agent belongs to a Controller, it stays there. Direct `agent.generate()` calls on that Agent then also use the Controller's plugins and storage, so initialize the Controller first.
+
+## Add plugins
 
 Pass plugins to the constructor. `initialize()` sets them up in array order.
 
@@ -78,7 +77,7 @@ const audit: Plugin = {
   id: "audit",
   setup(tessar) {
     tessar.hook(sessionEvents.created, event => {
-      console.log("session", event.sessionId);
+      console.log("session created:", event.sessionId);
     });
   },
 };
@@ -87,74 +86,65 @@ const controller = new Controller({ id: "my-app", agent, plugins: [audit] });
 await controller.initialize();
 ```
 
-Change plugins on a ready Controller with `plugins.attach()` and `plugins.detach()`:
+To change plugins while the Controller runs, use `controller.plugins.detach("audit")` and `controller.plugins.attach(audit)`. New executions see the change; executions already running keep the plugins they started with. Plugin IDs must be unique per Controller.
+
+If a plugin's `setup()` throws, `initialize()` disposes the plugins already set up and rejects. See [Plugins and hooks](../plugins/plugins-and-hooks.md) for what a plugin can do.
+
+## Keep state across restarts
+
+Without a storage plugin the Controller keeps everything in memory, and it is gone when the process exits. Add one storage plugin to keep Sessions and Threads in a database:
 
 ```ts
-await controller.plugins.detach("audit"); // dispose it
-await controller.plugins.attach(audit);   // set it up again
-```
-
-- Plugin IDs are unique per Controller. Attaching a second plugin with the same ID throws `RegistrationConflict`.
-- New executions see the change. Executions already running keep the plugins they started with.
-- The storage backend is fixed after `initialize()`. Registering a backend later, or detaching the plugin that registered it, throws `InvalidTransition`.
-
-What a plugin can register is listed in [Plugin](../reference/plugin.md). Hooks are explained in [plugins and hooks](../plugins/plugins-and-hooks.md).
-
-## Storage
-
-Without a storage plugin the Controller uses an in-memory backend. It is fast and needs no setup, but everything is gone when the process exits. `dispose()` closes it.
-
-To keep Sessions and Threads across restarts, add one storage plugin before `initialize()`:
-
-```ts
+import { Controller } from "@tessar/core";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import Database from "libsql";
 
+const database = new Database("./state.db");
 const controller = new Controller({
   id: "my-app",
   agent,
-  plugins: [new LibsqlStoragePlugin({ database: new Database("./state.db") })],
+  plugins: [new LibsqlStoragePlugin({ database })],
 });
 ```
 
-- A Controller has exactly one backend. A second storage registration throws `RegistrationConflict`.
-- The plugin owns its backend. `dispose()` disposes the plugin, which closes the backend.
-- Tessar ships libSQL, PostgreSQL and MongoDB backends. See [storage](../integrations/storage.md). To write your own, implement `StorageBackend`; see [Storage](../reference/storage.md).
+- A Controller has exactly one storage backend. It is fixed once `initialize()` resolves: you cannot add or detach it later.
+- Your application owns the database connection. Close it after `controller.dispose()`.
+- Tessar ships libSQL, PostgreSQL and MongoDB backends. [Storage](../integrations/storage.md) shows a Session surviving a restart. To write your own backend, see the [Storage reference](../reference/storage.md).
 
-## Sessions
-
-The Controller creates, restores and lists Sessions for its Agent.
+## Create, restore and list Sessions
 
 ```ts
-const session = await controller.createSession({
-  threadId: "conversation-42",
-  scope: { userId: "demo-user" },
-});
+const scope = { userId: "demo-user" };
+const session = await controller.createSession({ threadId: "conversation-42", scope });
 
-// Later, maybe after a restart with persistent storage:
-const restored = await controller.getSession(session.id, { scope: { userId: "demo-user" } });
+// Later, possibly after a restart with persistent storage:
+const restored = await controller.getSession(session.id, { scope });
+if (!restored) throw new Error("No such Session for this user");
 
-const page = await controller.listSessions({ scope: { userId: "demo-user" }, limit: 20 });
-console.log(page.items.map(record => record.id), page.nextCursor);
+const page = await controller.listSessions({ scope, limit: 20 });
+console.log(page.items.map(record => record.id));
 ```
 
-- `createSession()` stores a new Session. `threadId` creates a Thread with that ID and selects it. Without it, select or create a Thread before the first `followUp()`.
-- `getSession()` returns `null` when the Session does not exist or does not match `scope`. A restored Session never resumes unfinished work by itself.
-- `listSessions()` returns stored records, not live handles. Pass a `cursor` to read the next page.
-- `scope` filters stored state. It is not authentication or authorization: your application decides who may use which scope.
+- `threadId` creates a Thread with that ID and selects it. Without it, create or select a Thread before the first `followUp()`.
+- `getSession()` returns `null` when the Session does not exist or does not match `scope`. A restored Session never continues unfinished work by itself; see [State and checkpoints](state-and-checkpoints.md).
+- `scope` filters stored data, for example by user. It is not authentication: your application decides who may use which scope.
 
-What a Session does after that is covered in [Sessions and threads](sessions-and-threads.md).
+What you do with a Session is covered in [Sessions and threads](sessions-and-threads.md).
 
-## Ownership rules
+## Shut down cleanly
 
-- **One Agent per Controller, for life.** Building a second Controller with the same Agent throws `AgentAlreadyBound`, even after the first is disposed.
-- **One live Controller per ID.** A second Controller with the same `id` in one process throws `RegistrationConflict` until the first is disposed.
-- **One Agent, many Sessions.** Use one Session per conversation, tab or job. Each Session runs one foreground execution at a time.
-- **No hidden runtime.** Registering an Agent, on its own or on a server, never creates a Controller or a Session. Delegation and subagents are plugin behavior: a plugin that registers another Agent with `tessar.agent.register()` decides how it runs.
+Wrap your work in `try`/`finally` so `dispose()` always runs, as the quickstart does. `dispose()` closes every live Session, discards input still waiting in their queues, shuts down the Agent and then disposes the plugins.
+
+A disposed Controller cannot start again, and its Agent cannot join another Controller. To start over in the same process, build a new Agent and a new Controller. Only one live Controller may use a given `id` at a time.
 
 ## Next
 
-- [Sessions and threads](sessions-and-threads.md) cover input, Threads and models inside one Session.
-- [Plugins and hooks](../plugins/plugins-and-hooks.md) explain how plugins change an execution.
-- [Storage](../integrations/storage.md) shows a Session surviving a restart.
-- The [Controller reference](../reference/controller.md) lists every method and error.
+| Goal | Start here |
+| --- | --- |
+| Hold a conversation, switch threads and models | [Sessions and threads](sessions-and-threads.md) |
+| Understand what is saved and resume after a restart | [State and checkpoints](state-and-checkpoints.md) |
+| Store state in libSQL, PostgreSQL or MongoDB | [Storage](../integrations/storage.md) |
+| Write a plugin | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
+| Test without a model provider | [Testing](../reference/testing.md) |
+
+For every method and error, see the [Controller reference](../reference/controller.md).

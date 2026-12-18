@@ -23,7 +23,7 @@ export async function runGenerate(kind: string, name: string | undefined, option
     print([
       `Created ${file.path}.`,
       "Install @tessar/graph: npm install @tessar/graph",
-      `Then register it in src/index.ts: new Tessar({ agents: [...], graphs: [${variableName}Graph] })`,
+      `Then register it in src/index.ts with a store: new Tessar({ agents: [...], graphs: [{ graph: ${variableName}Graph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @tessar/graph; use a database graph store to keep runs)`,
     ].join("\n"));
     return;
   }

@@ -106,8 +106,8 @@ An adapter passed as an Agent's `model` is registered as a provider for that Con
 | Field | Type | Description |
 | --- | --- | --- |
 | `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to your HTTP client. |
-| `now()` | `string` | The runtime clock. Use it for `startedAt` and `endedAt`. |
-| `prepareRequest(protocol, body)` | `Promise<JsonObject>` | Call it with the encoded JSON body just before sending. It runs `provider.request` hooks and returns the body to send. `ProviderRequest` is the payload those hooks see: `{ model, protocol, attemptId, purpose, body }`. |
+| `now()` | `string` | Optional. The runtime clock. Use it for `startedAt` and `endedAt` when present. |
+| `prepareRequest(protocol, body)` | `Promise<JsonObject>` | Optional. When present, call it with the encoded JSON body just before sending. It runs `provider.request` hooks and returns the body to send. `ProviderRequest` is the payload those hooks see: `{ model, protocol, attemptId, purpose, body }`. |
 
 ## ModelChunk
 

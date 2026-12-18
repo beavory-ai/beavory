@@ -7,7 +7,7 @@ description: The Controller owns one Agent, its plugins and storage lifecycle, a
 
 A `Controller` owns one [Agent](agent.md). It initializes plugins and the storage backend, and creates and restores [Sessions](session.md). Without a storage plugin it uses an in-memory backend.
 
-Creating or registering an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only, even after that Controller is disposed. The [Controller guide](../docs/controller.md) explains the lifecycle.
+Creating or registering an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only, even after that Controller is disposed. Once bound, direct `agent.generate()` and `agent.stream()` calls run with the Controller's plugins and storage, each in a new Thread, and throw `ControllerNotReady` until `initialize()` resolves. Delegation and subagents are plugin behavior: a plugin that registers another Agent with [`agent.register()`](plugin.md#agentregister) decides how it runs. The [Controller guide](../docs/controller.md) explains when you need one.
 
 ## Usage example
 
@@ -138,7 +138,7 @@ Disposes a plugin by ID and removes its tools, hooks and providers for new execu
 dispose(): Promise<void>
 ```
 
-Waits for initialization, closes live Sessions (discarding queued input and emitting `session.closed`), shuts down the Agent, emits `shutdown`, then disposes plugins and the default in-memory backend. A storage plugin closes its own backend when it is disposed. Errors from closing Sessions, shutting down the Agent or `shutdown` hooks are reported as diagnostics instead of rejecting. Calling it again returns the same promise. A disposed Controller cannot be initialized again, and its Agent cannot join another Controller.
+Waits for initialization, closes live Sessions (discarding queued input and emitting `session.closed`), shuts down the Agent (aborting executions still running; suspended ones stay pending in storage), emits `shutdown`, then disposes plugins and the default in-memory backend. A storage plugin closes its own backend when it is disposed. Errors from closing Sessions, shutting down the Agent or `shutdown` hooks are reported as diagnostics instead of rejecting. Calling it again returns the same promise. A disposed Controller cannot be initialized again, and its Agent cannot join another Controller.
 
 ## Related
 

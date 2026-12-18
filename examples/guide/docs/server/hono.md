@@ -66,6 +66,8 @@ The first `curl` answers the Agent list, the second `{"ok":true}`.
 
 ## Request bodies
 
+Every `POST`, `PUT` and `PATCH` to a Tessar route must send `content-type: application/json` (parameters such as `charset` are allowed, and so is any `application/*+json` type), even when the route takes no body; any other type, or none, answers 415 `UnsupportedMediaType` before authentication.
+
 Tessar reads the body of each request itself and limits it to 16 MiB, answering 413 `PayloadTooLarge` above that. If middleware of yours already read the body, for example with `await c.req.json()` to log it, the request's own body is used up. The adapter then replays the copy that Hono cached, so Tessar still gets the full body.
 
 Hono's [`bodyLimit`](https://hono.dev/docs/middleware/builtin/body-limit) middleware sets a lower limit if you need one. Add it before `init()`, scoped to the Tessar paths:

@@ -227,6 +227,11 @@ same process (sticky routing by Session ID), and send Agent abort requests to th
 process running that execution. Other processes do not see its live state changes;
 only persisted data is shared, through your storage backend.
 
+Every `POST`, `PUT` and `PATCH` must send `content-type: application/json`
+(parameters such as `charset` are allowed, and so is any `application/*+json` type),
+even when the route takes no body; any other type, or none, answers 415
+`UnsupportedMediaType` before authentication.
+
 Built-in JSON endpoints limit request bodies to 16 MiB of UTF-8 bytes and return
 HTTP 413 with code `PayloadTooLarge` above that limit. Streaming reads enforce the
 limit even without Content-Length or when its value understates the body size.

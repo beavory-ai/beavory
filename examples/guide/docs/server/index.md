@@ -228,7 +228,7 @@ Every error answers with a JSON envelope:
 
 The status comes from the error:
 
-- A Tessar error maps its `code` to a status: 400 for invalid requests, 401 and 403 from authentication, 404 for missing resources, 409 for state conflicts such as `ThreadNotSelected` or `SessionBusy`, 413 for bodies over the limit, 429 when a Session's input queue is full and 503 when the runtime or storage is unavailable.
+- A Tessar error maps its `code` to a status: 400 for invalid requests, 401 and 403 from authentication, 404 for missing resources, 409 for state conflicts such as `ThreadNotSelected` or `SessionBusy`, 413 for bodies over the limit, 415 `UnsupportedMediaType` for a `POST`, `PUT` or `PATCH` without a JSON `content-type`, 429 when a Session's input queue is full and 503 when the runtime or storage is unavailable.
 - A model provider error answers 502 and a storage error 503.
 - Anything else answers 500.
 

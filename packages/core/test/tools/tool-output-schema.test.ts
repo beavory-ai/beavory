@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { createTool, ToolSuspension } from "../../src/tools/tool.js";
+import { createTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
 import { AssistantMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AgentHarness } from "../../src/testing/harness.js";
@@ -197,4 +197,87 @@ it("checks a resumed value of a tool without resume or resumeSchema", async () =
   const failed = (await resumed({ n: "x" })) as { type: string; text: string }[];
   expect(failed[0]!.text.startsWith("Tool failed: " + PREFIX)).toBe(true);
   expect(await resumed({})).toEqual([{ type: "data", data: { n: 1 } }]);
+});
+
+// The Agent aliases a tool registered under another key this way.
+const aliased = async (tool: Tool) => new Tool({ ...tool, name: "alias" });
+
+it("runs an aliased tool with an outputSchema and returns the parsed value", async () => {
+  const t = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.string().transform(Number) }),
+    execute: async () => ({ n: "2" }),
+  });
+  const harness = await AgentHarness.create({
+    tools: { alias: t },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", name: "alias", toolCallId: "call", arguments: {} },
+      ])) } },
+      { text: "done" },
+    ],
+  });
+  try {
+    const result = await harness.agent.generate("use alias");
+    expect(result.status).toBe("completed");
+    const sent = harness.provider.calls[1]!.messages.find((message) => message.role === "tool")!;
+    expect(sent.content).toEqual([{ type: "data", data: { n: 2 } }]);
+  } finally {
+    await harness.dispose();
+  }
+});
+
+it("parses the resume result of an aliased tool once", async () => {
+  const alias = await aliased(createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.string().transform(Number) }),
+    resumeSchema: z.string(),
+    execute: (_input, context) => context.suspend({}),
+    resume: () => ({ n: "2" }),
+  }));
+  expect(await alias.resume!("yes", {}, context)).toEqual({ n: 2 });
+});
+
+it("keeps the configurationId of an aliased tool with only a resumeSchema", async () => {
+  const t = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    resumeSchema: z.unknown(),
+    execute: (_input, context) => context.suspend({}),
+  });
+  const alias = await aliased(t);
+  expect(alias.configurationId).toBe(t.configurationId);
+  expect(await alias.resume!({ n: 1 }, {}, context)).toEqual({ n: 1 });
+});
+
+it("aliases a tool without an outputSchema as before", async () => {
+  const t = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    execute: async () => new ToolMessage("hi"),
+  });
+  const alias = await aliased(t);
+  expect(alias.name).toBe("alias");
+  expect(alias.configurationId).toBe(t.configurationId);
+  expect(await alias.execute({}, context)).toBeInstanceOf(ToolMessage);
+});
+
+it("runs a tool built from a spread of another tool", async () => {
+  const t = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.string().transform(Number) }),
+    execute: async () => ({ n: "2" }),
+  });
+  const copy = createTool({ ...t, name: "copy" });
+  const message = (await copy.execute({}, context)) as ToolMessage;
+  expect(message.content).toEqual([{ type: "data", data: { n: 2 } }]);
 });

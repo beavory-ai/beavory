@@ -16,6 +16,10 @@ const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const INVALID_TOOL_RESULT = "InvalidToolResult";
+// Each wrapper a Tool builds maps to the definition function it wraps (undefined for a resumeSchema-only resume),
+// so a Tool built from a spread of another Tool (an alias) wraps the raw functions, not the wrappers.
+const RAW_FUNCTIONS = new WeakMap<object, unknown>();
+const raw = <F>(fn: F): F => (RAW_FUNCTIONS.has(fn as object) ? RAW_FUNCTIONS.get(fn as object) : fn) as F;
 
 export type ToolOutput = JsonValue | ToolMessage;
 export type ToolResult = ToolOutput | ToolSuspension;
@@ -114,7 +118,7 @@ export class Tool<
       ? jsonSchema(definition.resumeSchema, "input")
       : {};
     const check = (result: unknown) => this.checkResult(result);
-    const resume = definition.resume as Tool<I, R>["resume"];
+    const resume = (definition.resume && raw(definition.resume)) as Tool<I, R>["resume"];
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
     // resumeSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
     this.resume = outputSchema && (resume || definition.resumeSchema)
@@ -123,23 +127,26 @@ export class Tool<
             resume ? await resume(response, input, context) : response,
           )) as ToolResult
       : resume;
+    if (this.resume !== resume) RAW_FUNCTIONS.set(this.resume!, resume);
     this.configurationId = canonicalJson(
-      definition.resumeSchema || definition.resume
+      definition.resumeSchema || resume
         ? {
             input: this.inputJsonSchema,
             response: this.resumeJsonSchema,
-            resume: !!definition.resume,
+            resume: !!resume,
           }
         : this.inputJsonSchema,
     );
+    const execute = raw(definition.execute);
     this.execute = async (input, context) => {
-      const result = await check(await definition.execute(input, context));
+      const result = await check(await execute(input, context));
       return (
         result instanceof ToolSuspension
           ? result
           : normalizeToolOutput(result as ToolOutput)
       ) as Normalized<Awaited<O>>;
     };
+    RAW_FUNCTIONS.set(this.execute, execute);
     this.recovery = definition.recovery;
     if (definition.exclusive !== undefined && typeof definition.exclusive !== "boolean")
       fail(INVALID_CONFIGURATION, "Tool exclusive must be a boolean");

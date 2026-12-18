@@ -22,6 +22,7 @@ export function services(
   execution: ExecutionContext,
   frame: ExecutionFrame,
   toolExecutionId?: string,
+  toolName?: string,
 ): TrackedServices {
   frame.effectLocks ??= new Map();
   // Thread-owned so effect records ride the Thread's checkpoints across streams and restarts.
@@ -38,6 +39,7 @@ export function services(
     },
     () => execution.ids.next("effect"),
     frame.effectLocks,
+    toolName ? { source: "tool", toolName } : undefined,
   );
   const guard = () => {
     if (!frame.admitted || !frame.cp.execution)

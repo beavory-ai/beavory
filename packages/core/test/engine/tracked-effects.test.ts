@@ -445,3 +445,53 @@ it("does not poison an effect key when execute succeeded but its output is inval
     await harness.dispose();
   }
 });
+it("turns a plain error thrown by an effect inside a tool into a tool failure the model sees", async () => {
+  const Effect = defineEffect({
+    id: "effect.declined",
+    version: 1,
+    inputSchema: z.object({}),
+    outputSchema: z.object({}),
+    execute: async () => {
+      throw new Error("card declined");
+    },
+  });
+  const harness = await AgentHarness.create({
+    modelScripts: [call(), { text: "done" }],
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            createTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                await context.effects.execute(Effect, {}, { key: "once" });
+                return "unreachable";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    const stream = harness.admit({
+      kind: "input",
+      threadId: thread.id,
+      input: [MessageCodec.encode(new HumanMessage("ask"))],
+      model,
+    });
+    await harness.collect(stream);
+    const records = await harness.records(stream.id!);
+    expect(records.stream.status).toBe("completed");
+    expect(records.tools[0]!.status).toBe("failed");
+    expect(records.tools[0]!.error).toMatchObject({ source: "tool", toolName: "work" });
+    expect(JSON.stringify(records.tools[0]!.result)).toContain("Tool failed: card declined");
+  } finally {
+    await harness.dispose();
+  }
+});

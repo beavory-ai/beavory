@@ -520,8 +520,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         prepareMessage(execution, frame, message),
       appendMessage: (frame, message, change) =>
         appendMessage(execution, frame, message, change),
-      services: (frame, toolExecutionId) =>
-        services(execution, frame, toolExecutionId),
+      services: (frame, toolExecutionId, toolName) =>
+        services(execution, frame, toolExecutionId, toolName),
       finish: (frame, status, reason, error) =>
         finish(execution, frame, status, reason, error),
       report: (error) => runtime.report(errorInfo(error)),

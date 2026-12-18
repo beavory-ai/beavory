@@ -63,7 +63,12 @@ export type LoopContext = {
   ): Promise<MessageData>;
   updateUsage(frame: ExecutionFrame): Promise<void>;
   appendMessage(frame: ExecutionFrame, message: MessageData, change?: () => void): Promise<void>;
-  services(frame: ExecutionFrame, toolExecutionId?: string): TrackedServices;
+  /** Pass toolName only for the tool's own call, so its effect errors fail that tool. */
+  services(
+    frame: ExecutionFrame,
+    toolExecutionId?: string,
+    toolName?: string,
+  ): TrackedServices;
   /** Report a failure that cannot reach the execution, such as detached notifications. */
   report(error: unknown): void;
   finish(

@@ -29,7 +29,7 @@ const Approval = defineInterruption({
       : ToolDecision.deny(`Deploy of ${payload.service} was declined.`),
 });
 
-// External work that must run once per key, even across restarts.
+// External work that must run once per key within a Thread, even across restarts.
 const Deploy = defineEffect({
   id: "deploy.run",
   version: 1,
@@ -218,7 +218,7 @@ The second argument of a hook handler. Which one an event gets is part of its co
 | `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
 | `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. |
-| `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key. See [effects](#effects). |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key within a Thread. See [effects](#effects). |
 | `events.emit(name, payload)` | `Promise<void>` | Emits a notification event inside the execution. Other kinds throw `InvalidEvent`. |
 | `suspend(definition, payload)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. |
 
@@ -270,7 +270,7 @@ Using a definition the plugin did not register throws `RegistrationConflict`.
 defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>
 ```
 
-An effect is external work, such as a payment or a deploy, that must happen at most once per key even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
+An effect is external work, such as a payment or a deploy, that must happen at most once per key within a Thread, across its streams and even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
 
 | `EffectDefinition` field | Type | Description |
 | --- | --- | --- |
@@ -293,6 +293,8 @@ context.effects.execute(definition, input, { key }): Promise<z.output<O>>
 4. If the outcome is unknown (the process stopped, the execution was cancelled, or storage failed), the next call runs `reconcile`. `completed` saves its output, `safeToRetry` runs `execute` again, and `unknown` or a missing `reconcile` throws `RecoveryRequired`.
 
 The same key with different input throws `CommitConflict`. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
+
+Effect records are saved in the Thread's checkpoints, so a later `followUp` or stream on the same Thread that runs the same key with the same input gets the saved output. A fork starts with the records saved at its fork point. Tessar does not deduplicate across Threads: for that, send `key` or `operationId` to the external service as its own idempotency key.
 
 ## Interruptions
 

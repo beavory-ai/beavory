@@ -9,11 +9,11 @@ import { normalizeInstruction } from "../../src/instructions/instruction.js";
 import { TessarError } from "../../src/errors.js";
 import { Agent } from "../../src/agent.js";
 import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
-const call = () => ({
+const call = (toolCallId = "c") => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([
-        { type: "tool-call", toolCallId: "c", name: "work", arguments: {} },
+        { type: "tool-call", toolCallId, name: "work", arguments: {} },
       ]),
     ),
     usage: undefined,
@@ -322,6 +322,63 @@ it("lets plugins compose independent agents without a core child-execution proto
     expect(records.stream).not.toHaveProperty("inclusiveUsage");
     expect(records.stream).not.toHaveProperty("parentStreamId");
     expect(records.tools[0]!.status).toBe("succeeded");
+  } finally {
+    await harness.dispose();
+  }
+});
+it("runs an effect at most once per key across streams of the same Thread", async () => {
+  let writes = 0;
+  const inputs = [1, 1, 9];
+  const outcomes: unknown[] = [];
+  const Effect = defineEffect({
+    id: "effect.charge",
+    version: 1,
+    inputSchema: z.object({ amount: z.number() }),
+    outputSchema: z.object({ receipt: z.number() }),
+    execute: async () => ({ receipt: ++writes }),
+  });
+  const harness = await AgentHarness.create({
+    modelScripts: inputs.flatMap((_, n) => [call("c" + n), { text: "done" }]),
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            createTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                const amount = inputs[outcomes.length]!;
+                try {
+                  outcomes.push(
+                    await context.effects.execute(Effect, { amount }, { key: "order-1" }),
+                  );
+                } catch (error) {
+                  outcomes.push((error as TessarError).code);
+                }
+                return "done";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    for (const _ of inputs)
+      await harness.collect(
+        harness.admit({
+          kind: "input",
+          threadId: thread.id,
+          input: [MessageCodec.encode(new HumanMessage("charge"))],
+          model,
+        }),
+      );
+    expect(writes).toBe(1);
+    expect(outcomes).toEqual([{ receipt: 1 }, { receipt: 1 }, "CommitConflict"]);
   } finally {
     await harness.dispose();
   }

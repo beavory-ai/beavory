@@ -18,6 +18,8 @@ export class RuntimeContext {
   // Graph runs are aborted on shutdown and awaited, so each is stored as cancelled before the developer closes its store.
   private readonly graphRuns = new Set<Promise<unknown>>();
   private readonly graphShutdown = new AbortController();
+  // Started graph runs by graph and run id, so a route can stop one and wait until it is stored.
+  private readonly activeGraphRuns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
   constructor(options: TessarOptions<any>) {
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
@@ -42,13 +44,34 @@ export class RuntimeContext {
     await this.initialization;
     if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down");
   }
-  /** Runs a graph with the runtime's shutdown signal and keeps it until it settles. */
-  track<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  /**
+   * Runs a graph with a signal that shutdown or `abortGraphRun()` aborts, and keeps it until it settles.
+   * `run` calls `started` once the run has its id, which makes it abortable.
+   */
+  track<T>(run: (signal: AbortSignal, started: (graphId: string, runId: string) => void) => Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
-    const result = run(this.graphShutdown.signal);
+    const controller = new AbortController();
+    let key: string | undefined, settle!: () => void;
+    const settled = new Promise<void>(resolve => { settle = resolve; });
+    const result = run(AbortSignal.any([this.graphShutdown.signal, controller.signal]), (graphId, runId) => {
+      key = graphRunKey(graphId, runId);
+      this.activeGraphRuns.set(key, { controller, settled });
+    });
     this.graphRuns.add(result);
-    void result.finally(() => this.graphRuns.delete(result)).catch(() => { });
+    void result.finally(() => {
+      this.graphRuns.delete(result);
+      if (key !== undefined && this.activeGraphRuns.get(key)?.controller === controller) this.activeGraphRuns.delete(key);
+      settle();
+    }).catch(() => { });
     return result;
+  }
+  /** Stops a graph run started in this runtime and resolves once it is stored; `false` if it is not running here. */
+  async abortGraphRun(graphId: string, runId: string, reason: unknown): Promise<boolean> {
+    const active = this.activeGraphRuns.get(graphRunKey(graphId, runId));
+    if (!active) return false;
+    active.controller.abort(reason);
+    await active.settled;
+    return true;
   }
   shutdown(): Promise<void> {
     this.closing = true;
@@ -62,6 +85,8 @@ export class RuntimeContext {
     })();
   }
 }
+
+function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
 export function createRuntime(tessar: Tessar<any>, options: TessarOptions<any>): void {
   contexts.set(tessar, new RuntimeContext(options));

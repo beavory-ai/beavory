@@ -3,11 +3,14 @@ import { HTTP_STATUS } from "./protocol.js";
 type Schema = Record<string, unknown>;
 const object: Schema = { type: "object", additionalProperties: true };
 const string: Schema = { type: "string" };
+const positiveInteger: Schema = { type: "integer", minimum: 1 };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
 const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
 const GRAPH_RESUME = /^\/api\/graphs\/:graphId\/runs\/:runId\/resume(\/stream)?$/;
+const GRAPH_ABORT = /^\/api\/graphs\/:graphId\/runs\/:runId\/abort$/;
 const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/(stream|runs\/:runId\/resume\/stream)$/;
+const WRITE_METHODS: readonly string[] = ["POST", "PUT", "PATCH"];
 const shape = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required, additionalProperties: false });
 
 const schemas: Record<string, Schema> = {
@@ -42,8 +45,9 @@ const schemas: Record<string, Schema> = {
 
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
-  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object }, ["input"]);
-  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object }, ["answers"]);
+  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object, runId: string, maxSteps: positiveInteger }, ["input"]);
+  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object, maxSteps: positiveInteger }, ["answers"]);
+  if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
     input: ref("Input"), options: shape({
       id: string, model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, scope: object, context: object, limits: object,
@@ -114,9 +118,10 @@ export function openapiDocument(routes: readonly { path: string; method: string 
         ...(result.streaming ? { content: { "text/event-stream": { schema: string } } } : result.schema ? { content: { "application/json": { schema: result.schema } } } : {})
       }
     };
-    for (const [status, description] of [[HTTP_STATUS.BAD_REQUEST, "Invalid request"], [HTTP_STATUS.UNAUTHORIZED, "Authentication required"], [HTTP_STATUS.FORBIDDEN, "Request not permitted"], [HTTP_STATUS.NOT_FOUND, "Resource not found"], [HTTP_STATUS.CONFLICT, "State conflict"], [HTTP_STATUS.PAYLOAD_TOO_LARGE, "Request body too large"], [HTTP_STATUS.TOO_MANY_REQUESTS, "Pending input capacity exceeded"], [HTTP_STATUS.INTERNAL_SERVER_ERROR, "Unexpected error"], [HTTP_STATUS.BAD_GATEWAY, "Provider error"], [HTTP_STATUS.SERVICE_UNAVAILABLE, "Unavailable runtime or storage"]] as const)
+    const writes = WRITE_METHODS.includes(route.method);
+    for (const [status, description] of [[HTTP_STATUS.BAD_REQUEST, "Invalid request"], [HTTP_STATUS.UNAUTHORIZED, "Authentication required"], [HTTP_STATUS.FORBIDDEN, "Request not permitted"], [HTTP_STATUS.NOT_FOUND, "Resource not found"], [HTTP_STATUS.CONFLICT, "State conflict"], [HTTP_STATUS.PAYLOAD_TOO_LARGE, "Request body too large"], ...(writes ? [[HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE, "Request body is not JSON"] as const] : []), [HTTP_STATUS.TOO_MANY_REQUESTS, "Pending input capacity exceeded"], [HTTP_STATUS.INTERNAL_SERVER_ERROR, "Unexpected error"], [HTTP_STATUS.BAD_GATEWAY, "Provider error"], [HTTP_STATUS.SERVICE_UNAVAILABLE, "Unavailable runtime or storage"]] as const)
       responses[status] = { description, content: { "application/json": { schema: ref("Error") } } };
-    const body = ["POST", "PUT", "PATCH"].includes(route.method) ? requestSchema(route.path, route.method) : undefined;
+    const body = writes ? requestSchema(route.path, route.method) : undefined;
     (paths[path] ??= {})[route.method.toLowerCase()] = {
       operationId: route.method.toLowerCase() + route.path.replace(/[^A-Za-z0-9]+/g, "_"), parameters,
       ...(body ? { requestBody: { required: true, content: { "application/json": { schema: body } } } } : {}), responses,

@@ -63,3 +63,24 @@ test("application shutdown closes mounted Tessar SSE without disposing the runti
     expect(controller.isReady()).toBe(true);
   } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
 });
+
+test("routes IDs longer than the app's Fastify parameter limit, and leaves unknown paths to the app", async () => {
+  const id = "assistant-" + "a".repeat(110);
+  const app = fastify();
+  app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new ScriptedProvider([{ text: "long" }]) })] });
+  const server = new TessarServer({ app, tessar, prefix: "/tessar" });
+  await server.init();
+  try {
+    const described = await app.inject("/tessar/api/agents/" + id);
+    expect(described.statusCode, described.body).toBe(200);
+    expect(described.json()).toMatchObject({ id });
+    expect((await app.inject({ method: "HEAD", url: "/tessar/api/agents/" + id })).statusCode).toBe(200);
+    const generated = await app.inject({ method: "POST", url: `/tessar/api/agents/${id}/generate`, payload: { input: "hi" } });
+    expect(generated.statusCode, generated.body).toBe(200);
+    expect(generated.json()).toMatchObject({ status: "completed" });
+    expect((await app.inject({ method: "POST", url: `/tessar/api/agents/${id}/generate`, headers: { "content-type": "text/plain" }, payload: "{}" })).statusCode).toBe(415);
+    expect((await app.inject("/tessar/api/agents/missing-" + "b".repeat(110))).json()).toMatchObject({ error: { code: "NotFound" } });
+    expect((await app.inject("/tessar/api/nope/" + "c".repeat(110) + "/x")).json()).toEqual({ app: "not found" });
+  } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
+});

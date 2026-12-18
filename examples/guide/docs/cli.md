@@ -411,7 +411,7 @@ Answer with JSON that matches the interruption's response schema:
 npx @tessar/cli graph resume publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e --answer '{"approved":true}'
 ```
 
-The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` sends the answer to the named interrupt only. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
+The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` names the interrupt the answer is for; it is accepted only when that interrupt is the only one pending, and with several pending the CLI refuses it (`This run has several interrupts (...) and a resume answers them all`), because a resume cannot leave some unanswered. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
 
 ### List runs
 

@@ -64,3 +64,15 @@ test.each([new TypeError("network"), new DOMException("aborted", "AbortError")])
   await expect(new Transport({ baseURL: "http://test", fetch: fetcher }).request("POST", ["generate"], { body: {} })).rejects.toBe(failure);
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+test("every write sends a JSON content type, which Tessar servers require", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null, { status: 204 }));
+  const transport = new Transport({ baseURL: "http://test", headers: { "content-type": "text/plain" }, fetch: fetcher });
+  for (const method of ["POST", "PUT", "PATCH"]) {
+    await transport.request(method, ["close"]);
+    await transport.request(method, ["generate"], { body: { input: "hi" } });
+  }
+  await transport.request("GET", ["agents"]);
+  const types = fetcher.mock.calls.map(([, init]) => new Headers(init!.headers).get("content-type"));
+  expect(types).toEqual([...Array(6).fill("application/json"), "text/plain"]);
+});

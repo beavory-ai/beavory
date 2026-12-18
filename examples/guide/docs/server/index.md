@@ -206,7 +206,7 @@ id: 3
 
 For both kinds:
 
-- **Disconnecting only stops viewing.** A client that closes the connection detaches from the stream. The run goes on and is recorded. To stop work, call the abort route.
+- **Disconnecting only stops viewing.** A client that closes the connection detaches from the stream. The run goes on and is recorded. To stop work, call the abort route: `POST .../streams/:streamId/abort` for an Agent run, `POST .../sessions/:sessionId/abort` for a Session, `POST /api/graphs/:graphId/runs/:runId/abort` for a graph run.
 - **There is no replay.** The `id` field counts events within one connection; the server does not resume from a `Last-Event-ID`. A client that reconnects to a Session's state stream gets the current snapshot, which is all it needs. A direct run or a graph stream cannot be reattached: read the run's result afterwards instead. [Client: reconnect a stream](../client.md#reconnect-a-stream) shows both.
 - **There are no keep-alive messages.** A Session's stream is silent between turns. A proxy or load balancer with an idle timeout may close it; raise the timeout for these paths, or let the client reconnect.
 
@@ -236,7 +236,7 @@ For 4xx answers the message tells the caller what was wrong. For 5xx answers the
 
 When a run fails, how the caller learns of it depends on the route:
 
-- **`generate`** answers the run's error with its status. A model provider that fails gives 502 with the generic message above. A run that ends another way still answers 200, so check `status`: `stopped` when a limit or a hook ended it, `cancelled` when it was aborted, `suspended` when it waits for an answer.
+- **`generate`** answers the run's error with its status. A model provider that fails gives 502 with the generic message above. A run that ends another way still answers 200, so check `status`: `failed`, with `error`, when it failed for another reason (a plugin, a tool policy or Tessar itself), `stopped` when a limit or a hook ended it, `cancelled` when it was aborted, `suspended` when it waits for an answer.
 - **State streams** have already answered 200 when the run fails. The last snapshot carries `status: "failed"` and the safe `error`.
 - **Graph runs** answer 200 with `status: "failed"` and `error`: a failed run is stored like any other.
 

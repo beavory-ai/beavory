@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
+import { describeHttpError } from "../src/http/protocol.js";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
@@ -257,6 +258,92 @@ describe("graph routes", () => {
     expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: expect.any(String) } });
     expect(JSON.stringify(events)).not.toContain("disk gone");
     error.mockRestore();
+  });
+
+  it("abort stops a running run: its node observes the abort and the run is stored cancelled", async () => {
+    const store = new MemoryGraphStore();
+    let observed: unknown;
+    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
+        observed = ctx.signal.reason;
+        reject(ctx.signal.reason);
+      })))
+      .edge("a", END).start("a");
+    const auth = {
+      provider: { async authenticate(request: Request) { const id = request.headers.get("x-user"); return id ? { id } : null; } },
+      scope: (user: { id: string }) => ({ userId: user.id }),
+    };
+    const { call } = await serve([{ graph, store }, { graph: linear(), store: new MemoryGraphStore() }], { auth });
+    const pending = call("/api/graphs/waits/run", "POST", { input: {} }, "u1");
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
+    const path = `/api/graphs/waits/runs/${runId}/abort`;
+    expect((await call(path, "POST", {}, "u2")).status).toBe(404);
+    expect((await call(path, "POST", { reason: 1 }, "u1")).status).toBe(400);
+    expect(observed).toBeUndefined();
+    expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
+    expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
+    expect((await store.get("waits", runId)) ).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
+    expect(await pending).toMatchObject({ status: 409, data: { error: { code: "Cancelled", message: "user left" } } });
+    expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    const done = (await call("/api/graphs/linear/run", "POST", { input: {} }, "u1")).data;
+    expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
+  });
+
+  it("delete stops a running run before removing it", async () => {
+    const store = new MemoryGraphStore();
+    let observed = false, after = false;
+    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
+        observed = true;
+        // Settles after the abort, as a node that cleans up would; the run must not outlive the delete.
+        setTimeout(() => { after = true; reject(ctx.signal.reason); }, 20);
+      })))
+      .edge("a", END).start("a");
+    const { call } = await serve([{ graph, store }]);
+    const pending = call("/api/graphs/waits/run", "POST", { input: {} });
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
+    expect((await call(`/api/graphs/waits/runs/${runId}`, "DELETE")).status).toBe(204);
+    expect(observed).toBe(true);
+    expect(after).toBe(true);
+    expect(await store.get("waits", runId)).toBeNull();
+    expect((await pending).status).toBe(409);
+    expect(await store.get("waits", runId)).toBeNull();
+  });
+
+  it("run takes a runId, so a retried run is not created twice, and maxSteps for run and resume", async () => {
+    const store = new MemoryGraphStore();
+    const three = new Graph({ id: "three", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
+      .edge("a", "b").edge("b", "c").edge("c", END).start("a");
+    const { call, url } = await serve([{ graph: three, store }, { graph: approvalGraph(), store }]);
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+      .toMatchObject({ status: 200, data: { runId: "order-42", status: "completed" } });
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+      .toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    expect((await store.list({ graphId: "three" })).items).toHaveLength(1);
+    const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, runId: "order-43" });
+    expect(streamed[0]).toMatchObject({ type: "run.start", runId: "order-43" });
+    for (const runId of [".", "", 5]) expect((await call("/api/graphs/three/run", "POST", { input: {}, runId })).status).toBe(400);
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 2 }))
+      .toMatchObject({ status: 200, data: { status: "failed", error: { code: "GraphStepLimit" } } });
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 0 }))
+      .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "maxSteps must be a positive integer" } } });
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {}, maxSteps: 5 })).data;
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } }, maxSteps: 1 })).data)
+      .toMatchObject({ status: "failed", error: { code: "GraphStepLimit" } });
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: {}, runId: "x" })).status).toBe(400);
+  });
+
+  it("graph errors raised before a run starts answer 4xx with their message", async () => {
+    // No edge leaves "a": the graph is only checked when it runs.
+    const miswired = new Graph({ id: "miswired", state: { v: last<number>() } }).node("a", () => ({ v: 1 })).start("a");
+    const { call } = await serve([{ graph: miswired, store: new MemoryGraphStore() }]);
+    expect(await call("/api/graphs/miswired/run", "POST", { input: {} }))
+      .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "Node has no outgoing edge: a" } } });
+    const limit = describeHttpError(new TessarGraphError("GraphStepLimit", "Graph reached its step limit (3)"));
+    expect(limit).toMatchObject({ status: 409, payload: { error: { code: "GraphStepLimit", message: "Graph reached its step limit (3)" } } });
   });
 
   it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {

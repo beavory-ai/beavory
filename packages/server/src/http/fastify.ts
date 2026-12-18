@@ -3,15 +3,27 @@ import { TessarServerError } from "../errors.js";
 import { runtimeFor } from "../runtime/context.js";
 import type { Tessar } from "../tessar.js";
 import { authenticate } from "./access.js";
+import { maxHeaderSize } from "node:http";
+import { URLPattern } from "node:url";
+import type { Endpoint } from "./endpoint.js";
 import { endpoints, handleEndpoint } from "./endpoints.js";
 import { openapiDocument } from "./openapi.js";
-import { describeHttpError, HTTP_ERROR_CODE, HTTP_STATUS, MAX_REQUEST_BODY_BYTES, payloadTooLarge } from "./protocol.js";
+import { describeHttpError, requireJsonContent, routeParam, CONTENT_TYPE_HEADER, HTTP_ERROR_CODE, HTTP_STATUS, MAX_REQUEST_BODY_BYTES, payloadTooLarge } from "./protocol.js";
 import { SSE_HEADERS, type SseTransport } from "./sse.js";
 
 export type FastifyApp = FastifyInstance<any, any, any, any, any>;
 export const FASTIFY_PRE_CLOSE_HOOK = "preClose";
+/** The longest path parameter Tessar routes accept: an ID as long as a request header allows. */
+export const MAX_PARAM_LENGTH = maxHeaderSize;
 
 const HEAD_METHOD = "HEAD";
+const GET_METHOD = "GET";
+const API_WILDCARD = "/api/*";
+// Only the pathname is read, so any valid base works.
+const PATH_BASE = "http://localhost";
+type TessarRoute = { Params: Record<string, string>; Querystring: Record<string, string | string[]> };
+type TessarRequest = FastifyRequest<TessarRoute>;
+const REQUEST_HOOK = "onRequest";
 const BODYLESS_METHODS = new Set(["GET", HEAD_METHOD]);
 const BODY_TOO_LARGE_CODE = "FST_ERR_CTP_BODY_TOO_LARGE";
 const INVALID_BODY_CODES = new Set([
@@ -45,7 +57,10 @@ export function registerFastifyApi(
   const { auth } = tessar.server;
   const bodies = new WeakMap<FastifyRequest, { raw?: Buffer; error?: Error }>();
   const parseJson = app.getDefaultJsonParser(app.initialConfig.onProtoPoisoning ?? "error", app.initialConfig.onConstructorPoisoning ?? "error");
+  // Checked before Fastify parses the body or Tessar authenticates.
+  app.addHook(REQUEST_HOOK, async request => { requireJsonContent(request.method, request.headers[CONTENT_TYPE_HEADER]); });
   app.removeAllContentTypeParsers();
+  // Only JSON media types reach this parser; the request hook answers 415 to the rest.
   app.addContentTypeParser<Buffer>("*", { parseAs: "buffer" }, (request, body, done) => {
     parseJson(request, body.toString(), (error, value) => {
       // Native hooks see parsed JSON. Tessar reports parse errors after authentication.
@@ -62,28 +77,46 @@ export function registerFastifyApi(
     reply.code(status === HTTP_STATUS.INTERNAL_SERVER_ERROR && typeof nativeStatus === "number" && Number.isInteger(nativeStatus)
       && nativeStatus >= HTTP_STATUS.BAD_REQUEST && nativeStatus < HTTP_STATUS.INTERNAL_SERVER_ERROR ? nativeStatus : status).send(payload);
   });
-  for (const endpoint of routes) app.route<{ Params: Record<string, string>; Querystring: Record<string, string | string[]> }>({
-    method: endpoint.method, url: endpoint.path, bodyLimit,
-    async handler(request, reply) {
-      const response = await runtime.sessions.request(async () => {
-        const body = bodies.get(request);
-        bodies.delete(request);
-        const scope = auth ? await authenticate(webRequest(request, reply, prefix, body?.raw), auth) : undefined;
-        const result = await handleEndpoint(runtime, endpoint, {
-          scope, prefix, param: name => request.params[name], readJson: () => {
-            if (body?.error) throw body.error;
-            return request.body;
-          },
-          queries: () => Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, Array.isArray(value) ? value : [value]])),
-        });
-        if ("subscribe" in result) return { stream: request.method === HEAD_METHOD ? null : transport.open(result.subscribe, () => { reply.raw.destroy(); }) };
-        if ("events" in result) return { stream: request.method === HEAD_METHOD ? null : transport.openEvents(result.events, () => { reply.raw.destroy(); }) };
-        return result;
+  const serve = async (endpoint: Endpoint, param: (name: string) => string | undefined, request: TessarRequest, reply: FastifyReply) => {
+    const response = await runtime.sessions.request(async () => {
+      const body = bodies.get(request);
+      bodies.delete(request);
+      const scope = auth ? await authenticate(webRequest(request, reply, prefix, body?.raw), auth) : undefined;
+      const result = await handleEndpoint(runtime, endpoint, {
+        scope, prefix, param, readJson: () => {
+          if (body?.error) throw body.error;
+          return request.body;
+        },
+        queries: () => Object.fromEntries(Object.entries(request.query).map(([key, value]) => [key, Array.isArray(value) ? value : [value]])),
       });
-      if ("stream" in response) return reply.headers(SSE_HEADERS).send(response.stream ?? undefined);
-      return reply.code(response.status).send(response.payload);
-    },
+      if ("subscribe" in result) return { stream: request.method === HEAD_METHOD ? null : transport.open(result.subscribe, () => { reply.raw.destroy(); }) };
+      if ("events" in result) return { stream: request.method === HEAD_METHOD ? null : transport.openEvents(result.events, () => { reply.raw.destroy(); }) };
+      return result;
+    });
+    if ("stream" in response) return reply.headers(SSE_HEADERS).send(response.stream ?? undefined);
+    return reply.code(response.status).send(response.payload);
+  };
+  for (const endpoint of routes) app.route<TessarRoute>({
+    method: endpoint.method, url: endpoint.path, bodyLimit,
+    handler: (request, reply) => serve(endpoint, name => request.params[name], request, reply),
   });
   const document = openapiDocument(routes, prefix);
   app.get(openapiPath, async () => document);
+  // Fastify refuses a path parameter longer than the app's `maxParamLength`, which only the app's constructor sets.
+  // A wildcard has no such limit, so on an app with a lower limit it takes those paths and matches them like the web adapters do.
+  const { maxParamLength, routerOptions } = app.initialConfig as { maxParamLength?: number; routerOptions?: { maxParamLength?: number } };
+  if ((routerOptions?.maxParamLength ?? maxParamLength ?? 0) >= MAX_PARAM_LENGTH) return;
+  const patterns = routes.map(endpoint => ({ endpoint, pattern: new URLPattern({ pathname: endpoint.path }) }));
+  app.route<TessarRoute>({
+    method: [...new Set(routes.map(endpoint => endpoint.method))], url: API_WILDCARD, bodyLimit,
+    handler(request, reply) {
+      const pathname = new URL(request.url, PATH_BASE).pathname.slice(prefix.length);
+      const method = request.method === HEAD_METHOD ? GET_METHOD : request.method;
+      for (const { endpoint, pattern } of patterns) {
+        const match = endpoint.method === method ? pattern.exec({ pathname }) : null;
+        if (match) return serve(endpoint, name => routeParam(match.pathname.groups[name]), request, reply);
+      }
+      return reply.callNotFound();
+    },
+  });
 }

@@ -109,12 +109,21 @@ const app = Fastify({ bodyLimit: BODY_LIMIT_BYTES });
 
 The answer is Tessar's envelope, for example `Request body exceeds 1048576 bytes`. Raise the limit for the whole app as above; the Tessar plugin has no limit option of its own.
 
+Fastify also limits the length of a path parameter, 100 characters by default, and only the app's constructor can change it. Tessar routes accept IDs as long as the other hosts do, up to Node's header size limit (16 KiB). When your app's `routerOptions.maxParamLength` is lower than that, the plugin adds a wildcard route, `{prefix}/api/*`, that serves Tessar paths with longer IDs and hands any other path to your not-found handler. A route of your own at that path then fails to register; raise `maxParamLength` instead:
+
+```ts
+import { maxHeaderSize } from "node:http";
+import Fastify from "fastify";
+
+const app = Fastify({ routerOptions: { maxParamLength: maxHeaderSize } });
+```
+
 ## Errors and unknown paths
 
 - **Tessar errors keep their format.** The Tessar plugin sets its own error handler inside its scope, so its routes answer the [error envelope](index.md#errors) whatever your `setErrorHandler` does. Your handler still handles your routes.
 - **Errors your hooks throw on Tessar routes** are answered by Tessar's handler: the status of your error is kept if it is a 4xx, but the message becomes `Runtime request failed`. To reject a request from a hook with your own message, answer with `reply.code(...).send(...)` instead of throwing.
 - **Unknown paths are yours.** Tessar registers only its own routes, so `/tessar/api/nope` is answered by your app's not-found handler, or by Fastify's default 404.
-- **Bodies are always JSON.** The Tessar scope replaces the content-type parsers with its own, which reads every body as JSON. Parsers you add to your app keep working for your routes.
+- **Bodies are always JSON.** The Tessar scope replaces the content-type parsers with its own JSON parser. A write (`POST`, `PUT`, `PATCH`) whose `content-type` is not `application/json` or `application/*+json` answers 415 `UnsupportedMediaType` before authentication. Parsers you add to your app keep working for your routes.
 
 ## Allow browsers on other origins
 

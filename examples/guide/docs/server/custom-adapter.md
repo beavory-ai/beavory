@@ -119,6 +119,7 @@ For `/health`, `accepts()` is `false`, the middleware returns `undefined`, and `
 - answers 404 for a path outside `prefix`, so a mistake in `accepts()` cannot reach another route;
 - strips the prefix and matches a Tessar route, answering 404 `NotFound` in the error envelope for an unknown path under `/api`;
 - answers `HEAD` on every `GET` route, with headers and no body;
+- answers 415 `UnsupportedMediaType` to a `POST`, `PUT` or `PATCH` without a JSON `content-type`, before authentication;
 - limits the body to 16 MiB and answers 413 `PayloadTooLarge` above that;
 - checks credentials with `server.auth`, then validates the request and calls the runtime;
 - answers JSON, or a streaming `text/event-stream` body for the SSE routes;
@@ -131,7 +132,7 @@ For `/health`, `accepts()` is `false`, the middleware returns `undefined`, and `
 
 When you bridge a request and its response:
 
-- **Keep the full URL**, including `prefix`, plus the method and headers. Tessar strips the prefix itself. Join repeated request headers with `, `, as `toRequest()` does. Behind a proxy, build the URL from the forwarded protocol and host if your framework knows them, so auth providers see what the client used.
+- **Keep the full URL**, including `prefix`, plus the method and headers. Keep the original `content-type` even when your framework parsed the body: Tessar decides from it whether to accept a write. Tessar strips the prefix itself. Join repeated request headers with `, `, as `toRequest()` does. Behind a proxy, build the URL from the forwarded protocol and host if your framework knows them, so auth providers see what the client used.
 - **Pass the body as a stream**, or as the bytes your framework already read. Leave the body out for `GET` and `HEAD`.
 - **Rebuild consumed bodies.** If a body parser in your framework already read the body, build the `Request` from the parsed value, for example `JSON.stringify(parsed)`, and drop `content-length` and `content-encoding`, which no longer match. The Express adapter does both.
 - **Pass disconnects as the request's `signal`.** Abort it when the client's connection closes before the response has finished, as `toRequest()` does. A closed connection then detaches an SSE viewer at once. It does not stop or replay the run.

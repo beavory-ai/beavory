@@ -39,7 +39,7 @@ Each direct Agent call starts its own execution with a new Thread. For a continu
 | Session | info, close, followUp, resume, recover, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |
-| Graph run | info, steps, resume, resumeStream, delete |
+| Graph run | info, steps, resume, resumeStream, abort, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
 All network operations accept an optional `signal`, combined with domain options where present. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
@@ -51,9 +51,9 @@ Graph events with missing or invalid required fields terminate iteration with `I
 
 `await agent.stream(...)`, `await agent.resume(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 
-Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })` or `agent.abort(streamId, { reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
+Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
-HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. The current server may also return a provider failure from `generate` as an HTTP error. SSE EOF alone is not proof of execution success.
+HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` rejects a model provider failure as an HTTP error (502); other failed runs resolve with `status: "failed"`. SSE EOF alone is not proof of execution success.
 
 The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 Mi characters, including an incomplete line.
 

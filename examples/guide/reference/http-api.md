@@ -7,7 +7,7 @@ description: Every route of the Tessar server by resource, with verbs, success s
 
 Routes served by `@tessar/server`. Set up hosting in [Serve agents over HTTP](../docs/server/index.md) and call them with the [client](../docs/client.md). The live OpenAPI 3.1 document is served at `GET /openapi.json` (configurable with `openapiPath`, which must be outside `/api`). All routes live under the optional `prefix` and `/api`.
 
-Request and response bodies are JSON. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../docs/server/auth.md).
+Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send `content-type: application/json` (parameters such as `charset` are allowed, and so is any `application/*+json` type), even when the route takes no body; any other type, or none, answers 415 `UnsupportedMediaType` before authentication. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../docs/server/auth.md).
 
 ## Agents
 
@@ -89,14 +89,15 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | --- | --- | --- | --- |
 | GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputSchema`, `interruptions` and `links.runs`. |
 | GET | `/api/graphs/:graphId` | 200 | One graph. |
-| POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope? }`. Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. |
+| POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope?, runId?, maxSteps? }`. Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. `runId` names the run, so a retry with the same `runId` answers 409 `GraphRunConflict` instead of running twice. `maxSteps` (a positive integer, 25 by default) is the run's step limit; an invalid one answers 400 `GraphInvalid`. |
 | POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `run.start` (with `runId`) comes first. Disconnecting does not cancel the run. |
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
-| POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended. |
+| POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope?, maxSteps? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended; 409 `GraphStepLimit` if its pending step is already past `maxSteps`. |
 | POST | `/api/graphs/:graphId/runs/:runId/resume/stream` | 200 | Same body; SSE like `/stream`. |
-| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. |
+| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers 409 `Cancelled`; a stream ends with `graph.failed`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
+| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing is aborted first, as with `/abort`, and deleted once it has stopped. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
 
 ## Conventions
 

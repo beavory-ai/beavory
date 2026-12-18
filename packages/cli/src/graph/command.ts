@@ -144,9 +144,18 @@ export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<Gra
   return 0;
 }
 
-/** One answer goes to the named or the only interrupt. Every pending interrupt must be answered, so several take one keyed object. */
+/**
+ * One answer goes to the only pending interrupt, which `--interrupt` may name. A resume answers every pending
+ * interrupt, so several take one keyed object and `--interrupt` is refused rather than leaving the others unanswered.
+ */
 function resolveAnswers(pending: readonly string[], answer: unknown, interrupt: string | undefined): Record<string, unknown> {
-  if (interrupt !== undefined) return { [interrupt]: answer };
+  if (interrupt !== undefined) {
+    if (pending.length > 1)
+      usage(`This run has several interrupts (${pending.join(", ")}) and a resume answers them all: drop --interrupt and pass one --answer object keyed by interrupt id`);
+    // A run that is not suspended has none pending; resumeGraph reports its status.
+    if (pending.length && !pending.includes(interrupt)) usage(`No pending interrupt ${interrupt}; the run waits on ${pending.join(", ")}`);
+    return { [interrupt]: answer };
+  }
   // An object whose keys are exactly the pending ids is already keyed, also for a single interrupt.
   if (isKeyed(pending, answer)) return answer as Record<string, unknown>;
   if (pending.length === 1) return { [pending[0]!]: answer };

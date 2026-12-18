@@ -105,6 +105,10 @@ export interface GraphInfo {
   links: { runs: string };
 }
 export interface GraphRunOptions extends RequestOptions { scope?: Scope }
+export interface GraphAbortOptions extends GraphRunOptions { reason?: string }
+/** `runId` names the new run: retrying with the same id answers 409 `GraphRunConflict` instead of starting it twice. */
+export interface GraphStartOptions extends GraphRunOptions { runId?: string; maxSteps?: number }
+export interface GraphResumeOptions extends GraphRunOptions { maxSteps?: number }
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 export interface GraphStepEntry { index: number; nodes: readonly string[]; updates: Readonly<Record<string, JsonObject>>; state: JsonObject }
 /** Graph stream events in the order the server sends them; `run.start` is first and carries the run's id. */

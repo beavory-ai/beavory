@@ -81,7 +81,12 @@ test("graph handles are local and map to the graph routes", async () => {
     [() => graph.runs.list({ status: "suspended", limit: 2 }), "GET", G + "/runs?status=suspended&limit=2"],
     [() => run.info(), "GET", R],
     [() => run.steps({ limit: 2, cursor: "next" }), "GET", R + "/steps?limit=2&cursor=next"],
+    // The mocked JSON answer is not SSE; only the request matters here.
+    [() => graph.stream({}, { runId: "order-42", maxSteps: 5 }).catch(() => undefined), "POST", G + "/stream", { input: {}, runId: "order-42", maxSteps: 5 }],
+    [() => graph.run({}, { runId: "order-42", maxSteps: 5 }), "POST", G + "/run", { input: {}, runId: "order-42", maxSteps: 5 }],
     [() => run.resume({ "0:a": 1 }), "POST", R + "/resume", { answers: { "0:a": 1 } }],
+    [() => run.resume({ "0:a": 1 }, { maxSteps: 5 }), "POST", R + "/resume", { answers: { "0:a": 1 }, maxSteps: 5 }],
+    [() => run.resumeStream({ "0:a": 1 }, { maxSteps: 5 }).catch(() => undefined), "POST", R + "/resume/stream", { answers: { "0:a": 1 }, maxSteps: 5 }],
     [() => run.delete(), "DELETE", R],
   ];
   for (const [call, method, path, body] of cases) {

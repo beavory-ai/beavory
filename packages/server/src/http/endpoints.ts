@@ -16,7 +16,7 @@ export function endpoints(runtime: RuntimeContext): readonly Endpoint[] {
   registerThreads(router, () => runtime.registry, () => runtime.sessions);
   registerRecords(router, () => runtime.registry);
   registerState(router, () => runtime.registry, () => runtime.sessions, runtime.hub);
-  registerGraphs(router, () => runtime.registry, run => runtime.track(run));
+  registerGraphs(router, () => runtime.registry, runtime);
   return router.routes;
 }
 

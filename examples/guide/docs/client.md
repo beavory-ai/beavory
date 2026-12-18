@@ -109,7 +109,7 @@ A browser app served from one origin, such as `https://app.example.com`, may cal
 Whatever the host, the server must:
 
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
-- **allow the `content-type` and `authorization` headers.** The client sends JSON bodies with `content-type: application/json`, so every write makes the browser send a preflight `OPTIONS` request first;
+- **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
 - **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.
@@ -382,9 +382,11 @@ for (const waiting of runs.items) {
 ```
 
 - **`run()`** waits until the run completes, fails or suspends, and returns the stored run. A failed run resolves with `status: "failed"` and `error`; it does not throw.
+- **Pass `{ runId }` to retry safely.** A run started with your own `runId` is created once: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit of `run()`, `stream()`, `resume()` and `resumeStream()`.
 - **`stream()`** yields every event in order: `run.start`, then `step.start`, `node.event`, `node.end` and `step.end` for each step, then `graph.completed`, `graph.suspended` or `graph.failed`. No event is skipped.
 - **`resume(answers)`** answers a suspended run's interrupts, keyed by interrupt ID; `resumeStream(answers)` streams the rest. Resuming a run that is not suspended fails with 409 `GraphRunConflict`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
+- **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. A run that is not running fails with 409 `GraphRunConflict`.
 
 `client.listGraphs()` and `review.info()` describe the graphs, including their input schema and a Mermaid diagram.
 

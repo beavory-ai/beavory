@@ -180,7 +180,7 @@ Builds profiles for an adapter that implements `Model` itself, as `@tessar/opena
 | --- | --- | --- |
 | `current(ref, provider)` | `ModelProfile` | Cached or catalog profile, without I/O. Marked `stale` after 24 hours. |
 | `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale` or `unknown`. |
-| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours. |
+| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours (one minute after a failed fetch). |
 | `remove(provider)` | `void` | Drops cached profiles of a provider. |
 | `clear()` | `void` | Drops every cached profile. |
 
@@ -190,7 +190,7 @@ Builds profiles for an adapter that implements `Model` itself, as `@tessar/opena
 
 | Helper | Description |
 | --- | --- |
-| `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. |
+| `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. Core re-validates every usage an adapter yields the same way before aggregating it, keeping its provenance for known counts. |
 | `aggregateUsage(attempts)` | Sums `{ id, usage }` attempts into a `UsageSummary`: per metric `knownTotal`, `knownAttempts`, `totalAttempts` and `coverage` (`complete`, `partial` or `unavailable`). |
 | `tokenMetrics` | The list of metric names (`TokenMetric`). |
 | `snapshotModelOptions(options)` | Copies request options as frozen JSON, dropping `undefined`. Functions, symbols, bigints and non-finite numbers throw `InvalidConfiguration`. |

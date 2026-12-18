@@ -318,7 +318,7 @@ it("retains Chat SDK errors and retries without restarting partially emitted str
   expect(partialCalls).toBe(1);
 });
 
-it("rejects protocol overrides, invalid protocol names, multiple choices and incompatible opaque history", async () => {
+it("rejects protocol overrides, invalid protocol names, multiple choices, and rebuilds opaque history for another connection or protocol", async () => {
   let calls = 0;
   const model = new OpenAIChat({
     api: "chat-completions",
@@ -364,13 +364,11 @@ it("rejects protocol overrides, invalid protocol names, multiple choices and inc
     apiKey: "other",
     model: "fixture",
   });
-  expect(() => other.validate({ ...request, model: other.ref })).toThrowError(
-    expect.objectContaining({ code: "UnsupportedContext" }),
-  );
+  expect(() => other.validate({ ...request, model: other.ref })).not.toThrow();
   const responses = new OpenAIChat({ apiKey: "test", model: "fixture" });
   expect(() =>
     responses.validate({ ...request, model: responses.ref }),
-  ).toThrowError(expect.objectContaining({ code: "UnsupportedContext" }));
+  ).not.toThrow();
 });
 
 it("rejects malformed streamed function arguments as provider response errors", async () => {

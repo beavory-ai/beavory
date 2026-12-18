@@ -52,6 +52,20 @@ export function normalizeUsage(
     ...(providerDetails !== undefined ? { providerDetails } : {}),
   });
 }
+const ADAPTER_SOURCES: readonly UsageSource[] = ["provider", "derived", "estimated"];
+/** Validate adapter-reported usage: missing counts become unavailable, invalid counts fail. */
+export function adapterUsage(usage: ModelUsage): ModelUsage {
+  if (!usage || typeof usage !== "object")
+    fail("InvalidUsage", "Model usage must be an object");
+  const normalized = normalizeUsage(usage, usage.providerDetails),
+    provenance = { ...normalized.provenance };
+  for (const key of tokenMetrics) {
+    const source = usage.provenance?.[key];
+    if (usage[key] != null && source && ADAPTER_SOURCES.includes(source))
+      provenance[key] = source;
+  }
+  return immutable({ ...normalized, provenance });
+}
 export function aggregateUsage(
   attempts: readonly { id: string; usage: ModelUsage }[],
 ): UsageSummary {

@@ -357,7 +357,7 @@ export class OpenAIAdapter implements ModelAdapter {
                       "observed",
                     );
               } else if (item.type === "reasoning") {
-                for (const [index, content] of item.summary.entries())
+                for (const [index, content] of (item.summary ?? []).entries())
                   yield* parts.end(
                     "reasoning",
                     item.id + ":summary:" + index,

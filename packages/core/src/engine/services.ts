@@ -7,6 +7,7 @@ import type {
   ModelRequest,
   ModelResponse,
 } from "../models/contract.js";
+import { mergeModelOptions } from "../models/options.js";
 import { providerCall, selectAdapter, streamModel } from "../models/stream.js";
 import { createModelAttempt } from "../trace/records.js";
 import {
@@ -85,7 +86,8 @@ async function* auxiliary(
       supplied.model,
       frame.request.adapter,
     ),
-    request = immutable(supplied);
+    options = mergeModelOptions(adapter.options, supplied.options),
+    request = immutable(options ? { ...supplied, options } : supplied);
   // Reserve after awaited hooks so concurrent auxiliary calls cannot oversubscribe.
   if (
     position.budgets.modelAttempts >= position.budgets.limits.maxModelAttempts
@@ -155,6 +157,8 @@ async function* auxiliary(
         );
       }
       if (chunk.type === "response") {
+        if (chunk.response.message.role !== "assistant")
+          fail("ProviderError", "Model response must be assistant");
         attempt.usage = chunk.response.usage ?? attempt.usage;
         attempt.status = "succeeded";
         attempt.finishReason = chunk.response.finishReason ?? null;
@@ -163,6 +167,8 @@ async function* auxiliary(
       }
       yield chunk;
     }
+    if (!response)
+      fail("ProviderError", "Model stream ended without complete response");
   } catch (error) {
     attempt.status = frame.sink.controller.signal.aborted
       ? "cancelled"

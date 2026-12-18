@@ -280,9 +280,19 @@ const model = new OpenAIChat({
 ```
 
 Recreate that binding after restart. Stored continuity includes provider,
-connection, protocol and effective endpoint; reusing the ID with a different
-endpoint/protocol is rejected. API keys and transport headers are not included
-in the descriptor. Unspecified connection IDs remain random and isolated.
+connection, protocol and effective endpoint. API keys and transport headers are
+not included in the descriptor. Unspecified connection IDs remain random and
+isolated.
+
+Native state of an answer (encrypted reasoning, item IDs, `reasoning_content`)
+is replayed only to the model, connection, endpoint and protocol that produced
+it, and only while the message content is unchanged. Otherwise the message is
+rebuilt from its stored text, tool calls and tool results, and reasoning parts
+are dropped. A Thread can therefore switch models, providers (for example an
+OpenAI-compatible gateway under another `providerId`), connections and between
+Responses and Chat Completions in either direction; switching back replays the
+original native state again. A `context.prepare` hook that edits or redacts an
+earlier answer sends the edited content.
 
 Endpoints containing URL userinfo, a query or a fragment are stored as a SHA-256
 fingerprint in connection descriptors and Responses continuity. HTTP still uses

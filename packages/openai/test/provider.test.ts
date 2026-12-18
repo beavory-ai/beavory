@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { Agent, Controller, HumanMessage, normalizeInstruction } from "@tessar/core";
 import OpenAI from "openai";
 import { OpenAIChat, OpenAIPlugin } from "../src/index.js";
+import { encodeInput } from "../src/codec.js";
 
 it.each(["responses", "chat-completions"] as const)("keeps credential-bearing endpoints out of %s connection descriptors", api => {
   const options = { api, apiKey: "test", model: "fixture", connectionId: "private-gateway",
@@ -287,7 +288,7 @@ it("forwards transport configuration to SDK validation instead of the request bo
   );
 });
 
-it("keeps opaque continuity bound to the actual connection", async () => {
+it("replays opaque continuity only on its own connection", async () => {
   const one = new OpenAIChat({
     apiKey: "one",
     model: "fixture",
@@ -307,9 +308,14 @@ it("keeps opaque continuity bound to the actual connection", async () => {
     messages: [new HumanMessage("hello"), ...result.output],
     tools: [],
   };
-  expect(() => two.validate(request)).toThrowError(
-    expect.objectContaining({ code: "UnsupportedContext" }),
-  );
+  expect(() => two.validate(request)).not.toThrow();
+  expect(encodeInput(request, two.connection)[1]).toEqual({
+    role: "assistant",
+    content: [{ type: "output_text", text: "ok", annotations: [] }],
+  });
+  expect(
+    encodeInput({ ...request, model: one.ref }, one.connection)[1],
+  ).toMatchObject({ id: "msg", type: "message" });
 });
 
 it("isolates a different endpoint, credentials and options even with the same model ID", async () => {

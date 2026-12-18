@@ -35,7 +35,7 @@ export function registerLifecycleHooks(
       turnId: saved.turnId,
     });
   });
-  tessar.hook(turn.start, async (event, context) => {
+  tessar.hook(turn.start, (event, context) => {
     if (!event.sessionId || !event.payload.turnId) return;
     const link = links.get(event.streamId!);
     if (!link) return;
@@ -45,9 +45,9 @@ export function registerLifecycleHooks(
       turnId: event.payload.turnId,
       turnCount: saved.turnCount + (fresh ? 1 : 0),
     };
+    // Rides the engine's next checkpoint: a commit of its own could fail the Agent.
     context.state.update(savedTrace, value);
     Object.assign(link, value);
-    await context.state.commit();
   });
   tessar.defer(async () => {
     for (const streamId of [...executions.keys()])
@@ -108,19 +108,20 @@ export function registerLifecycleHooks(
           });
     return state;
   };
+  // Tracing never fails the Agent: an unreadable checkpoint only costs trace detail.
+  const readCheckpoint = (
+    context: { thread?: { getCheckpoint(id: string): Promise<Checkpoint | null> } },
+    id: string,
+  ) => context.thread?.getCheckpoint(id).catch(() => null);
   tessar.hook(checkpointHooks.committed, async (event, context) => {
     // Recovery can publish saved tool results before stream.resumed. Open its
     // segment first; normal input.prepare has already installed its counter.
     if (!event.streamId || current(event) || links.has(event.streamId)) return;
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     if (checkpoint?.execution) restore(event, checkpoint.id, checkpoint);
   });
   tessar.hook(stream.resumed, async (event, context) => {
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     const state = restore(event, event.payload.checkpointId, checkpoint);
     if (state)
       update(state.root, "agent", {

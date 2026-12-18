@@ -48,3 +48,46 @@ it("replaces cumulative attempt updates and keeps unavailable counts unknown", (
   expect(aggregateUsage([]).metrics.totalTokens.knownTotal).toBe(0);
   expect(() => normalizeUsage({ inputTokens: -1 })).toThrow();
 });
+
+it("normalizes partial adapter usage before aggregation instead of producing NaN", async () => {
+  const { MessageCodec, AssistantMessage } = await import("../../src/index.js");
+  const { fixture } = await import("../test-fixture.js");
+  const partial = { inputTokens: 4, outputTokens: 2 } as never;
+  const { agent, controller } = await fixture([
+    {
+      chunks: [{ type: "usage", usage: partial }],
+      response: {
+        message: MessageCodec.encode(new AssistantMessage("answer")),
+        usage: partial,
+      },
+    },
+  ]);
+  try {
+    const outcome = await agent.generate("ask");
+    expect(outcome.status).toBe("completed");
+    expect(outcome.usage.metrics.totalTokens).toMatchObject({ knownTotal: 6, coverage: "complete" });
+    expect(outcome.usage.metrics.cacheReadInputTokens).toMatchObject({ knownTotal: null, coverage: "unavailable" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("rejects adapter usage with invalid token counts", async () => {
+  const { MessageCodec, AssistantMessage } = await import("../../src/index.js");
+  const { fixture } = await import("../test-fixture.js");
+  const { agent, controller } = await fixture([
+    {
+      response: {
+        message: MessageCodec.encode(new AssistantMessage("answer")),
+        usage: { inputTokens: Number.NaN } as never,
+      },
+    },
+  ]);
+  try {
+    const outcome = await agent.generate("ask");
+    expect(outcome.status).toBe("failed");
+    expect(outcome.error).toMatchObject({ code: "InvalidUsage" });
+  } finally {
+    await controller.dispose();
+  }
+});

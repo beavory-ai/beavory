@@ -953,3 +953,65 @@ it("restores Thread grouping and Turn counters with a fresh Agent trace after re
     ),
   ).toBe(true);
 });
+
+it("saves Turn counters with the engine's own checkpoints instead of committing on every turn.start", async () => {
+  const harness = await AgentHarness.create({
+    modelScripts: [{ text: "first answer" }, { text: "second answer" }],
+    plugins: [createTracing()],
+  });
+  const causes: string[] = [];
+  const stage = harness.backend.commits.stage;
+  harness.backend.commits.stage = async (batch) => {
+    causes.push(batch.checkpoint.cause);
+    await stage(batch);
+  };
+  try {
+    const session = await harness.controller.createSession({ threadId: "turn-commits" });
+    for (const input of ["first", "second"]) {
+      const done = new Promise<void>((resolve, reject) => {
+        const stop = session.subscribe((event) => {
+          if (event.type === "stream.end") { stop(); resolve(); }
+          if (event.type === "stream.error") { stop(); reject(Error(event.payload.error.message)); }
+        });
+      });
+      await session.followUp(input);
+      await done;
+    }
+    expect(causes).not.toContain("PluginStateCommitted");
+    const saved = (await harness.backend.checkpoints.list("turn-commits")).at(-1)?.state.pluginStates.find(
+      (value) => value.pluginId === "opentelemetry" && value.namespace === "trace",
+    );
+    expect(saved?.data).toMatchObject({ turnCount: 2 });
+  } finally { await harness.dispose(); }
+});
+
+it("keeps a resumed Session run alive when tracing cannot read its checkpoint", async () => {
+  const ask = createTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}),
+    execute: (_input, context) => context.suspend({ question: "Continue?" }),
+  });
+  const harness = await AgentHarness.create({
+    tools: { ask }, modelScripts: [response("ask"), { text: "done" }],
+    plugins: [createTracing()],
+  });
+  try {
+    const session = await harness.controller.createSession({ threadId: "unreadable" });
+    const suspended = new Promise<string>((resolve) =>
+      session.subscribe("stream.suspended", (event) => resolve(event.payload.interrupt.id)),
+    );
+    await session.followUp("ask");
+    const interruptId = await suspended;
+    let reads = 0;
+    harness.queries.getCheckpoint = async () => {
+      reads++;
+      throw new TessarError("StorageUnavailable", "checkpoint read failed");
+    };
+    const ended = new Promise<string>((resolve) => {
+      session.subscribe("stream.end", (event) => resolve(event.payload.status));
+      session.subscribe("stream.error", (event) => resolve("error: " + event.payload.error.message));
+    });
+    await session.resume({ interruptId, value: "yes" });
+    expect(await ended).toBe("completed");
+    expect(reads).toBeGreaterThan(0);
+  } finally { await harness.dispose(); }
+});

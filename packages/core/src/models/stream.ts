@@ -15,6 +15,7 @@ import type {
 import { PartLifecycle } from "./parts.js";
 import { immutable } from "../helpers/json.js";
 import { abortable } from "../engine/abort.js";
+import { adapterUsage } from "../trace/usage.js";
 
 export function isModelAdapter(value: unknown): value is ModelAdapter {
   return (
@@ -101,6 +102,16 @@ export function bindExecutionModel(
   return adapter;
 }
 
+function acceptedUsage(chunk: ModelChunk): ModelChunk {
+  if (chunk.type === "usage")
+    return { ...chunk, usage: adapterUsage(chunk.usage) };
+  if (chunk.type === "response" && chunk.response.usage != null)
+    return {
+      ...chunk,
+      response: { ...chunk.response, usage: adapterUsage(chunk.response.usage) },
+    };
+  return chunk;
+}
 function record(error: unknown, ref: ModelRef): void {
   errorInfo(error, {
     source: "provider",
@@ -133,7 +144,7 @@ export async function* streamModel(
     iterator = adapter.stream(request, context)[Symbol.asyncIterator]();
     while (true) {
       context.signal.throwIfAborted();
-      const { done, value: chunk } = await abortable(
+      const { done, value } = await abortable(
         iterator.next(), context.signal, () => context.signal.reason,
       );
       if (done) {
@@ -141,6 +152,7 @@ export async function* streamModel(
         break;
       }
       context.signal.throwIfAborted();
+      const chunk = acceptedUsage(value);
       parts.accept(chunk);
       if (chunk.type === "response") responded = true;
       if (chunk.type !== "usage" && chunk.type !== "response")

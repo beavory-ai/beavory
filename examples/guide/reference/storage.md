@@ -129,6 +129,8 @@ Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where re
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
 
+Stored text may not hold U+0000 or a lone UTF-16 surrogate: not every database can store them unchanged (PostgreSQL rejects both, and UTF-8 drivers replace lone surrogates). Core rejects them before a backend sees them, for every kind of stored data, so every backend behaves the same: in a message `validateBatch()` throws `InvalidMessage`; anywhere else in a commit, in an independent record (`prepareStoredRecord()`), in a Session (`validateSession()`) or in owned plugin state, the error is `InvalidData`. A valid surrogate pair, such as an emoji, is stored as is.
+
 ### OwnershipPort
 
 ```ts
@@ -167,7 +169,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records, interrupt records, commit idempotency, fencing and lease takeover, U+0000 rejection, racing commits and purge rules. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records, interrupt records, commit idempotency, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits and purge rules. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 
@@ -177,12 +179,12 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 
 | Helper | Description |
 | --- | --- |
-| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON, revisions, checkpoint schema and messages. |
+| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON without U+0000 or lone surrogates, revisions, checkpoint schema and messages. |
 | `buildThreadInfo(batch, head, stream)` | The `ThreadInfo` a published batch produces. |
 | `commitFingerprint(batch)` | SHA-256 of the canonical batch, to detect a reused `commitId`. |
-| `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make. |
+| `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make, including no U+0000 or lone surrogates (`InvalidData`). |
 | `checkpointSafety(checkpoint)` | `{ forkable, unsafeReason }` for `CheckpointInfo`. |
-| `prepareStoredRecord(options, createdAt?)` | Validates `AppendRecordOptions` and builds the `StoredRecord` to save. |
+| `prepareStoredRecord(options, createdAt?)` | Validates `AppendRecordOptions` (no U+0000 or lone surrogates, `InvalidData`) and builds the `StoredRecord` to save. |
 | `pageRows(rows, options, binding)` | Sorts rows by `createdAt` (or `startedAt`) and `id`, and pages them with a cursor bound to `binding`. |
 | `pageAfter(options, binding)`, `encodeCursor(value)`, `decodeCursor(cursor)` | Cursor parts used by `pageRows`. A malformed cursor throws `InvalidCursor`. |
 | `limitOf(limit?)` | Checks a page limit: default 50, 1 to 200, otherwise `InvalidConfiguration`. |

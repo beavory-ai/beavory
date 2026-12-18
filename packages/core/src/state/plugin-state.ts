@@ -1,5 +1,5 @@
 import { fail, requireId } from "../errors.js";
-import { immutable, type JsonValue } from "../helpers/json.js";
+import { assertStorableJson, immutable, type JsonValue } from "../helpers/json.js";
 import type { PluginStateSnapshot } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
 
@@ -113,6 +113,7 @@ export class PluginStateAccess {
           revision: expectedRevision + 1,
           data: value,
         });
+        assertStorableJson(state);
         await port.compareAndSet(state, expectedRevision);
         return { value: immutable(value) as T, revision: state.revision };
       },

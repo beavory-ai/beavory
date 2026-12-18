@@ -1,5 +1,5 @@
 import { fail, requireId } from "../errors.js";
-import { immutable } from "../helpers/json.js";
+import { assertStorableJson } from "../helpers/json.js";
 import { canonicalJson } from "./commit.js";
 import { matchesScope, normalizeScope } from "./scope.js";
 import type { SessionRecord, ThreadInfo } from "./schema.js";
@@ -13,7 +13,7 @@ export function validateSession(
   requireId(value.id);
   requireId(value.agentId);
   normalizeScope(value.scope);
-  immutable(value);
+  assertStorableJson(value);
   if ((previous?.revision ?? 0) !== expected || value.revision !== expected + 1)
     fail("CommitConflict", "Session revision changed");
   if (

@@ -1,8 +1,9 @@
-import { requireId, type InputDefinition, type JsonObject, type JsonValue } from "@tessar/core";
+import type { z } from "zod";
+import { requireId, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphResult, type RunOptions } from "./events.js";
-import { interruptionKey, type NodeInterruption, type Suspend } from "./interruption.js";
+import { interruptionKey, jsonSchema, type NodeInterruption, type Suspend } from "./interruption.js";
 import { initialState, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */
@@ -47,7 +48,8 @@ export interface GraphDefinition {
 export interface GraphOptions<R extends StateShape> {
   id: string;
   state: R;
-  input?: InputDefinition<Partial<StateOf<R>>>;
+  /** Parses run input; describe() exposes its input side as JSON Schema. */
+  inputSchema?: z.ZodType<Partial<StateOf<R>>>;
 }
 
 type Events<R extends StateShape> = GraphEvent<StateOf<R>, UpdateOf<R>>;
@@ -59,7 +61,8 @@ const MERMAID_KEYWORD = "end";
 export class Graph<R extends StateShape, N extends string = never> {
   readonly id: string;
   readonly #reducers: R;
-  readonly #input?: InputDefinition<Partial<StateOf<R>>>;
+  readonly #input?: z.ZodType<Partial<StateOf<R>>>;
+  readonly #inputJsonSchema: JsonObject | null;
   readonly #nodes = new Map<string, NodeFn<any, any>>();
   readonly #edges: EdgeDefinition[] = [];
   readonly #joins: JoinDefinition[] = [];
@@ -69,7 +72,8 @@ export class Graph<R extends StateShape, N extends string = never> {
   constructor(options: GraphOptions<R>) {
     this.id = requireId(options.id, "graph id");
     this.#reducers = options.state;
-    this.#input = options.input;
+    this.#input = options.inputSchema;
+    this.#inputJsonSchema = options.inputSchema ? jsonSchema(options.inputSchema) : null;
   }
 
   node<K extends string>(name: K, fn: NodeFn<StateOf<R>, UpdateOf<R>>): Graph<R, N | K> {
@@ -125,8 +129,8 @@ export class Graph<R extends StateShape, N extends string = never> {
       id: this.id,
       nodes: [...this.#nodes.keys()],
       mermaid: this.toMermaid(),
-      inputSchema: this.#input?.jsonSchema ?? null,
-      interruptions: [...this.#interruptions.values()].map(({ id, version, response }) => ({ id, version, responseSchema: response.jsonSchema })),
+      inputSchema: this.#inputJsonSchema,
+      interruptions: [...this.#interruptions.values()].map(({ id, version, responseJsonSchema }) => ({ id, version, responseSchema: responseJsonSchema })),
     };
   }
 
@@ -198,7 +202,7 @@ export class Graph<R extends StateShape, N extends string = never> {
       const interruption = this.#interruptions.get(interruptionKey(entry.interruption.id, entry.interruption.version));
       if (!interruption) invalid(`Interruption is not registered: ${entry.interruption.id}@${entry.interruption.version}`);
       if (!Object.hasOwn(answers, entry.id)) invalid("Missing answer for interrupt " + entry.id);
-      try { parsed.set(entry.id, interruption.response.parse(answers[entry.id])); }
+      try { parsed.set(entry.id, interruption.responseSchema.parse(answers[entry.id])); }
       catch (error) { invalid("Invalid answer for interrupt " + entry.id, error); }
     }
     return parsed;

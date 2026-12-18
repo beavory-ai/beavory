@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it, vi } from "vitest";
 import {
   append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, resumeGraph, runGraph, type GraphRunnerEvent,
@@ -6,14 +7,8 @@ import {
 const approval = defineNodeInterruption({
   id: "approve",
   version: 1,
-  response: {
-    jsonSchema: { type: "object" },
-    parse: (value) => {
-      if (typeof (value as { ok?: unknown })?.ok !== "boolean") throw new Error("expected { ok: boolean }");
-      return value as { ok: boolean };
-    },
-  },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const code = (value: string) => expect.objectContaining({ code: value });
 const collect = async <T>(events: AsyncIterable<T>) => {
@@ -221,7 +216,7 @@ describe("store-backed runner", () => {
 
   it("answers are parsed once per resume", async () => {
     let parses = 0;
-    const counted = defineNodeInterruption({ ...approval, response: { ...approval.response, parse: (value) => { parses++; return approval.response.parse(value); } } });
+    const counted = defineNodeInterruption({ ...approval, responseSchema: approval.responseSchema.transform((value) => { parses++; return value; }) });
     const graph = new Graph({ id: "counted", state: { approved: last<boolean>() } })
       .node("ask", (_s, ctx) => ctx.suspend(counted, {})).edge("ask", END).interruption(counted).start("ask");
     const store = new MemoryGraphStore();

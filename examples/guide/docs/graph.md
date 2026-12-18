@@ -12,7 +12,7 @@ Prerequisites: Node.js 24.22.1 or newer. A graph needs no Agent, Controller or S
 ## 1. Install
 
 ```sh
-npm install @tessar/core @tessar/graph
+npm install @tessar/core @tessar/graph zod
 ```
 
 ## 2. Define a graph
@@ -56,6 +56,7 @@ How the graph runs:
 - **Fan-out.** An edge to an array of nodes runs those nodes in parallel. `start(["checkPii", "checkLength"])` does the same for the first step.
 - **Fan-in.** `edge(["checkPii", "checkLength"], "decide")` waits until both sources have finished, however many steps each branch takes.
 - **Conditional edges.** A conditional edge lists every node it may route to, here `["publish", END]`. The list lets the graph check the route while it runs and draw it.
+- **Input.** Pass `inputSchema`, a zod schema such as `z.object({ text: z.string().min(1) })`, to validate run input. Input it rejects fails with `GraphInvalidInput`, and `describe()` returns its JSON Schema. A schema JSON Schema cannot represent, such as `z.date()`, fails with `InvalidConfiguration` when the graph is created.
 - **Loops.** An edge may point back to an earlier node. `maxSteps` (default 25) stops a runaway loop.
 - **Name checks.** Node names are checked by TypeScript, so a typo in an edge does not compile.
 - **Write conflicts.** Two nodes that write the same `last()` field in one step fail the run with `GraphStateConflict`. Use `append()` or `reduce()` for fields that parallel nodes share.
@@ -100,11 +101,12 @@ A node suspends the graph by returning `ctx.suspend(...)`. Define what the answe
 
 ```ts
 import { defineNodeInterruption } from "@tessar/graph";
+import { z } from "zod";
 
 const approval = defineNodeInterruption({
   id: "review:approve",
   version: 1,
-  response: { jsonSchema: { type: "object" }, parse: (value) => value as { ok: boolean } },
+  responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ route: answer.ok ? "auto" : "human" }),
 });
 
@@ -121,7 +123,7 @@ if (paused.status === "suspended") {
 
 How resuming works:
 
-- **The node does not run again.** The answer is parsed with `response.parse`, then `resolve` turns it into that node's update, and the graph continues.
+- **The node does not run again.** The answer is parsed with `responseSchema`, a zod schema, then `resolve` turns it into that node's update, and the graph continues.
 - **Side effects happen once.** Code that must run after the answer belongs in the next node, so side effects never run twice.
 - **Parallel steps.** If other nodes ran in the same step, their results are kept in the checkpoint.
 
@@ -165,7 +167,7 @@ What the store records:
 - **Statuses.** A run is `running`, `suspended`, `completed`, `failed` or `cancelled`.
 - **Failures.** A failed run is stored with its error, and the stream ends with a `graph.failed` event instead of throwing.
 - **Outcomes the store refuses.** If the store cannot save a run's final state or checkpoint, for example one larger than the database accepts, the run is stored as `failed` with the store's error. If the store cannot save even that, the error is thrown and the run stays `running`.
-- **Bad answers.** An answer that fails `parse` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
+- **Bad answers.** An answer that fails `responseSchema` throws `GraphInvalidResume`, and the run stays `suspended` so it can be answered again.
 - **Resume budget.** `maxSteps` counts steps from the beginning of the run. If the pending step is outside the budget, resume throws `GraphStepLimit` and the run stays `suspended`.
 
 ## 6. Serve graphs over HTTP

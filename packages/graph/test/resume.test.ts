@@ -1,17 +1,12 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type SuspendedResult } from "../src/index.js";
 
 const approval = defineNodeInterruption({
   id: "refund:approve",
   version: 1,
-  response: {
-    jsonSchema: { type: "object" },
-    parse: (value) => {
-      if (!value || typeof (value as { ok?: unknown }).ok !== "boolean") throw new Error("expected { ok: boolean }");
-      return value as { ok: boolean };
-    },
-  },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const code = (value: string) => expect.objectContaining({ code: value });
 
@@ -137,7 +132,7 @@ describe("node suspend and resume", () => {
   });
 
   it("a resolution that is not an object fails with GraphInvalidUpdate, as on a run", async () => {
-    const bad = defineNodeInterruption({ id: "bad", version: 1, response: { jsonSchema: {}, parse: (value) => value }, resolve: () => 42 as never });
+    const bad = defineNodeInterruption({ id: "bad", version: 1, responseSchema: z.unknown(), resolve: () => 42 as never });
     const graph = new Graph({ id: "g", state: { n: last<number>() } })
       .node("a", (_s, ctx) => ctx.suspend(bad, null)).edge("a", END).interruption(bad).start("a");
     const { checkpoint } = (await graph.run({})) as SuspendedResult<any>;

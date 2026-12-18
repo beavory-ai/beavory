@@ -199,7 +199,7 @@ async function callModel(
     return false;
   }
   const selection = await context.hook(frame, modelHooks.select, {
-    model: position.modelRef,
+    model: position.model,
   });
   const adapter = bindExecutionModel(
     frame.registry,
@@ -220,7 +220,7 @@ async function callModel(
     frame.cp,
     position.baseInstructions,
     descriptions,
-    position.modelRef,
+    position.model,
   );
   request = { ...request, messages: signalMessages(frame) };
   if (position.modelOptions)
@@ -233,19 +233,19 @@ async function callModel(
   )
     fail("UnknownTool", "Context includes an unregistered tool");
   if (
-    request.model.providerId !== position.modelRef.providerId ||
-    request.model.modelId !== position.modelRef.modelId ||
-    request.model.connectionId !== position.modelRef.connectionId
+    request.model.providerId !== position.model.providerId ||
+    request.model.modelId !== position.model.modelId ||
+    request.model.connectionId !== position.model.connectionId
   )
     fail(
       "ModelContextIncompatible",
       "Request transform must not bypass ModelSelect",
     );
-  providerCall(position.modelRef, () => adapter.validate(request));
+  providerCall(position.model, () => adapter.validate(request));
   const attempt = createModelAttempt(
     context,
     frame.cp,
-    position.modelRef,
+    position.model,
     "primary",
   );
   const priorAttempts = context
@@ -262,7 +262,7 @@ async function callModel(
   await context.hook(frame, modelHooks.start, {
     attemptId: attempt.id,
     startedAt: attempt.startedAt,
-    model: position.modelRef,
+    model: position.model,
     request: immutable(request),
     purpose: attempt.purpose,
     turnId: attempt.turnId,
@@ -350,7 +350,7 @@ async function callModel(
       response,
       purpose: attempt.purpose,
       startedAt: attempt.startedAt,
-      endedAt: attempt.endedAt,
+      endedAt: attempt.endedAt!,
     });
     return true;
   } catch (error) {

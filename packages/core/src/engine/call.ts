@@ -20,7 +20,7 @@ import type { Stream } from "./delivery.js";
 import { retainStandalone } from "./continuation.js";
 import { normalizeScope } from "../state/scope.js";
 
-export function modelRef(model: ModelSelection): ModelRef {
+export function refOf(model: ModelSelection): ModelRef {
   return "ref" in model ? model.ref : model;
 }
 
@@ -45,11 +45,11 @@ function chooseModel(
       });
       return { ref: adapter.ref, adapter };
     }
-    return { ref: { ...modelRef(model), modelId: selection } };
+    return { ref: { ...refOf(model), modelId: selection } };
   }
   if (isModelAdapter(selection))
     return { ref: selection.ref, adapter: selection };
-  const ref = modelRef(selection);
+  const ref = refOf(selection);
   if (
     isModelAdapter(model) &&
     model.ref.providerId === ref.providerId &&

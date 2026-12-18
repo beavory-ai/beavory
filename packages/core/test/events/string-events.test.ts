@@ -52,8 +52,9 @@ it("uses string constants and a version-free plugin with tessar.hook", async () 
   const host = new PluginHost();
   await host.initialize([plugin]);
   await host.dispatch(streamHooks.started, {
-    modelRef: { providerId: "p", modelId: "m" },
+    model: { providerId: "p", modelId: "m" },
     checkpointId: "c",
+    startedAt: new Date().toISOString(),
   });
   expect(seen).toEqual(["stream.started"]);
   await host.dispose();

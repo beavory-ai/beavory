@@ -336,7 +336,7 @@ export interface ExecutionPosition {
   streamId: string;
   turnId: string | null;
   phase: ExecutionPhase;
-  modelRef: ModelRef;
+  model: ModelRef;
   modelConnection?: ModelConnectionDescriptor;
   modelOptions?: JsonObject;
   baseInstructions: Instruction;

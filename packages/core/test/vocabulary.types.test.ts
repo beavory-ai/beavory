@@ -19,6 +19,8 @@ import type {
   PayloadOf,
   ToolExecutionContext,
   ErrorInfo,
+  ExecutionPosition,
+  ModelRef,
   MessageData,
   JsonObject,
   JsonValue,
@@ -75,4 +77,18 @@ test("tool events and runtime tools carry the tool name", () => {
   }>();
   expectTypeOf<StateTool>().toHaveProperty("toolName");
   expectTypeOf<ToolExecutionContext>().not.toHaveProperty("emit");
+});
+
+test("stream, turn and model events carry required timestamps and the model", () => {
+  expectTypeOf<PayloadOf<"stream.started">>().toEqualTypeOf<{ model: ModelRef; checkpointId: string; startedAt: string }>();
+  expectTypeOf<ExecutionPosition>().toHaveProperty("model");
+  expectTypeOf<ExecutionPosition>().not.toHaveProperty("modelRef");
+  expectTypeOf<PayloadOf<"stream.error">["startedAt"]>().toEqualTypeOf<string | null>();
+  expectTypeOf<PayloadOf<"stream.error">["endedAt"]>().toEqualTypeOf<string | null>();
+  expectTypeOf<PayloadOf<"turn.start">["startedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"turn.end">["endedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"model.start">["purpose"]>().toEqualTypeOf<"primary" | "auxiliary">();
+  expectTypeOf<PayloadOf<"model.end">["endedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"model.error">["endedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"model.usage">["purpose"]>().toEqualTypeOf<"primary" | "auxiliary">();
 });

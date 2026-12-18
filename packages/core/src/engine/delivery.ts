@@ -175,6 +175,8 @@ export function createDelivery(
           error,
           lastKnownCheckpointId: lastCheckpoint,
           persistedStatus: null,
+          startedAt: null,
+          endedAt: null,
         },
         { ...context, streamId: id, threadId, handleId },
       );

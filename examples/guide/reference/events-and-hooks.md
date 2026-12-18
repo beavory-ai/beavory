@@ -76,9 +76,9 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `input.prepare` | T | `{ messages, handled?: { output }, rejected?: ErrorInfo }` |
 | `input.received` | N | `{ messages }` |
 | `stream.before` | D | `{ input }` |
-| `stream.started` | N | `{ modelRef, checkpointId, startedAt? }` |
+| `stream.started` | N | `{ model, checkpointId, startedAt }` |
 | `stream.end` | N | `{ status: StreamOutcomeStatus, reason, output, usage, error, interrupt, startedAt?, endedAt? }` |
-| `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt?, endedAt? }` |
+| `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `stream.suspended` | N | `{ checkpointId, interrupt }` |
 | `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`) |
 | `stream.cancel` | N | `{ reason }` |
@@ -93,8 +93,8 @@ A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer
 
 | Event | Kind | Payload |
 | --- | --- | --- |
-| `turn.start` | N | `{ turnId, index, startedAt? }` |
-| `turn.end` | N | `{ turnId, usage, startedAt?, endedAt? }` |
+| `turn.start` | N | `{ turnId, index, startedAt }` |
+| `turn.end` | N | `{ turnId, usage, startedAt, endedAt }` |
 | `turn.decision` | D | `{ turnId, hadTools }` |
 | `context.prepare` | T | `ModelRequest` |
 
@@ -106,11 +106,11 @@ A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer
 | --- | --- | --- |
 | `model.select` | D | `{ model }` |
 | `provider.request` | T | `ProviderRequest` |
-| `model.start` | N | `{ attemptId, model, request?, purpose?, turnId?, parentToolExecutionId?, startedAt? }` |
+| `model.start` | N | `{ attemptId, model, request?, turnId?, parentToolExecutionId?, purpose, startedAt }` |
 | `model.response` | T | `ModelResponse` |
-| `model.usage` | N | `{ attemptId, usage, purpose? }` |
-| `model.end` | N | `{ attemptId, response, purpose?, startedAt?, endedAt? }` |
-| `model.error` | N | `{ attemptId, error, purpose?, startedAt?, endedAt? }` |
+| `model.usage` | N | `{ attemptId, usage, purpose }` |
+| `model.end` | N | `{ attemptId, response, purpose, startedAt, endedAt }` |
+| `model.error` | N | `{ attemptId, error, purpose, startedAt, endedAt }` |
 | `model.recover` | D | `{ attemptId, error }` |
 
 `purpose` is `"primary"` or `"auxiliary"`, so tracing can tell an agent's own calls from helper calls such as compaction.

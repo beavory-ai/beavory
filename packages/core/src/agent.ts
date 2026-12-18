@@ -59,7 +59,7 @@ import {
   finish,
 } from "./engine/checkpoint.js";
 import { services } from "./engine/services.js";
-import { callAgent, modelRef, readOutcome } from "./engine/call.js";
+import { callAgent, refOf, readOutcome } from "./engine/call.js";
 import type { ExecutionRuntime } from "./engine/runtime.js";
 import { isModelAdapter } from "./models/stream.js";
 import { reserveId } from "./helpers/identity.js";
@@ -204,7 +204,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     this.model = (
       "ref" in options.model ? options.model : immutable(options.model)
     ) as M;
-    const ref = modelRef(this.model);
+    const ref = refOf(this.model);
     requireId(ref.providerId, "provider id");
     requireId(ref.modelId, "model id");
     this.ids = randomIds;
@@ -489,6 +489,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
           error: errorInfo(error),
           lastKnownCheckpointId: null,
           persistedStatus: null,
+          startedAt: null,
+          endedAt: null,
         };
         if (!entered) {
           await environment.hooks

@@ -303,7 +303,7 @@ export async function finish(
       turnId: turn.id,
       usage: turn.usage,
       startedAt: turn.startedAt,
-      endedAt: turn.endedAt,
+      endedAt: turn.endedAt!,
     });
   await execution.hook(frame, streamHooks.end, immutable(outcome));
 }

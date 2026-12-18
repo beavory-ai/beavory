@@ -23,7 +23,7 @@ it("delivers large history to a waiting reader without reporting a slow consumer
   delivery.seedState({ messages: [MessageCodec.encode(new HumanMessage("x".repeat(4 * 1024 * 1024)))] });
   const iterator = delivery.stream[Symbol.asyncIterator]();
   const first = iterator.next();
-  delivery.emit(streamHooks.started, { modelRef: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date().toISOString() }, {});
+  delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date().toISOString() }, {});
   expect((await first).value.type).toBe(streamHooks.started);
   const snapshot = (await iterator.next()).value;
   expect(snapshot.type).toBe(stateChanged);
@@ -35,7 +35,7 @@ it("delivers large history to a waiting reader without reporting a slow consumer
 it("keeps only the latest queued snapshot while preserving ordinary event order", async () => {
   const delivery = createDelivery("t", randomIds, { kind: "iterator" });
   for (let index = 0; index < 3; index++)
-    delivery.emit(streamHooks.started, { modelRef: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date(index).toISOString() }, { sequence: index });
+    delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date(index).toISOString() }, { sequence: index });
   delivery.close();
   const events = [];
   for await (const event of delivery.stream) events.push(event);
@@ -284,10 +284,10 @@ it("does not allocate iterator queues for observers and ignores late emissions a
     },
   });
   for (let i = 0; i < 1000; i++)
-    delivery.emit(turnHooks.start, { turnId: "t", index: i }, {});
+    delivery.emit(turnHooks.start, { turnId: "t", index: i, startedAt: "t0" }, {});
   expect(events).toBe(1000);
   delivery.close();
-  delivery.emit(turnHooks.start, { turnId: "t", index: 1001 }, {});
+  delivery.emit(turnHooks.start, { turnId: "t", index: 1001, startedAt: "t0" }, {});
   expect(events).toBe(1000);
   delivery.stream.abort();
   expect(delivery.controller.signal.aborted).toBe(false);
@@ -314,7 +314,7 @@ it("reports sync and async observer failures without blocking later delivery", a
     },
   );
   for (let index = 0; index < 3; index++)
-    delivery.emit(turnHooks.start, { turnId: "turn", index }, {});
+    delivery.emit(turnHooks.start, { turnId: "turn", index, startedAt: "t0" }, {});
   expect(seen).toEqual([0, 1, 2]);
   await Promise.resolve();
   expect(errors).toMatchObject([

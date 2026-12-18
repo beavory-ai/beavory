@@ -292,9 +292,9 @@ declare module "./definition.js" {
       StreamDecision
     >;
     "stream.started": HookSpec<{
-      modelRef: ModelRef;
+      model: ModelRef;
       checkpointId: string;
-      startedAt?: string;
+      startedAt: string;
     }>;
     "stream.end": HookSpec<StreamOutcome>;
     "stream.error": HookSpec<{
@@ -303,8 +303,8 @@ declare module "./definition.js" {
       error: ErrorInfo;
       lastKnownCheckpointId: string | null;
       persistedStatus: StreamStatus | null;
-      startedAt?: string;
-      endedAt?: string | null;
+      startedAt: string | null;
+      endedAt: string | null;
     }>;
     "stream.suspended": HookSpec<{
       checkpointId: string;
@@ -319,7 +319,7 @@ declare module "./definition.js" {
       {
         turnId: string;
         index: number;
-        startedAt?: string;
+        startedAt: string;
       },
       void,
       import("../plugins/context.js").StateHookContext
@@ -327,8 +327,8 @@ declare module "./definition.js" {
     "turn.end": HookSpec<{
       turnId: string;
       usage: UsageSummary;
-      startedAt?: string;
-      endedAt?: string | null;
+      startedAt: string;
+      endedAt: string;
     }>;
     "turn.decision": Decision<
       { turnId: string; hadTools: boolean },
@@ -339,32 +339,32 @@ declare module "./definition.js" {
     "provider.request": Transform<ProviderRequest>;
     "model.start": HookSpec<{
       attemptId: string;
-      startedAt?: string;
+      startedAt: string;
       model: ModelRef;
       request?: ModelRequest;
-      purpose?: "primary" | "auxiliary";
+      purpose: "primary" | "auxiliary";
       turnId?: string;
       parentToolExecutionId?: string | null;
     }>;
     "model.end": HookSpec<{
       attemptId: string;
       response: ModelResponse;
-      purpose?: "primary" | "auxiliary";
-      startedAt?: string;
-      endedAt?: string | null;
+      purpose: "primary" | "auxiliary";
+      startedAt: string;
+      endedAt: string;
     }>;
     "model.response": Transform<ModelResponse>;
     "model.usage": HookSpec<{
       attemptId: string;
       usage: ModelUsage;
-      purpose?: "primary" | "auxiliary";
+      purpose: "primary" | "auxiliary";
     }>;
     "model.error": HookSpec<{
       attemptId: string;
       error: ErrorInfo;
-      purpose?: "primary" | "auxiliary";
-      startedAt?: string;
-      endedAt?: string | null;
+      purpose: "primary" | "auxiliary";
+      startedAt: string;
+      endedAt: string;
     }>;
     "model.recover": Decision<
       { attemptId: string; error: ErrorInfo },

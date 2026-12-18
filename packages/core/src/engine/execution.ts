@@ -167,7 +167,7 @@ export async function execute(
       streamId,
       turnId: null,
       phase: ExecutionPhase.BeforeTurn,
-      modelRef: request.model,
+      model: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
       baseInstructions: execution.agent.getInstruction(),
       pendingToolExecutionIds: [],
@@ -236,7 +236,7 @@ export async function execute(
     bindSignals(execution, frame);
     sink.admitted();
     await execution.hook(frame, streamHooks.started, {
-      modelRef: request.model,
+      model: request.model,
       checkpointId: frame.cp.id,
       startedAt: stream.startedAt,
     });
@@ -300,7 +300,7 @@ export async function execute(
       persistedStatus: committed
         ? (JSON.parse(committed) as { data: StreamRecord }).data.status
         : null,
-      startedAt: frame?.stream.startedAt,
+      startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
     execution.runtime.report(finalError, context);

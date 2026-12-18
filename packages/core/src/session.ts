@@ -847,7 +847,7 @@ export class Session {
       this.checkSelectionChange();
       await this.foreground?.done;
       this.checkSelectionChange();
-      const ref = options.model ?? (await thread.readSnapshot()).execution?.modelRef;
+      const ref = options.model ?? (await thread.readSnapshot()).execution?.model;
       const adapter = ref ? this.controller.sessionModel(ref).adapter : undefined;
       return this.attach(thread, { ...options, adapter }, false);
     });

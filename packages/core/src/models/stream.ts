@@ -78,10 +78,10 @@ export function bindExecutionModel(
   direct?: ModelAdapter,
   override?: ModelRef,
 ): ModelAdapter {
-  const ref = override ?? position.modelRef;
+  const ref = override ?? position.model;
   const changed =
-    ref.providerId !== position.modelRef.providerId ||
-    ref.connectionId !== position.modelRef.connectionId;
+    ref.providerId !== position.model.providerId ||
+    ref.connectionId !== position.model.connectionId;
   const adapter = selectAdapter(registry, ref, direct);
   if (
     !changed &&
@@ -91,7 +91,7 @@ export function bindExecutionModel(
   )
     fail("ModelContextIncompatible", "Execution model connection changed");
   if (changed) delete position.modelOptions;
-  position.modelRef = {
+  position.model = {
     ...ref,
     ...(adapter.ref.connectionId
       ? { connectionId: adapter.ref.connectionId }

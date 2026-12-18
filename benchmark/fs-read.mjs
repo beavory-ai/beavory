@@ -116,7 +116,7 @@ try {
   const typescript = createTool({
     name: shipped.name,
     description: shipped.description,
-    schema: shipped.schema,
+    inputSchema: shipped.inputSchema,
     execute: (input, { signal }) => referenceRead(root, input, signal),
   });
   const variants = [["typescript", typescript], ["shipped", shipped]];

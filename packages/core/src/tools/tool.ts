@@ -194,7 +194,7 @@ async function checkOutput(name: string, schema: z.ZodType, result: unknown) {
     ? parsed.error.issues
         .map(
           (issue) =>
-            (issue.path.map(String).join(".") || "result") +
+            (issuePath(schema, issue.path) || "result") +
             ": " +
             ("expected" in issue ? "expected " + issue.expected : issue.code),
         )
@@ -204,6 +204,54 @@ async function checkOutput(name: string, schema: z.ZodType, result: unknown) {
     INVALID_TOOL_RESULT,
     `Tool ${name} returned a result that does not match its outputSchema: ${issues}`,
   );
+}
+type SchemaDef = { type: string } & Record<string, unknown>;
+const HIDDEN_SEGMENT = "*";
+// Schema kinds that wrap one inner schema without adding a path segment.
+const INNER_SCHEMA = { optional: "innerType", nullable: "innerType", default: "innerType", prefault: "innerType", catch: "innerType", readonly: "innerType", nonoptional: "innerType", success: "innerType" } as const;
+const defOf = (schema: unknown) => (schema as { _zod?: { def?: SchemaDef } })?._zod?.def;
+
+/** The object, array, tuple, record and map schemas a value at this position may be checked against. */
+function containers(schemas: readonly unknown[]): SchemaDef[] {
+  const found: SchemaDef[] = [];
+  const seen = new Set<unknown>();
+  const visit = (schema: unknown): void => {
+    const def = defOf(schema);
+    if (!def || seen.has(schema)) return;
+    seen.add(schema);
+    if (def.type in INNER_SCHEMA) visit(def[INNER_SCHEMA[def.type as keyof typeof INNER_SCHEMA]]);
+    else if (def.type === "pipe") (visit(def.in), visit(def.out));
+    else if (def.type === "lazy") visit((def.getter as () => unknown)());
+    else if (def.type === "union") (def.options as unknown[]).forEach(visit);
+    else if (def.type === "intersection") (visit(def.left), visit(def.right));
+    else found.push(def);
+  };
+  schemas.forEach(visit);
+  return found;
+}
+
+/** An issue path with schema field names and array indexes; keys taken from the data (record, map, catchall) become "*". */
+function issuePath(schema: z.ZodType, path: readonly PropertyKey[]): string {
+  let current: unknown[] = [schema];
+  return path
+    .map((segment) => {
+      const next: unknown[] = [];
+      let named = false;
+      for (const def of containers(current)) {
+        const shape = def.shape as Record<string, unknown> | undefined;
+        if (def.type === "object" && typeof segment === "string" && shape && Object.hasOwn(shape, segment)) {
+          next.push(shape[segment]);
+          named = true;
+        } else if (def.type === "object" && def.catchall) next.push(def.catchall);
+        else if ((def.type === "array" || def.type === "tuple") && typeof segment === "number") {
+          next.push(def.type === "array" ? def.element : ((def.items as unknown[])[segment] ?? def.rest));
+          named = true;
+        } else if (def.type === "record" || def.type === "map") next.push(def.valueType);
+      }
+      current = next;
+      return named ? String(segment) : HIDDEN_SEGMENT;
+    })
+    .join(".");
 }
 /** @internal Normalize developer results and bind runtime correlation. */
 export function normalizeToolOutput(

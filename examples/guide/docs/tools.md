@@ -58,7 +58,7 @@ const add = createTool({
 });
 ```
 
-Tessar parses every result except a suspension and returns the parsed value. A `ToolMessage` or a mismatching value fails with `InvalidToolResult`: the model sees `Tool failed: Tool add returned a result that does not match its outputSchema: sum: expected number`, the tool execution record keeps the full error, and the call is not retried. The message names fields and expected types, never the received values.
+Tessar parses every result except a suspension and returns the parsed value. A `ToolMessage` or a mismatching value fails with `InvalidToolResult`: the model sees `Tool failed: Tool add returned a result that does not match its outputSchema: sum: expected number`, the tool execution record keeps the full error, and the call is not retried. The message names fields and expected types, never the received values; keys taken from the data (`z.record`, `z.map`, `catchall`) show as `*`.
 
 An Agent wrapped as a tool should normally return text without `outputSchema`. If it declares one, parse and retry inside `execute`; core validation is the final guard. See [createTool](../reference/create-tool.md#output-schema).
 

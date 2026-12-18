@@ -93,7 +93,7 @@ Tessar parses every result except a suspension with `outputSchema` and returns t
 Tool weather returned a result that does not match its outputSchema: celsius: expected number
 ```
 
-The message lists field paths and expected types, never the received values. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
+The message lists field paths and expected types, never the received values. Keys taken from the data (`z.record`, `z.map`, `catchall`) show as `*`, for example `byEmail.*.n: expected number`. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
 
 The parsed output must be JSON: a schema whose output is not JSON, such as `z.date()` or `z.bigint()`, fails with `InvalidData`.
 

@@ -55,6 +55,36 @@ it("rejects a result that does not match", async () => {
   expect(message).not.toContain('"x"');
 });
 
+const mismatch = async (outputSchema: z.ZodType, result: unknown) => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema,
+    execute: async () => result as never,
+  });
+  const error = await tool.execute({}, context).catch((error: unknown) => error);
+  expect(error).toMatchObject({ code: "InvalidToolResult" });
+  return (error as Error).message.slice(PREFIX.length + 1);
+};
+
+it("names schema fields in an issue path but hides keys that come from the data", async () => {
+  expect(await mismatch(z.object({ user: z.object({ age: z.number() }) }), { user: { age: "LEAKCHECK" } }))
+    .toBe("user.age: expected number");
+  expect(await mismatch(z.record(z.string(), z.number()), { "ben@example.com": "LEAKCHECK" }))
+    .toBe("*: expected number");
+  expect(await mismatch(z.object({ byEmail: z.record(z.string(), z.object({ n: z.number() })) }), { byEmail: { "ben@example.com": { n: "LEAKCHECK" } } }))
+    .toBe("byEmail.*.n: expected number");
+  expect(await mismatch(z.object({ items: z.array(z.object({ id: z.string() })) }), { items: [{ id: "a" }, { id: 7 }] }))
+    .toBe("items.1.id: expected string");
+  expect(await mismatch(z.object({ a: z.number() }).catchall(z.number()), { a: 1, "sk-SECRET": "LEAKCHECK" }))
+    .toBe("*: expected number");
+  expect(await mismatch(z.object({ kind: z.enum(["a", "b"]) }), { kind: "LEAKCHECK" }))
+    .toBe("kind: invalid_value");
+  expect(await mismatch(z.union([z.object({ a: z.number() }), z.record(z.string(), z.number())]).optional(), { a: "LEAKCHECK" }))
+    .not.toContain("LEAKCHECK");
+});
+
 it("rejects a ToolMessage", async () => {
   const tool = createTool({
     name: "t",

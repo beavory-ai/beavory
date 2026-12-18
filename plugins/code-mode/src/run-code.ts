@@ -72,7 +72,7 @@ type Stored = { value: JsonValue } | Marker;
 /** The `codemode` suspension payload, for the application's approval UI. */
 export type CodeModePending =
   | { tool: string; input: JsonValue; kind: "approval"; invalidResponse?: string }
-  | { tool: string; input: JsonValue; kind: "suspension"; payload: JsonValue; responseSchema: JsonObject; invalidResponse?: string };
+  | { tool: string; input: JsonValue; kind: "suspension"; payload: JsonValue; responseJsonSchema: JsonObject; invalidResponse?: string };
 
 // Aborts the run when a call needs a person; the run returns a ToolSuspension with the payload.
 class PendingCall extends Error {
@@ -84,7 +84,7 @@ class PendingCall extends Error {
 function pendingPayload(path: string, tool: Tool, input: JsonValue, marker: Marker): CodeModePending {
   const invalid = marker.invalidResponse === undefined ? {} : { invalidResponse: marker.invalidResponse };
   if ("$codeModeApproval" in marker) return { tool: path, input, kind: "approval", ...invalid };
-  return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, responseSchema: tool.responseJsonSchema, ...invalid };
+  return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, responseJsonSchema: tool.responseJsonSchema, ...invalid };
 }
 
 function size(value: unknown): number {

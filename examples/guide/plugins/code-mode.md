@@ -425,7 +425,7 @@ The `codemode` description tells the model not to let `Date.now()` or `Math.rand
 
 ### Inner tools that suspend on their own
 
-A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
+A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
 
 ### What approval costs
 

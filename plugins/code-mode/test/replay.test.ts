@@ -170,7 +170,7 @@ it("resumes an inner tool that suspends on its own", async () => {
   const { calls, ask } = fixture();
   const { pending, data } = await drive({ tools: { mail: [ask] } }, "return await mail.ask({});", ["yes"]);
   expect(pending).toEqual([
-    { tool: "mail.ask", input: {}, kind: "suspension", payload: { question: "?" }, responseSchema: expect.objectContaining({ type: "string" }) },
+    { tool: "mail.ask", input: {}, kind: "suspension", payload: { question: "?" }, responseJsonSchema: expect.objectContaining({ type: "string" }) },
   ]);
   expect(data).toEqual({ result: "YES", logs: [] });
   expect(calls.ask).toHaveLength(1);

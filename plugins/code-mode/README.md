@@ -191,8 +191,8 @@ The suspension payload is typed as `CodeModePending`:
 - `{ kind: "approval", tool, input }`, where `tool` is the call's path. Respond with `{ approved: boolean }`.
   Declining ends the run with `CodeApprovalDeclined`; calls already made stay
   done.
-- `{ kind: "suspension", tool, input, payload, responseSchema }`. `payload` and
-  `responseSchema` come from the inner tool; respond as that tool expects.
+- `{ kind: "suspension", tool, input, payload, responseJsonSchema }`. `payload` and
+  `responseJsonSchema` come from the inner tool; respond as that tool expects.
 
 An invalid response suspends again with the same payload plus an
 `invalidResponse` message.

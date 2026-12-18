@@ -1,6 +1,6 @@
 {
   "name": "@tessar/graph",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Graph workflows for Tessar: typed state, conditional and parallel steps, node-level suspend and resume.",
   "keywords": [

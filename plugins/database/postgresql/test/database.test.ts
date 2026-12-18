@@ -140,7 +140,7 @@ it("maps duplicate state writes through backend callers and releases the client"
     return { rows: [] };
   });
   await expect(backend.ownedState.compareAndSet({
-    ownerType: "agent", ownerId: "agent", pluginId: "plugin", namespace: "test", revision: 1, schemaVersion: 1, data: {},
+    ownerType: "agent", ownerId: "agent", pluginId: "plugin", namespace: "test", revision: 1, version: 1, data: {},
   }, 0)).rejects.toMatchObject({ code: "CommitConflict" });
   expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
   expect(f.release).toHaveBeenCalledTimes(2);

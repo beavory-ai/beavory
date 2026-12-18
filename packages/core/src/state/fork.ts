@@ -54,7 +54,7 @@ export class ForkService {
           return {
             ...s,
             data: definition.initial,
-            schemaVersion: definition.schemaVersion,
+            version: definition.version,
             revision: 0,
           };
         if (typeof definition?.fork === "function")

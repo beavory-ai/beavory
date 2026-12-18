@@ -25,7 +25,7 @@ async function toolHistory() {
     kind: "streams", id: "active", threadId: thread.id,
     data: {
       id: "active", threadId: thread.id, scope: {}, status: "suspended", triggerMessageId: null,
-      startedAt: previous.createdAt, endedAt: null, durationMs: null, stopReason: null, error: null,
+      startedAt: previous.createdAt, endedAt: null, durationMs: null, reason: null, error: null,
       outputMessageIds: [], directUsage: aggregateUsage([]),
     },
   }];
@@ -44,9 +44,9 @@ async function toolHistory() {
   }
   records.push({
     kind: "interrupts", id: "question", threadId: thread.id, data: {
-      id: "question", threadId: thread.id, streamId: "active", checkpointId: checkpoint.id,
+      kind: "tool-result", id: "question", threadId: thread.id, streamId: "active", checkpointId: checkpoint.id,
       definitionId: "ask", definitionVersion: 1, pluginId: "tools", payload: { question: "Which?" },
-      responseSchema: { type: "string" }, actionRef: null, status: "pending", response: null,
+      responseJsonSchema: { type: "string" }, actionRef: null, status: "pending", response: null,
       resolvedDecision: null, resolvedAt: null, createdAt: previous.createdAt, revision: 1,
     }
   });

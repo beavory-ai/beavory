@@ -9,7 +9,7 @@ it("stages immutable versioned plugin data and migrates without mutating old sna
   const definition = definePluginState({
     pluginId: "test",
     namespace: "counter",
-    schemaVersion: 2,
+    version: 2,
     initial: { count: 0 },
     migrate: (data) => ({ count: (data as { count: number }).count + 1 }),
   });
@@ -18,7 +18,7 @@ it("stages immutable versioned plugin data and migrates without mutating old sna
     namespace: "counter",
     ownerType: "thread" as const,
     ownerId: "t",
-    schemaVersion: 1,
+    version: 1,
     revision: 1,
     data: { count: 2 },
   };
@@ -30,7 +30,7 @@ it("stages immutable versioned plugin data and migrates without mutating old sna
   expect(access.get(definition)).toEqual({ count: 3 });
   access.update(definition, { count: 4 });
   expect(access.snapshots()[0]).toMatchObject({
-    schemaVersion: 2,
+    version: 2,
     data: { count: 4 },
   });
   expect(old.data).toEqual({ count: 2 });
@@ -43,7 +43,7 @@ it("keeps agent-owned state outside thread checkpoints with compare-and-set", as
     namespace: "counter",
     ownerType: "agent" as const,
     ownerId: "assistant",
-    schemaVersion: 1,
+    version: 1,
     revision: 1,
     data: { count: 1 },
   };
@@ -59,7 +59,7 @@ it("offers explicit CAS access to agent-owned namespaces through the plugin stat
     definition = definePluginState({
       pluginId: "test",
       namespace: "owned",
-      schemaVersion: 1,
+      version: 1,
       initial: { count: 0 },
     });
   const access = new PluginStateAccess(
@@ -85,7 +85,7 @@ it("offers explicit CAS access to agent-owned namespaces through the plugin stat
 it("reads a stored null at its owned-state revision", async () => {
   const backend = createMemoryBackend();
   const definition = definePluginState<JsonValue>({
-    pluginId: "test", namespace: "setting", schemaVersion: 1, initial: "enabled",
+    pluginId: "test", namespace: "setting", version: 1, initial: "enabled",
   });
   const access = new PluginStateAccess(
     [definition], { type: "thread", id: "t" }, [], undefined, undefined, backend.ownedState,

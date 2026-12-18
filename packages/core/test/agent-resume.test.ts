@@ -384,7 +384,7 @@ it.each([
       await vi.waitFor(async () => {
         expect(
           await controller.queries.getRecord("streams", first.threadId, first.id!),
-        ).toMatchObject({ status: "cancelled", stopReason: "leave" });
+        ).toMatchObject({ status: "cancelled", reason: "leave" });
       });
     } finally {
       await controller.dispose();

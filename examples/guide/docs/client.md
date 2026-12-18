@@ -280,7 +280,7 @@ Creating, switching or renaming a Thread while a turn runs fails with 409 `Sessi
 
 ## Answer interruptions and recover work
 
-A tool can pause a run to ask a person, for example to approve a refund. The run's status becomes `suspended`, and `state.interrupt` holds the question: its `id`, `payload` and the `responseSchema` the answer must match. Answer it with `resume()`:
+A tool can pause a run to ask a person, for example to approve a refund. The run's status becomes `suspended`, and `state.interrupt` holds the question: its `id`, `payload` and the `responseJsonSchema` the answer must match. Answer it with `resume()`:
 
 ```ts
 const state = await session.state.get();

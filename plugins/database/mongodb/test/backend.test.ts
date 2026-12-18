@@ -406,7 +406,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       ownerId: value.id,
       pluginId: "p",
       namespace: "n",
-      schemaVersion: 1,
+      version: 1,
       revision: 1,
       data: { value: 1 },
     };

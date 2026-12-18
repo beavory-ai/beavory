@@ -5,6 +5,9 @@ import type {
   DiscardCause,
   InterruptRecord,
   InterruptStatus,
+  PluginStateSnapshot,
+  Scope,
+  StreamRecord,
   ModelAttemptRecord,
   ModelAttemptStatus,
   ResumeReason,
@@ -91,4 +94,22 @@ test("stream, turn and model events carry required timestamps and the model", ()
   expectTypeOf<PayloadOf<"model.end">["endedAt"]>().toEqualTypeOf<string>();
   expectTypeOf<PayloadOf<"model.error">["endedAt"]>().toEqualTypeOf<string>();
   expectTypeOf<PayloadOf<"model.usage">["purpose"]>().toEqualTypeOf<"primary" | "auxiliary">();
+});
+
+test("records and plugin state use the unified field names", () => {
+  expectTypeOf<StreamRecord>().toHaveProperty("reason");
+  expectTypeOf<StreamRecord>().not.toHaveProperty("stopReason");
+  expectTypeOf<TurnRecord>().toHaveProperty("reason");
+  expectTypeOf<TurnRecord>().not.toHaveProperty("stopReason");
+  expectTypeOf<StreamRecord["scope"]>().toEqualTypeOf<Scope>();
+  expectTypeOf<TurnRecord["scope"]>().toEqualTypeOf<Scope>();
+  expectTypeOf<ModelAttemptRecord["scope"]>().toEqualTypeOf<Scope>();
+  expectTypeOf<ToolExecutionRecord["scope"]>().toEqualTypeOf<Scope>();
+  expectTypeOf<ToolExecutionRecord>().toHaveProperty("response");
+  expectTypeOf<ToolExecutionRecord>().not.toHaveProperty("resume");
+  expectTypeOf<InterruptRecord["kind"]>().toEqualTypeOf<"decision" | "tool-result">();
+  expectTypeOf<InterruptRecord>().toHaveProperty("responseJsonSchema");
+  expectTypeOf<InterruptRecord>().not.toHaveProperty("responseSchema");
+  expectTypeOf<PluginStateSnapshot>().toHaveProperty("version");
+  expectTypeOf<PluginStateSnapshot>().not.toHaveProperty("schemaVersion");
 });

@@ -24,7 +24,7 @@ it("serializes waiting calls through same-key effect recovery", async () => {
     },
     reconcile: async () => { reconciliations++; return { status: "safeToRetry" as const }; },
   });
-  const stateDefinition = definePluginState({ pluginId: "test", namespace: "effects", schemaVersion: 1, initial: {} });
+  const stateDefinition = definePluginState({ pluginId: "test", namespace: "effects", version: 1, initial: {} });
   const state = new PluginStateAccess([stateDefinition], { type: "stream", id: "s" });
   const service = new EffectService(
     () => ({ definition, pluginId: "test", stateDefinition }), state, async () => { },
@@ -53,7 +53,7 @@ it("snapshots the effect key and parsed input before queuing", async () => {
     outputSchema: z.number(),
     execute: async (value, context) => { observed = { amount: value.amount, key: context.key }; return value.amount; },
   });
-  const stateDefinition = definePluginState({ pluginId: "test", namespace: "effects", schemaVersion: 1, initial: {} });
+  const stateDefinition = definePluginState({ pluginId: "test", namespace: "effects", version: 1, initial: {} });
   const service = new EffectService(
     () => ({ definition, pluginId: "test", stateDefinition }),
     new PluginStateAccess([stateDefinition], { type: "stream", id: "s" }), async () => { },

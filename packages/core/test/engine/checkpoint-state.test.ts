@@ -120,7 +120,7 @@ it("drops stream- and turn-owned plugin state when the stream ends", async () =>
   const h = await AgentHarness.create({
     modelScripts: [{ text: "answer" }],
     plugins: [{ id: "scoped", setup(tessar) {
-      const state = tessar.state.define({ namespace: "scoped", schemaVersion: 1, initial: { value: 0 } });
+      const state = tessar.state.define({ namespace: "scoped", version: 1, initial: { value: 0 } });
       tessar.hook("turn.start", (event, context) => {
         context.state.update(state, { value: 1 });
         context.state.withOwner({ type: "stream", id: event.streamId! }).update(state, { value: 2 });

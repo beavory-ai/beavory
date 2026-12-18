@@ -43,7 +43,7 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
     expect(h.provider.calls).toHaveLength(0);
     expect(decisions).toBe(saved ? 1 : 2);
-    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", stopReason: "initial policy" });
+    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", reason: "initial policy" });
   } finally {
     await h.dispose();
   }
@@ -370,7 +370,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
     const recovered = await harness.records(stream.id!);
     expect(recovered.stream).toMatchObject({
       status: "cancelled",
-      stopReason: "ToolOutcomeUnknown",
+      reason: "ToolOutcomeUnknown",
     });
     expect(recovered.tools[0]).toMatchObject({ status: "interrupted", result: { toolCallId: "c" } });
     expect(session.thread.getId()).toBe(thread.id);

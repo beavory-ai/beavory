@@ -140,7 +140,7 @@ export async function execute(
       scope: head.scope,
       triggerMessageId: null,
       status: "running",
-      stopReason: null,
+      reason: null,
       startedAt: execution.clock.now(),
       endedAt: null,
       durationMs: null,

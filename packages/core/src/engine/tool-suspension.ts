@@ -30,7 +30,7 @@ export function waitForTool(
     definitionVersion: registration.version,
     pluginId: registration.pluginId,
     payload: result.payload,
-    responseSchema: tool.resumeJsonSchema,
+    responseJsonSchema: tool.resumeJsonSchema,
     actionRef: {
       toolExecutionId: record.id,
       toolName: tool.name,
@@ -43,7 +43,7 @@ export function waitForTool(
     resolvedAt: null,
     revision: frame.cp.revision,
   };
-  delete record.resume;
+  delete record.response;
   record.status = "suspended";
   context.put(frame, "interrupts", request);
 }

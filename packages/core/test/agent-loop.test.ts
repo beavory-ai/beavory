@@ -72,7 +72,7 @@ it.each(["stop", "throw"] as const)(
       expect(harness.provider.calls).toHaveLength(1);
       expect(records.stream).toMatchObject(
         mode === "stop"
-          ? { status: "stopped", stopReason: "policy stopped" }
+          ? { status: "stopped", reason: "policy stopped" }
           : {
               status: "failed",
               error: {

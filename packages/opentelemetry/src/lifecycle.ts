@@ -20,7 +20,7 @@ export function registerLifecycleHooks(
     tracing;
   const savedTrace = tessar.state.define<ThreadTraceState>({
     namespace: "trace",
-    schemaVersion: 1,
+    version: 1,
     initial: {
       turnCount: 0,
       turnId: "",

@@ -253,7 +253,7 @@ export async function callTools(
   for (const record of pendingTools(frame, context)) {
     if (record.result) continue;
     if (record.status === "suspended") break;
-    if (!record.resume && fresh >= remaining) break;
+    if (!record.response && fresh >= remaining) break;
     const tool = frame.registry.find<Tool>("tool", record.toolName);
     try {
       if (!tool)
@@ -335,7 +335,7 @@ export async function callTools(
             toolExecutionId: record.id,
           }) ?? null;
         prepared.push({ record, tool, input });
-        if (!record.resume) fresh++;
+        if (!record.response) fresh++;
       }
     } catch (error) {
       saveResult(record, toolFailure(record, error), context);
@@ -355,7 +355,7 @@ export async function callTools(
       !frame.sink.controller.signal.aborted
     ) {
       const { record, tool, input } = prepared[next++]!;
-      const continuing = !!record.resume;
+      const continuing = !!record.response;
       let dispatched = false;
       try {
         record.status = "running";
@@ -407,7 +407,7 @@ export async function callTools(
               },
               suspend: (payload) => new ToolSuspension(payload),
             },
-            continuing ? record.resume : undefined,
+            continuing ? record.response : undefined,
           );
           if (result instanceof ToolSuspension) {
             waitForTool(frame, context, record, tool, result);
@@ -510,7 +510,7 @@ export async function recoverTools(
   }
   for (const record of retry) {
     record.status = "pending";
-    if (!record.resume) frame.cp.execution!.budgets.toolCalls--;
+    if (!record.response) frame.cp.execution!.budgets.toolCalls--;
   }
   await publishResults(frame, context);
   frame.cp.execution!.phase = frame.cp.execution!.pendingToolExecutionIds.length

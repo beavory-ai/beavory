@@ -148,7 +148,7 @@ export class PluginHost {
             const stateDefinition = definePluginState({
               pluginId: plugin.id,
               namespace: "$effect:" + definition.id,
-              schemaVersion: 1,
+              version: 1,
               initial: {},
             });
             register(
@@ -183,7 +183,7 @@ export class PluginHost {
               "state",
               plugin.id + ":" + state.namespace,
               state,
-              state.schemaVersion,
+              state.version,
             );
             return state;
           },

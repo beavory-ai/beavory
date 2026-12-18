@@ -2,7 +2,7 @@ import type { ErrorInfo } from "../errors.js";
 import type { JsonObject, JsonValue, Clock, IdGenerator } from "../helpers/json.js";
 import type { MessageData } from "../messages/message.js";
 import { normalizeUsage, type ModelUsage, type UsageSummary } from "./usage.js";
-import type { Checkpoint } from "../state/schema.js";
+import type { Checkpoint, Scope } from "../state/schema.js";
 import type { ModelRef } from "../models/contract.js";
 
 export const TOOL_OUTCOME_UNKNOWN = "ToolOutcomeUnknown";
@@ -93,10 +93,10 @@ export interface StreamRecord {
   outputMessageIds: readonly string[];
   id: string;
   threadId: string;
-  scope: JsonObject;
+  scope: Scope;
   triggerMessageId: string | null;
   status: StreamStatus;
-  stopReason: string | null;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
@@ -106,12 +106,12 @@ export interface StreamRecord {
 export interface TurnRecord {
   id: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   index: number;
   contextRevision: number;
   assistantMessageId: string | null;
   status: TurnStatus;
-  stopReason: string | null;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
@@ -122,7 +122,7 @@ export interface ModelAttemptRecord {
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   callId: string;
   attemptIndex: number;
   purpose: "primary" | "auxiliary";
@@ -143,11 +143,11 @@ export interface ModelAttemptRecord {
   usage: ModelUsage;
 }
 export interface ToolExecutionRecord {
-  resume?: { interruptId: string; value: JsonValue };
+  response?: { interruptId: string; value: JsonValue };
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   toolCallId: string;
   parentToolExecutionId: string | null;
   toolName: string;

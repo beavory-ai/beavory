@@ -590,7 +590,7 @@ it("preserves concurrently committed plugin state and arrivals during message pr
         setup(tessar) {
           const state = tessar.state.define({
             namespace: "counter",
-            schemaVersion: 1,
+            version: 1,
             initial: { value: 0 },
           });
           tessar.hook(message.prepare, async (event, context) => {

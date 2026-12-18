@@ -184,7 +184,8 @@ async function suspend(
     definitionVersion: decision.definitionVersion,
     pluginId: decision.pluginId,
     payload: decision.payload,
-    responseSchema: binding.definition.responseJsonSchema,
+    kind: "decision" as const,
+    responseJsonSchema: binding.definition.responseJsonSchema,
     actionRef: tool
       ? {
         toolExecutionId: tool.id,

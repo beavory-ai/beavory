@@ -113,7 +113,7 @@ export async function validateResume(
       registration!.pluginId !== interrupt.pluginId ||
       registration!.version !== interrupt.definitionVersion ||
       canonicalJson(tool.resumeJsonSchema) !==
-      canonicalJson(interrupt.responseSchema)
+      canonicalJson(interrupt.responseJsonSchema)
     )
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Waiting tool contract changed");
     try {
@@ -390,7 +390,7 @@ async function prepareResumeFrame(
     if (interrupt.kind === "tool-result") {
       if (!waitingTool || waitingTool.status !== "suspended")
         fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Tool is not waiting for a response");
-      waitingTool.resume = { interruptId: interrupt.id, value: value! };
+      waitingTool.response = { interruptId: interrupt.id, value: value! };
       waitingTool.status = "resuming";
       position.handlerCursor = null;
       position.phase = ExecutionPhase.BeforeTool;

@@ -124,7 +124,7 @@ export interface ErrorOrigin {
 }
 
 export interface InterruptRecord {
-  kind?: "decision" | "tool-result";
+  kind: "decision" | "tool-result";
   id: string;
   threadId: string;
   streamId: string;
@@ -133,7 +133,7 @@ export interface InterruptRecord {
   definitionVersion: number;
   pluginId: string;
   payload: JsonValue;
-  responseSchema: JsonObject;
+  responseJsonSchema: JsonObject;
   actionRef: JsonObject | null;
   status: InterruptStatus;
   response: JsonValue | null;
@@ -170,10 +170,10 @@ export interface StreamRecord {
   outputMessageIds: readonly string[];
   id: string;
   threadId: string;
-  scope: JsonObject;
+  scope: Scope;
   triggerMessageId: string | null;
   status: StreamStatus;
-  stopReason: string | null;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
@@ -321,7 +321,7 @@ export interface PluginStateSnapshot {
   namespace: string;
   ownerType: "thread" | "stream" | "turn" | "agent" | "session";
   ownerId: string;
-  schemaVersion: number;
+  version: number;
   revision: number;
   data: JsonValue;
 }
@@ -399,12 +399,12 @@ export interface Page<T> {
 export interface TurnRecord {
   id: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   index: number;
   contextRevision: number;
   assistantMessageId: string | null;
   status: TurnStatus;
-  stopReason: string | null;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
@@ -416,7 +416,7 @@ export interface ModelAttemptRecord {
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   callId: string;
   attemptIndex: number;
   purpose: "primary" | "auxiliary";
@@ -447,14 +447,14 @@ export type TokenCounts = Record<TokenMetric, number | null>;
 export type UsageSource = "provider" | "derived" | "estimated" | "unavailable";
 
 export interface ToolExecutionRecord {
-  resume?: {
+  response?: {
     interruptId: string;
     value: JsonValue;
   };
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   toolCallId: string;
   parentToolExecutionId: string | null;
   toolName: string;

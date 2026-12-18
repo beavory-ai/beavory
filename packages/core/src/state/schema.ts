@@ -17,7 +17,7 @@ export interface PluginStateSnapshot {
   namespace: string;
   ownerType: "thread" | "stream" | "turn" | "agent" | "session";
   ownerId: string;
-  schemaVersion: number;
+  version: number;
   revision: number;
   data: JsonValue;
 }
@@ -127,7 +127,7 @@ export interface ThreadInfo {
   deleted: boolean;
 }
 export interface InterruptRecord {
-  kind?: "decision" | "tool-result";
+  kind: "decision" | "tool-result";
   id: string;
   threadId: string;
   streamId: string;
@@ -136,7 +136,7 @@ export interface InterruptRecord {
   definitionVersion: number;
   pluginId: string;
   payload: JsonValue;
-  responseSchema: JsonObject;
+  responseJsonSchema: JsonObject;
   actionRef: JsonObject | null;
   status: InterruptStatus;
   response: JsonValue | null;

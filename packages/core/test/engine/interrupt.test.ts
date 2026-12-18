@@ -117,7 +117,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
     const events = await harness.collect(first),
       pending = events.find((e) => e.type === streamHooks.suspended)!;
     expect(pending).toBeDefined();
-    expect(pending.payload.interrupt.responseSchema).toMatchObject({
+    expect(pending.payload.interrupt.responseJsonSchema).toMatchObject({
       type: "object",
       properties: { approved: { type: "boolean" } },
     });
@@ -331,6 +331,53 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
     await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
     await valid;
     expect((await harness.records(stream.id!)).stream.status).toBe("completed");
+  } finally {
+    await harness.dispose();
+  }
+});
+it("stores decision interrupts with kind decision", async () => {
+  const harness = await AgentHarness.create({
+    modelScripts: [
+      {
+        response: {
+          message: MessageCodec.encode(
+            new AssistantMessage([{ type: "tool-call", toolCallId: "c", name: "write", arguments: {} }]),
+          ),
+        },
+      },
+    ],
+    plugins: [
+      {
+        id: "tools",
+        setup(tessar) {
+          tessar.tools.register(
+            createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => "wrote" }),
+          );
+        },
+      },
+      {
+        id: "approval",
+        setup(tessar) {
+          tessar.interruptions.register(Approval);
+          tessar.hook(toolHooks.before, (_event, context) => context.suspend(Approval, { question: "allow?" }));
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread(),
+      events = await harness.collect(
+        harness.admit({
+          kind: "input",
+          threadId: thread.id,
+          input: [MessageCodec.encode(new HumanMessage("write"))],
+          model: { providerId: "scripted", modelId: "test" },
+        }),
+      ),
+      pending = events.find((e) => e.type === streamHooks.suspended)!,
+      stored = (await harness.queries.getRecord("interrupts", thread.id, pending.payload.interrupt.id))!;
+    expect(stored.kind).toBe("decision");
+    expect(stored.responseJsonSchema).toEqual(Approval.responseJsonSchema);
   } finally {
     await harness.dispose();
   }

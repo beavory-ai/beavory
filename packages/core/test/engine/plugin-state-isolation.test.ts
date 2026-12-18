@@ -23,7 +23,7 @@ it("lets a plugin's hooks use only the state definitions that plugin registered"
       {
         id: "owner",
         setup(tessar) {
-          owned = tessar.state.define({ namespace: "counter", schemaVersion: 1, initial: { count: 0 } });
+          owned = tessar.state.define({ namespace: "counter", version: 1, initial: { count: 0 } });
           tessar.hook("context.prepare", (event, context) => {
             attempt("owner", () => context.state.get(owned));
             return event.payload;

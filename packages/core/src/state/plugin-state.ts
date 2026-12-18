@@ -7,7 +7,7 @@ const UNSUPPORTED_BOUNDARY = "UnsupportedBoundary";
 export interface PluginStateDefinition<T extends JsonValue = JsonValue> {
   pluginId: string;
   namespace: string;
-  schemaVersion: number;
+  version: number;
   initial: T;
   migrate?: (value: JsonValue, fromVersion: number) => T;
   fork?:
@@ -24,8 +24,8 @@ export function definePluginState<T extends JsonValue>(
   requireId(definition.pluginId);
   requireId(definition.namespace);
   if (
-    !Number.isInteger(definition.schemaVersion) ||
-    definition.schemaVersion < 1
+    !Number.isInteger(definition.version) ||
+    definition.version < 1
   )
     fail("InvalidConfiguration", "Invalid state version");
   return Object.freeze({
@@ -103,18 +103,18 @@ export class PluginStateAccess {
       ) => {
         const value = await port.get(key(definition));
         let data = value ? value.data : definition.initial;
-        if (value && value.schemaVersion !== definition.schemaVersion) {
+        if (value && value.version !== definition.version) {
           if (
-            value.schemaVersion > definition.schemaVersion ||
+            value.version > definition.version ||
             !definition.migrate
           )
             fail("PluginStateIncompatible", "Missing state migration");
-          data = definition.migrate(data, value.schemaVersion);
+          data = definition.migrate(data, value.version);
         }
         return {
           value: immutable(data) as T,
           revision: value?.revision ?? 0,
-          schemaVersion: definition.schemaVersion,
+          version: definition.version,
         };
       },
       update: async <T extends JsonValue>(
@@ -124,7 +124,7 @@ export class PluginStateAccess {
       ) => {
         const state = immutable({
           ...key(definition),
-          schemaVersion: definition.schemaVersion,
+          version: definition.version,
           revision: expectedRevision + 1,
           data: value,
         });
@@ -141,7 +141,7 @@ export class PluginStateAccess {
         (d) =>
           d.pluginId === definition.pluginId &&
           d.namespace === definition.namespace &&
-          d.schemaVersion === definition.schemaVersion,
+          d.version === definition.version,
       )
     )
       fail("RegistrationConflict", "Plugin state not registered");
@@ -163,20 +163,20 @@ export class PluginStateAccess {
         namespace: definition.namespace,
         ownerType: this.owner.type,
         ownerId: this.owner.id,
-        schemaVersion: definition.schemaVersion,
+        version: definition.version,
         revision: 0,
         data: definition.initial,
       };
       this.entries.push(entry);
     }
-    if (entry.schemaVersion !== definition.schemaVersion) {
-      if (entry.schemaVersion > definition.schemaVersion || !definition.migrate)
+    if (entry.version !== definition.version) {
+      if (entry.version > definition.version || !definition.migrate)
         fail("PluginStateIncompatible", "Missing state migration");
       const migrated = immutable({
         ...entry,
-        schemaVersion: definition.schemaVersion,
+        version: definition.version,
         revision: entry.revision + 1,
-        data: definition.migrate(entry.data, entry.schemaVersion),
+        data: definition.migrate(entry.data, entry.version),
       });
       this.entries[this.entries.indexOf(entry)] = migrated;
       entry = migrated;

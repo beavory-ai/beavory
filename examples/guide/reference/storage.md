@@ -158,7 +158,7 @@ get(key: { ownerType; ownerId; pluginId; namespace }): Promise<PluginStateSnapsh
 compareAndSet(state: PluginStateSnapshot, expectedRevision: number): Promise<void>
 ```
 
-Stores plugin state owned by an `"agent"` or `"session"`. Other owner types throw `InvalidConfiguration`: their state lives in checkpoints. A revision mismatch throws `CommitConflict`. A `PluginStateSnapshot` has `pluginId`, `namespace`, `ownerType`, `ownerId`, `schemaVersion`, `revision` and `data`.
+Stores plugin state owned by an `"agent"` or `"session"`. Other owner types throw `InvalidConfiguration`: their state lives in checkpoints. A revision mismatch throws `CommitConflict`. A `PluginStateSnapshot` has `pluginId`, `namespace`, `ownerType`, `ownerId`, `version`, `revision` and `data`.
 
 ## storageConformance()
 

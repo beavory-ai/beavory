@@ -236,7 +236,7 @@ export async function finish(
     }
   }
   frame.stream.status = status;
-  frame.stream.stopReason = reason;
+  frame.stream.reason = reason;
   frame.stream.error = error;
   frame.stream.endedAt = execution.clock.now();
   await execution.updateUsage(frame);
@@ -257,7 +257,7 @@ export async function finish(
     .filter((turn) => turn.status === "running");
   for (const turn of activeTurns) {
     turn.status = status;
-    turn.stopReason = reason;
+    turn.reason = reason;
     turn.error = error;
     turn.endedAt = execution.clock.now();
     turn.durationMs =

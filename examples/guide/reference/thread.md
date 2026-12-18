@@ -120,7 +120,7 @@ Execution records of this Thread, one list per record type.
 
 Any other key throws `InvalidConfiguration`.
 
-A `StreamRecord` has `id`, `threadId`, `status`, `stopReason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`. `TurnStatus` is `running`, `completed`, `stopped`, `failed` or `cancelled`; `ModelAttemptStatus` is `running`, `succeeded`, `failed`, `cancelled` or `interrupted`; `ToolExecutionStatus` is `pending`, `suspended`, `resuming`, `running`, `succeeded`, `failed`, `denied`, `cancelled` or `interrupted`. Each has an `as const` object of the same values (`STREAM_STATUS`, `TURN_STATUS`, `MODEL_ATTEMPT_STATUS`, `TOOL_EXECUTION_STATUS`).
+A `StreamRecord` has `id`, `threadId`, `status`, `reason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`. `TurnStatus` is `running`, `completed`, `stopped`, `failed` or `cancelled`; `ModelAttemptStatus` is `running`, `succeeded`, `failed`, `cancelled` or `interrupted`; `ToolExecutionStatus` is `pending`, `suspended`, `resuming`, `running`, `succeeded`, `failed`, `denied`, `cancelled` or `interrupted`. Each has an `as const` object of the same values (`STREAM_STATUS`, `TURN_STATUS`, `MODEL_ATTEMPT_STATUS`, `TOOL_EXECUTION_STATUS`).
 
 ### getInterrupt()
 
@@ -136,7 +136,7 @@ One interrupt, such as a suspended tool's request.
 listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptRecord>>
 ```
 
-Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
 
 ### dispose()
 

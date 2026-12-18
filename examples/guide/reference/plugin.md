@@ -53,7 +53,7 @@ export class DeployPlugin implements Plugin {
   setup(tessar: PluginContext): void {
     const deploys = tessar.state.define<{ count: number }>({
       namespace: "deploys",
-      schemaVersion: 1,
+      version: 1,
       initial: { count: 0 },
     });
     tessar.interruptions.register(Approval);
@@ -229,7 +229,7 @@ The `session` and `thread` handles are typed capabilities for trusted plugins, n
 ```ts
 state.define<T extends JsonValue>(definition: {
   namespace: string;
-  schemaVersion: number;
+  version: number;
   initial: T;
   migrate?: (value: JsonValue, fromVersion: number) => T;
   fork?: "copy" | "reset" | ((value: T, context: { sourceThreadId: string; targetThreadId: string }) => T);
@@ -241,9 +241,9 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `namespace` (required) | `string` | | Unique within the plugin. |
-| `schemaVersion` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
+| `version` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
 | `initial` (required) | `T` | | JSON value used before the first update. |
-| `migrate` | `(value, fromVersion) => T` | | Upgrades data saved with an older `schemaVersion`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
+| `migrate` | `(value, fromVersion) => T` | | Upgrades data saved with an older `version`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
 | `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. |
 
 `definePluginState({ pluginId, ...definition })` builds the same definition outside `setup()`. Register it from the plugin whose ID it names: hooks can only use definitions that their plugin registered.
@@ -260,7 +260,7 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 | `withOwner({ type, id })` | `PluginStateContext` | State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends. |
 | `owned({ type, id })` | `{ read, update }` | State owned by an `"agent"` or `"session"`, outside checkpoints. |
 
-`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, schemaVersion }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
+`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, version }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
 
 Using a definition the plugin did not register throws `RegistrationConflict`.
 
@@ -315,7 +315,7 @@ An interruption lets a decision hook pause an execution until someone answers. D
 | `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()`. Without it, any JSON is accepted. |
 | `resolve` (required) | `(response, payload) => D` | Turns the parsed answer into the decision the hook would have returned, such as `ToolDecision.allow()`. Must be deterministic. |
 
-The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseSchema`.
+The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseJsonSchema`.
 
 - `suspend()` throws `ResumeIncompatible` if the interruption is not registered with the same version.
 - The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or `agent.resume()`.

@@ -199,7 +199,7 @@ Answer it with:
 await session.resume({ interruptId, value: true });
 ```
 
-- **The answer is validated.** For a tool, `value` is parsed with its `resumeSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
+- **The answer is validated.** For a tool, `value` is parsed with its `resumeSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
 - **Each question is answered once.** A second `resume()` with the same `interruptId` throws `AlreadyResumed`.
 - **The answer continues the same execution.** For a tool, `resume()` runs with the answer and the original input, and its return value becomes the tool result. For a hook, the interruption's `resolve()` turns the answer into the decision the hook would have returned, and the remaining hooks run. The model and options are the ones the answer started with, unless you pass `model` to `resume()`.
 - **`resume()` resolves once the answer is admitted.** The rest arrives as events on your subscribers, ending with `stream.end`. Until it resolves, the Session treats it like a Thread operation: `followUp()` and other operations throw `SessionBusy`, so await it first. The same holds for `recover()`.
@@ -363,7 +363,7 @@ class TurnCounterPlugin implements Plugin {
   setup(tessar: PluginContext): void {
     const counter = tessar.state.define<{ turns: number }>({
       namespace: "turns",
-      schemaVersion: 1,
+      version: 1,
       initial: { turns: 0 },
       fork: "reset", // a fork starts counting from zero
     });
@@ -380,7 +380,7 @@ After one answer that called a tool and then replied, the Thread's current check
 - **When it is saved.** `update()` changes the value in memory; it is written with the next checkpoint. To write a checkpoint right away, call `await context.state.commit()`; it throws `UnsupportedBoundary` where an execution cannot commit.
 - **Where you can use it.** `context.state` is available in `turn.start` and in execution hooks, such as transformations and decisions. Using a definition another plugin registered throws `RegistrationConflict`.
 - **Forks.** `fork` is `"copy"` (the default), `"reset"` (back to `initial`), or a function that receives the value and the source and target Thread IDs and returns the fork's value.
-- **Changing the shape.** Raise `schemaVersion` and add `migrate(value, fromVersion)` to upgrade stored values. Without `migrate`, reading older data throws `PluginStateIncompatible`, and so does reading data from a newer version.
+- **Changing the shape.** Raise `version` and add `migrate(value, fromVersion)` to upgrade stored values. Without `migrate`, reading older data throws `PluginStateIncompatible`, and so does reading data from a newer version.
 
 ### State for one answer, a Session or an Agent
 
@@ -397,14 +397,14 @@ export const sessionTurnsPlugin: Plugin = {
   setup(tessar) {
     const sessionTurns = tessar.state.define<{ turns: number }>({
       namespace: "session-turns",
-      schemaVersion: 1,
+      version: 1,
       initial: { turns: 0 },
     });
 
     tessar.hook(turn.start, async (_event, context) => {
       if (!context.sessionId) return; // direct agent.generate() calls have no Session
       const usage = context.state.owned({ type: "session", id: context.sessionId });
-      const current = await usage.read(sessionTurns); // { value, revision, schemaVersion }
+      const current = await usage.read(sessionTurns); // { value, revision, version }
       await usage.update(sessionTurns, current.revision, { turns: current.value.turns + 1 });
       // → { value: { turns: 1 }, revision: 1 }, then { turns: 2 }, revision 2, ...
     });

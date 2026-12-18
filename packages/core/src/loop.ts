@@ -115,7 +115,7 @@ export async function loop(
         contextRevision: frame.cp.revision,
         assistantMessageId: null,
         status: "running",
-        stopReason: null,
+        reason: null,
         startedAt: context.clock.now(),
         endedAt: null,
         durationMs: null,

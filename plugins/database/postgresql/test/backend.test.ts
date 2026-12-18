@@ -585,7 +585,7 @@ describe.skipIf(!connectionString)(
         ownerId: "agent",
         pluginId: "plugin",
         namespace: "state",
-        schemaVersion: 1,
+        version: 1,
         revision: 1,
         data: { saved: true },
       };

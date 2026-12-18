@@ -446,7 +446,7 @@ if (outcome.status === "suspended" && outcome.interrupt) {
 
 What happens:
 
-1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it. The interrupt also carries `responseSchema` as JSON Schema, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
+1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it. The interrupt also carries `responseJsonSchema`, the JSON Schema of the answer, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
 2. `resume()` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the refund and `deny` gives the model the reason.
 3. The decision chain continues with the next handler. The handler that suspended does not run again for this call.
 
@@ -540,7 +540,7 @@ class RefundCounterPlugin implements Plugin {
   setup(tessar: PluginContext): void {
     const refunds = tessar.state.define({
       namespace: "refunds",
-      schemaVersion: 1,
+      version: 1,
       initial: { count: 0 },
     });
     tessar.hook(tool.before, (event, execution) => {
@@ -557,7 +557,7 @@ class RefundCounterPlugin implements Plugin {
 - State belongs to the Thread. Two refunds in one conversation see `count` 0, then 1. A new conversation, including each `agent.generate()` call without a Session, starts from `initial`.
 - It is saved with the Thread's checkpoints, so it rewinds and forks with the conversation. The value must be JSON.
 - It is available in transformation and decision hooks and in `turn.start`. Notifications and tools do not get it.
-- When you change the shape, raise `schemaVersion` and add `migrate` to read older data; without it, older data fails with `PluginStateIncompatible`.
+- When you change the shape, raise `version` and add `migrate` to read older data; without it, older data fails with `PluginStateIncompatible`.
 
 [State and checkpoints](../docs/state-and-checkpoints.md) explains what is saved and when. For data that should not rewind with a conversation, such as an audit trail, use `tessar.storage.records`.
 

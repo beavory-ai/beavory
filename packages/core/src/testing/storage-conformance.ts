@@ -11,7 +11,7 @@ import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
 import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
 
-const NOTES_STATE = definePluginState<string | null>({ pluginId: "conformance", namespace: "notes", schemaVersion: 1, initial: null });
+const NOTES_STATE = definePluginState<string | null>({ pluginId: "conformance", namespace: "notes", version: 1, initial: null });
 export function initialBatch(threadId = "t1"): CommitBatch {
   return {
     commitId: "commit-" + threadId,
@@ -81,13 +81,13 @@ export function storageConformance(
             batch.records.push(
               { kind: "streams", id: streamId, threadId, data: {
                 ...timing, id: streamId, threadId, scope: { userId: "u" },
-                triggerMessageId: null, status, stopReason: null,
+                triggerMessageId: null, status, reason: null,
                 outputMessageIds: [], directUsage: aggregateUsage([]),
               } },
               { kind: "turns", id: turnId, threadId, data: {
                 ...timing, id: turnId, streamId, scope: { userId: "u" },
                 index, contextRevision: 1, assistantMessageId: null,
-                status, stopReason: null, usage: aggregateUsage([]),
+                status, reason: null, usage: aggregateUsage([]),
               } },
               { kind: "model_attempts", id: `${threadId}-attempt-${index}`, threadId, data: {
                 ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
@@ -295,7 +295,7 @@ export function storageConformance(
             definitionVersion: 1,
             pluginId: "tools",
             payload: { question: "Choose" },
-            responseSchema: { type: "string" },
+            responseJsonSchema: { type: "string" },
             actionRef: {
               toolExecutionId: "suspended",
               toolName: "ask",

@@ -106,7 +106,7 @@ it("requires the executable in the scoped CLI archive", () => {
   expect(verifyArchive(root, plan, packed, [...files, "package/dist/bin.js"])).toBe(packed);
 });
 
-it("requires an addon for every supported platform before releasing workspace", () => {
+it("releases workspace without platform-specific files", () => {
   const root = fixture();
   const directory = join(root, "plugins", "workspace");
   mkdirSync(directory, { recursive: true });
@@ -114,13 +114,7 @@ it("requires an addon for every supported platform before releasing workspace", 
   writeFileSync(join(directory, "package.json"), JSON.stringify(source));
   const plan = checkRelease({ root, ref: "workspace@0.1.0" });
   expect(plan.archive).toBe("dist/release/tessar-workspace-0.1.0.tgz");
-  const binaries = [
-    "darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64",
-  ].map((target) => `package/dist/native/${target}.node`);
-
-  expect(() => verifyArchive(root, plan, source, [...files, ...binaries.slice(0, -1)]))
-    .toThrow("Missing @tessar/workspace addon for win32-x64");
-  expect(verifyArchive(root, plan, source, [...files, ...binaries])).toBe(source);
+  expect(verifyArchive(root, plan, source, files)).toBe(source);
 });
 
 it.each([

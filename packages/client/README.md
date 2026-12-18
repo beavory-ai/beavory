@@ -24,7 +24,7 @@ for await (const event of await agent.stream("Explain the result")) {
 }
 ```
 
-Each direct Agent call starts its own execution with a new Thread. For a continuing conversation, use `agent.sessions` on an Agent the server registered through a Controller (its descriptor has `links.sessions`), described in the [client guide](../../examples/guide/guides/client.md).
+Each direct Agent call starts its own execution with a new Thread. For a continuing conversation, use `agent.sessions` on an Agent the server registered through a Controller (its descriptor has `links.sessions`), described in the [client guide](../../examples/guide/docs/client.md).
 
 ## Configuration and resources
 

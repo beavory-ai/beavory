@@ -86,7 +86,7 @@ async function run(configuration) {
     },
   };
   const work = createTool({
-    name: "work", description: "Return a deterministic in-memory result", schema: z.object({ step: z.number() }),
+    name: "work", description: "Return a deterministic in-memory result", inputSchema: z.object({ step: z.number() }),
     execute: ({ step }) => { toolCalls++; return { step, result: "ok" }; },
   });
   const agent = new Agent({

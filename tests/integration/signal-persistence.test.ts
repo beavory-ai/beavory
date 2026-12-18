@@ -43,7 +43,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const ask = createTool({
     name: "ask",
     description: "ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       executions++;
       return context.suspend("question");

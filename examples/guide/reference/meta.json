@@ -1,1 +1,12 @@
-{"title":"Reference","pages":["events-and-hooks","decisions","errors","http-api","packages"]}
+{
+  "title": "Reference",
+  "description": "API signatures, events, errors and HTTP routes",
+  "root": true,
+  "pages": [
+    "---Core API---", "agent", "controller", "session", "thread", "create-tool", "messages", "plugin", "storage", "model-provider", "testing",
+    "---Runtime---", "events-and-hooks", "decisions", "errors",
+    "---Graph---", "graph",
+    "---Server---", "server", "client", "http-api",
+    "---Packages---", "packages"
+  ]
+}

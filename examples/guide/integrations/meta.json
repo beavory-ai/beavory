@@ -1,0 +1,11 @@
+{
+  "title": "Integrations",
+  "description": "Models, storage, authentication and observability",
+  "root": true,
+  "pages": [
+    "---Models---", "openai",
+    "---Storage---", "storage", "libsql", "postgresql", "mongodb",
+    "---Authentication---", "auth-api-key", "auth-jwt", "auth-clerk", "auth-google", "auth-better-auth",
+    "---Observability---", "opentelemetry"
+  ]
+}

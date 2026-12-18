@@ -1,0 +1,230 @@
+---
+title: Agent
+description: The Agent class owns a model, instructions, tools and the agent loop, and runs executions with or without a Controller.
+---
+
+# Agent
+
+`Agent` runs the agent loop: call the model, run the tools it asks for, feed the results back, repeat. It runs on its own with an executable model instance. Attach it to a [Controller](controller.md) for plugins, storage and Sessions.
+
+## Usage example
+
+```ts
+import { Agent } from "@tessar/core";
+import { OpenAIChat } from "@tessar/openai";
+
+const agent = new Agent({
+  id: "assistant",
+  model: new OpenAIChat({
+    apiKey: process.env.OPENAI_API_KEY!,
+    model: process.env.OPENAI_MODEL!,
+  }),
+  instructions: "You are a concise assistant.",
+  limits: { maxTurns: 8 },
+});
+
+const result = await agent.generate("Explain what an agent loop does.");
+console.log(result.status, result.output);
+```
+
+## Constructor
+
+```ts
+new Agent(options: AgentOptions)
+```
+
+### AgentOptions
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` (required) | `string` | | Non-empty ID. Only one live Agent per ID is allowed in a process. |
+| `model` (required) | `ModelAdapter \| Model \| ModelRef` | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) is resolved by the Controller's providers. |
+| `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
+| `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128 }` | Per-execution loop limits. Values must be positive integers. |
+| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`createTool`](create-tool.md). The reserved key `concurrency` (positive integer, default `3`) limits concurrent tool calls in one turn. |
+
+The constructor throws `InvalidConfiguration` for invalid limits, tool values or concurrency, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
+
+## Properties
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | The Agent ID. |
+
+## Methods
+
+### generate()
+
+```ts
+generate(input: AgentInput, options?: AgentExecutionOptions): Promise<GenerateOutcome>
+```
+
+Runs one execution until it completes, stops or suspends, and returns the outcome. Throws if the execution fails. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
+
+Each call starts a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
+
+### stream()
+
+```ts
+stream(input: AgentInput, options?: AgentStreamOptions): Stream
+```
+
+Starts the same execution and returns a [`Stream`](#stream-handle) of events. See [streaming](../docs/streaming.md) for the event order.
+
+```ts
+import { stream, text } from "@tessar/core";
+
+const run = agent.stream("Review this repository.", { id: "review-42" });
+for await (const event of run) {
+  if (event.type === text.delta) process.stdout.write(event.payload.delta);
+  if (event.type === stream.end) console.log(event.payload.status);
+}
+```
+
+### resume()
+
+```ts
+resume(options: AgentResumeOptions): Stream
+```
+
+Answers a pending interrupt, such as a suspended tool, and continues the same execution. Returns a new `Stream` for the continuation.
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `threadId` (required) | `string` | | Thread of the suspended execution (`stream.threadId`). |
+| `interruptId` (required) | `string` | | `event.payload.interrupt.id` from `stream.suspended`. |
+| `value` (required) | `JsonValue` | | The answer. A tool validates it with its `resumeSchema`. |
+| `scope` | `Scope` | | Only resume if the Thread matches this scope. |
+| `signal` | `AbortSignal` | | Aborts the continuation. |
+
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. On a Session Thread, prefer [`session.resume()`](session.md#resume).
+
+### abort()
+
+```ts
+abort(streamId: string, options?: { reason?: string; scope?: Scope }): Promise<void>
+```
+
+Cancels a running or suspended execution started by `stream()`, `generate()` or `resume()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)), and `InvalidTransition` before the execution is admitted. `stream.abort(reason)` on the handle does the same for one stream.
+
+### sendSignal()
+
+```ts
+sendSignal(options: SendSignalOptions): Promise<void>
+```
+
+Adds a user message to a running execution. It applies before the next model request. The promise resolves when the input is accepted in memory, not when the model answers.
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `streamId` or `threadId` (required) | `string` | | Exactly one target. A `threadId` target requires a Controller and a live Session that has the Thread selected. |
+| `content` (required) | `string \| readonly ContentPart[]` | | Message content. See [content parts](messages.md#content-parts). |
+| `persist` | `boolean` | `true` | Save the signal in Thread history. |
+| `tagName` | `string` | | Wrap the content in an XML element with this name. |
+| `attributes` | `Record<string, string \| number \| boolean>` | | XML attributes. Requires `tagName`. |
+| `metadata` | `JsonObject` | | Message metadata. |
+| `scope` | `Scope` | | Only deliver if the Thread matches this scope. |
+
+```ts
+await agent.sendSignal({
+  streamId: "review-42",
+  content: "The CI checks have passed.",
+  tagName: "notification",
+  attributes: { source: "ci" },
+});
+```
+
+### listTool()
+
+```ts
+listTool(): readonly Tool[]
+```
+
+Tools from the constructor, before plugin tools or execution-time selection.
+
+### getModel()
+
+```ts
+getModel(): ModelAdapter | Model | ModelRef
+```
+
+The default model. Per-call overrides do not change it.
+
+### getInstruction()
+
+```ts
+getInstruction(): Instruction
+```
+
+The base instructions as `{ sections }`, before hook transformations.
+
+### limits()
+
+```ts
+limits(): StreamLimits
+```
+
+The configured limits, including defaults.
+
+### shutdown()
+
+```ts
+shutdown(): Promise<void>
+```
+
+Closes the Agent: aborts running executions, cancels retained standalone executions and releases the ID. Later calls fail with `Disposed`. `controller.dispose()` calls it for you.
+
+## Execution options
+
+### AgentExecutionOptions
+
+Options for `generate()`. `stream()` accepts the same options plus `id`.
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution only. A string is a model ID on the default connection. |
+| `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. |
+| `scope` | `Scope` | `{}` | Scope stored on the new Thread. `Scope` is `Record<string, string \| number \| boolean>`. |
+| `context` | `JsonObject` | | Execution data passed to hooks as `context.context`. |
+| `signal` | `AbortSignal` | | Aborts the execution. |
+| `limits` | `Partial<StreamLimits>` | Agent limits | Overrides limits for this execution. |
+
+### AgentStreamOptions
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | generated | Stream ID. Must not be in use by this Agent. |
+
+## Stream handle
+
+`stream()` and `resume()` return a `Stream`: an `AsyncIterable<StreamEvent>` with one consumer.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | `string \| null` | Stream ID, or `null` until assigned. |
+| `threadId` | `string` | Thread of the execution. |
+| `handleId` | `string` | ID of this delivery handle. |
+| `abort(reason?)` | `(reason?: string) => void` | Cancels the execution. |
+
+A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A consumer that falls behind by more than 512 events or 4 MiB is detached with a `stream.error` event whose `target` is `"consumer"`; the execution keeps running.
+
+## GenerateOutcome
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `threadId` | `string` | Thread of the execution. |
+| `streamId` | `string` | Stream ID. |
+| `status` | `StreamStatus` | `"completed"`, `"stopped"`, `"suspended"`, `"cancelled"`, and so on. |
+| `output` | `readonly MessageData[]` | Messages produced by this execution. |
+| `usage` | `UsageSummary` | Token usage as `{ metrics }`. |
+| `interrupt` | `InterruptRecord \| null` | The pending request when `status` is `"suspended"`. |
+| `error` | `ErrorInfo \| null` | Failure data. See [errors](errors.md). |
+
+## Related
+
+- [Agents guide](../docs/agents.md)
+- [Streaming guide](../docs/streaming.md)
+- [Controller](controller.md)
+- [createTool](create-tool.md)
+- [Messages](messages.md)
+- [Events and hooks](events-and-hooks.md)

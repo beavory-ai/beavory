@@ -5,7 +5,7 @@ description: Every built-in event with its kind and payload, and the order a run
 
 # Events and hooks
 
-Reference for the built-in events a plugin can hook. For how to write a plugin and how the four kinds behave, read [Plugins and hooks](../concepts/plugins-and-hooks.md). Decision values are listed in [Decisions](decisions.md).
+Reference for the built-in events a plugin can hook. For how to write a plugin and how the four kinds behave, read [Plugins and hooks](../plugins/plugins-and-hooks.md). Decision values are listed in [Decisions](decisions.md).
 
 Event names are strings. Import the grouped constants (`stream`, `turn`, `model`, `tool`, `thread`, `session` and others) from `@tessar/core` for autocomplete: `thread.beforeDelete === "thread.before-delete"`. Ungrouped names are `ready`, `shutdown`, `diagnostic` and `state.changed`.
 

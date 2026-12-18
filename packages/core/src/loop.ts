@@ -211,7 +211,7 @@ async function callModel(
     descriptions: ToolDescription[] = tools.map((t) => ({
       name: t.name,
       description: t.description,
-      inputSchema: t.jsonSchema,
+      inputSchema: t.inputJsonSchema,
     }));
   await applySignals(frame, context);
   let request = buildContext(

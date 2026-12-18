@@ -131,7 +131,7 @@ it("runs tools and the next model step through the existing standalone loop", as
   const add = createTool({
     name: "add",
     description: "add",
-    schema: z.object({ a: z.number(), b: z.number() }),
+    inputSchema: z.object({ a: z.number(), b: z.number() }),
     execute: ({ a, b }) => ({ sum: a + b }),
   });
   const result = await new Agent({
@@ -292,7 +292,7 @@ function pausePlugin(): Plugin {
   const question = defineInterruption({
     id: "pause",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" }),
   });
   return {

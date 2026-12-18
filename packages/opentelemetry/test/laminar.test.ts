@@ -25,7 +25,7 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
   let requestNumber = 0;
   const h = await AgentHarness.create({
     instructions: "Use the weather tool.",
-    tools: { weather: createTool({ name: "weather", description: "Get weather", schema: z.object({}), execute: () => ({ temperature: 30 }) }) },
+    tools: { weather: createTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "reasoning", text: "Check first." },
       { type: "tool-call", name: "weather", toolCallId: "weather-1", arguments: {} },

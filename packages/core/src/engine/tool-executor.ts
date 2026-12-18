@@ -94,7 +94,7 @@ export async function executeTool(
           ? Promise.resolve(
             tool.resume
               ? tool.resume(response.value, input, context)
-              : response.value,
+              : tool.checkResult(response.value),
           ).then((value) =>
             value instanceof ToolSuspension
               ? value
@@ -270,7 +270,7 @@ export async function callTools(
             tool: {
               name: tool.name,
               description: tool.description,
-              inputSchema: tool.jsonSchema,
+              inputSchema: tool.inputJsonSchema,
             },
             toolExecutionId: record.id,
             toolCallId: record.toolCallId,
@@ -283,7 +283,7 @@ export async function callTools(
               tool: {
                 name: tool.name,
                 description: tool.description,
-                inputSchema: tool.jsonSchema,
+                inputSchema: tool.inputJsonSchema,
               },
               toolExecutionId: record.id,
               toolCallId: record.toolCallId,
@@ -292,7 +292,7 @@ export async function callTools(
             record.id,
           ));
       record.arguments = immutable(payload.arguments);
-      const input = tool.schema.parse(record.arguments);
+      const input = tool.inputSchema.parse(record.arguments);
       const decision = record.policyDecision
         ? {
           decision:
@@ -490,7 +490,7 @@ export async function recoverTools(
         tool?.recovery && record.idempotencyKey
           ? await tool.recovery.reconcile({
             id: record.id,
-            input: tool.schema.parse(record.arguments),
+            input: tool.inputSchema.parse(record.arguments),
             key: record.idempotencyKey,
           })
           : { status: "unknown" as const };

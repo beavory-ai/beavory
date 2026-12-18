@@ -90,7 +90,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
   return createTool({
     name: EDIT_FILE,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
-    schema: z.object({
+    inputSchema: z.object({
       path: z.string().min(1).describe("Workspace-relative file path"),
       edits: z.array(replacementSchema).min(1).describe("Replacements evaluated against the original file"),
     }),

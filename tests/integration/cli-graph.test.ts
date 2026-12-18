@@ -7,6 +7,7 @@ import { join, resolve, sep } from "node:path";
 const PACKAGES: Record<string, string> = {
   "@tessar/core": "packages/core", "@tessar/server": "packages/server", "@tessar/graph": "packages/graph",
   "@tessar/libsql": "plugins/database/libsql", "libsql": "plugins/database/libsql/node_modules/libsql",
+  "zod": "packages/graph/node_modules/zod",
 };
 let root: string;
 
@@ -22,10 +23,11 @@ import Database from "libsql";
 import { END, Graph, append, defineNodeInterruption, last } from "@tessar/graph";
 import { createLibsqlGraphStore } from "@tessar/libsql/graph";
 import { Tessar } from "@tessar/server";
+import { z } from "zod";
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
-  response: { jsonSchema: { type: "object" }, parse: (value) => value as { ok: boolean } },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const store = await createLibsqlGraphStore({ database: new Database("graphs.db") });
 // Stands in for a pooled database connection that the project keeps open: the command must still exit.

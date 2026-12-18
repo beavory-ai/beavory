@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "pnpm -r build",
-    "build:release": "pnpm --filter \"./packages/*\" --filter \"./integrations/auth/*\" --filter \"./plugins/*\" --filter \"./plugins/database/*\" --filter \"!./packages/sandbox\" -r pack --pack-destination dist/release",
+    "build:release": "pnpm --filter \"./packages/*\" --filter \"./integrations/auth/*\" --filter \"./plugins/*\" --filter \"./plugins/database/*\" -r pack --pack-destination dist/release",
     "typecheck": "tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run --configLoader native --pool forks --exclude tests/integration/**",
     "test:integration": "vitest run --configLoader native --pool forks tests/integration",
@@ -19,6 +19,7 @@
   },
   "devDependencies": {
     "@tessar/client": "workspace:*",
+    "@tessar/code-mode": "workspace:*",
     "@tessar/core": "workspace:*",
     "@tessar/graph": "workspace:*",
     "@tessar/workspace": "workspace:*",
@@ -28,6 +29,7 @@
     "@tessar/opentelemetry": "workspace:*",
     "@tessar/postgresql": "workspace:*",
     "@tessar/rag": "workspace:*",
+    "@tessar/sandbox": "workspace:*",
     "@tessar/server": "workspace:*",
     "@tessar/libsql": "workspace:*",
     "@tessar/typesafe": "workspace:*",

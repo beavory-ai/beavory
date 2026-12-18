@@ -15,7 +15,7 @@ import {
 const model = { providerId: "scripted", modelId: "test" };
 it.each([false, true])("exposes record timestamps consistently on Stream, Turn, model and tool events; tool failure=%s", async (fails) => {
   const work = createTool({
-    name: "work", description: "Timing", schema: z.object({}),
+    name: "work", description: "Timing", inputSchema: z.object({}),
     execute: () => { if (fails) throw Error("Tool failed"); return "done"; },
   });
   const h = await AgentHarness.create({
@@ -103,7 +103,7 @@ it.each(["closed", "legacy", "open"] as const)(
     const approval = defineInterruption({
       id: "pause",
       version: 1,
-      response: { jsonSchema: {}, parse: () => ({}) },
+      responseSchema: z.unknown(),
       resolve: () => ToolDecision.allow(),
     });
     const h = await AgentHarness.create({
@@ -173,7 +173,7 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
   const work = createTool({
     name: "work",
     description: "auxiliary",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async (_input, context) => {
       for await (const _ of context.models.stream({
           model,

@@ -47,7 +47,6 @@ export {
 export * from "./plugins/context.js";
 export * from "./models/contract.js";
 export * from "./models/profile.js";
-export * from "./tools/input-definition.js";
 export * from "./tools/index.js";
 export * from "./trace/usage.js";
 export type {

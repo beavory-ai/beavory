@@ -1,12 +1,39 @@
 import { text } from "../../src/events/type.js";
 import { message as messageHooks } from "../../src/events/type.js";
+import { z } from "zod";
 import { it } from "vitest";
 
 import type { PluginContext } from "../../src/plugins/context.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
+it("types an interruption's response and payload from its schemas", () => {
+  const check = (tessar: PluginContext) => {
+    const approval = defineInterruption({
+      id: "approval",
+      version: 1,
+      responseSchema: z.object({ ok: z.boolean() }),
+      payloadSchema: z.object({ question: z.string() }),
+      resolve: (response, payload) => {
+        const ok: boolean = response.ok;
+        const question: string = payload.question;
+        // @ts-expect-error ok is a boolean, not a string
+        const text: string = response.ok;
+        void [ok, question, text];
+        return { decision: "allow" as const };
+      },
+    });
+    tessar.hook("tool.before", (_event, context) => {
+      if (false) {
+        // @ts-expect-error The payload must satisfy payloadSchema
+        context.suspend(approval, { question: 1 });
+      }
+      return context.suspend(approval, { question: "allow?" });
+    });
+  };
+  void check;
+});
 it("does not offer suspend on notification hooks", () => {
   const check = (tessar: PluginContext) => {
-    const retry = defineInterruption({ id: "retry", version: 1, response: { jsonSchema: {}, parse: (value: unknown) => value }, resolve: () => ({ decision: "retry" as const }) });
+    const retry = defineInterruption({ id: "retry", version: 1, responseSchema: z.unknown(), resolve: () => ({ decision: "retry" as const }) });
     if (false) {
       // @ts-expect-error Tool policy cannot select a model
       tessar.hook("tool.before", () => ({ decision: "select", model: { providerId: "p", modelId: "m" } }));

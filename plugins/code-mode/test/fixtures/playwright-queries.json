@@ -1,0 +1,327 @@
+{
+  "_source": "Playwright MCP README (Apache-2.0), see the benchmark REPORT.md",
+  "queries": [
+    {
+      "q": "go to a website",
+      "expected": [
+        "core_automation.browser_navigate"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "open url",
+      "expected": [
+        "core_automation.browser_navigate",
+        "tab_management.browser_tabs"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "go back to previous page",
+      "expected": [
+        "core_automation.browser_navigate_back"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "click a button",
+      "expected": [
+        "core_automation.browser_click",
+        "coordinate_based.browser_mouse_click_xy"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "double click element",
+      "expected": [
+        "core_automation.browser_click"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "type into a text field",
+      "expected": [
+        "core_automation.browser_type",
+        "core_automation.browser_fill_form"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "fill in login form",
+      "expected": [
+        "core_automation.browser_fill_form"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "press enter",
+      "expected": [
+        "core_automation.browser_press_key"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "choose from dropdown",
+      "expected": [
+        "core_automation.browser_select_option"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "capture an image of the page",
+      "expected": [
+        "core_automation.browser_take_screenshot"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "full page screenshot",
+      "expected": [
+        "core_automation.browser_take_screenshot"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "accessibility tree of the page",
+      "expected": [
+        "core_automation.browser_snapshot"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "run javascript on the page",
+      "expected": [
+        "core_automation.browser_evaluate",
+        "core_automation.browser_run_code_unsafe"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "upload a file",
+      "expected": [
+        "core_automation.browser_file_upload",
+        "core_automation.browser_drop"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "accept the alert popup",
+      "expected": [
+        "core_automation.browser_handle_dialog"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "mouse over a menu",
+      "expected": [
+        "core_automation.browser_hover"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "drag and drop",
+      "expected": [
+        "core_automation.browser_drag",
+        "coordinate_based.browser_mouse_drag_xy"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "wait until text appears",
+      "expected": [
+        "core_automation.browser_wait_for"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "javascript errors in console",
+      "expected": [
+        "core_automation.browser_console_messages"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "list XHR calls made by page",
+      "expected": [
+        "core_automation.browser_network_requests"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "response body of a request",
+      "expected": [
+        "core_automation.browser_network_request"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "mock an API response",
+      "expected": [
+        "network.browser_route"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "simulate offline mode",
+      "expected": [
+        "network.browser_network_state_set"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "change viewport size",
+      "expected": [
+        "core_automation.browser_resize"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "switch to dark mode",
+      "expected": [
+        "core_automation.browser_emulate_media"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "open a new tab",
+      "expected": [
+        "tab_management.browser_tabs"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "switch tabs",
+      "expected": [
+        "tab_management.browser_tabs"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "quit the browser",
+      "expected": [
+        "core_automation.browser_close"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "remove all cookies",
+      "expected": [
+        "storage.browser_cookie_clear"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "set a cookie",
+      "expected": [
+        "storage.browser_cookie_set"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "read a local storage value",
+      "expected": [
+        "storage.browser_localstorage_get"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "save login session to a file",
+      "expected": [
+        "storage.browser_storage_state"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "restore a saved session",
+      "expected": [
+        "storage.browser_set_storage_state"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "export page to pdf",
+      "expected": [
+        "pdf_generation.browser_pdf_save"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "record a video",
+      "expected": [
+        "devtools.browser_start_video"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "start tracing",
+      "expected": [
+        "devtools.browser_start_tracing"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "scroll down the page",
+      "expected": [
+        "coordinate_based.browser_mouse_wheel"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "click at x y coordinates",
+      "expected": [
+        "coordinate_based.browser_mouse_click_xy"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "check text is shown on page",
+      "expected": [
+        "test_assertions.browser_verify_text_visible",
+        "test_assertions.browser_verify_element_visible"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "get a selector for an element",
+      "expected": [
+        "test_assertions.browser_generate_locator"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "find text on the page",
+      "expected": [
+        "core_automation.browser_find"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "outline an element visually",
+      "expected": [
+        "devtools.browser_highlight"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "record user actions as a test",
+      "expected": [
+        "devtools.browser_start_recording"
+      ],
+      "kind": "para"
+    },
+    {
+      "q": "clear session storage",
+      "expected": [
+        "storage.browser_sessionstorage_clear"
+      ],
+      "kind": "lex"
+    },
+    {
+      "q": "current browser settings",
+      "expected": [
+        "configuration.browser_get_config"
+      ],
+      "kind": "para"
+    }
+  ]
+}

@@ -11,8 +11,8 @@ it("serializes waiting calls through same-key effect recovery", async () => {
   let reconciliations = 0;
   const definition = defineEffect({
     id: "charge", version: 1,
-    input: { jsonSchema: {}, parse: value => z.object({}).parse(value) },
-    output: { jsonSchema: {}, parse: value => z.number().parse(value) },
+    inputSchema: z.object({}),
+    outputSchema: z.number(),
     execute: async () => {
       calls++;
       if (calls === 1) {
@@ -49,8 +49,8 @@ it("snapshots the effect key and parsed input before queuing", async () => {
   let observed: unknown;
   const definition = defineEffect({
     id: "charge", version: 1,
-    input: { jsonSchema: {}, parse: value => value as typeof input },
-    output: { jsonSchema: {}, parse: value => z.number().parse(value) },
+    inputSchema: z.object({ amount: z.number() }),
+    outputSchema: z.number(),
     execute: async (value, context) => { observed = { amount: value.amount, key: context.key }; return value.amount; },
   });
   const stateDefinition = definePluginState({ pluginId: "test", namespace: "effects", schemaVersion: 1, initial: {} });

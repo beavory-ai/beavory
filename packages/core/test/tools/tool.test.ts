@@ -8,11 +8,11 @@ it("infers Zod arguments and describes their input before transforms", async () 
   const tool = createTool({
     name: "count",
     description: "Count",
-    schema,
+    inputSchema: schema,
     execute: ({ count }) => ({ count: count + 1 }),
   });
   expect(tool).toBeInstanceOf(Tool);
-  expect(tool.jsonSchema).toMatchObject({
+  expect(tool.inputJsonSchema).toMatchObject({
     properties: { count: { type: "string" } },
   });
   const message = await tool.execute(schema.parse({ count: "2" }), {} as never);
@@ -31,7 +31,7 @@ it.each(
   const tool = createTool({
     name: "value",
     description: "Value",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => value,
   });
   expect(await tool.execute({}, {} as never)).toMatchObject({
@@ -52,7 +52,7 @@ it("preserves an explicit ToolMessage instead of wrapping it again", async () =>
   const tool = createTool({
     name: "cached",
     description: "Cached",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => message,
   });
   expect(await tool.execute({}, {} as never)).toBe(message);
@@ -64,7 +64,7 @@ it.each([undefined, NaN, 1n, new Date()])(
     const tool = createTool({
       name: "bad",
       description: "Bad",
-      schema: z.object({}),
+      inputSchema: z.object({}),
       execute: () => value as never,
     });
     await expect(tool.execute({}, {} as never)).rejects.toThrow();
@@ -76,14 +76,14 @@ it("preserves suspension control values while ordinary JSON stays tool data", as
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => waiting,
   });
   expect(await ask.execute({}, {} as never)).toBe(waiting);
   const data = createTool({
     name: "data",
     description: "Data",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => ({ payload: { question: "Choose" } }),
   });
   expect(await data.execute({}, {} as never)).toBeInstanceOf(ToolMessage);
@@ -94,7 +94,7 @@ it("infers parsed resume responses and original tool arguments", () => {
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({ count: z.number() }),
+    inputSchema: z.object({ count: z.number() }),
     resumeSchema: z.string().transform(Number),
     execute: (_input, context) => context.suspend("Choose"),
     resume: (response, input) => {
@@ -114,7 +114,7 @@ it("accepts a conditional suspension alongside an asynchronous result", async ()
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({ approval: z.boolean() }),
+    inputSchema: z.object({ approval: z.boolean() }),
     execute: (input, context) =>
       input.approval ? context.suspend("Approve?") : Promise.resolve("saved"),
   });
@@ -125,4 +125,30 @@ it("accepts a conditional suspension alongside an asynchronous result", async ()
   expect(
     await ask.execute({ approval: true }, context as never),
   ).toBeInstanceOf(ToolSuspension);
+});
+
+it("exposes inputSchema and inputJsonSchema", () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({ q: z.string() }),
+    execute: async () => null,
+  });
+  expect(tool.inputJsonSchema).toMatchObject({
+    type: "object",
+    properties: { q: { type: "string" } },
+    required: ["q"],
+  });
+  expect("jsonSchema" in tool).toBe(false);
+});
+
+it("rejects an input schema JSON Schema cannot represent when created", () => {
+  expect(() =>
+    createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({ at: z.date() }),
+      execute: async () => null,
+    }),
+  ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

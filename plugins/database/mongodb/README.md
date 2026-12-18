@@ -77,12 +77,12 @@ Use `backend.records.append/get/list` for independent JSON entries, or
 `tessar_records` collection stores entries separately from conversation versions
 and checkpoints; initialization adds it and its indexes to existing databases.
 Each append is an atomic document insert. See
-[independent records](../../../examples/guide/guides/storage.md)
+[independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#5-store-runs).
 
 ## Independent vector storage
 

@@ -32,7 +32,7 @@ const scripts = Array.from({ length: ${samples + warmups} }, (_, index) => [
 ]).flat();
 const model = new ScriptedProvider(scripts);
 const agent = new Agent({ id: "benchmark", model, tools: {
-  work: createTool({ name: "work", description: "Return fixed data", schema: z.object({}), execute() { tools++; return "done"; } }),
+  work: createTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
 } });
 const metrics = () => ({ rss: process.memoryUsage.rss(), modelCalls: model.calls.length, tools });
 const tessar = new Tessar({ controllers: [new Controller({ id: "bench", agent })],

@@ -91,3 +91,10 @@ export class CommandOutput {
     }
   }
 }
+
+/** Feeds a process stream to `write` until it ends; aborting `signal` cancels the stream. */
+export function readOutput(stream: ReadableStream<Uint8Array>, write: (chunk: Buffer) => void, signal?: AbortSignal): Promise<void> {
+  return stream.pipeTo(new WritableStream({
+    write: (chunk) => write(Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)),
+  }), signal && { signal });
+}

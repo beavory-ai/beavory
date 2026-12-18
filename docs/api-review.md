@@ -439,7 +439,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }, context) => ({ sum: a + b }),
 });
 ```
@@ -459,7 +459,7 @@ const add = createTool({
 `ToolOutput = JsonValue | ToolMessage`, `ToolResult = ToolOutput | ToolSuspension`.
 `tool.execute()` trả Promise và normalize output thường thành ToolMessage; suspension giữ ToolSuspension. Không trả undefined. Chưa có `outputSchema`, `inputSchema`, `retry`, `enabled` hay `id` trong ToolDefinition.
 
-Thuộc tính Tool: `name`, `description`, `schema`, `jsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Tessar tạo từ schema để kiểm tra tương thích continuation.
+Thuộc tính Tool: `name`, `description`, `inputSchema`, `inputJsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Tessar tạo từ schema để kiểm tra tương thích continuation.
 
 ### ToolExecutionContext
 
@@ -541,17 +541,17 @@ Tên map, tên string, kind, payload và result của **tất cả hook built-in
 | API | Parameter | Trả về |
 | --- | --- | --- |
 | `definePluginState(definition)` | `PluginStateDefinition<T>`: pluginId, namespace, schemaVersion, initial, migrate?, fork? | Definition |
-| `defineEffect(definition)` | id, version, input/output InputDefinition, execute, reconcile? | Definition |
-| `defineInterruption(definition)` | id, version, response InputDefinition, payload InputDefinition?, resolve(response,payload) | Definition |
+| `defineEffect(definition)` | id, version, inputSchema/outputSchema (zod), execute, reconcile? | Definition |
+| `defineInterruption(definition)` | id, version, responseSchema (zod), payloadSchema? (zod), resolve(response,payload) | Definition (thêm `responseJsonSchema`) |
 
-`InputDefinition<T> = { readonly jsonSchema: JsonObject; parse(value: unknown): T }`. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
+Mọi schema là zod; kiểu giá trị suy ra từ schema (`z.output`). Input, output và payload của effect hay interruption chỉ được parse một lần; riêng câu trả lời của interruption có thể được parse lại khi resume, nên refinement hay transform có tác dụng phụ có thể chạy hai lần. Output của effect đã hoàn thành được trả lại nguyên như đã lưu khi replay. `responseJsonSchema` tính một lần khi define bằng `z.toJSONSchema(schema, { io: "input" })`; schema không biểu diễn được (ví dụ `z.date()`) lỗi `InvalidConfiguration` ngay lúc define. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
 
 ### TrackedServices trong tool và execution hook
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
 | `models.stream(request)` | `ModelRequest` | `AsyncIterable<ModelChunk>` |
-| `effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `input: I`, `{ key: string }` | `Promise<O>` |
+| `effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `input: z.input<I>`, `{ key: string }` | `Promise<z.output<O>>` |
 | `events.emit(name, payload)` | Tên notification event và payload | `Promise<void>` |
 
 Không có protocol child reservation/admission trong core. Plugin tự kết hợp Agent và các primitive chung để quyết định dispatch, quan hệ và tổng hợp kết quả/usage. `StreamRecord.directUsage` chỉ tính các model attempt của chính execution đó, gồm auxiliary calls.
@@ -601,7 +601,7 @@ Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel
 
 `new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
-Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/guides/opentelemetry.md).
+Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
 
 Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
@@ -673,7 +673,7 @@ ID mặc định UUID, createdAt ISO tự sinh. Cặp namespace/ID trùng báo
 tại; bỏ scope nghĩa là không lọc theo user. List bắt buộc namespace, limit mặc
 định 50, tối đa 200; thứ tự tăng dần createdAt rồi ID, cursor gắn namespace/scope.
 Không tự lưu mọi model call, không đưa data vào messages/checkpoint và không bị
-xóa theo Thread. Xem [storage guide](../examples/guide/guides/storage.md).
+xóa theo Thread. Xem [storage guide](../examples/guide/integrations/storage.md).
 
 Backend tự implement contract; ứng dụng thông thường dùng Session/Thread thay vì gọi trực tiếp các port. Cơ chế lưu records/checkpoint có thể được inspect qua các data type public trong phụ lục; không expose constructor coordinator/runtime nội bộ.
 
@@ -998,8 +998,8 @@ export declare class ToolMessage extends Message {
 export declare class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
     readonly name: string;
     readonly description: string;
-    readonly schema: z.ZodType<I>;
-    readonly jsonSchema: JsonObject;
+    readonly inputSchema: z.ZodType<I>;
+    readonly inputJsonSchema: JsonObject;
     readonly execute: (input: I, context: ToolExecutionContext) => Promise<Normalized<Awaited<O>>>;
     readonly resumeSchema?: z.ZodType<R>;
     readonly resumeJsonSchema: JsonObject;
@@ -1487,7 +1487,7 @@ export interface ToolRecovery<I> {
 export interface ToolDefinition<I, R = JsonValue, O extends ToolReturn = ToolReturn> {
     name: string;
     description: string;
-    schema: z.ZodType<I>;
+    inputSchema: z.ZodType<I>;
     execute(input: I, context: ToolExecutionContext): O;
     resumeSchema?: z.ZodType<R>;
     resume?(response: R, input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>;
@@ -1498,17 +1498,6 @@ export declare function createTool<I, R = JsonValue, O extends ToolReturn = Tool
 ```
 
 `ToolReturn` và `Normalized<T>` trong block trên chỉ là ký hiệu type hỗ trợ chữ ký Tool; không phải tên export từ root.
-
-### InputDefinition
-
-Nguồn: [packages/core/src/tools/input-definition.ts](packages/core/src/tools/input-definition.ts).
-
-```ts
-export interface InputDefinition<T> {
-    readonly jsonSchema: JsonObject;
-    parse(value: unknown): T;
-}
-```
 
 ### Event và plugin contracts
 
@@ -2076,19 +2065,19 @@ export interface EffectContext {
     key: string;
 }
 
-export interface EffectDefinition<I = any, O = any> {
+export interface EffectDefinition<I extends z.ZodType = any, O extends z.ZodType = any> {
     id: string;
     version: number;
-    input: InputDefinition<I>;
-    output: InputDefinition<O>;
-    execute: (input: I, context: EffectContext) => Promise<O>;
+    inputSchema: I;
+    outputSchema: O;
+    execute: (input: z.output<I>, context: EffectContext) => Promise<z.input<O>>;
     reconcile?: (operation: {
-        input: I;
+        input: z.output<I>;
         key: string;
         id: string;
     }) => Promise<{
         status: "completed";
-        output: O;
+        output: z.input<O>;
     } | {
         status: "safeToRetry";
     } | {
@@ -2096,16 +2085,16 @@ export interface EffectDefinition<I = any, O = any> {
     }>;
 }
 
-export declare function defineEffect<I, O>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>;
+export declare function defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>;
 
 export interface TrackedServices {
     models: {
         stream(request: ModelRequest): AsyncIterable<ModelChunk>;
     };
     effects: {
-        execute<I, O>(definition: EffectDefinition<I, O>, input: I, options: {
+        execute<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>, input: z.input<I>, options: {
             key: string;
-        }): Promise<O>;
+        }): Promise<z.output<O>>;
     };
     events: {
         emit<D extends AnyEvent>(definition: D, payload: PayloadOf<D>): Promise<void>;
@@ -2125,12 +2114,20 @@ export interface ExecutionHookContext extends HookContext, TrackedServices {
 Nguồn: [packages/core/src/engine/interrupt.ts](packages/core/src/engine/interrupt.ts).
 
 ```ts
-export interface InterruptionDefinition<R = any, D extends ResolvedDecision = ResolvedDecision, P extends JsonValue = JsonValue> {
+type PayloadSchema = z.ZodType<JsonValue> | undefined;
+export type PayloadInput<P extends PayloadSchema> = P extends z.ZodType ? z.input<P> : JsonValue;
+export type PayloadOutput<P extends PayloadSchema> = P extends z.ZodType ? z.output<P> : JsonValue;
+
+interface InterruptionOptions<R extends z.ZodType, D extends ResolvedDecision, P extends PayloadSchema> {
     readonly id: string;
     readonly version: number;
-    readonly response: InputDefinition<R>;
-    readonly payload?: InputDefinition<P>;
-    readonly resolve: (response: R, payload: P) => D;
+    readonly responseSchema: R;
+    readonly payloadSchema?: P;
+    readonly resolve: (response: z.output<R>, payload: PayloadOutput<P>) => D;
+}
+
+export interface InterruptionDefinition<R extends z.ZodType = any, D extends ResolvedDecision = ResolvedDecision, P extends PayloadSchema = any> extends InterruptionOptions<R, D, P> {
+    readonly responseJsonSchema: JsonObject;
 }
 
 export interface DecisionHookContext<D extends ControlDecision = ControlDecision> extends ExecutionHookContext {
@@ -2138,10 +2135,10 @@ export interface DecisionHookContext<D extends ControlDecision = ControlDecision
     readonly signal: AbortSignal;
     readonly threadId: string;
     readonly streamId: string;
-    suspend<R, P extends JsonValue>(definition: InterruptionDefinition<R, Exclude<D, SuspendDecision>, P>, payload: P): SuspendDecision;
+    suspend<R extends z.ZodType, P extends PayloadSchema>(definition: InterruptionDefinition<R, Exclude<D, SuspendDecision>, P>, payload: PayloadInput<P>): SuspendDecision;
 }
 
-export declare function defineInterruption<R, D extends ResolvedDecision, P extends JsonValue = JsonValue>(definition: InterruptionDefinition<R, D, P>): InterruptionDefinition<R, D, P>;
+export declare function defineInterruption<R extends z.ZodType, D extends ResolvedDecision, P extends PayloadSchema = undefined>(definition: InterruptionOptions<R, D, P>): InterruptionDefinition<R, D, P>;
 ```
 
 ### Model adapter/request/response contract
@@ -3540,7 +3537,7 @@ class LaminarAdapter extends OTLPAdapter {
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not
 Tessar root exports. Platform options use environment fallbacks as documented in
 the [package README](../packages/opentelemetry/README.md). Shared GenAI fields
-cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/guides/opentelemetry.md)
+cover identity, operations, usage, system instructions and typed input/output message parts. See the [guide](../examples/guide/integrations/opentelemetry.md)
 for Agent/Session flows, destination setup and migration from `@tessar/langfuse`.
 
 Each invocation has an Agent-rooted trace. Langfuse Sessions group traces by Tessar
@@ -3594,7 +3591,7 @@ cleanup completes. Late cancellation does not alter a completed result.
 
 Source variants are exclusive, including in the exported TypeScript types.
 Readers return text/Markdown and actual source provenance, not embedding chunks.
-The [guide](../examples/guide/guides/rag.md) and [package README](../packages/rag/README.md)
+The [guide](../examples/guide/docs/rag.md) and [package README](../packages/rag/README.md)
 document format support, MIME selection and extraction limits. There is no OCR,
 model invocation, auto-persistence or retrieval workflow in this increment.
 

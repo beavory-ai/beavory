@@ -34,7 +34,7 @@ continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
 `agent.resume({ threadId, interruptId, value })`, which returns a new event stream
 for the same execution. Session callers use `session.resume()` and their existing
-subscription. See the [tool guide](../../examples/guide/concepts/tools.md) for user questions,
+subscription. See the [tool guide](../../examples/guide/docs/tools.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 
 With only the stream ID, call `await agent.abort(streamId, { reason, scope })`
@@ -51,7 +51,7 @@ import { z } from "zod";
 const addTool = createTool({
   name: "add",
   description: "Add two numbers",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }) => ({ sum: a + b }),
 });
 
@@ -67,6 +67,15 @@ const agent = new Agent({
 const result = await agent.generate("What is 1 + 2?");
 console.log(result.output);
 ```
+
+`inputSchema` validates the model's arguments. An optional `outputSchema`
+types `execute` and `resume` and validates every non-suspension result: the
+parsed value is returned, and a `ToolMessage` or mismatching value fails with
+`InvalidToolResult` (`Tool add returned a result that does not match its
+outputSchema: sum: expected number`). The model sees `Tool failed: <message>`,
+the tool execution record keeps the full error, and the call is not retried.
+An Agent used as a tool should normally return text; with an `outputSchema`,
+parse and retry inside `execute`, and treat core validation as the final guard.
 
 Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.
@@ -146,7 +155,7 @@ connections.
 
 Node applications can import `PluginManager` from `@tessar/core/plugin` to
 discover local plugins and manage npm plugins. See the
-[plugin guide](../../examples/guide/concepts/plugins-and-hooks.md).
+[plugin guide](../../examples/guide/plugins/plugins-and-hooks.md).
 
 All hooks share `tessar.hook` and one typed EventMap. Import event groups directly:
 
@@ -203,7 +212,7 @@ const failedTools = await thread.listToolExecutions({ status: "failed", limit: 2
 These methods and `thread.listStreams()` accept optional `ExecutionListOptions`
 (`status`, `limit`, `cursor`) and return `{ items, nextCursor }`. Required Stream/Turn
 ID arguments have been removed; records retain those IDs for inspecting relationships.
-See the [storage guide](../../examples/guide/guides/storage.md) for filtering and paging.
+See the [storage guide](../../examples/guide/integrations/storage.md) for filtering and paging.
 
 `session.thread.delete()` is a soft delete. `session.thread.purge({ threadId })` permanently
 removes only a deleted, inactive, unowned thread with no retained fork referencing

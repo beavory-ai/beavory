@@ -28,7 +28,8 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
     { type: "tool-call", toolCallId: "edit-order", name: "update_file", arguments: { path, edits } },
   ]));
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, {
+    plugins: [new WorkspacePlugin({
+      root,
       tools: { apply_patch: false, edit_file: { name: "update_file" }, read_file: false, exec_command: false },
     })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],
@@ -106,7 +107,7 @@ it("applies a patch after an earlier targeted edit to the same workspace", async
   expect(await readFile(join(root, path), "utf8")).toBe("patched\n");
 });
 
-it("runs both native tools on an Agent without the filesystem plugin", async () => {
+it("runs both file tools on an Agent without the filesystem plugin", async () => {
   const path = "order.ts";
   await writeFile(join(root, path), "original\n");
   const call = (name: string, args: Record<string, string | { oldText: string; newText: string }[]>) => ({

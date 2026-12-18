@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
+import { describeHttpError } from "../src/http/protocol.js";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
@@ -309,6 +310,16 @@ describe("graph routes", () => {
     expect(await store.get("waits", runId)).toBeNull();
     expect((await pending).status).toBe(409);
     expect(await store.get("waits", runId)).toBeNull();
+  });
+
+  it("graph errors raised before a run starts answer 4xx with their message", async () => {
+    // No edge leaves "a": the graph is only checked when it runs.
+    const miswired = new Graph({ id: "miswired", state: { v: last<number>() } }).node("a", () => ({ v: 1 })).start("a");
+    const { call } = await serve([{ graph: miswired, store: new MemoryGraphStore() }]);
+    expect(await call("/api/graphs/miswired/run", "POST", { input: {} }))
+      .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "Node has no outgoing edge: a" } } });
+    const limit = describeHttpError(new TessarGraphError("GraphStepLimit", "Graph reached its step limit (3)"));
+    expect(limit).toMatchObject({ status: 409, payload: { error: { code: "GraphStepLimit", message: "Graph reached its step limit (3)" } } });
   });
 
   it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {

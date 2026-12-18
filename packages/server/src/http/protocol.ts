@@ -62,6 +62,8 @@ export const GRAPH_ERROR_CODE = {
   RUN_CONFLICT: "GraphRunConflict",
   INVALID_INPUT: "GraphInvalidInput",
   INVALID_RESUME: "GraphInvalidResume",
+  INVALID: "GraphInvalid",
+  STEP_LIMIT: "GraphStepLimit",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
@@ -87,7 +89,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
     "InvalidMessage", "InvalidResumeResponse", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
     "UnsupportedBoundary", "UnsupportedModelSelection", "UnsupportedOption",
-    GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME,
+    GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME, GRAPH_ERROR_CODE.INVALID,
   ].map(code => [code, HTTP_STATUS.BAD_REQUEST] as const),
   ...[
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
@@ -99,7 +101,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, GRAPH_ERROR_CODE.STEP_LIMIT,
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   ...[
     "ControllerNotReady", SERVER_ERROR_CODE.DISPOSED, "MissingModel", "MissingProvider", "StorageUnavailable",

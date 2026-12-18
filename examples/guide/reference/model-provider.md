@@ -190,7 +190,7 @@ Builds profiles for an adapter that implements `Model` itself, as `@tessar/opena
 
 | Helper | Description |
 | --- | --- |
-| `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. |
+| `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. Core re-validates every usage an adapter yields the same way before aggregating it, keeping its provenance for known counts. |
 | `aggregateUsage(attempts)` | Sums `{ id, usage }` attempts into a `UsageSummary`: per metric `knownTotal`, `knownAttempts`, `totalAttempts` and `coverage` (`complete`, `partial` or `unavailable`). |
 | `tokenMetrics` | The list of metric names (`TokenMetric`). |
 | `snapshotModelOptions(options)` | Copies request options as frozen JSON, dropping `undefined`. Functions, symbols, bigints and non-finite numbers throw `InvalidConfiguration`. |

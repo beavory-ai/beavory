@@ -482,12 +482,12 @@ const importCatalog = createTool({
   name: "import_catalog",
   description: "Import products from the supplier feed.",
   inputSchema: z.object({ feedUrl: z.string() }),
-  execute: async ({ feedUrl }, { emit, signal }) => {
+  execute: async ({ feedUrl }, { progress, signal }) => {
     const products = await supplier.read(feedUrl, { signal }); // supplier is your client
     for (const [index, product] of products.entries()) {
       signal.throwIfAborted();
       await catalog.save(product);
-      emit({ imported: index + 1, total: products.length });
+      progress({ imported: index + 1, total: products.length });
     }
     return { imported: products.length };
   },

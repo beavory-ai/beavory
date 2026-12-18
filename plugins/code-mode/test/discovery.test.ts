@@ -51,8 +51,19 @@ describe("codemode.search", () => {
     let asked = 0;
     const search: ToolSearch = { search: () => { asked++; return [{ path: "calendar.listEvents", score: 1 }]; } };
     const none = { results: [], total: 0, truncated: false };
-    expect(await result({ tools, search }, 'return [await codemode.search(""), await codemode.search("  "), await codemode.search(), await codemode.search(5)];'))
-      .toEqual([none, none, none, none]);
+    expect(await result({ tools, search }, 'return [await codemode.search(""), await codemode.search("  ")];'))
+      .toEqual([none, none]);
+    expect(asked).toBe(0);
+  });
+
+  it("rejects a query that is not a string with a TypeError without asking the ToolSearch", async () => {
+    let asked = 0;
+    const search: ToolSearch = { search: () => { asked++; return []; } };
+    const message = "codemode.search(query) takes a string, for example codemode.search(\"list events\").";
+    for (const args of ["", "5", '{ query: "x" }']) {
+      expect(await result({ tools, search }, `try { await codemode.search(${args}); } catch (e) { return [e.name, e.message]; }`))
+        .toEqual(["TypeError", message]);
+    }
     expect(asked).toBe(0);
   });
 
@@ -119,13 +130,20 @@ describe("codemode.search", () => {
 describe("codemode.describe", () => {
   it("declares a namespace, a tool with its approval note, or says the target was not found", async () => {
     const approvals = new Set(["mail.sendEmail"]);
-    const code = 'return [await codemode.describe("calendar"), await codemode.describe("mail.sendEmail"), await codemode.describe("nope"), await codemode.describe(1)];';
+    const code = 'return [await codemode.describe("calendar"), await codemode.describe("mail.sendEmail"), await codemode.describe("nope")];';
     expect(await result({ tools, requireApproval: ["mail.sendEmail"] }, code)).toEqual([
       renderNamespaceDeclaration("calendar", tools.calendar, approvals),
       renderToolDeclaration("mail.sendEmail", sendEmail, true),
       '"nope" not found. Use codemode.search(query).',
-      "1 not found. Use codemode.search(query).",
     ]);
+  });
+
+  it("rejects a target that is not a string with a TypeError", async () => {
+    const message = "codemode.describe(pathOrNamespace) takes a string, for example codemode.describe(\"calendar\").";
+    for (const args of ["", "1", '["calendar"]']) {
+      expect(await result({ tools }, `try { await codemode.describe(${args}); } catch (e) { return [e.name, e.message]; }`))
+        .toEqual(["TypeError", message]);
+    }
   });
 
   it("rejects a target longer than 1000 characters", async () => {

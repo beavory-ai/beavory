@@ -60,13 +60,15 @@ Inside a script:
 - `codemode.search(query)` resolves to
   `{ results: { path, description, requiresApproval?: true, score }[], total, truncated }`:
   at most 10 results, best first. `total` counts every match and `truncated`
-  says whether results were cut. An empty query returns no results.
+  says whether results were cut. An empty query returns no results; a query
+  that is not a string rejects with a `TypeError`.
 - `codemode.describe(target)` resolves to the declaration of a namespace or a
   tool path. A tool's declaration has its description as a doc comment, a
   `/** Requires approval. */` note when it needs approval, the input type from
   its `inputSchema` and the return type from its `outputSchema`
   (`Promise<unknown>` without one). An unknown target returns
-  `"<target>" not found. Use codemode.search(query).`
+  `"<target>" not found. Use codemode.search(query).`; a target that is not a
+  string rejects with a `TypeError`.
 
 `search` and `describe` only read configuration: they are not tool calls, emit
 no progress, are not stored for replay and do not pause the run.

@@ -164,7 +164,7 @@ function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap
   const namespaces = new Map(Object.entries(tools));
   return {
     [SEARCH]: async (query) => {
-      if (typeof query !== "string") return { results: [], total: 0, truncated: false };
+      if (typeof query !== "string") throw new TypeError(`${SEARCH}(query) takes a string, for example ${SEARCH}("list events").`);
       if (query.length > MAX_QUERY_LENGTH) throw new Error(`${SEARCH} query is longer than ${MAX_QUERY_LENGTH} characters.`);
       if (query.trim() === "") return { results: [], total: 0, truncated: false };
       const best = new Map<string, number>();
@@ -183,13 +183,12 @@ function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap
       };
     },
     [DESCRIBE]: async (target) => {
-      if (typeof target === "string") {
-        if (target.length > MAX_QUERY_LENGTH) throw new Error(`${DESCRIBE} target is longer than ${MAX_QUERY_LENGTH} characters.`);
-        const list = namespaces.get(target);
-        if (list !== undefined) return renderNamespaceDeclaration(target, list, approval);
-        const tool = byPath.get(target);
-        if (tool !== undefined) return renderToolDeclaration(target, tool, approval.has(target));
-      }
+      if (typeof target !== "string") throw new TypeError(`${DESCRIBE}(pathOrNamespace) takes a string, for example ${DESCRIBE}("calendar").`);
+      if (target.length > MAX_QUERY_LENGTH) throw new Error(`${DESCRIBE} target is longer than ${MAX_QUERY_LENGTH} characters.`);
+      const list = namespaces.get(target);
+      if (list !== undefined) return renderNamespaceDeclaration(target, list, approval);
+      const tool = byPath.get(target);
+      if (tool !== undefined) return renderToolDeclaration(target, tool, approval.has(target));
       return `${JSON.stringify(target)} not found. Use ${SEARCH}(query).`;
     },
   };

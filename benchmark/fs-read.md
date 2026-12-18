@@ -1,5 +1,9 @@
 # Filesystem read benchmark
 
+> **Historical.** The results below were measured when `@tessar/workspace` ran
+> its file tools in a Rust addon. The package is now TypeScript on `node:fs`,
+> so running the benchmark today compares two TypeScript implementations.
+
 The runner compares the Rust-backed `createReadFile()` with a TypeScript
 reference that reads the same files with Node's filesystem API. Both use
 8 KiB reads, one-based line ranges, a cap of 2,000 lines or 50 KiB per page

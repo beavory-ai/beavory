@@ -1,0 +1,204 @@
+---
+title: Storage
+description: The StorageBackend contract a Controller writes Sessions, Threads, checkpoints and records to, the in-memory backend, the storage conformance suite and helpers for backend authors.
+---
+
+# Storage
+
+A Controller writes Sessions, Threads, checkpoints, execution records and plugin records through one `StorageBackend`. Tessar provides an in-memory backend (the default) and libSQL, PostgreSQL and MongoDB backends as [storage plugins](../integrations/storage.md). For another database, implement `StorageBackend` yourself, register it from a plugin, and check it with `storageConformance`.
+
+Application code rarely calls a backend directly: read state through [Session](session.md) and [Thread](thread.md). This page is for backend authors and for tests.
+
+## Usage example
+
+```ts
+import { createMemoryBackend, type Plugin, type StorageBackend } from "@tessar/core";
+import { storageConformance } from "@tessar/core/testing/storage-conformance";
+
+class MyStoragePlugin implements Plugin {
+  readonly id = "storage.mine";
+  constructor(private readonly open: () => Promise<StorageBackend>) {}
+
+  async setup(tessar: Parameters<Plugin["setup"]>[0]): Promise<void> {
+    const backend = await this.open();
+    try {
+      tessar.storage.register(backend); // closed when the plugin is disposed
+    } catch (error) {
+      await backend.close();
+      throw error;
+    }
+  }
+}
+
+// In a Vitest file: the same checks every built-in backend passes.
+storageConformance("memory", async () => createMemoryBackend());
+```
+
+## createMemoryBackend()
+
+```ts
+createMemoryBackend(options?: { clock?: Clock }): StorageBackend
+```
+
+A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; later calls throw `Disposed`.
+
+A Controller creates one when no plugin registers a backend, and closes it on `dispose()`.
+
+## StorageBackend
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Backend name, saved on storage errors as `backendId`. |
+| `capabilities` | `{ durable: boolean; atomicPublish: true; coordination: "single-process" \| "multi-process" }` | `durable` is true when data survives a restart. Publishing must be atomic. `multi-process` means leases work across processes. |
+| `threads` | [`ThreadStore`](#threadstore) | Thread heads. |
+| `checkpoints` | [`CheckpointStore`](#checkpointstore) | Checkpoints and message history. |
+| `executions` | [`ExecutionStore`](#executionstore) | Stream, turn, model attempt, tool execution and interrupt records. |
+| `commits` | [`CommitPort`](#commitport) | Two-step checkpoint writes. |
+| `ownership` | [`OwnershipPort`](#ownershipport) | Leases that give one process the right to write a Thread. |
+| `sessions` | [sessions](#sessions) | Session records. |
+| `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
+| `records` | `RecordStore` | Independent plugin records. See [`storage.records`](plugin.md#storagerecords). |
+| `close()` | `Promise<void>` | Releases resources. Called when the registering plugin, or the Controller for the default backend, is disposed. |
+
+The Controller wraps every port so a thrown error is marked with `source: "storage"`. Throw `TessarError` with the codes below so callers can tell conflicts from outages; any other error is treated as a storage failure.
+
+Every read that takes a `StateQuery` (`{ scope?: Scope }`) must return only rows whose scope contains every key and value of `scope`. List methods return `Page<T>` (`{ items, nextCursor }`) and accept `PageOptions` (`limit` 1 to 200, default 50, and `cursor`). A cursor must only be valid for the query that produced it.
+
+### ThreadStore
+
+```ts
+get(id: string, options?: { includeDeleted?: boolean }): Promise<ThreadInfo | null>
+page(query: StateQuery & PageOptions): Promise<Page<ThreadInfo>>
+list(query?: StateQuery): Promise<readonly ThreadInfo[]>
+purge(id: string, query?: StateQuery): Promise<void>
+```
+
+`get`, `page` and `list` skip soft-deleted Threads unless `includeDeleted` is set. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
+
+`ThreadInfo` has `id`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`.
+
+### CheckpointStore
+
+```ts
+get(id: string): Promise<Checkpoint | null>
+list(threadId: string): Promise<readonly Checkpoint[]>
+page(threadId: string, options: PageOptions): Promise<Page<CheckpointInfo>>
+history(threadId: string, options: HistoryOptions, query?: StateQuery): Promise<HistoryDataPage>
+```
+
+`page` returns summaries with `forkable` and `unsafeReason` from `checkpointSafety()`. `history` returns stored messages of the current checkpoint, or of `options.atCheckpointId`, newest page first; it throws `ThreadNotFound` for a deleted Thread or one outside `query.scope`, and `CheckpointNotFound` for an unknown checkpoint. `HistoryDataPage` adds `checkpointId` and `revision` to `Page<MessageData>`.
+
+A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue. Backends store it as JSON and never interpret it.
+
+### ExecutionStore
+
+```ts
+get<K extends RecordKind>(kind: K, id: string, options?: { threadId?: string; atCheckpointId?: string }): Promise<RecordTypes[K] | null>
+page<K extends RecordKind>(kind: K, threadId: string, query: RecordQuery): Promise<Page<RecordTypes[K]>>
+listRecords<K extends RecordKind>(kind: K, threadId: string, options?: { atCheckpointId?: string }): Promise<readonly RecordTypes[K][]>
+```
+
+Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `RecordQuery` filters by `streamId`, `turnId` and `status`, and adds `atCheckpointId` and paging.
+
+### CommitPort
+
+```ts
+stage(batch: CommitBatch): Promise<void>
+publish(request: PublishRequest): Promise<CommitReceipt>
+lookupCommit(commitId: string): Promise<CommitReceipt | null>
+```
+
+Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where readers cannot see it. `publish` makes it the Thread's new head in one atomic step.
+
+| `CommitBatch` field | Description |
+| --- | --- |
+| `commitId` | Idempotency key. Staging the same ID again with the same content does nothing; different content throws `CommitConflict`. |
+| `threadId`, `expectedRevision` | The Thread and the revision it must have. `0` creates the Thread. |
+| `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. |
+| `records` | Execution records to add or replace. |
+| `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
+| `deleteThread` | `true` soft-deletes the Thread. |
+
+`publish` takes `{ commitId, threadId, expectedRevision, lease }` and returns `{ commitId, threadId, revision, checkpointId }`.
+
+- Publishing a commit that was already published returns the saved receipt.
+- It throws `OwnershipLost` if the lease is expired, replaced or for another Thread.
+- It throws `CommitConflict` if nothing was staged under that ID, the head moved, the checkpoint ID exists, or the checkpoint names a stream or interrupt record that does not exist.
+- It throws `ThreadNotFound` if a fork's source Thread is gone.
+- Soft-deleting a Thread clears it from Sessions that select it.
+
+`validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
+
+### OwnershipPort
+
+```ts
+acquire(request: { threadId: string; ownerToken: string; ttlMs: number }): Promise<Lease>
+renew(lease: Lease, ttlMs: number): Promise<Lease>
+release(lease: Lease): Promise<void>
+```
+
+A `Lease` is `{ threadId, ownerToken, fencingToken, expiresAt }`. `acquire` throws `OwnerActive` while another lease is live; otherwise it returns a lease with a fencing token higher than any before it, even after a purge. `renew` throws `OwnershipLost` for an expired or replaced lease. `release` ignores a lease that is no longer current. A `ttlMs` that is not a positive number throws `InvalidConfiguration`.
+
+### sessions
+
+```ts
+get(id: string, query?: StateQuery): Promise<SessionRecord | null>
+page(query: StateQuery & PageOptions & { agentId: string }): Promise<Page<SessionRecord>>
+compareAndSet(value: SessionRecord, expectedRevision: number): Promise<void>
+```
+
+`compareAndSet` writes a Session only if its stored revision is `expectedRevision` (`0` for a new Session) and `value.revision` is one higher. In the same atomic step it checks that the selected Thread exists, is not deleted and matches the Session scope. `validateSession()` performs these checks and throws `CommitConflict`, `InvalidConfiguration` (a changed `agentId`, `scope` or `createdAt`) or `ThreadNotFound`. The `SessionRecord` fields are listed under [`listSessions()`](controller.md#listsessions).
+
+### ownedState
+
+```ts
+get(key: { ownerType; ownerId; pluginId; namespace }): Promise<PluginStateSnapshot | null>
+compareAndSet(state: PluginStateSnapshot, expectedRevision: number): Promise<void>
+```
+
+Stores plugin state owned by an `"agent"` or `"session"`. Other owner types throw `InvalidConfiguration`: their state lives in checkpoints. A revision mismatch throws `CommitConflict`. A `PluginStateSnapshot` has `pluginId`, `namespace`, `ownerType`, `ownerId`, `schemaVersion`, `revision` and `data`.
+
+## storageConformance()
+
+```ts
+import { storageConformance, initialBatch } from "@tessar/core/testing/storage-conformance";
+
+storageConformance(name: string, factory: () => Promise<StorageBackend>): void
+initialBatch(threadId?: string): CommitBatch
+```
+
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records, interrupt records, commit idempotency, fencing and lease takeover, U+0000 rejection, racing commits and purge rules. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+
+`initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
+
+## Helpers for backend authors
+
+Exported from `@tessar/core` so backends and packages share one implementation. Application code does not need them.
+
+| Helper | Description |
+| --- | --- |
+| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON, revisions, checkpoint schema and messages. |
+| `buildThreadInfo(batch, head, stream)` | The `ThreadInfo` a published batch produces. |
+| `commitFingerprint(batch)` | SHA-256 of the canonical batch, to detect a reused `commitId`. |
+| `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make. |
+| `checkpointSafety(checkpoint)` | `{ forkable, unsafeReason }` for `CheckpointInfo`. |
+| `prepareStoredRecord(options, createdAt?)` | Validates `AppendRecordOptions` and builds the `StoredRecord` to save. |
+| `pageRows(rows, options, binding)` | Sorts rows by `createdAt` (or `startedAt`) and `id`, and pages them with a cursor bound to `binding`. |
+| `pageAfter(options, binding)`, `encodeCursor(value)`, `decodeCursor(cursor)` | Cursor parts used by `pageRows`. A malformed cursor throws `InvalidCursor`. |
+| `limitOf(limit?)` | Checks a page limit: default 50, 1 to 200, otherwise `InvalidConfiguration`. |
+| `recordBinding(kind, threadId, query)`, `historyCursor(id, options, query)` | Cursor bindings for execution records and history. |
+| `compareOrdinal(a, b)` | Compares strings by UTF-8 bytes, the order every backend uses. |
+| `canonicalJson(value)` | JSON with sorted keys, for equality checks and fingerprints. |
+| `normalizeScope(scope?)`, `matchesScope(state, filter?)` | Validate a scope (scalar values only) and test whether a row matches a filter. |
+| `assertJson(value)`, `immutable(value)`, `deepFreeze(value)` | Check plain JSON data (`InvalidData` otherwise); clone and freeze it; freeze without cloning. |
+| `randomIds`, `systemClock` | Default `IdGenerator` (`next(kind)`) and `Clock` (`now()` as an ISO string). |
+| `requireId(id, name?)`, `fail(code, message)` | Throw `InvalidConfiguration` for an empty ID; throw a `TessarError`. |
+
+## Related
+
+- [Storage guide](../integrations/storage.md)
+- [State and checkpoints guide](../docs/state-and-checkpoints.md)
+- [Plugin](plugin.md)
+- [Thread](thread.md)
+- [Testing](testing.md)
+- [Errors](errors.md)

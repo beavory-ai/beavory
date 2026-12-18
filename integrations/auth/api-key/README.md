@@ -14,4 +14,4 @@ const provider = new ApiKeyAuth({ key: process.env.TESSAR_API_KEY!, identity: { 
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain
-developer-owned. See the [server authentication guide](../../../examples/guide/guides/auth.md).
+developer-owned. See the [server authentication guide](../../../examples/guide/docs/server/auth.md).

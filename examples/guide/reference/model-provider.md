@@ -1,0 +1,204 @@
+---
+title: Model providers
+description: The ModelAdapter and ModelProviderRegistration contracts for connecting a model API, plus model references, profiles, stream chunks and usage types.
+---
+
+# Model providers
+
+A model provider connects Tessar to a model API. Tessar ships [`@tessar/openai`](../integrations/openai.md). For another API, implement `ModelAdapter`: one object that streams a model's answer as chunks. Pass it to an [Agent](agent.md) as its `model`, or register a `ModelProviderRegistration` from a [plugin](plugin.md) so that model references and `session.model.switch()` can create adapters by ID.
+
+## Usage example
+
+```ts
+import {
+  Agent, AssistantMessage, Controller, MessageCodec, TessarError, normalizeUsage,
+  type ModelAdapter, type ModelCallContext, type ModelChunk, type ModelRef, type ModelRequest, type Plugin,
+} from "@tessar/core";
+
+class EchoModel implements ModelAdapter {
+  readonly ref: ModelRef;
+  constructor(modelId = "echo-1") {
+    this.ref = { providerId: "echo", modelId };
+  }
+
+  withModel(modelId: string): ModelAdapter {
+    return new EchoModel(modelId);
+  }
+
+  validate(request: ModelRequest): void {
+    if (request.model.providerId !== this.ref.providerId)
+      throw new TessarError("ModelContextIncompatible", "Not an echo model");
+  }
+
+  async *stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk> {
+    const last = request.messages.at(-1);
+    const said = last?.content.map(part => (part.type === "text" ? part.text : "")).join("") ?? "";
+    const reply = `You said: ${said}`;
+    const message = MessageCodec.encode(new AssistantMessage(reply));
+    const part = { messageId: message.id, partId: "part-0", partIndex: 0 };
+    const startedAt = context.now?.() ?? new Date().toISOString();
+
+    yield { type: "text.start", ...part, startedAt, boundary: "observed" };
+    yield { type: "text.delta", ...part, delta: reply };
+    yield {
+      type: "text.end", ...part, startedAt, boundary: "observed",
+      endedAt: context.now?.() ?? new Date().toISOString(), status: "completed", text: reply,
+    };
+    yield {
+      type: "response",
+      response: { message, usage: normalizeUsage({ inputTokens: 1, outputTokens: 1 }), finishReason: "stop" },
+    };
+  }
+}
+
+// Use the adapter directly...
+const direct = new Agent({ id: "echo-direct", model: new EchoModel() });
+console.log((await direct.generate("hi")).status);
+
+// ...or register a provider and refer to models by ID.
+const echoProvider: Plugin = {
+  id: "provider.echo",
+  setup(tessar) {
+    tessar.models.register({ id: "echo", create: modelId => new EchoModel(modelId) });
+  },
+};
+const agent = new Agent({ id: "echo-agent", model: { providerId: "echo", modelId: "echo-1" } });
+const controller = new Controller({ id: "echo-app", agent, plugins: [echoProvider] });
+await controller.initialize();
+```
+
+## ModelRef
+
+```ts
+interface ModelRef { providerId: string; modelId: string; connectionId?: string }
+```
+
+Names a model without credentials. Wherever Tessar takes a model (`ModelSelection`), it accepts a `ModelAdapter`, a `Model` or a `ModelRef`. Sessions store it and show it as `providerId/modelId`. `connectionId` is a non-secret name for one configured connection, such as one API key and endpoint; keep it stable across restarts so stored Sessions can be restored.
+
+`ModelConnectionDescriptor` (`{ providerId, connectionId, protocol, endpoint }`) describes a connection without secrets. An adapter that sets `connection` has it saved with each Session; restoring a Session whose connection changed throws `ModelContextIncompatible`.
+
+## ModelAdapter
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `ref` (required) | `ModelRef` | The model this adapter calls. |
+| `connection` | `ModelConnectionDescriptor` | The connection, without secrets. |
+| `options` | `object` | Default request options, such as temperature. Must be JSON data; Tessar snapshots them with `snapshotModelOptions()`. |
+| `validate(request)` (required) | `void` | Throws if this adapter cannot serve `request`, for example for another provider. Called before the request is sent. |
+| `stream(request, context)` (required) | `AsyncIterable<ModelChunk>` | Calls the model and yields [chunks](#modelchunk). Throw on failure; Tessar marks the error with `source: "provider"`. |
+| `withModel(modelId)` | `ModelAdapter` | Same connection, another model. When the adapter is passed directly as the Agent's model, switching a Session to another model ID of the same provider needs it; without it the switch throws `UnsupportedModelSelection`. |
+| `effortOptions(level, options)` | `JsonObject` | Maps an effort level such as `"low"` to request options. Needed for `session.model.setEffort()`; without it that throws `UnsupportedOption`. |
+
+An adapter passed as an Agent's `model` is registered as a provider for that Controller automatically.
+
+### ModelRequest
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `model` | `ModelRef` | The model to call. |
+| `instructions` | `Instruction` | System instructions as ordered sections. |
+| `messages` | `readonly MessageData[]` | Conversation messages. See [messages](messages.md). |
+| `tools` | `readonly ToolDescription[]` | `{ name, description, inputSchema }`, with `inputSchema` as JSON Schema. |
+| `options` | `JsonObject` | Request options for this call, over the adapter's `options`. |
+
+### ModelCallContext
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to your HTTP client. |
+| `now()` | `string` | Optional. The runtime clock. Use it for `startedAt` and `endedAt` when present. |
+| `prepareRequest(protocol, body)` | `Promise<JsonObject>` | Optional. When present, call it with the encoded JSON body just before sending. It runs `provider.request` hooks and returns the body to send. `ProviderRequest` is the payload those hooks see: `{ model, protocol, attemptId, purpose, body }`. |
+
+## ModelChunk
+
+```ts
+type ModelChunk =
+  | ModelPartChunk
+  | { type: "usage"; usage: ModelUsage }
+  | { type: "response"; response: ModelResponse };
+```
+
+A stream sends part chunks while the answer arrives, then one `response` chunk with the complete message.
+
+| Part chunk | Fields besides `PartIdentity` (`messageId`, `partId`, `partIndex`) |
+| --- | --- |
+| `text.start`, `reasoning.start` | `startedAt`, `boundary` |
+| `text.delta`, `reasoning.delta` | `delta` |
+| `text.end`, `reasoning.end` | `startedAt`, `endedAt`, `boundary`, `status`, `text` |
+| `tool.call.start` | `startedAt`, `boundary`, `toolCallId?`, `name?` |
+| `tool.call.end` | `startedAt`, `endedAt`, `boundary`, `status`, and `toolCallId`, `name`, `arguments` when `status` is `"completed"` |
+
+Rules, checked for every adapter; a violation throws `InvalidModelStream`:
+
+- Every chunk of one call uses the same `messageId`, equal to `response.message.id`.
+- Parts start in order: `partIndex` is 0 for the first part, 1 for the next, and so on. Each `partId` is used by one part only.
+- A part's `end` repeats its `startedAt`. `boundary` is `"provider"` when the API reported the boundary and `"observed"` otherwise. `status` is `"completed"` or `"interrupted"`.
+- Every part ends before `response`. Nothing may follow `response`.
+
+`ModelResponse` is `{ message, usage?, finishReason?, providerRequestId? }`. `message` is the complete assistant message as `MessageData`. A `usage` chunk reports token usage before the response; `response.usage` overrides it.
+
+## ModelProviderRegistration
+
+```ts
+tessar.models.register(provider: ModelProviderRegistration): void
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `id` (required) | `string` | Provider ID, matched against `ModelRef.providerId`. Unique per Controller. |
+| `create(modelId)` (required) | `ModelAdapter` | Creates an adapter for one model ID. |
+| `metadata` | `MetadataResolver` | Fetches profile data: `resolve(ref, { signal }) => Promise<ProfilePatch>`. |
+| `endpoint` | `string` | Endpoint identity, used to keep cached profiles of different endpoints apart. |
+| `metadataPartition` | `string` | Another key for separating cached profiles. |
+| `catalogModelRef(ref)` | `ModelRef \| null` | Maps a model to an entry of Tessar's bundled model catalog, or `null` for none. |
+| `catalogMappingVersion` | `number` | Required with `catalogModelRef`: a positive integer. Otherwise `InvalidConfiguration`. |
+
+## Model and ModelProfile
+
+`Model` is a model handle with a profile: `ref`, `profile()` and `refreshProfile({ signal? })`. Sessions return profiles in `session.model.info()` and `list()`.
+
+| `ModelProfile` field | Type | Description |
+| --- | --- | --- |
+| `providerId`, `modelId`, `connectionId?` | `string` | The model. |
+| `name` | `string \| null` | Display name. |
+| `contextWindow`, `maxInputTokens`, `maxOutputTokens` | `number \| null` | Limits, when known. |
+| `capabilities` | object | `tools`, `reasoning`, `structuredOutput`, `imageInput`, `audioInput`, `audioOutput`, each `boolean \| null`. |
+| `pricing` | `ModelPricing \| null` | Prices per million tokens: `input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`, in `currency`. |
+| `metadata` | `ProfileMetadata` | `completeness`, `freshness`, `fetchedAt`, `sourceRevision` and `provenance` of each field. |
+
+`null` means unknown. `ProfilePatch` is a partial profile that a `MetadataResolver` returns; it is merged over catalog data.
+
+### ProfileResolver
+
+```ts
+new ProfileResolver()
+```
+
+Builds profiles for an adapter that implements `Model` itself, as `@tessar/openai` does. It starts from the bundled catalog, applies the provider's `metadata`, and caches each result for 24 hours, up to 1024 profiles.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `current(ref, provider)` | `ModelProfile` | Cached or catalog profile, without I/O. Marked `stale` after 24 hours. |
+| `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale` or `unknown`. |
+| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours. |
+| `remove(provider)` | `void` | Drops cached profiles of a provider. |
+| `clear()` | `void` | Drops every cached profile. |
+
+## Usage
+
+`ModelUsage` has one count per token metric, each `number | null`: `inputTokens`, `uncachedInputTokens`, `outputTokens`, `reasoningOutputTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens` and `totalTokens`. `provenance` says for each whether it came from the `provider`, was `derived`, `estimated` or is `unavailable`. `providerDetails` holds raw JSON from the provider.
+
+| Helper | Description |
+| --- | --- |
+| `normalizeUsage(counts, providerDetails?)` | Builds a `ModelUsage` from partial counts. Missing counts become `null`; `totalTokens` is derived from input and output when missing. Negative or fractional counts throw `InvalidUsage`. |
+| `aggregateUsage(attempts)` | Sums `{ id, usage }` attempts into a `UsageSummary`: per metric `knownTotal`, `knownAttempts`, `totalAttempts` and `coverage` (`complete`, `partial` or `unavailable`). |
+| `tokenMetrics` | The list of metric names (`TokenMetric`). |
+| `snapshotModelOptions(options)` | Copies request options as frozen JSON, dropping `undefined`. Functions, symbols, bigints and non-finite numbers throw `InvalidConfiguration`. |
+
+## Related
+
+- [OpenAI integration](../integrations/openai.md)
+- [Agent](agent.md)
+- [Session](session.md#model)
+- [Plugin](plugin.md)
+- [Testing](testing.md): `ScriptedProvider` is a ready-made adapter for tests.

@@ -1,3 +1,10 @@
+export const DEFAULT_CANCEL_REASON = "Cancelled";
+
+/** Turns an abort reason given by a caller into the reason recorded for the cancellation. */
+export function cancelReasonOf(reason: unknown): string {
+  return typeof reason === "string" && reason ? reason : DEFAULT_CANCEL_REASON;
+}
+
 export async function abortable<T>(
   operation: Promise<T>,
   signal: AbortSignal,

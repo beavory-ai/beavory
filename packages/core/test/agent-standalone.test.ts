@@ -131,7 +131,7 @@ it("runs tools and the next model step through the existing standalone loop", as
   const add = createTool({
     name: "add",
     description: "add",
-    schema: z.object({ a: z.number(), b: z.number() }),
+    inputSchema: z.object({ a: z.number(), b: z.number() }),
     execute: ({ a, b }) => ({ sum: a + b }),
   });
   const result = await new Agent({
@@ -243,8 +243,8 @@ it("cleans up an aborted execution and leaves the Agent reusable", async () => {
   stream.abort("user cancelled");
   const events = await collect;
   expect(
-    events.find((event) => event.type === streamHooks.end)?.payload.status,
-  ).toBe("cancelled");
+    events.find((event) => event.type === streamHooks.end)?.payload,
+  ).toMatchObject({ status: "cancelled", reason: "user cancelled" });
   expect((await agent.generate("two")).status).toBe("completed");
 });
 
@@ -292,7 +292,7 @@ function pausePlugin(): Plugin {
   const question = defineInterruption({
     id: "pause",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" }),
   });
   return {
@@ -404,5 +404,60 @@ it.each(["resume", "recover"])(
     } finally {
       await controller.dispose();
     }
+  },
+);
+
+it.each(["handle", "signal"] as const)(
+  "cancels with the given reason when aborted through the %s while a tool runs",
+  async (via) => {
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => (started = resolve));
+    let calls = 0;
+    const model: ModelAdapter = {
+      ref: { providerId: "tools", modelId: "fixture" },
+      validate() {},
+      async *stream() {
+        yield {
+          type: "response",
+          response: {
+            message: MessageCodec.encode(
+              new AssistantMessage(
+                ++calls === 1
+                  ? [{ type: "tool-call", toolCallId: "call-1", name: "wait", arguments: {} }]
+                  : "ok",
+              ),
+            ),
+          },
+        };
+      },
+    };
+    const wait = createTool({
+      name: "wait",
+      description: "wait",
+      inputSchema: z.object({}),
+      execute: (_input, { signal }) =>
+        new Promise((_resolve, reject) => {
+          started();
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    });
+    const agent = new Agent({ id: randomUUID(), model, tools: { wait } });
+    const external = new AbortController();
+    const stream = agent.stream("go", via === "signal" ? { signal: external.signal } : {});
+    const collect = (async () => {
+      const events = [];
+      for await (const event of stream) events.push(event);
+      return events;
+    })();
+    await entered;
+    if (via === "signal") external.abort("user cancelled");
+    else stream.abort("user cancelled");
+    const events = await collect;
+    expect(events.find((event) => event.type === streamHooks.error)).toBeUndefined();
+    expect(events.find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "cancelled",
+      reason: "user cancelled",
+    });
+    expect((await agent.generate("again")).status).toBe("completed");
   },
 );

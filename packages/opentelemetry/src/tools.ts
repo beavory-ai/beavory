@@ -22,7 +22,7 @@ export function registerToolHooks(
         toolExecutionId: event.payload.toolExecutionId,
         toolCallId: event.payload.toolCallId,
         toolDescription: definition?.description,
-        toolParameters: definition?.jsonSchema,
+        toolParameters: definition?.inputJsonSchema,
       },
       parentTurn(state, event, event.payload.turnId),
       { input: event.payload.arguments ?? call?.arguments },
@@ -55,7 +55,7 @@ export function registerToolHooks(
       metadata: {
         status: event.payload.status,
         toolDescription: definition?.description,
-        toolParameters: definition?.jsonSchema,
+        toolParameters: definition?.inputJsonSchema,
       },
     });
     if (event.payload.error) failure(span, "tool", event.payload.error);

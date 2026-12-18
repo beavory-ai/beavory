@@ -42,13 +42,13 @@ it("maps sequential tool calls, structured results and definitions without movin
   const time = createTool({
     name: "get_current_time",
     description: "Get the current date",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => ({ date: "2026-10-23" }),
   });
   const weather = createTool({
     name: "get_weather",
     description: "Get weather for a date",
-    schema: z.object({ date: z.string() }),
+    inputSchema: z.object({ date: z.string() }),
     execute: ({ date }) => ({ date, temperature: 30 }),
   });
   const response = (name: string, toolCallId: string, args: Record<string, string>) => ({
@@ -104,12 +104,12 @@ it("maps sequential tool calls, structured results and definitions without movin
   expect(lmInput[4].parts[0]).toEqual({ type: "tool_call_response", id: "weather-call", result: { date: "2026-10-23", temperature: 30 } });
   const lmTool = laminar!.find(span => span.name === "get_weather")!;
   expect(lmTool.attributes["gen_ai.tool.description"]).toBe(weather.description);
-  expect(decode(lmTool, "tessar.metadata.toolParameters")).toEqual(weather.jsonSchema);
+  expect(decode(lmTool, "tessar.metadata.toolParameters")).toEqual(weather.inputJsonSchema);
   expect(decode(lmTool, "lmnr.span.output")).toEqual({ date: "2026-10-23", temperature: 30 });
 
   const lfTool = langfuse!.find(span => span.name === "get_weather")!;
   expect(decode(lfTool, "langfuse.observation.metadata.toolDescription")).toBe(weather.description);
-  expect(decode(lfTool, "langfuse.observation.metadata.toolParameters")).toEqual(weather.jsonSchema);
+  expect(decode(lfTool, "langfuse.observation.metadata.toolParameters")).toEqual(weather.inputJsonSchema);
   // Display mappings must never mutate the requests seen by the provider.
   expect(decode(final, "tessar.input")).toEqual(harness.provider.calls.at(-1));
 });
@@ -127,7 +127,7 @@ it("exports no prompt, response or tool content when content is false", async ()
   const lookup = createTool({
     name: "lookup",
     description: "Look up a record",
-    schema: z.object({ id: z.string() }),
+    inputSchema: z.object({ id: z.string() }),
     execute: () => ({ record: "SECRET-RESULT" }),
   });
   const h = await AgentHarness.create({

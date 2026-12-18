@@ -1,0 +1,217 @@
+---
+title: createTool
+description: createTool defines a typed tool the model can call, with input and output validation, progress, suspension, resume, retry and recovery.
+---
+
+# createTool
+
+`createTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
+
+```ts
+import { createTool, Tool, ToolSuspension } from "@tessar/core/tool";
+```
+
+The same exports are also available from `@tessar/core`.
+
+## Usage example
+
+```ts
+import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { z } from "zod";
+
+const add = createTool({
+  name: "add",
+  description: "Add two numbers and return their sum.",
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
+  execute: ({ a, b }, context) => {
+    context.signal.throwIfAborted();
+    context.emit({ stage: "calculating" });
+    return { sum: a + b };
+  },
+});
+
+const agent = new Agent({ id: "calculator", model, tools: { add } });
+```
+
+## Signature
+
+```ts
+function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
+  definition: ToolDefinition<I, R, O, S>,
+): Tool<I, R, O, S>
+```
+
+`new Tool(definition)` is equivalent.
+
+## ToolDefinition
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `name` (required) | `string` | | Tool name. The key in `AgentTools` overrides it. Must be unique across the Agent and plugins. |
+| `description` (required) | `string` | | Shown to the model. |
+| `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider; a schema JSON Schema cannot represent (such as `z.date()`) throws `InvalidConfiguration` when the tool is created. |
+| `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
+| `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
+| `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
+| `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
+| `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
+| `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
+| `recovery` | `ToolRecovery<I>` | | Reconciles a call whose outcome is unknown after a crash. See [recovery](#recovery). |
+
+### Return values
+
+`execute` and `resume` return a `ToolResult`: `JsonValue | ToolMessage | ToolSuspension`.
+
+| Value | Result |
+| --- | --- |
+| String | A [`ToolMessage`](messages.md#toolmessage) with a text part. |
+| Other JSON value | A `ToolMessage` with a `data` part. |
+| `ToolMessage` | Used as is. Leave `toolCallId` unset; Tessar binds it. |
+| `context.suspend(payload)` | Suspends the execution and waits for an answer. |
+| `undefined` | Error `InvalidToolResult`. |
+
+Most thrown errors become a failed tool result (`Tool failed: <message>`) that the model sees, and the execution continues. See [errors and retries](#errors-and-retries).
+
+## Errors and retries
+
+What the model receives for each kind of failure:
+
+| Failure | Model receives | Execution |
+| --- | --- | --- |
+| Arguments fail `inputSchema` | `Tool failed: ` and the Zod validation issues. `execute` does not run. | Continues |
+| The model calls a tool that is not registered | `Tool failed: No registered tool executor` | Continues |
+| A `tool.before` hook returns `deny` | The hook's `reason`, or `Tool denied`. The tool execution status is `denied`. | Continues |
+| `execute` or `resume` throws | `Tool failed: <message>` | Continues |
+| The result fails `outputSchema` | `Tool failed: <InvalidToolResult message>` | Continues |
+| A `TessarError` with `source` `provider`, `plugin` or `storage`, or the code `StorageUnavailable`, `CommitConflict`, `OwnershipLost`, `PluginError` or `RecoveryRequired` | Nothing | Fails; `generate()` throws |
+
+A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
+
+```ts
+const fetchPrice = createTool({
+  name: "fetch_price",
+  description: "Fetch the latest price for a product.",
+  inputSchema: z.object({ sku: z.string() }),
+  retry: { maxRetries: 2, delayMs: 300 }, // up to three runs in total
+  execute: ({ sku }, { signal }) => prices.get(sku, { signal }), // prices is your client
+});
+```
+
+With `retry`, a thrown error is retried only when it, or an error in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried. Other errors, including HTTP error responses your code turns into exceptions, go to the model without a retry.
+
+## Concurrency and side effects
+
+When the model asks for several tools in one turn, up to three run at the same time. Change that for the whole Agent with the reserved key `concurrency` in `tools`, for example `tools: { concurrency: 1, ... }`; see [AgentOptions](agent.md#agentoptions).
+
+Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or runs commands. Calls before it finish first, it runs alone, and later calls wait until it is done.
+
+```ts
+const writeNote = createTool({
+  name: "write_note",
+  description: "Save a note to disk.",
+  inputSchema: z.object({ path: z.string(), content: z.string() }),
+  exclusive: true,
+  execute: async ({ path, content }) => {
+    await writeFile(path, content); // from node:fs/promises
+    return { written: path };
+  },
+});
+```
+
+Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops while a tool is writing to another system, the outcome is unknown. Make such tools idempotent, and add [`recovery`](#recovery) so Tessar can check what happened.
+
+## Output schema
+
+Declare `outputSchema` to type and validate what a tool returns. `execute` and `resume` must then return a value the schema accepts (its input type, so fields with defaults may be omitted) or a suspension; returning a `ToolMessage` is a type error.
+
+```ts
+const weather = createTool({
+  name: "weather",
+  description: "Current temperature for a city.",
+  inputSchema: z.object({ city: z.string() }),
+  outputSchema: z.object({ celsius: z.number(), source: z.string().default("station") }),
+  execute: async ({ city }) => ({ celsius: await readTemperature(city), source: "station" }), // readTemperature is your function
+});
+```
+
+Tessar parses every result except a suspension with `outputSchema` and returns the parsed value, so defaults and transforms apply. A `ToolMessage` or a value that fails parsing throws `InvalidToolResult`:
+
+```text
+Tool weather returned a result that does not match its outputSchema: celsius: expected number
+```
+
+The message lists field paths and expected types, never the received values. Keys taken from the data (`z.record`, `z.map`, `catchall`) show as `*`, for example `byEmail.*.n: expected number`. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
+
+The parsed output must be JSON: a schema whose output is not JSON, such as `z.date()` or `z.bigint()`, fails with `InvalidData`.
+
+A `recovery.reconcile` result marked `completed` is not checked against `outputSchema`.
+
+`tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required; a transformed field has no type, `{}`); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
+
+An Agent used as a tool should normally return text with no `outputSchema`. If it declares one, parse the Agent's output and retry inside `execute`; Tessar's validation is the final guard, not a retry loop.
+
+## ToolExecutionContext
+
+The second argument of `execute` and the third of `resume`.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. |
+| `threadId` | `string` | Current Thread. |
+| `streamId` | `string` | Current execution. |
+| `turnId` | `string` | Current turn. |
+| `toolExecutionId` | `string` | ID of this tool execution record. |
+| `emit(progress)` | `(progress: JsonValue) => void` | Emits a `tool.update` event with JSON progress. |
+| `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
+| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
+| `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
+
+## Suspend and resume
+
+Return `context.suspend(payload)` to ask for input. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
+
+```ts
+const publishReport = createTool({
+  name: "publish_report",
+  description: "Publish a report after the user approves.",
+  inputSchema: z.object({ reportId: z.string() }),
+  resumeSchema: z.boolean(),
+  execute: ({ reportId }, context) =>
+    context.suspend({ question: "Publish this report?", reportId }),
+  resume: (approved, { reportId }) =>
+    approved ? publish(reportId) : "User declined publication.", // publish is your function
+});
+```
+
+Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.md#resume). An answer that fails `resumeSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
+
+## Recovery
+
+`recovery` tells Tessar how to settle a call that was running when the process stopped.
+
+```ts
+interface ToolRecovery<I> {
+  idempotencyKey(input: I, identity: { toolExecutionId: string }): string;
+  reconcile(operation: { id: string; input: I; key: string }): Promise<ReconcileResult>;
+}
+
+type ReconcileResult =
+  | { status: "completed"; result: ToolOutput }
+  | { status: "safeToRetry" }
+  | { status: "unknown" };
+```
+
+`idempotencyKey` runs before `execute`; pass the key to the external service. On recovery, `reconcile` reports whether the call finished (`completed`, with its result), never happened (`safeToRetry`, runs again) or cannot be known (`unknown`, recovery stops). Without `recovery`, an interrupted call is `unknown`.
+
+## Tool properties
+
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `resumeSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
+
+## Related
+
+- [Tools guide](../docs/tools.md)
+- [Agent](agent.md)
+- [Messages](messages.md)
+- [Events and hooks](events-and-hooks.md)

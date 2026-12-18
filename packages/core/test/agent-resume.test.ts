@@ -49,7 +49,7 @@ function fixture() {
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     resumeSchema: z.string(),
     execute: (_input, context) => {
       calls++;
@@ -232,7 +232,7 @@ it("isolates simultaneous standalone questions and releases retained runtimes on
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("Choose"),
   });
   const question = () => ({
@@ -338,7 +338,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
   const toolReturn = Promise.withResolvers<string>();
   const cancels: string[] = [];
   const write = createTool({
-    name: "write", description: "Write", schema: z.object({}),
+    name: "write", description: "Write", inputSchema: z.object({}),
     async execute() { running.resolve(); return toolReturn.promise; },
     recovery: { idempotencyKey: (_, context) => context.toolExecutionId, async reconcile() { return { status: "unknown" }; } },
   });

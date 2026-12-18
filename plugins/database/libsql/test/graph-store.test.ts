@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createTestDatabase } from "./database-fixture.js";
 import { removeSqliteTestDirectory as rm } from "../../../../tests/helpers/sqlite-cleanup.js";
 import { mkdtemp } from "node:fs/promises";
@@ -34,8 +35,8 @@ it("reads graph steps from the snapshot used for the scoped run lookup", async (
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
-  response: { jsonSchema: { type: "object" }, parse: (value) => value as { ok: boolean } },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, {})).edge("ask", END).interruption(approval).start("ask");

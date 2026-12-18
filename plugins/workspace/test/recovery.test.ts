@@ -33,7 +33,7 @@ it.each([
     return createTool({
       name: tool.name,
       description: tool.description,
-      schema: tool.schema,
+      inputSchema: tool.inputSchema,
       recovery: tool.recovery,
       async execute(input, context) {
         executions++;
@@ -46,16 +46,17 @@ it.each([
     });
   }
 
-  const plugin = new WorkspacePlugin(root, {
+  const plugin = new WorkspacePlugin({
+    root,
     tools: { apply_patch: false, edit_file: { reconcile: reconcileEdit } },
   });
   const harness = await AgentHarness.create({
     ...(scenario.registration === "plugin"
       ? { plugins: [{
-          id: "fs",
+          id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
-            plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
+            return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
         }] }
       : { tools: { [name]: interruptFirstCall(createEditFile({ root, reconcileEdit })) } }),
@@ -78,7 +79,7 @@ it.each([
     expect(reconcileEdit).not.toHaveBeenCalled();
 
     if (scenario.registration === "plugin") {
-      await harness.controller.plugins.detach("fs");
+      await harness.controller.plugins.detach(plugin.id);
       await harness.controller.plugins.attach(plugin);
     }
 
@@ -137,7 +138,7 @@ it.each([
     return createTool({
       name: tool.name,
       description: tool.description,
-      schema: tool.schema,
+      inputSchema: tool.inputSchema,
       recovery: tool.recovery,
       async execute(input, context) {
         if (++executions === 1) {
@@ -150,7 +151,8 @@ it.each([
     });
   }
   const name = scenario.registration === "plugin" ? "workspace_patch" : "direct_patch";
-  const plugin = new WorkspacePlugin(root, {
+  const plugin = new WorkspacePlugin({
+    root,
     tools: { apply_patch: { name, reconcile: reconcilePatch }, edit_file: false },
   });
   const harness = await AgentHarness.create({
@@ -159,7 +161,7 @@ it.each([
           id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
-            plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
+            return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
         }] }
       : { tools: { [name]: interruptFirstCall(createApplyPatch({ root, reconcilePatch })) } }),

@@ -37,18 +37,8 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - Native transaction lifecycle belongs in each backend's `transaction.ts` and is reused by state and vector storage. Keep state-specific error mapping separate from native transaction errors.
 - Use platform differences to justify different fields, operations or asynchronous I/O, not unrelated differences in organization. Do not force SQL and document databases into a shared abstraction.
 - When an existing pattern must change, check and update equivalent callers, tests and documentation together. Record any necessary backend exception and its reason.
+- Tessar ships only some implementations of each pluggable capability and cannot cover every need. Define a small public interface first and make the built-in implementations implement it, so developers can write their own (for example `LogTransport` in the logger and `AuthProvider` in the server). Where implementations must behave the same, ship a public conformance suite like core's `storageConformance`. Document which parts Tessar provides and which are left to the developer.
 - Preserve explicit runtime ownership: registering `agents` on Tessar must not create Controllers or Sessions. A Controller owns one Agent; delegation/subagents remain developer/plugin behavior. Server and client layers expose the registered runtime APIs without inventing orchestration.
-
-### Constants
-
-- Use named constants for configuration defaults and behavioral limits, even when used once: hostname, port, timeout, retry count, batch size, concurrency and buffer/page limits. Defaults must have one clear place to change.
-- Extract repeated values that represent the same meaning. Equal literals with different meanings do not need a shared constant.
-- Use constants for typo-prone runtime identifiers and protocol values: error codes, event names, execution phases, provider/protocol IDs, HTTP status codes, route parameter names, MIME types, storage/index names and fixed configuration filenames. Reuse an existing constant before introducing another.
-- Keep constants local to the file when only that file needs them. Share within the package only when multiple files need the same value; do not create a large constants module by default.
-- Do not share constants across packages or add a cross-package dependency just to reuse them. Each package owns its values.
-- Use descriptive UPPER_SNAKE_CASE names, with `as const` objects for related values when useful. Keep `index.ts` limited to intentional public API exports; internal constants are not public API by default.
-- Do not extract every string or number. Single-use prose, ordinary object keys, type literals and obvious structural values such as zero or one can stay inline unless they encode a configurable default, behavioral limit or protocol meaning above.
-- Before finishing a change, check new and touched literals against these rules without waiting for a separate audit or reminder. Update affected examples and documentation when a default or protocol value changes; tests should still independently assert the expected behavior.
 
 ### Constants
 

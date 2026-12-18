@@ -1,6 +1,6 @@
 {
   "name": "@tessar/graph",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "description": "Graph workflows for Tessar: typed state, conditional and parallel steps, node-level suspend and resume.",
   "keywords": [
@@ -41,7 +41,8 @@
   },
   "peerDependencies": {
     "@tessar/core": "workspace:^",
-    "vitest": "^5.0.4"
+    "vitest": "^5.0.4",
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -49,7 +50,8 @@
     }
   },
   "devDependencies": {
-    "@tessar/core": "workspace:*"
+    "@tessar/core": "workspace:*",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

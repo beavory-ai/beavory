@@ -1,0 +1,253 @@
+---
+title: Authentication
+description: Require credentials on the Tessar routes with an AuthProvider, decide who may do what with authorize, keep each user's data apart with scope, write your own provider, and know what server.auth does not cover.
+---
+
+# Authentication
+
+Without authentication, every Tessar route is open to anyone who can reach the server. Set `server.auth` to require credentials on all of them. Three parts work together: a **provider** turns each request into a user or rejects it, an optional **`authorize`** callback decides whether that user may make the request, and an optional **`scope`** keeps each user's Sessions, Threads, records and graph runs apart from everyone else's. Tessar ships the contract, the checks and providers for common credentials. Issuing tokens, login, refresh and the policy of who may use what stay in your application.
+
+## Quickstart
+
+Install the JWT provider:
+
+```sh
+npm install @tessar/auth-jwt
+```
+
+Add it to the runtime in `src/index.ts`, from [Serve agents over HTTP](index.md#quickstart):
+
+```ts
+import { Tessar } from "@tessar/server";
+import { JwtAuth } from "@tessar/auth-jwt";
+import { assistant } from "./agents/assistant.js";
+
+export default new Tessar({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new JwtAuth({
+        secret: process.env.JWT_SECRET!,
+        issuer: "my-application",
+        audience: "tessar",
+      }),
+      scope: (user) => ({ userId: user.sub }),
+    },
+  },
+});
+```
+
+`JwtAuth` verifies tokens; your application issues them, usually when a user logs in. To try the server, issue one with [`jose`](https://github.com/panva/jose), the library `JwtAuth` uses, in `src/token.ts`:
+
+```ts
+import { SignJWT } from "jose";
+
+const TOKEN_LIFETIME = "1h";
+
+const token = await new SignJWT({ role: "editor" })
+  .setProtectedHeader({ alg: "HS256" })
+  .setSubject("user-17")
+  .setIssuer("my-application")
+  .setAudience("tessar")
+  .setExpirationTime(TOKEN_LIFETIME)
+  .sign(new TextEncoder().encode(process.env.JWT_SECRET!));
+
+console.log(token);
+```
+
+Set `JWT_SECRET` in `.env` to a random string of at least 32 bytes, start the server, then call it with and without a token:
+
+```sh
+TOKEN=$(node --env-file=.env dist/token.js)
+curl -i http://127.0.0.1:4117/api/agents
+curl -i http://127.0.0.1:4117/api/agents -H "Authorization: Bearer $TOKEN"
+```
+
+The first call answers 401 with the error envelope and code `Unauthorized`. The second answers 200 with the Agent list. Every Session, Thread or run this caller creates is tagged with `{ userId: "user-17" }`, and the caller sees only data with that tag.
+
+- Clients send `Authorization: Bearer <token>`. With [`@tessar/client`](../client.md#authenticate-requests), pass it in `headers`.
+- `JwtAuth` accepts HS256 tokens with `sub` and `exp` claims, and checks `issuer` and `audience` when you set them. A secret under 32 bytes throws `InvalidConfiguration` when you create the provider.
+- `server.auth` works the same on the standalone host and in every adapter.
+
+## How a request is checked
+
+For every Tessar route, after your own hooks and middleware and before the route runs, the server:
+
+1. **Calls `provider.authenticate(request)`.** `null` answers 401 `Unauthorized`. A value that is not a plain object answers 500 `InvalidAuthResult`.
+2. **Calls `authorize({ user, request })`**, if you set it. `false` answers 403 `Forbidden`. A value that is not a boolean answers 500 `InvalidAuthResult`.
+3. **Calls `scope(user)`**, if you set it, and adds the result to everything the request reads or creates. A result that is not an object of strings, numbers and booleans answers 500 `InvalidAuthResult`.
+
+Then the route runs. Some details matter when you write a provider or a policy:
+
+- **The request is a copy.** Reading its body in the provider does not consume the route's body.
+- **Its URL has no prefix.** With `prefix: "/tessar"`, `new URL(request.url).pathname` is `/api/agents`, not `/tessar/api/agents`, so a policy does not depend on where Tessar is mounted.
+- **Errors fail closed.** A provider or callback that throws, for example because a key endpoint is unreachable, answers 500 with the generic message and logs the error. The request never runs unauthenticated.
+- **The checks run on every request**, including each SSE request when it opens. Cache expensive lookups in your provider yourself.
+
+## Choose a provider
+
+| Package | Provider | Checks | User it returns |
+| --- | --- | --- | --- |
+| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | A copy of `identity` |
+| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWTs you issue | The token's claims |
+| `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID tokens for your OAuth client | The token's claims |
+| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session tokens | The token's claims |
+| `@tessar/auth-better-auth` | `new BetterAuthProvider({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
+
+- **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be a non-empty string of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`.
+- **Use `JwtAuth`** when your application already issues tokens, or can.
+- **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
+- **Use `BetterAuthProvider`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
+
+None of these adds login routes or issues tokens. Each has a page under Integrations, for example [JWT](../../integrations/auth-jwt.md). For any other credential, [write your own provider](#write-your-own-provider).
+
+## Decide who may do what
+
+`authorize` receives the user and the request, and returns `true` to let it through:
+
+```ts
+import { Tessar } from "@tessar/server";
+import { JwtAuth } from "@tessar/auth-jwt";
+import { assistant } from "./agents/assistant.js";
+
+const EDITOR_ROLE = "editor";
+const READ_METHODS = new Set(["GET", "HEAD"]);
+
+export default new Tessar({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET! }),
+      authorize: ({ user, request }) => READ_METHODS.has(request.method) || user.role === EDITOR_ROLE,
+      scope: (user) => ({ userId: user.sub }),
+    },
+  },
+});
+```
+
+Every caller with a valid token may read, and only editors may run the Agent or send input. A viewer who sends `POST /api/agents/assistant/generate` gets 403 `Forbidden`.
+
+The policy is entirely yours; Tessar has no roles or permissions of its own. Base it on anything in the user and the request: the method, the path, a header. For example, to keep an Agent for staff only:
+
+```ts
+import { Tessar } from "@tessar/server";
+import { JwtAuth } from "@tessar/auth-jwt";
+import { assistant } from "./agents/assistant.js";
+import { reviewer } from "./agents/reviewer.js";
+
+const STAFF_ONLY_PATH = "/api/agents/reviewer";
+
+export default new Tessar({
+  agents: [assistant, reviewer],
+  server: {
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET! }),
+      authorize: ({ user, request }) => {
+        const path = new URL(request.url).pathname;
+        const staffOnly = path === STAFF_ONLY_PATH || path.startsWith(STAFF_ONLY_PATH + "/");
+        return !staffOnly || user.staff === true;
+      },
+    },
+  },
+});
+```
+
+- `authorize` may be `async`, for a lookup in your database.
+- `GET /api/agents` still lists every Agent to every caller. Listing is one request, and `authorize` allows or denies it as a whole; hide an Agent from some users by serving it from a separate runtime instead.
+- A denied request answers 403 before the route runs, so nothing is created or charged.
+
+## Keep each user's data apart
+
+Without `scope`, every authenticated user shares the runtime's data: anyone with a valid token can list, read and continue anyone's Sessions. `scope` maps the user to a set of fields, such as `{ userId: "user-17" }`, that the server adds to every operation of that user:
+
+- **What the user creates is tagged.** Sessions, Threads, records, direct Agent runs and graph runs carry the scope, and it is stored with them.
+- **Reads match the tag.** Lists return only matching items, filtered before the page is cut, so a page is never short because of other users' data. A single Session, Thread, record or run of another user answers 404 `NotFound`, the same as one that does not exist, so a caller cannot probe for other users' IDs.
+- **Clients can narrow it, not change it.** A client may pass its own `scope` to add fields, for example `{ projectId: "p1" }` to file a Session under a project or to list one project's Sessions. The server merges it with the user's scope. A field that conflicts with the user's scope, such as another `userId`, answers 403 `Forbidden`.
+
+```ts
+import { TessarClient } from "@tessar/client";
+
+const client = new TessarClient({
+  baseURL: "http://127.0.0.1:4117",
+  headers: { Authorization: `Bearer ${process.env.TESSAR_TOKEN}` },
+});
+const agent = client.getAgent("assistant");
+
+const session = await agent.sessions.create({ scope: { projectId: "p1" } });
+console.log((await session.info()).scope); // → { projectId: "p1", userId: "user-17" }
+
+const mine = await agent.sessions.list({ scope: { projectId: "p1" } }); // this user's Sessions in p1 only
+```
+
+Scope values are strings, numbers or booleans; a client that sends a nested object gets 400 `InvalidConfiguration`. A scope changes what is stored, so decide its fields before real users create data: data created without a `userId` field does not match a scope that requires one, and is invisible to every user afterwards. Scope is the same mechanism a [Controller](../controller.md#serve-many-users) uses when you call it directly; `server.auth` sets it from the user instead of trusting the caller.
+
+## Write your own provider
+
+A provider is any object with `authenticate(request)`. Return the user as an object, or `null` when credentials are missing or invalid:
+
+```ts
+import { Tessar, type AuthProvider } from "@tessar/server";
+import { assistant } from "./agents/assistant.js";
+import { findSession } from "./sessions-db.js";
+
+type User = { id: string; role: string };
+
+const SESSION_COOKIE = "sid";
+
+class CookieAuth implements AuthProvider<User> {
+  async authenticate(request: Request): Promise<User | null> {
+    const cookies = request.headers.get("cookie") ?? "";
+    const sid = cookies.split(/;\s*/).find((pair) => pair.startsWith(`${SESSION_COOKIE}=`))?.slice(SESSION_COOKIE.length + 1);
+    if (!sid) return null;
+    const session = await findSession(sid); // your session store
+    return session ? { id: session.userId, role: session.role } : null;
+  }
+}
+
+export default new Tessar<User>({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new CookieAuth(),
+      authorize: ({ user }) => user.role !== "suspended",
+      scope: (user) => ({ userId: user.id }),
+    },
+  },
+});
+```
+
+- **The `User` type flows** from `new Tessar<User>` into `authorize` and `scope`, so `user.role` and `user.id` are typed.
+- **Return `null` for bad credentials, throw for failures.** `null` answers 401, which tells the client to log in again. Throwing answers 500, which tells it to retry later. Return `null` for an expired or malformed token; throw when your session store is down.
+- **Return an object.** A string or a number answers 500 `InvalidAuthResult`. Wrap an ID as `{ id }`.
+- **Cookies need CORS with credentials** when the browser app runs on another origin; see [Client: allow browser origins](../client.md#allow-browser-origins-cors).
+
+The same provider can protect your own routes; see [Protect your routes](extend-with-fastify.md#protect-your-routes).
+
+## What `server.auth` does not cover
+
+- **Your own routes and the OpenAPI document.** `server.auth` checks the Tessar routes only. Protect your routes yourself; see [Protect your routes](extend-with-fastify.md#protect-your-routes). In an adapter, your app's middleware covers them.
+- **Open streams.** An SSE request is checked when it opens. A token that expires while the stream stays open does not close it. A client that reconnects is checked again.
+- **Code in your process.** Calls you make to an Agent, a Controller or a graph from your own code are not checked: they are you. Pass the user's `scope` yourself, as the [Fastify example](extend-with-fastify.md#protect-your-routes) does.
+- **Login, tokens and refresh.** Issuing, refreshing and revoking credentials stay in your application or your identity provider.
+
+## Errors
+
+| Status | Code | When |
+| --- | --- | --- |
+| 401 | `Unauthorized` | The provider returned `null`: no credentials, or invalid ones |
+| 403 | `Forbidden` | `authorize` returned `false`, or the client's `scope` conflicts with the user's |
+| 404 | `NotFound` | The resource exists but belongs to another scope |
+| 500 | `InvalidAuthResult` | The provider, `authorize` or `scope` returned a value of the wrong type |
+| 500 | the error's own code, such as `Error` | The provider or a callback threw; the message is replaced with `Runtime request failed` |
+
+A provider, `authorize` or `scope` that is not a function, or an unknown field in `server.auth`, throws `InvalidConfiguration` from `new Tessar()`.
+
+## Related
+
+| Goal | Start here |
+| --- | --- |
+| Send tokens or cookies from an app | [Client](../client.md#authenticate-requests) |
+| Protect your own routes, add login or webhook routes | [Extend the server with Fastify](extend-with-fastify.md#protect-your-routes) |
+| Understand scopes in storage | [Controller: serve many users](../controller.md#serve-many-users) |
+
+See [Authentication](../../reference/server.md#authentication) in the Server API reference for each step the server takes and its error codes.

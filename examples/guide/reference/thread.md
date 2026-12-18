@@ -1,0 +1,154 @@
+---
+title: Thread
+description: A Thread handle reads one conversation's history, checkpoints, snapshot, interrupts and execution records.
+---
+
+# Thread
+
+A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor.
+
+Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
+
+## Usage example
+
+```ts
+const thread = await session.thread.get("conversation-42");
+if (!thread) throw new Error("Thread not found");
+
+const history = await thread.getHistory({ limit: 20 });
+const checkpoints = await thread.listCheckpoints({ limit: 10 });
+const failedTools = await thread.listToolExecutions({ status: "failed" });
+console.log(history.items.length, checkpoints.items.length, failedTools.items.length);
+```
+
+## Properties
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Thread ID. |
+
+## Pagination
+
+List methods return `Page<T>`:
+
+```ts
+interface Page<T> {
+  items: readonly T[];
+  nextCursor: string | null;
+}
+```
+
+They accept `PageOptions`: `limit` (default 50, 1 to 200) and `cursor` (a previous `nextCursor`).
+
+## Methods
+
+### scope()
+
+```ts
+scope(): Scope
+```
+
+The Thread's scope.
+
+### getHistory()
+
+```ts
+getHistory(options?: HistoryOptions): Promise<HistoryPage>
+```
+
+Thread messages as [`Message`](messages.md) instances. Pages run from the newest messages back. `HistoryOptions` adds `atCheckpointId` to read history as it was at that checkpoint. `HistoryPage` adds `checkpointId` and `revision` to `Page<Message>`.
+
+### snapshot()
+
+```ts
+snapshot(): Promise<Checkpoint & { activeStreamId: string | null; currentCheckpointId: string; usage: UsageSummary }>
+```
+
+The current checkpoint, the active execution's Stream ID (or `null`) and total model usage for the Thread. `activeStreamId` stays set while an execution is running, suspended or left unfinished by a crash; pass it to [`session.recover()`](session.md#recover).
+
+### getCheckpoint()
+
+```ts
+getCheckpoint(id: string): Promise<Checkpoint | null>
+```
+
+One checkpoint of this Thread, or `null`. A `Checkpoint` has `id`, `threadId`, `parentCheckpointId`, `revision`, `createdAt`, `state` (messages, metadata, plugin state), `execution` and `cause`.
+
+### listCheckpoints()
+
+```ts
+listCheckpoints(options?: PageOptions): Promise<Page<CheckpointInfo>>
+```
+
+Checkpoint summaries, oldest first. To fork from the latest checkpoint, take the last item of the last page.
+
+| `CheckpointInfo` field | Type | Description |
+| --- | --- | --- |
+| `id`, `threadId` | `string` | |
+| `revision` | `number` | Thread revision at this checkpoint. |
+| `createdAt` | `string` | ISO time. |
+| `cause` | `string` | Why it was written, such as `InputCommitted` or `Suspended`. |
+| `forkable` | `boolean` | Whether `session.thread.fork({ atCheckpointId })` can start here. |
+| `unsafeReason` | `string \| null` | Why it is not forkable, such as `UnresolvedToolCalls`. |
+
+### getStream()
+
+```ts
+getStream(id: string): Promise<StreamRecord | null>
+```
+
+One execution record by Stream ID.
+
+### Execution lists
+
+```ts
+listStreams(options?: ExecutionListOptions): Promise<Page<StreamRecord>>
+listTurns(options?: ExecutionListOptions): Promise<Page<TurnRecord>>
+listModelAttempts(options?: ExecutionListOptions): Promise<Page<ModelAttemptRecord>>
+listToolExecutions(options?: ExecutionListOptions): Promise<Page<ToolExecutionRecord>>
+```
+
+Execution records of this Thread, one list per record type.
+
+#### ExecutionListOptions
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `status` | `string` | | Only records with this status. |
+| `limit` | `number` | `50` | Page size, 1 to 200. |
+| `cursor` | `string` | | `nextCursor` from the previous page. |
+
+Any other key throws `InvalidConfiguration`.
+
+A `StreamRecord` has `id`, `threadId`, `status`, `stopReason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`.
+
+### getInterrupt()
+
+```ts
+getInterrupt(id: string): Promise<InterruptRecord | null>
+```
+
+One interrupt, such as a suspended tool's request.
+
+### listInterrupts()
+
+```ts
+listInterrupts(options?: PageOptions & { status?: "pending" | "resolved" | "cancelled" }): Promise<Page<InterruptRecord>>
+```
+
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others.
+
+### dispose()
+
+```ts
+dispose(): Promise<void>
+```
+
+Invalidates this handle. Later calls throw `Disposed`. Stored data is not changed.
+
+## Related
+
+- [State and checkpoints guide](../docs/state-and-checkpoints.md)
+- [Sessions and threads guide](../docs/sessions-and-threads.md)
+- [Session](session.md)
+- [Messages](messages.md)

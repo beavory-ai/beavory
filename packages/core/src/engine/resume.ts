@@ -146,7 +146,7 @@ export async function validateResume(
     );
   let decision: ControlDecision;
   try {
-    const parsed = binding.definition.response.parse(value);
+    const parsed = binding.definition.responseSchema.parse(value);
     decision = binding.definition.resolve(parsed, interrupt.payload);
     immutable(decision);
   } catch (error) {

@@ -56,7 +56,7 @@ describe("CLI scaffolding", () => {
     expect(output).toEqual([[
       "Created src/graphs/review-flow.ts.",
       "Install @tessar/graph: npm install @tessar/graph",
-      "Then register it in src/index.ts: new Tessar({ agents: [...], graphs: [reviewFlowGraph] })",
+      "Then register it in src/index.ts with a store: new Tessar({ agents: [...], graphs: [{ graph: reviewFlowGraph, store: new MemoryGraphStore() }] }) (MemoryGraphStore from @tessar/graph; use a database graph store to keep runs)",
     ].join("\n")]);
     expect(await readFile(join(cwd, "package.json"), "utf8")).toBe("{}");
     const error = await cli.run(["g", "graph", "review-flow"]).catch(error => error);

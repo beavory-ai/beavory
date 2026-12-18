@@ -158,7 +158,7 @@ Move `publicKey`, `secretKey`, `baseUrl` and `prompt` to the adapter; keep
 not migrated to the new plugin identity; continuing such a Thread does not
 preserve its previous Turn counter. Use a new Thread when adopting this package.
 
-See the [developer guide](../../examples/guide/guides/opentelemetry.md) for complete
+See the [developer guide](../../examples/guide/integrations/opentelemetry.md) for complete
 Agent and Session examples and links to platform documentation.
 
 

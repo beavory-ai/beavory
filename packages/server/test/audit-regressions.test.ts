@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { afterEach, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { Agent, Controller, TessarError, createMemoryBackend, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@tessar/core";
@@ -14,7 +15,7 @@ test.each([false, true])("direct Agent resume updates shared Session state (dela
   let first = true;
   const approval = defineInterruption({
     id: "approve", version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: value => value }, resolve: () => ToolDecision.allow()
+    responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
   const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "direct answer" }]) });
   controller = new Controller({
@@ -54,7 +55,7 @@ test("delayed snapshots from before resume cannot replace the resumed Session st
   let first = true;
   const approval = defineInterruption({
     id: "approve", version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: value => value }, resolve: () => ToolDecision.allow()
+    responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
   controller = new Controller({
     id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "done" }]) }),
@@ -94,7 +95,7 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
   let first = true;
   const approval = defineInterruption({
     id: "approve", version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: value => value }, resolve: () => ToolDecision.allow()
+    responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
   const model = new ScriptedProvider([{ text: "resumed answer" }]);
   controller = new Controller({

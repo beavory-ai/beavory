@@ -50,7 +50,7 @@ it("still accepts absolute and parent paths that stay inside root", async () => 
 
 it("confines each plugin tool on its own, so writes can stay in root while reads go outside", async () => {
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { edit_file: { confine: true }, apply_patch: { confine: true } } })],
+    plugins: [new WorkspacePlugin({ root, tools: { edit_file: { confine: true }, apply_patch: { confine: true }, exec_command: false } })],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "read", name: "read_file", arguments: { path: "../outside/secret.ts" } },
       { type: "tool-call", toolCallId: "edit", name: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
@@ -69,13 +69,35 @@ it("confines each plugin tool on its own, so writes can stay in root while reads
 
 it("refuses a confined tool beside an unsandboxed exec_command", () => {
   for (const name of ["read_file", "edit_file", "apply_patch"] as const)
-    expect(() => new WorkspacePlugin(root, { tools: { [name]: { confine: true }, exec_command: true } }))
+    expect(() => new WorkspacePlugin({ root, tools: { [name]: { confine: true }, exec_command: true } }))
       .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
-  expect(() => new WorkspacePlugin(root, { tools: { read_file: { confine: true } } })).not.toThrow();
+  expect(() => new WorkspacePlugin({ root, tools: { read_file: { confine: true }, exec_command: false } })).not.toThrow();
 });
 
 it("changes the plugin configuration identity only when a write tool is confined", () => {
-  const open = new WorkspacePlugin(root).configurationId;
-  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: false }, read_file: { confine: true } } }).configurationId).toBe(open);
-  expect(new WorkspacePlugin(root, { tools: { edit_file: { confine: true } } }).configurationId).not.toBe(open);
+  const open = new WorkspacePlugin({ root }).configurationId;
+  const tools = { exec_command: false } as const;
+  expect(new WorkspacePlugin({ root, tools: { ...tools, edit_file: { confine: false }, read_file: { confine: true } } }).configurationId).toBe(open);
+  expect(new WorkspacePlugin({ root, tools: { ...tools, edit_file: { confine: true } } }).configurationId).not.toBe(open);
+});
+
+it("names the path the model asked for, not the resolved host path, when it is outside root", async () => {
+  const read = createReadFile({ root, confine: true });
+  for (const path of escapes())
+    await expect(read.execute({ path }, context))
+      .rejects.toHaveProperty("message", `Path is outside the workspace: ${path.replaceAll("\\", "/")}`);
+});
+
+it("resolves .. after a link as the platform does", async () => {
+  await writeFile(join(directory, "marker.ts"), "outside");
+  await writeFile(join(root, "marker.ts"), "inside");
+  const content = async (confine: boolean) => (await createReadFile({ root, confine }).execute({ path: "link/../marker.ts" }, context)).content;
+  if (process.platform === "win32") {
+    // Windows removes link/.. by name, before following the link.
+    expect(await content(true)).toEqual([{ type: "data", data: { text: "inside", nextLine: null } }]);
+  } else {
+    // POSIX follows the link, so .. leaves for the target's parent.
+    expect(await content(false)).toEqual([{ type: "data", data: { text: "outside", nextLine: null } }]);
+    await expect(content(true)).rejects.toHaveProperty("code", "InvalidPath");
+  }
 });

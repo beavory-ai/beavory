@@ -112,7 +112,7 @@ it("starts Session Turns at their recorded start before commit and context prepa
 
 it("uses record lifetimes for Agent, model and tool spans despite delayed publication", async () => {
   const start = captured.spans.length;
-  const work = createTool({ name: "work", description: "Work", schema: z.object({}), execute: () => "ok" });
+  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
   const h = await AgentHarness.create({ tools: { work }, modelScripts: [response("work"), { text: "done" }], plugins: [createTracing()] });
   const stage = h.backend.commits.stage;
   h.backend.commits.stage = async (batch) => { await delay(5); await stage(batch); };
@@ -158,14 +158,14 @@ it("parents post-Turn auxiliary work to the Agent without reopening an ended Tur
 it.each([false, true])("ends a parallel tool span at execution completion, including failures=%s", async (fails) => {
   const start = captured.spans.length;
   const fast = createTool({
-    name: "fast", description: "Fast tool", schema: z.object({}),
+    name: "fast", description: "Fast tool", inputSchema: z.object({}),
     execute: () => {
       if (fails) throw Error("Fast tool failed");
       return "fast result";
     },
   });
   const slow = createTool({
-    name: "slow", description: "Slow tool", schema: z.object({}),
+    name: "slow", description: "Slow tool", inputSchema: z.object({}),
     execute: async () => { await delay(80); return "slow result"; },
   });
   const harness = await AgentHarness.create({
@@ -224,7 +224,7 @@ it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclu
   const helper = createTool({
     name: "helper",
     description: "Helper",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async (_input, context) => {
       for await (const _ of context.models.stream({
         model,
@@ -453,7 +453,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
   const ask = createTool({
     name: "ask",
     description: "Wait",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
   const first = await AgentHarness.create({
@@ -549,7 +549,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
 it("gives a direct Agent resume a separate trace without requiring a Session", async () => {
   const start = captured.spans.length;
   const ask = createTool({
-    name: "ask", description: "Ask", schema: z.object({}),
+    name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
   const harness = await AgentHarness.create({
@@ -588,7 +588,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     await originalStage(batch);
   };
   const work = createTool({
-    name: "work", description: "Recover saved work", schema: z.object({}),
+    name: "work", description: "Recover saved work", inputSchema: z.object({}),
     execute: () => { executed++; return "saved work"; },
   });
   let sessionId: string, streamId: string;

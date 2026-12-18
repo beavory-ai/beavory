@@ -1,0 +1,488 @@
+---
+title: State and checkpoints
+description: What Tessar saves while an agent runs, how checkpoints let an answer pause, survive a restart and recover from a crash, how leases keep one writer per Thread, how plugins keep state, and what each storage backend guarantees.
+---
+
+# State and checkpoints
+
+Tessar saves a conversation's progress while it runs. Each save is a **checkpoint**: a snapshot of the Thread's messages, plugin state and, while an answer is running, exactly where that answer stands. Checkpoints are written at safe points, such as after the model replies or a tool returns, and each one replaces the previous one as the Thread's current state in a single atomic step.
+
+Because of checkpoints, an answer can wait days for a person's approval, continue after your process restarts, be recovered after a crash, or be forked to try another direction. By default checkpoints live in memory and disappear with the process; add a storage plugin to the [Controller](controller.md) and they survive restarts. This page explains what is saved, how to continue unfinished work, and the guarantees and limits you need to know before you rely on it.
+
+## Quickstart: resume after a restart
+
+This script asks for approval before it publishes a report, then exits. A second run, in a new process, answers the question and the same answer continues. Save it as `approve.ts`:
+
+```ts
+import { Agent, Controller, stream, text } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { LibsqlStoragePlugin } from "@tessar/libsql";
+import { OpenAIChat } from "@tessar/openai";
+import Database from "libsql";
+import { z } from "zod";
+
+const publishReport = createTool({
+  name: "publish_report",
+  description: "Publish a report. Asks the user for approval first.",
+  inputSchema: z.object({ reportId: z.string() }),
+  resumeSchema: z.boolean(),
+  execute: ({ reportId }, context) => context.suspend({ question: `Publish ${reportId}?` }),
+  resume: (approved, { reportId }) => (approved ? `Published ${reportId}.` : "The user declined."),
+});
+
+const agent = new Agent({
+  id: "publisher",
+  model: new OpenAIChat({
+    connectionId: "primary-openai", // must stay the same across restarts
+    apiKey: process.env.OPENAI_API_KEY!,
+    model: process.env.OPENAI_MODEL!,
+  }),
+  tools: { publish_report: publishReport },
+});
+const database = new Database("./state.db");
+const controller = new Controller({
+  id: "publisher-app",
+  agent,
+  plugins: [new LibsqlStoragePlugin({ database })],
+});
+
+const [savedSessionId, answer] = process.argv.slice(2);
+try {
+  await controller.initialize();
+  const session = savedSessionId
+    ? await controller.getSession(savedSessionId)
+    : await controller.createSession();
+  if (!session) throw new Error("Session not found");
+  if (!session.thread.getId()) await session.thread.create();
+
+  const settled = new Promise<void>(resolve => {
+    session.subscribe(event => {
+      if (event.type === text.delta) process.stdout.write(event.payload.delta);
+      if (event.type === stream.suspended) {
+        console.log("\nWaiting for approval:", event.payload.interrupt.payload);
+        console.log(`Answer with: node --env-file=.env approve.ts ${session.id} yes`);
+        resolve();
+      }
+      if (event.type === stream.end || event.type === stream.error) resolve();
+    });
+  });
+
+  const pending = session.state.get().interrupt; // restored from storage
+  if (pending) await session.resume({ interruptId: pending.id, value: answer === "yes" });
+  else await session.followUp("Publish report r-1.");
+  await settled;
+} finally {
+  await controller.dispose();
+  database.close();
+}
+```
+
+Run it twice:
+
+```sh
+node --env-file=.env approve.ts
+node --env-file=.env approve.ts SESSION_ID yes
+```
+
+Here is what happens across the two processes:
+
+1. **First run.** The model calls `publish_report`. The tool's `execute()` returns `context.suspend(...)` instead of a result. Tessar writes a checkpoint with cause `Suspended` that records the pending tool call and the question, emits `stream.suspended`, and the script prints the Session ID and exits. `dispose()` leaves the paused answer in the database.
+2. **Second run.** `getSession(id)` restores the Session with its selected Thread. Its snapshot is rebuilt from the database, so `session.state.get().interrupt` holds the question, `{ question: "Publish r-1?" }`.
+3. `resume({ interruptId, value: true })` checks `true` against `resumeSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
+4. The model receives `Published r-1.` as the tool result and writes its final reply, which streams to the terminal and ends with `stream.end`.
+
+The history now holds four messages: your request, the assistant's tool call, the tool result, and the final answer.
+
+The second run works because three things are the same as in the first: the database, the Agent `id` and the model's `connectionId`. [Restore a Session after a restart](#restore-a-session-after-a-restart) explains why each matters.
+
+## When you need to think about state
+
+Most of the time checkpoints work without your involvement. These are the situations where you decide what happens:
+
+| Situation | What Tessar does | What you do |
+| --- | --- | --- |
+| A tool or hook asks a person for input | Saves the question and pauses | Call `session.resume()` with the answer, now or after a restart |
+| Your process restarts between conversations | Nothing; the conversations are in storage | Restore Sessions with `controller.getSession()` |
+| Your process crashes while an answer is running | Leaves the answer marked active in the Thread | Call `session.recover()` or `session.abort()` |
+| The crash happened while waiting for the model | Refuses to guess whether the provider finished | Register a `model.recover` hook, or abort |
+| The crash happened while a tool was running | Refuses to guess whether the tool's action happened | Give the tool a `recovery`, or accept `ToolOutcomeUnknown` |
+| Two processes write the same Thread | Lets one hold a lease; the other gets `OwnerActive` | Route a conversation to one process, or retry later |
+| You want to try another direction | Copies the Thread at a checkpoint | Call `session.thread.fork()` |
+
+## What is saved
+
+| Saved | Read it with |
+| --- | --- |
+| Messages, including tool calls and tool results | `session.thread.getHistory()` |
+| Checkpoints: one after each step, with where a running answer stands | `thread.listCheckpoints()`, `thread.getCheckpoint(id)`, `thread.snapshot()` |
+| Execution records: each answer (a **Stream**), its turns, model attempts and tool executions, with status, timing, usage and errors | `thread.listStreams()`, `listTurns()`, `listModelAttempts()`, `listToolExecutions()` |
+| Pending and answered questions from paused tools or hooks | `session.state.get().interrupt`, `thread.listInterrupts()` |
+| The Session: its scope, metadata, selected Thread and model | `controller.listSessions()`, `controller.getSession()` |
+| [Plugin state](#plugin-state) | The plugin's hooks, or `thread.snapshot()` |
+| [Independent records](#store-independent-records) | `storage.records` |
+
+Some things are **not** saved:
+
+- **Input queued with `followUp()` that has not started yet.** It lives in the Session's memory, and a crash loses it. Once an answer starts, its input message is in the first checkpoint.
+- **`session.state.get()` snapshots and `state.changed` events.** They are built from events for rendering. A restored Session rebuilds its snapshot once from storage.
+- **Your `subscribe()` observers.** Subscribe again after you restore a Session.
+- **Text while it streams.** A reply is saved when the model finishes it. A crash in the middle of a reply loses the partial text; see [Recover after a crash](#recover-after-a-crash).
+
+To inspect a Thread, get a handle and read its pages:
+
+```ts
+const thread = await session.thread.get("conversation-42");
+if (thread) {
+  const { activeStreamId, usage, state } = await thread.snapshot();
+  const streams = await thread.listStreams({ limit: 10 });
+  const failedTools = await thread.listToolExecutions({ status: "failed" });
+  console.log(activeStreamId, usage, state.messages.length, streams.items.map(item => item.status), failedTools.items.length);
+}
+```
+
+Every list returns `{ items, nextCursor }`, 50 items by default and at most 200 per page; pass `nextCursor` back as `cursor` for the next page. The four execution lists take a `status`, such as `"failed"`, applied before paging. `snapshot()` returns the current checkpoint plus `activeStreamId`, the answer that is running, paused or left unfinished (otherwise `null`), and `usage`, the token totals of every model call in the Thread. [Storage](../integrations/storage.md#read-stored-data) shows more queries.
+
+## How checkpoints are written
+
+A Thread's checkpoints form a chain. Each one has a `revision` one higher than its parent and a `cause` that says why it was written:
+
+| Cause | Written when |
+| --- | --- |
+| `ThreadCreated`, `ForkCreated` | A Thread is created or forked |
+| `InputCommitted` | An answer starts and its input is added to the history |
+| `MessageCommitted` | The model's reply, or a tool result, is added to the history |
+| `ExecutionTransition` | The answer moves to its next step, for example from waiting for the model to running tools |
+| `PluginStateCommitted` | A plugin saves its state on purpose with `context.state.commit()` |
+| `Suspended`, `Resumed` | An answer pauses for input, or continues after it |
+| `Terminal` | An answer ends: completed, stopped, failed or cancelled |
+
+Plugins can observe every publication with the `checkpoint.committed` event. One short exchange writes several checkpoints. A plain question and answer writes `InputCommitted`, a few `ExecutionTransition`s, `MessageCommitted` and `Terminal`. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
+
+Each checkpoint is written in two steps. Tessar first stages it where no reader can see it, then publishes it as the Thread's new current checkpoint in one atomic step that also checks the Thread's revision and the writer's lease. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second publish fails with `CommitConflict` instead of overwriting the first.
+
+Old checkpoints stay readable. `thread.listCheckpoints()` lists them oldest first, and you can read the history as it was at any of them:
+
+```ts
+const { items } = await thread.listCheckpoints({ limit: 200 });
+const firstAnswer = items.find(checkpoint => checkpoint.cause === "Terminal");
+if (firstAnswer) {
+  const before = await thread.getHistory({ atCheckpointId: firstAnswer.id });
+  console.log(before.items.length); // the history right after the first answer ended
+}
+```
+
+## Restore a Session after a restart
+
+To restore a Session in a new process, three things must match the process that created it:
+
+- **The same storage.** Build the Controller with the same storage plugin and database. With the default in-memory backend, nothing survives.
+- **The same Agent `id`.** A stored Session belongs to one Agent. Restoring it with an Agent that has another `id` throws `SessionAgentMismatch`.
+- **The same model connection.** Tessar stores which connection a Session's model uses, so a restored conversation does not move to other credentials or another endpoint by accident. `OpenAIChat` generates a random `connectionId` per instance unless you set one, so set a fixed, non-secret `connectionId`, as the quickstart does. Otherwise `getSession()` throws `ModelContextIncompatible`.
+
+`controller.getSession(id, { scope })` then returns the Session with its selected Thread and model. Unfinished work does not continue by itself. Check what is waiting and decide:
+
+| `session.state.get()` after restore | What happened | What to do |
+| --- | --- | --- |
+| `status: "idle"` | Nothing was running. | Send new input with `followUp()`. |
+| `status: "suspended"` with an `interrupt` | A tool or hook paused for input. | `session.resume({ interruptId, value })` |
+| Another status, such as `"running"` | The process stopped while the answer was running. The status is the last one saved. | `session.recover({ streamId })`, or `session.abort()` to drop the answer |
+
+Until you resume, recover or abort, new `followUp()` input on that Thread is accepted but waits in the queue. That way a new message never starts on top of a half-finished answer.
+
+## Resume a paused answer
+
+A tool pauses by returning `context.suspend(payload)`. A plugin hook pauses by returning a `suspend` decision built with `context.suspend(interruption, payload)`. Either way Tessar records the question as an **interrupt**, writes a `Suspended` checkpoint, emits `stream.suspended` with the interrupt, and releases the Thread. Nothing runs while it waits, and nothing holds the Thread, so the answer can come from any process at any time.
+
+Answer it with:
+
+```ts
+await session.resume({ interruptId, value: true });
+```
+
+- **The answer is validated.** For a tool, `value` is parsed with its `resumeSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
+- **Each question is answered once.** A second `resume()` with the same `interruptId` throws `AlreadyResumed`.
+- **The answer continues the same execution.** For a tool, `resume()` runs with the answer and the original input, and its return value becomes the tool result. For a hook, the interruption's `resolve()` turns the answer into the decision the hook would have returned, and the remaining hooks run. The model and options are the ones the answer started with, unless you pass `model` to `resume()`.
+- **`resume()` resolves once the answer is admitted.** The rest arrives as events on your subscribers, ending with `stream.end`. Until it resolves, the Session treats it like a Thread operation: `followUp()` and other operations throw `SessionBusy`, so await it first. The same holds for `recover()`.
+- **Decline by answering, or cancel.** A tool's `resume()` can turn a "no" into a result the model reads, as the quickstart does. `session.abort()` instead cancels the whole answer.
+
+To find pending questions without a live snapshot, for example from an admin page, list them: `thread.listInterrupts({ status: "pending" })`. [Tools](tools.md) shows how to write a tool that asks, and [Plugins and hooks](../plugins/plugins-and-hooks.md) how a hook pauses.
+
+## Recover after a crash
+
+If the process stops while an answer is running (a crash, a killed container, a deploy without a graceful shutdown), the Thread still shows that answer as active. Restore the Session, find the answer and recover it:
+
+```ts
+const thread = await session.thread.get(session.thread.getId()!);
+const { activeStreamId } = await thread!.snapshot();
+if (activeStreamId && session.state.get().status !== "suspended") {
+  await session.recover({ streamId: activeStreamId });
+}
+```
+
+`recover()` continues from the last checkpoint. It never replays the whole answer: messages and tool results that were saved stay as they are. What happens next depends on where the answer stopped:
+
+| Stopped | What `recover()` does |
+| --- | --- |
+| Between steps | Continues the answer. |
+| Waiting for the model's reply | Marks that model call `interrupted` and asks `model.recover` hooks. Calls the model again only if one returns `retry`; otherwise rejects with `RecoveryRequired`. |
+| Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
+| Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
+
+`recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that already ended, `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
+
+A graceful shutdown is different from a crash. `controller.dispose()` cancels running answers (they end with `status: "cancelled"`) and leaves paused ones pending, so there is nothing to recover afterwards.
+
+### Model calls: RecoveryRequired and model.recover
+
+When the crash happened while Tessar waited for the model, it cannot know whether the provider finished the request: you may already have been billed, and the model may have run server-side tools. So Tessar does not call the model again unless you say so. Without a policy, `recover()` rejects with `RecoveryRequired`, the Thread stays active, and you choose: add a policy and recover again, or `abort()` to drop the answer.
+
+A `model.recover` hook is that policy. It runs whenever a model call fails, and after a crash with the error code `InterruptedModelCall`:
+
+```ts
+import { model, type Plugin } from "@tessar/core";
+
+export const retryInterruptedCalls: Plugin = {
+  id: "retry-interrupted-calls",
+  setup(tessar) {
+    tessar.hook(model.recover, event => {
+      if (event.payload.error.code === "InterruptedModelCall") return { decision: "retry" };
+    });
+  },
+};
+```
+
+The hook must be attached when the answer **starts**, not only when you recover it. The hooks an answer may consult are fixed at its start, so a plugin you add in the recovering process is not asked, and `recover()` still rejects with `RecoveryRequired`. Put the plugin in the Controller's `plugins` in every process. A retry counts against the answer's model-attempt limit, and a hook that returns `retry` for every error retries ordinary provider failures too, which is why the example checks the code.
+
+### Tool calls: recovery and ToolOutcomeUnknown
+
+When the crash happened while a tool was running, its action may or may not have happened: the payment may have gone through, the email may have been sent. Tessar never guesses. Without help, recovery ends the answer as `cancelled` with reason `ToolOutcomeUnknown`, and the model's history gets this tool result in place of the missing one:
+
+```
+Tool execution was interrupted. Its effects may already have been applied.
+```
+
+The tool does not run again. Input queued behind the answer is kept, so the next message can ask the model what to do, or a person can check the external system.
+
+To let recovery find out what happened, give the tool a `recovery`. Tessar saves the tool's **idempotency key**, an ID for this one call, before the tool runs. After a crash, it passes the key to `reconcile()`, which checks the outside system:
+
+```ts
+import { createTool } from "@tessar/core/tool";
+import { z } from "zod";
+
+interface Charge { id: string; amountCents: number }
+declare const payments: {
+  charge(request: { amountCents: number; idempotencyKey: string }): Promise<Charge>;
+  findCharge(idempotencyKey: string): Promise<Charge | null>;
+};
+
+const chargeOrder = createTool({
+  name: "charge_order",
+  description: "Charge the customer for an order.",
+  inputSchema: z.object({ orderId: z.string(), amountCents: z.number().int() }),
+  recovery: {
+    idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+    reconcile: async ({ key }) => {
+      const charge = await payments.findCharge(key);
+      if (!charge) return { status: "safeToRetry" };
+      return { status: "completed", result: `Charged ${charge.amountCents} cents (${charge.id}).` };
+    },
+  },
+  execute: async ({ amountCents }, context) => {
+    // The same toolExecutionId the key was built from, so the provider deduplicates retries.
+    const charge = await payments.charge({ amountCents, idempotencyKey: context.toolExecutionId });
+    return `Charged ${charge.amountCents} cents (${charge.id}).`;
+  },
+});
+```
+
+`reconcile()` returns one of three outcomes:
+
+- `{ status: "completed", result }`: the action happened. The result is saved as the tool result, and the answer continues without running the tool.
+- `{ status: "safeToRetry" }`: the action did not happen. The tool runs again in the original call's slot, so it does not count as an extra tool call.
+- `{ status: "unknown" }`: you cannot tell either. The answer ends with `ToolOutcomeUnknown`, as without `recovery`.
+
+Checkpoints do not make outside actions happen exactly once; your idempotency key and `reconcile()` do. For work that a plugin runs, such as a deploy started from a hook, use an **effect** instead: a registered action that Tessar runs at most once per key and reconciles the same way. See [Reference: effects](../reference/plugin.md#effects).
+
+## Ownership and leases
+
+Only one process may write a Thread at a time. Before an answer starts, resumes or recovers, the process takes a **lease** on the Thread: a lock with an owner and an expiry time. While the answer runs, the process renews the lease every 10 seconds; each lease lasts 30 seconds. When the answer ends or pauses, the lease is released.
+
+This has consequences you will see:
+
+- **`OwnerActive`.** Another process holds a live lease on the Thread. After a crash, the dead process's lease lives up to 30 seconds, so a `recover()` right after a restart can reject with `OwnerActive`. Wait and try again. Two processes that start answers on the same Thread at the same moment get the same error, and only one answer runs.
+- **`ThreadBusy`.** A new answer on a Thread that already has an active answer (running, paused or unfinished) fails with `ThreadBusy`, from any process. A Session's queue prevents this for its own input; it happens when two Sessions, or a Session and another caller, write one Thread.
+- **`OwnershipLost`.** A process that stalls longer than the lease, for example during a long garbage collection pause, can lose its lease to another process. Its next checkpoint is then refused, and its answer fails with `OwnershipLost` instead of overwriting the other process's work. Each new lease gets a higher **fencing token**, and backends check it when publishing, so a stale owner can never write again, even if it reuses its old owner name.
+
+Paused answers hold no lease, so a person's answer can be handled by whichever process receives it. With several processes, keep one live Session handle per conversation, and route requests for that conversation to the process that holds it when you can; the lease protects your data when you cannot.
+
+## What must match to continue
+
+When an answer starts, Tessar records in its checkpoint which capabilities it runs with: the tools, the model provider and its connection, and every plugin hook except plain notifications, which only observe. A resume or recover checks that list against what the current Controller has registered. If a required tool, provider or hook is missing, or registered with another version or configuration, the call rejects with `ResumeIncompatible`.
+
+This protects a paused answer from continuing under different rules than it started with. In practice:
+
+- Deploy the same tools and plugins to every process that may resume or recover a conversation.
+- Removing a plugin with a `tool.before` hook, for example, makes answers that started with it unresumable. Finish or abort them first, or keep the plugin.
+- Changing a tool's `resumeSchema` while a question is pending makes that question unanswerable (`ResumeIncompatible`). Change it after pending questions are answered.
+- To move a paused answer to another model, pass `model` to `resume()` or `recover()`. The provider of that model must be registered.
+
+## Fork a conversation
+
+A fork copies a Thread so you can try another direction, such as "what if the customer had chosen express shipping", without touching the original:
+
+```ts
+const { items } = await session.thread.getHistory({ limit: 50 });
+const firstAnswer = items.find(message => message.role === "assistant");
+if (!firstAnswer) throw new Error("Nothing to fork yet");
+
+const fork = await session.thread.fork({ id: "what-if", atMessageId: firstAnswer.id });
+await session.thread.switch(fork.id); // needs an idle Session
+await session.followUp("What if I choose express shipping instead?");
+```
+
+The fork holds the conversation up to and including the first answer, and the new question continues from there. The original Thread is unchanged.
+
+- **Where to fork.** Without options, `fork()` copies the current state. `atMessageId` forks at the first checkpoint whose history ends with that message, which is what an "edit and retry from here" button needs. `atCheckpointId` forks at a checkpoint from `listCheckpoints()`.
+- **What the fork gets.** The messages up to the fork point, the Thread's instructions and metadata, and Thread-owned [plugin state](#plugin-state), each according to its `fork` rule. The new Thread remembers its parent (`parentThreadId`, `sourceCheckpointId`) and starts with a `ForkCreated` checkpoint. Pass `metadata` to add to the copied metadata.
+- **What it does not get.** Execution records, such as Streams and tool executions, stay with the original, and so do pending questions. The fork starts idle.
+- **Unsafe fork points.** A fork point must not contain tool calls still waiting for results, because the fork would start with a question the model asked and nobody answered. Such points throw `UnsafeForkPoint`; `listCheckpoints()` marks safe ones with `forkable: true` and explains the others in `unsafeReason`, such as `UnresolvedToolCalls`.
+- `fork()` does not select the new Thread. Call `switch()` to continue in it.
+
+A forked Thread keeps a reference to its parent, so you cannot purge a Thread while a fork still points at it (`ThreadReferenced`).
+
+## Plugin state
+
+A plugin often needs memory of its own that belongs to the conversation: how many turns ran, a running summary, which documents were already shown. Keep it in the Thread's checkpoints with `tessar.state.define()`. It then rewinds and forks together with the messages:
+
+```ts
+import { turn, type Plugin, type PluginContext } from "@tessar/core";
+
+class TurnCounterPlugin implements Plugin {
+  readonly id = "turn-counter";
+
+  setup(tessar: PluginContext): void {
+    const counter = tessar.state.define<{ turns: number }>({
+      namespace: "turns",
+      schemaVersion: 1,
+      initial: { turns: 0 },
+      fork: "reset", // a fork starts counting from zero
+    });
+
+    tessar.hook(turn.start, (_event, context) => {
+      context.state.update(counter, previous => ({ turns: previous.turns + 1 }));
+    });
+  }
+}
+```
+
+After one answer that called a tool and then replied, the Thread's current checkpoint holds `{ turns: 2 }`, and a fork of it holds `{ turns: 0 }`. Read the stored value from outside the plugin with `(await thread.snapshot()).state.pluginStates`.
+
+- **When it is saved.** `update()` changes the value in memory; it is written with the next checkpoint. To write a checkpoint right away, call `await context.state.commit()`; it throws `UnsupportedBoundary` where an execution cannot commit.
+- **Where you can use it.** `context.state` is available in `turn.start` and in execution hooks, such as transformations and decisions. Using a definition another plugin registered throws `RegistrationConflict`.
+- **Forks.** `fork` is `"copy"` (the default), `"reset"` (back to `initial`), or a function that receives the value and the source and target Thread IDs and returns the fork's value.
+- **Changing the shape.** Raise `schemaVersion` and add `migrate(value, fromVersion)` to upgrade stored values. Without `migrate`, reading older data throws `PluginStateIncompatible`, and so does reading data from a newer version.
+
+### State for one answer, a Session or an Agent
+
+Not every value belongs to the whole conversation:
+
+- **One answer or one turn.** `context.state.withOwner({ type: "stream", id: context.streamId })` (or `"turn"`) gives state that is dropped when the answer ends. Use it for scratch values, such as retries spent in this answer.
+- **A Session or an Agent.** `context.state.owned({ type: "session", id })` (or `"agent"`) stores state outside checkpoints, for example a user's preference that should not rewind when they fork a conversation. It uses explicit compare-and-set:
+
+```ts
+import { turn, type Plugin } from "@tessar/core";
+
+export const sessionTurnsPlugin: Plugin = {
+  id: "session-turns",
+  setup(tessar) {
+    const sessionTurns = tessar.state.define<{ turns: number }>({
+      namespace: "session-turns",
+      schemaVersion: 1,
+      initial: { turns: 0 },
+    });
+
+    tessar.hook(turn.start, async (_event, context) => {
+      if (!context.sessionId) return; // direct agent.generate() calls have no Session
+      const usage = context.state.owned({ type: "session", id: context.sessionId });
+      const current = await usage.read(sessionTurns); // { value, revision, schemaVersion }
+      await usage.update(sessionTurns, current.revision, { turns: current.value.turns + 1 });
+      // → { value: { turns: 1 }, revision: 1 }, then { turns: 2 }, revision 2, ...
+    });
+  },
+};
+```
+
+If another writer changed the value since your `read()`, `update()` throws `CommitConflict`; read again and retry. Owned state is not atomic with a Thread checkpoint, and forks do not rewind it. The [Plugin reference](../reference/plugin.md#plugin-state) lists every method.
+
+## Store independent records
+
+Some data has nothing to do with a conversation's position: an audit log entry, a classifier's input and decision, a usage report. Store it as an **independent record**: an append-only JSON document in a namespace, tagged with a scope, in the same database. Records are not part of checkpoints, so they do not rewind, fork or disappear with a Thread.
+
+Inside a plugin, use `tessar.storage.records` once the Controller is ready:
+
+```ts
+import { stream, type Plugin, type Scope } from "@tessar/core";
+
+export const answerAudit: Plugin = {
+  id: "answer-audit",
+  setup(tessar) {
+    tessar.hook(stream.end, async event => {
+      await tessar.storage.records.append({
+        namespace: "answer-audit",
+        scope: (event.scope ?? {}) as Scope, // the Thread's scope, such as { userId: "u1" }
+        data: { threadId: event.threadId ?? null, status: event.payload.status, reason: event.payload.reason },
+      });
+    });
+  },
+};
+
+// Later, for one user:
+// await backend.records.list({ namespace: "answer-audit", scope: { userId: "u1" } })
+// → items like { id, namespace, scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
+```
+
+- `append({ namespace, scope, data, id? })` stores one record and returns it with `id` and `createdAt`. Records are never updated; an `id` already used in the namespace throws `RegistrationConflict`.
+- `get(namespace, id, { scope })` returns one record, or `null` when it is missing or outside `scope`.
+- `list({ namespace, scope, limit, cursor })` pages through a namespace, oldest first, 50 per page by default. Omitting `scope` lists every scope, so pass the caller's scope.
+- Before the Controller is ready, every call throws `ControllerNotReady`. Use records from hooks that run after `initialize()`, such as `ready`, execution hooks or your own code.
+
+Outside a Controller, for example in a batch job, call the backend directly: `createLibsqlBackend({ database })` and its equivalents return a backend whose `records` has the same methods. [Storage](../integrations/storage.md#store-independent-records) shows a complete example. For job queues, claims or indexed queries, a plugin should own its own tables instead.
+
+## What each backend guarantees
+
+Every backend stores the same data and passes the same conformance suite: atomic checkpoint publication, compare-and-set on Sessions, leases with fencing tokens, scope filtering and the purge rules. They differ in durability and in how they coordinate processes:
+
+| Backend | Survives a restart | Several processes | How writes are coordinated | Limits to know |
+| --- | --- | --- | --- | --- |
+| In memory | No | No | Inside the process | Everything is dropped on `dispose()`. |
+| libSQL / SQLite | Yes | Yes, on one database file or libSQL server | Transactions; the lease is checked again inside the publishing transaction | SQLite calls are synchronous, so large writes block the event loop. |
+| PostgreSQL | Yes | Yes | Transactions with advisory locks; lease expiry uses the database clock | Every instance must use the same database and `schema`. |
+| MongoDB | Yes | Yes | Snapshot transactions with majority acknowledgement; lease expiry uses the server clock | Needs a replica set or sharded cluster. Each message, record or plugin state must fit MongoDB's 16 MiB document limit. |
+
+Deleting a Thread is a soft delete in every backend; `purge()` removes it for good, but only after a soft delete, while it has no active answer or live lease, and once no fork points at it. None of the backends removes tables that plugins own.
+
+To use another database, implement `StorageBackend` and run `storageConformance` against it; see the [Storage reference](../reference/storage.md).
+
+## Choosing where to keep data
+
+| Data | Keep it in | Rewinds and forks with the conversation | Notes |
+| --- | --- | --- | --- |
+| Messages and tool results | The Thread, automatically | Yes | Read with `getHistory()` |
+| Plugin data about one conversation: counters, summaries, flags | Thread plugin state, `tessar.state.define()` | Yes, per the `fork` rule | Saved with checkpoints |
+| Scratch data for one answer or turn | `context.state.withOwner({ type: "stream", id })` | Dropped when the answer ends | |
+| Settings for a user's Session or for the Agent | `context.state.owned({ type: "session", id })` | No | Compare-and-set; not atomic with checkpoints |
+| Logs, audits, classifier results | Independent records, `storage.records` | No | Append-only, listed by namespace and scope |
+| Queues, claims, data you query by many fields | Your plugin's own tables | No | You own the schema and migrations |
+
+## Related
+
+| Goal | Start here |
+| --- | --- |
+| Store state in libSQL, PostgreSQL or MongoDB | [Storage](../integrations/storage.md) |
+| Write a tool that asks for approval | [Tools](tools.md) |
+| Pause from a hook, or retry a model call on recovery | [Plugins and hooks](../plugins/plugins-and-hooks.md) and [Reference: Decisions](../reference/decisions.md) |
+| Run an outside action at most once from a plugin | [Reference: effects](../reference/plugin.md#effects) |
+| Hold a conversation and switch threads | [Sessions and threads](sessions-and-threads.md) |
+| Write your own storage backend | [Reference: Storage](../reference/storage.md) |
+
+For every method, see the [Thread](../reference/thread.md), [Session](../reference/session.md) and [Storage](../reference/storage.md) references.

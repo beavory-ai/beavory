@@ -112,18 +112,18 @@ try {
   await writeFile(join(root, "small.txt"), cases.wholeSmallFile.text);
   await writeFile(join(root, "large.txt"), line.repeat(LARGE_FILE_LINES));
   await writeFile(join(root, "short-lines.txt"), shortLine.repeat(LARGE_FILE_LINES));
-  const rust = createReadFile({ root });
+  const shipped = createReadFile({ root });
   const typescript = createTool({
-    name: rust.name,
-    description: rust.description,
-    schema: rust.schema,
+    name: shipped.name,
+    description: shipped.description,
+    inputSchema: shipped.inputSchema,
     execute: (input, { signal }) => referenceRead(root, input, signal),
   });
-  const variants = [["typescript", typescript], ["rust", rust]];
+  const variants = [["typescript", typescript], ["shipped", shipped]];
   const measurements = {};
   for (const [name, { input, fileBytes, text, nextLine }] of Object.entries(cases)) {
     const expected = [{ type: "data", data: { text, nextLine } }];
-    const samples = { typescript: [], rust: [] };
+    const samples = { typescript: [], shipped: [] };
     for (let index = 0; index < WARMUP + SAMPLES; index++) {
       for (const [variant, tool] of index % 2 ? variants.toReversed() : variants) {
         const start = performance.now();
@@ -137,7 +137,7 @@ try {
       fileBytes,
       returnedBytes: Buffer.byteLength(text),
       typescript: stats(samples.typescript),
-      rust: stats(samples.rust),
+      shipped: stats(samples.shipped),
     };
   }
   console.log(JSON.stringify({

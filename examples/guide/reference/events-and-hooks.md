@@ -5,11 +5,13 @@ description: Every built-in event with its kind and payload, and the order a run
 
 # Events and hooks
 
-Reference for the built-in events a plugin can hook. For how to write a plugin and how the four kinds behave, read [Plugins and hooks](../concepts/plugins-and-hooks.md). Decision values are listed in [Decisions](decisions.md).
+Reference for the built-in events a plugin can hook. For how to write a plugin, read [Plugins and hooks](../plugins/plugins-and-hooks.md); how the four kinds behave is in [Hook kinds](plugin.md#hook-kinds). Decision values are listed in [Decisions](decisions.md).
 
 Event names are strings. Import the grouped constants (`stream`, `turn`, `model`, `tool`, `thread`, `session` and others) from `@tessar/core` for autocomplete: `thread.beforeDelete === "thread.before-delete"`. Ungrouped names are `ready`, `shutdown`, `diagnostic` and `state.changed`.
 
 Kinds: N is a notification, T a transformation, D a decision, B a barrier. A transformation returns a replacement payload of the same type.
+
+Every event has a `type` and a `payload`, plus a `timestamp` and identity fields such as `streamId` and `threadId`. Checking `event.type` narrows `payload` in TypeScript. `agent.stream()` and `session.subscribe()` deliver the same events. For how to consume them, see the [Streaming guide](../docs/streaming.md).
 
 ## Order of a run
 
@@ -38,6 +40,8 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `shutdown` | B | `{}` |
 | `diagnostic` | N | `{ error: ErrorInfo }` |
 | `state.changed` | N | `{ state: RuntimeState }` |
+
+`state.changed` carries a complete render snapshot (fields in [Session `state.get()`](session.md#stateget)). Its `messages` already include the in-progress assistant draft, also exposed as `currentMessage`, so render `messages` without appending `currentMessage`. Draft parts carry a UI-only `status` (`streaming`, `completed` or `interrupted`). Snapshots are for display: never send one to a provider or save it as history. They never cause storage writes. A stream reader keeps only the latest undelivered `state.changed`, so a slow renderer skips intermediate snapshots.
 
 ## Session
 
@@ -79,7 +83,11 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `stream.resumed` | N | `{ checkpointId, interruptId, reason }` |
 | `stream.cancel` | N | `{ reason }` |
 
-A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution.
+An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidResumeResponse`).
+
+A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution. Each reader buffers at most 512 events or 4 MiB (a pending `state.changed` does not count toward the size); beyond that it receives this event with the code `ConsumerTooSlow` and no further events, while the execution keeps running. Read quickly and move heavy work out of the loop. A stream accepts one reader; a second `for await` throws `ConsumerAlreadyAttached`.
+
+`stream.end.usage` is a [`UsageSummary`](agent.md#usagesummary).
 
 ## Turn and context
 
@@ -116,10 +124,10 @@ A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer
 | `text.start`, `reasoning.start` | N | part identity and `startedAt` |
 | `text.delta`, `reasoning.delta` | N | part identity and `delta` |
 | `text.end`, `reasoning.end` | N | part identity, `endedAt`, `status` (`completed` or `interrupted`), `text` |
-| `tool.call.start` | N | part identity, `toolCallId?`, `name?` |
+| `tool.call.start` | N | part identity, `toolCallId?`, `name?`. The model is writing a tool call; nothing has run yet. |
 | `tool.call.end` | N | part identity, `endedAt`, `status`; when completed also `toolCallId`, `name`, `arguments` |
 
-Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`).
+Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`). Reasoning events contain whatever reasoning the provider exposes, which may be none.
 
 ## Tools and checkpoints
 
@@ -134,3 +142,7 @@ Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId`
 | `checkpoint.committed` | N | `{ checkpointId, revision }` |
 
 `tool.end` carries `error` when the tool failed; the model still receives `result`. There is no separate `tool.error` event.
+
+- When the model asks for several tools in one turn, their `tool.end` events arrive after every call in that turn has finished, in call order.
+- A call that a hook denies, or whose arguments fail the schema, gets no `tool.start`.
+- When the run is cancelled, calls that had not started end with `tool.end` status `"cancelled"`.

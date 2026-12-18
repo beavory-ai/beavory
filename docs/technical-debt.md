@@ -43,8 +43,8 @@ continued interaction after reload or disconnection. CLI-only demonstrations
 are insufficient evidence for closing this debt.
 
 The standalone server API and HTTP mapping are documented in the
-[server guide](../examples/guide/guides/server.md) and [package README](../packages/server/README.md).
-Existing-server integration and the [client SDK](../examples/guide/guides/client.md)
+[server guide](../examples/guide/docs/server/index.md) and [package README](../packages/server/README.md).
+Existing-server integration and the [client SDK](../examples/guide/docs/client.md)
 are implemented. Browser UI end-to-end verification is still outstanding.
 Independent Agents are exposed without implicit
 Controllers; Session/Thread operations use explicitly registered Controllers.
@@ -84,7 +84,7 @@ passed. Live PostgreSQL/MongoDB checks were skipped because no test URLs were
 configured; the shared regression runs for those backends when configured.
 
 See the [final API inventory](list-api-review.md) and
-[storage guide](../examples/guide/guides/storage.md). Additional query capabilities require
+[storage guide](../examples/guide/integrations/storage.md). Additional query capabilities require
 a concrete use case and separate design; they are not outstanding TD-004 work.
 
 ## TD-005 — Local IPC and synchronized CLI tabs
@@ -223,6 +223,76 @@ it prints what to install.
 
 Design the playground first; it decides what `tessar dev` does. Design the other
 commands when a concrete use case appears, without adding packages to a project.
+
+## TD-009 — Linux microVM sandbox
+
+**Status:** deferred (2026-12-17) after phase 1. **Scope:** `@tessar/sandbox`
+(public since the [sandbox levels design](superpowers/specs/2026-12-17-sandbox-levels-design.md));
+the [plan](superpowers/plans/2026-11-26-native-sandbox.md) and
+[design](workspace-sandbox-code-mode.md#linux-microvm-sandbox) stay current.
+
+`@tessar/sandbox` ships the `Sandbox` interface with `LocalSandbox` (process
+level: bubblewrap on Linux, `sandbox-exec` on macOS) and `DockerSandbox`
+(container level), used by Workspace and Code Mode. Its unexported phase-1 boot
+runner boots one Firecracker guest and waits for it to shut down; there is no
+microVM level yet.
+
+### Gap
+
+- No way to run a command in a guest: no guest agent, vsock protocol or public API.
+- No private writable storage, file transfer, default image or image build.
+- No jailer, cgroup limits or mediated network, so untrusted code is not supported.
+- No remote runner, so Windows and macOS clients cannot use it.
+- Testing needs a Linux x86_64 host with `/dev/kvm`; phase 1 ran on WSL2 as root.
+
+### Direction
+
+Resume with phase 2 on a KVM host: a static Rust guest agent over vsock and a
+`FirecrackerSandbox` class that implements the existing `Sandbox` interface
+(`isolation: "microvm"`; `spawn`, `start`, `close`, and `files` once it runs
+remotely) and passes `sandboxConformance` from `@tessar/sandbox/testing`. Then
+Workspace and Code Mode use it with no changes. Add the jailer and network policy
+before accepting untrusted code, then the remote runner.
+
+## TD-010 — Race-free workspace file confinement
+
+**Status:** open (2026-12-17). **Scope:** `@tessar/workspace` file tools
+(`plugins/workspace/src/files/confine.ts`, `read.ts` and `publish.ts`).
+
+With `confine` on, the file tools resolve a path by name (`lstat` and
+`fs.realpath.native` on the deepest existing ancestor), check that it is under
+the root, and then open, rename or hard-link the target by path with
+`node:fs`.
+
+### Gap
+
+- The check and the use are separate steps. A command running at the same
+  time, inside a sandbox that can write the root, can swap a directory under
+  the root for a symlink to a host path (`~/.ssh`, say) between them, so
+  `read_file`, `apply_patch` and `edit_file` may read or write outside the
+  root.
+- `confine` is therefore not a hard boundary against hostile commands; the
+  Workspace README says so.
+
+### Direction
+
+Node has no `openat`/`openat2`, so `RESOLVE_BENEATH` and directory-relative
+opens are out of reach without native code. Within `node:fs`:
+
+- On POSIX, walk the path one component at a time and open each with
+  `fs.constants.O_NOFOLLOW` (plus `O_DIRECTORY` for directories), refusing
+  links, then compare the opened handle's `fstat` device and inode with an
+  `lstat` of the same path before using it. This narrows the window but
+  still uses paths for the final open, rename and link.
+- After opening, check the handle instead of the path: `fstat` the open file
+  and compare it with the checked target, and re-resolve the parent after
+  staging and before `rename`/`link`, failing when it changed.
+- On Windows, Node cannot open relative to a directory handle or refuse
+  reparse points per component; only the same re-check approach applies.
+
+A complete fix needs `openat2` (Linux) or handle-relative opens on every
+platform, which means native code; until then the README keeps calling
+`confine` a guard against mistakes, not against hostile commands.
 
 ## Boundaries
 

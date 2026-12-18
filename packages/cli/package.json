@@ -1,7 +1,7 @@
 {
   "name": "@tessar/cli",
-  "version": "0.1.1",
-  "description": "Project scaffolding and standalone development server for Tessar.",
+  "version": "0.1.2",
+  "description": "Project scaffolding, file generators and graph commands for Tessar.",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {

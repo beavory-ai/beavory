@@ -68,6 +68,7 @@ tessar g session chat
 tessar g plugin logging
 tessar g plugin guard --type hook --event tool.before
 tessar g plugin context --type hook --event context.prepare
+tessar g graph review-flow
 ```
 
 | Kind | Destination |
@@ -77,6 +78,7 @@ tessar g plugin context --type hook --event context.prepare
 | controller | `src/controllers/<name>.ts` |
 | session | `src/sessions/<name>.ts` |
 | plugin | `src/plugins/<name>.ts` |
+| graph | `src/graphs/<name>.ts` |
 
 Names use lowercase kebab-case. Existing files are never overwritten. Generators
 create files; import and connect the resulting exports yourself. Existing projects
@@ -140,7 +142,7 @@ alongside their own templates as the SDK grows.
 The CLI does not run or serve projects. Run `src/main.ts` with `npm start`. To
 serve your runtime over HTTP/SSE, start it from your own code with
 `await tessar.listen()` on your `Tessar` runtime, or mount it in your app
-with an adapter. See the [server guide](../../examples/guide/guides/server.md).
+with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
 A future `tessar dev` will open a playground for looking at agents and runs.
 
 **0.x change:** `tessar dev` used to start the standalone server. Start it from

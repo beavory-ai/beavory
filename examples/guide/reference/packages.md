@@ -13,29 +13,31 @@ Install only what your application uses. Core stays minimal; everything else is 
 | --- | --- | --- |
 | `@tessar/core` | Agents, Controllers, Sessions, messages, tools, hooks, state, checkpoints and in-memory storage. | `.`, `./tool`, `./plugin` (Node plugin discovery and npm management), `./testing`, `./testing/storage-conformance` |
 | `@tessar/server` | Runtime registration, HTTP and SSE APIs, and application adapters. See [HTTP API](http-api.md). | `.`, `./fastify`, `./express`, `./hono` |
-| `@tessar/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../guides/client.md). | `.` |
-| `@tessar/cli` | `tessar new`, `tessar generate` and `tessar graph`. See [Scaffold a project with the CLI](../guides/cli.md). | binary |
+| `@tessar/client` | Typed HTTP and SSE client for browsers and Node.js. See [Call a server from a client](../docs/client.md). | `.` |
+| `@tessar/cli` | `tessar new`, `tessar generate` and `tessar graph`. See [Scaffold a project with the CLI](../docs/cli.md). | binary |
 
 ## Models and tools
 
 | Package | Provides | Entries |
 | --- | --- | --- |
 | `@tessar/openai` | OpenAI Responses, Chat Completions and embedding models. | `.` |
-| `@tessar/rag` | Document reading and structure-aware chunking. See [Retrieve with RAG](../guides/rag.md). | `.` |
-| `@tessar/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../guides/graph.md). | `.`, `./testing` (store conformance suite) |
-| `@tessar/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../guides/typesafe.md). | `.` |
-| `@tessar/workspace` | Local file and shell tools. See [Give an agent workspace tools](../guides/workspace-tools.md). | `.` |
+| `@tessar/rag` | Document reading and structure-aware chunking. See [Retrieve with RAG](../docs/rag.md) and the [RAG reference](rag.md). | `.` |
+| `@tessar/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../docs/graph.md). | `.`, `./testing` (store conformance suite) |
+| `@tessar/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../docs/typesafe.md) and the [TypeSafe reference](typesafe.md). | `.` |
+| `@tessar/workspace` | Local file and shell tools. See [Give an agent workspace tools](../plugins/workspace-tools.md). | `.` |
+| `@tessar/code-mode` | Code Mode: the model writes one script that calls many tools, and finds them with `codemode.search` and `codemode.describe`. See [Code Mode](../plugins/code-mode.md). | `.` |
+| `@tessar/sandbox` | The `Sandbox` interface, `LocalSandbox` and `DockerSandbox` for Workspace commands and Code Mode scripts. See [Sandbox](../plugins/sandbox.md). | `.`, `./testing` (sandbox conformance suite) |
 
 ## Plugins and observability
 
 | Package | Provides | Entries |
 | --- | --- | --- |
 | `@tessar/logger` | Structured logging with console and file transports. | `.` |
-| `@tessar/opentelemetry` | OpenTelemetry tracing with OTLP, Langfuse and Laminar adapters. See [Trace executions with OpenTelemetry](../guides/opentelemetry.md). | `.` |
+| `@tessar/opentelemetry` | OpenTelemetry tracing with OTLP, Langfuse and Laminar adapters. See [Trace executions with OpenTelemetry](../integrations/opentelemetry.md). | `.` |
 
 ## Storage
 
-Pass your own connection to a backend. See [Persist conversations](../guides/storage.md).
+Pass your own connection to a backend. See [Persist conversations](../integrations/storage.md).
 
 | Package | Backend | Entries |
 | --- | --- | --- |
@@ -43,11 +45,11 @@ Pass your own connection to a backend. See [Persist conversations](../guides/sto
 | `@tessar/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
 | `@tessar/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../guides/graph.md#5-store-runs).
+The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#store-runs).
 
 ## Authentication
 
-Each provider plugs into the server `auth` option. See [Authenticate server requests](../guides/auth.md).
+Each provider plugs into the server `auth` option. See [Authenticate server requests](../docs/server/auth.md).
 
 | Package | Provider |
 | --- | --- |

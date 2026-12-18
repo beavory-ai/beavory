@@ -1,8 +1,9 @@
 import { createTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
+import { editFile, findEditTarget } from "./files/edit.js";
 import { RECOVERY } from "./recovery.js";
-import { FileWriteQueue } from "./workspace.js";
+import { FileRoot, FileWriteQueue, type FileLocation } from "./workspace.js";
 
 export const EDIT_FILE = "edit_file";
 const replacementSchema = z.object({
@@ -13,10 +14,7 @@ type Replacement = z.infer<typeof replacementSchema>;
 
 export type EditRecoveryDecision = ReconcileResult["status"];
 
-export interface EditFileOptions {
-  root: string;
-  /** Reject paths that resolve outside root, including through links. */
-  confine?: boolean;
+export interface EditFileOptions extends FileLocation {
   reconcileEdit?: (request: {
     readonly toolExecutionId: string;
     readonly path: string;
@@ -28,29 +26,30 @@ function editResult(path: string): string {
   return `Edited ${path}`;
 }
 
-export function createEditFile({ root, confine, reconcileEdit }: EditFileOptions) {
+export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) {
   if (reconcileEdit !== undefined && typeof reconcileEdit !== "function")
     invalidConfiguration("reconcileEdit must be a function");
-  const writes = new FileWriteQueue(root, confine);
+  const workspace = new FileRoot(location);
+  const writes = new FileWriteQueue(workspace);
   return createTool({
     name: EDIT_FILE,
     exclusive: true,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
-    schema: z.object({
+    inputSchema: z.object({
       path: z.string().min(1).describe("Workspace-relative file path"),
       edits: z.array(replacementSchema).min(1).describe("Replacements evaluated against the original file"),
     }),
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
-      const [edited] = await writes.run(signal, (root, native, token) => native.editFile(root, path, edits, token));
+      const [edited] = await writes.run(signal, (root, check) => editFile(root, workspace.toHost(path), edits, check));
       return editResult(edited!);
     },
     recovery: {
       idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
-        const paths = await writes.run(undefined, (root, native) => native.findEditTarget(root, path)).catch(() => []);
+        const paths = await writes.run(undefined, (root) => findEditTarget(root, workspace.toHost(path))).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });

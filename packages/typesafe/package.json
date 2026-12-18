@@ -1,6 +1,6 @@
 {
   "name": "@tessar/typesafe",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "description": "Typed TypeSafe inference with retries, cancellation and optional Tessar record persistence.",
   "keywords": ["tessar", "typesafe", "ai", "llm", "typescript", "guardrails", "classification", "routing", "structured-output"],

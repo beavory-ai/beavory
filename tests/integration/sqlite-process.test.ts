@@ -87,7 +87,7 @@ it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
                 createTool({
                   name: "write",
                   description: "write",
-                  schema: z.object({}),
+                  inputSchema: z.object({}),
                   execute: async () => {
                     appendFileSync(filename + ".effects", "write\n");
                     return "done";

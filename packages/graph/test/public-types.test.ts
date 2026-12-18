@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { z } from "zod";
 import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint } from "../src/index.js";
 
 interface Finding { readonly rule: string }
@@ -25,12 +26,20 @@ if (false) {
   });
   // @ts-expect-error a node may only write declared state fields
   graph.node("c", () => ({ notAField: 1 }));
-  const response = { jsonSchema: { type: "boolean" }, parse: (value: unknown) => value as boolean };
-  graph.interruption(defineNodeInterruption({ id: "ok", version: 1, response, resolve: (answer: boolean) => ({ team: answer ? "a" : "b" }) }));
+  const responseSchema = z.boolean();
+  graph.interruption(defineNodeInterruption({ id: "ok", version: 1, responseSchema, resolve: (answer) => ({ team: answer ? "a" : "b" }) }));
   // @ts-expect-error an interruption's resolve must return an update of this graph's state
-  graph.interruption(defineNodeInterruption({ id: "bad", version: 1, response, resolve: (answer: boolean) => ({ team: answer }) }));
+  graph.interruption(defineNodeInterruption({ id: "bad", version: 1, responseSchema, resolve: (answer) => ({ team: answer }) }));
   // @ts-expect-error an interruption's resolve may only write declared state fields
-  graph.interruption(defineNodeInterruption({ id: "field", version: 1, response, resolve: () => ({ notAField: 1 }) }));
+  graph.interruption(defineNodeInterruption({ id: "field", version: 1, responseSchema, resolve: () => ({ notAField: 1 }) }));
+  defineNodeInterruption({ id: "typed", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => {
+    const ok: boolean = answer.ok;
+    // @ts-expect-error the answer is typed from responseSchema
+    const text: string = answer.ok;
+    return { team: String(ok) + text };
+  } });
+  // @ts-expect-error inputSchema must parse to a partial of the graph's state
+  new Graph({ id: "input", state: { team: last<string>() }, inputSchema: z.object({ team: z.number() }) });
   // @ts-expect-error a checkpoint's version is the engine's checkpoint version
   const checkpoint: GraphCheckpoint["version"] = 2;
   void checkpoint;

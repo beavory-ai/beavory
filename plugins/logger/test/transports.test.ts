@@ -375,7 +375,7 @@ it.each(["warn", "error"] as const)(
     const ask = createTool({
       name: "ask",
       description: "Wait for input",
-      schema: z.object({}),
+      inputSchema: z.object({}),
       execute: (_input, context) => context.suspend({ question: "Continue?" }),
     });
     const harness = await AgentHarness.create({

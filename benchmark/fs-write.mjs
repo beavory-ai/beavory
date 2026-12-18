@@ -126,34 +126,34 @@ try {
     [baselineApplyPatch, createApplyPatch, patchCases.map((example) => ({ ...example, input: { patch: example.input } }))],
     [baselineEditFile, createEditFile, editCases],
   ];
-  for (const [baseline, native, cases] of parity) {
+  for (const [baseline, shipped, cases] of parity) {
     for (const [index, example] of cases.entries()) {
       const tsRoot = join(directory, `${baseline.name}-${index}-ts`);
-      const rsRoot = join(directory, `${native.name}-${index}-rs`);
-      for (const root of [tsRoot, rsRoot]) {
+      const shippedRoot = join(directory, `${shipped.name}-${index}-shipped`);
+      for (const root of [tsRoot, shippedRoot]) {
         await mkdir(root);
         await symlink(outside, join(root, "link"), "junction");
       }
       const ts = baseline({ root: tsRoot });
-      const actual = await runCase(native({ root: rsRoot }), rsRoot, example);
+      const actual = await runCase(shipped({ root: shippedRoot }), shippedRoot, example);
       assert.deepEqual(actual, await runCase(ts, tsRoot, example), `${ts.name} case ${index + 1}`);
     }
   }
   const parityCases = patchCases.length + editCases.length;
   if (process.argv.includes(PARITY_ONLY))
-    console.log(`Passed ${parityCases} TypeScript/Rust parity cases (${patchCases.length} apply_patch, ${editCases.length} edit_file)`);
+    console.log(`Passed ${parityCases} reference/shipped parity cases (${patchCases.length} apply_patch, ${editCases.length} edit_file)`);
   else {
     const measurements = {};
     for (const [name, workload] of Object.entries(workloads)) {
       const tsRoot = join(directory, `${name}-ts`);
-      const rsRoot = join(directory, `${name}-rs`);
+      const shippedRoot = join(directory, `${name}-shipped`);
       await mkdir(tsRoot);
-      await mkdir(rsRoot);
+      await mkdir(shippedRoot);
       const isPatch = "patch" in workload.input;
       const ts = (isPatch ? baselineApplyPatch : baselineEditFile)({ root: tsRoot });
-      const rs = (isPatch ? createApplyPatch : createEditFile)({ root: rsRoot });
-      const samples = { typescript: [], rust: [] };
-      const variants = [["typescript", tsRoot, ts], ["rust", rsRoot, rs]];
+      const shipped = (isPatch ? createApplyPatch : createEditFile)({ root: shippedRoot });
+      const samples = { typescript: [], shipped: [] };
+      const variants = [["typescript", tsRoot, ts], ["shipped", shippedRoot, shipped]];
       for (let index = 0; index < WARMUP + SAMPLES; index++) {
         for (const [, root] of variants) {
           for (const path of workload.paths) {
@@ -172,11 +172,11 @@ try {
         }
       }
       for (const path of workload.paths)
-        assert.deepEqual(await fileAt(tsRoot, path), await fileAt(rsRoot, path), `${name} file ${path}`);
+        assert.deepEqual(await fileAt(tsRoot, path), await fileAt(shippedRoot, path), `${name} file ${path}`);
       measurements[name] = {
         sourceBytes: workload.source === undefined ? 0 : Buffer.byteLength(workload.source),
         typescript: stats(samples.typescript),
-        rust: stats(samples.rust),
+        shipped: stats(samples.shipped),
       };
     }
     console.log(JSON.stringify({

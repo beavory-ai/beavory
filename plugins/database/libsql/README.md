@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/guides/graph.md#5-store-runs).
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -298,12 +298,12 @@ Lease fencing counters survive purge. A stale lease cannot regain ownership when
 the same thread ID and owner token are reused. Publication checks ownership again
 before committing; an expired lease rolls back the complete publication.
 
-See the [storage guide](../../../examples/guide/guides/storage.md) for persistent conversations
+See the [storage guide](../../../examples/guide/integrations/storage.md) for persistent conversations
 and restoring a Session after restart.
 
 Independent JSON records are available through `backend.records.append/get/list`
 or `tessar.storage.records` after Controller initialization. They use one
 `tessar_records` table and do not require a Session/Thread or become checkpoint
 state. Initialization adds the table/index to existing stores without resetting
-data. See [independent records](../../../examples/guide/guides/storage.md)
+data. See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering and cursor pagination.

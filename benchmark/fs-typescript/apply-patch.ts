@@ -14,7 +14,7 @@ export function createApplyPatch({ root }: { root: string }) {
   return createTool({
     name: APPLY_PATCH,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,
-    schema: z.object({ patch: z.string().min(1) }),
+    inputSchema: z.object({ patch: z.string().min(1) }),
     execute({ patch }, { signal }) {
       signal.throwIfAborted();
       const changes = parsePatch(patch);

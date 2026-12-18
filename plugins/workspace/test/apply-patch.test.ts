@@ -25,11 +25,11 @@ afterEach(async () => {
 });
 
 it.each([
-  [undefined, ["apply_patch", "edit_file", "read_file"]],
-  [{ tools: { exec_command: true as const } }, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command"]],
-  [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" }, stop_command: { name: "halt" } } }, ["apply_patch", "update_file", "look", "run", "halt"]],
+  [undefined, ["apply_patch", "edit_file", "read_file", "exec_command", "stop_command", "command_output"]],
+  [{ tools: { exec_command: false as const } }, ["apply_patch", "edit_file", "read_file"]],
+  [{ tools: { edit_file: { name: "update_file" }, read_file: { name: "look" }, exec_command: { name: "run" }, stop_command: { name: "halt" }, command_output: { name: "tail" } } }, ["apply_patch", "update_file", "look", "run", "halt", "tail"]],
 ] as const)("registers the defaults for tools without overrides", async (options, names) => {
-  const plugin = new WorkspacePlugin(root, options);
+  const plugin = new WorkspacePlugin({ root, ...options });
   if (options === undefined) {
     expect(plugin.id).toBe("workspace");
     expect(plugin.configurationId).toBe(JSON.stringify({
@@ -59,7 +59,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     { type: "tool-call", toolCallId: "patch-order", name: "apply_patch", arguments: { patch: source } },
   ]));
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { edit_file: false, read_file: false, exec_command: false } })],
+    plugins: [new WorkspacePlugin({ root, tools: { edit_file: false, read_file: false, exec_command: false } })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],
   });
   try {
@@ -105,6 +105,15 @@ it("preserves the surviving line ending when the last line is removed", async ()
   await writeFile(target, "keep\r\nremove\n");
   await createApplyPatch({ root }).execute({ patch: patch("*** Update File: order.ts", "@@", "-remove") }, context);
   expect(await readFile(target, "utf8")).toBe("keep\r\n");
+});
+
+it("updates a 200,000-line file with a hunk near its end", async () => {
+  const target = join(root, "large.txt");
+  const lines = Array.from({ length: 200_000 }, (_, index) => `line ${index}`);
+  await writeFile(target, `${lines.join("\n")}\n`);
+  await createApplyPatch({ root }).execute({ patch: patch("*** Update File: large.txt", "@@", "-line 199998", "+changed") }, context);
+  lines[199_998] = "changed";
+  expect(await readFile(target, "utf8")).toBe(`${lines.join("\n")}\n`);
 });
 
 it("rejects exclusive creation over an existing file", async () => {

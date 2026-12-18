@@ -77,7 +77,7 @@ it("reuses a committed model response instead of issuing it again after attachme
             createTool({
               name: "write",
               description: "write",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 tools++;
                 return "done";
@@ -228,7 +228,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
             createTool({
               name: "write",
               description: "write",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 effects++;
                 if (effects === 1) throw new TessarError("StorageUnavailable", "ack lost");
@@ -310,7 +310,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
             createTool({
               name: "write",
               description: "write",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               recovery: {
                 idempotencyKey: (_, { toolExecutionId }) => toolExecutionId,
                 reconcile: async () => {

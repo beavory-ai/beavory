@@ -14,7 +14,7 @@ Runs execute in steps. All ready nodes run concurrently on one snapshot of the s
 Requires Node.js >=24.22.1:
 
 ```sh
-npm install @tessar/core @tessar/graph
+npm install @tessar/core @tessar/graph zod
 ```
 
 ## Define and run
@@ -43,6 +43,7 @@ console.log(graph.toMermaid());
 | `.edge(a, (s) => …, [b, END])` | a conditional edge, with every possible target |
 | `.edge([a, b], c)` | a fan-in: `c` waits for both |
 | `.start(a)` or `.start([a, b])` | the first step |
+| `new Graph({ id, state, inputSchema })` | an optional zod schema that parses run input; `describe()` returns it as JSON Schema |
 
 `ctx` gives a node four things:
 
@@ -56,9 +57,12 @@ console.log(graph.toMermaid());
 ## Suspend and resume
 
 ```ts
+import { z } from "zod";
+import { defineNodeInterruption } from "@tessar/graph";
+
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
-  response: { jsonSchema: { type: "boolean" }, parse: (v) => v as boolean },
+  responseSchema: z.boolean(),
   resolve: (ok) => ({ approved: ok }),
 });
 graph.node("approve", (s, ctx) => ctx.suspend(approval, { amount: s.amount })).interruption(approval);
@@ -68,7 +72,7 @@ if (paused.status === "suspended")
   await graph.resume(paused.checkpoint, { [paused.interrupts[0].id]: true });
 ```
 
-- **Resuming.** The suspended node is not run again: `resolve` turns the answer into its update.
+- **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs

@@ -95,7 +95,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers.",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }) => ({ sum: a + b }),
 });
 
@@ -132,15 +132,15 @@ public SDK and credentials you supply.
 
 | Guide                                                | What it covers                                                     |
 | ---------------------------------------------------- | ------------------------------------------------------------------ |
-| [Agent](examples/guide/concepts/agents.md)                     | Generate, messages, instructions and model overrides               |
-| [Streaming](examples/guide/concepts/streaming.md)                | Text/reasoning deltas, tools and token usage                       |
-| [Tools and messages](examples/guide/concepts/tools.md)        | Zod schemas, tool context and `ToolMessage`                        |
-| [Controller and Session](examples/guide/concepts/sessions-and-threads.md) | Conversations, queues, subscriptions and threads                   |
-| [Plugins](examples/guide/concepts/plugins-and-hooks.md)                 | Custom plugins, hooks, logging and loading plugins after packaging |
-| [OpenTelemetry](examples/guide/guides/opentelemetry.md)    | Trace model calls, tools, retries and resumed executions           |
-| [Storage](examples/guide/guides/storage.md)                 | SQLite, PostgreSQL, MongoDB and restoring conversations            |
-| [Server](examples/guide/guides/server.md)                   | Standalone HTTP APIs, independent Sessions and shared Thread SSE    |
-| [Graphs](examples/guide/guides/graph.md)                    | Workflows with typed state, parallel steps, suspend/resume and stored runs |
+| [Agent](examples/guide/docs/agents.md)                     | Generate, messages, instructions and model overrides               |
+| [Streaming](examples/guide/docs/streaming.md)                | Text/reasoning deltas, tools and token usage                       |
+| [Tools and messages](examples/guide/docs/tools.md)        | Zod schemas, tool context and `ToolMessage`                        |
+| [Controller and Session](examples/guide/docs/sessions-and-threads.md) | Conversations, queues, subscriptions and threads                   |
+| [Plugins](examples/guide/plugins/plugins-and-hooks.md)                 | Custom plugins, hooks, logging and loading plugins after packaging |
+| [OpenTelemetry](examples/guide/integrations/opentelemetry.md)    | Trace model calls, tools, retries and resumed executions           |
+| [Storage](examples/guide/integrations/storage.md)                 | SQLite, PostgreSQL, MongoDB and restoring conversations            |
+| [Server](examples/guide/docs/server/index.md)                   | Standalone HTTP APIs, independent Sessions and shared Thread SSE    |
+| [Graphs](examples/guide/docs/graph.md)                    | Workflows with typed state, parallel steps, suspend/resume and stored runs |
 
 ## Packages
 
@@ -152,9 +152,11 @@ Install the packages your application uses:
 | [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, and running graphs with `tessar graph` |
 | [`@tessar/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
 | [`@tessar/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
-| [`@tessar/core/plugin`](examples/guide/concepts/plugins-and-hooks.md) | Optional Node entry for plugin discovery, loading and npm management |
+| [`@tessar/core/plugin`](examples/guide/plugins/authoring.md) | Optional Node entry for plugin discovery, loading and npm management |
 | [`@tessar/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
 | [`@tessar/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
+| [`@tessar/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox` and a conformance suite for Workspace and Code Mode commands |
+| [`@tessar/code-mode`](plugins/code-mode/README.md)   | A `codemode` tool: the model writes JavaScript that calls your tools, optionally in a sandbox |
 | [`@tessar/rag`](packages/rag/README.md)               | Independent document reading and structure-aware chunking                      |
 | [`@tessar/graph`](packages/graph/README.md)           | Graph workflows: typed state, parallel steps, node suspend/resume and stored runs |
 | [`@tessar/opentelemetry`](packages/opentelemetry/README.md)     | OTLP tracing with Langfuse and Laminar adapters                 |

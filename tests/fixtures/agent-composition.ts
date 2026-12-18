@@ -43,7 +43,7 @@ const controller = new Controller({
       tessar.tools.register(createTool({
         name: "delegate",
         description: "Ask an independent agent",
-        schema: z.object({}),
+        inputSchema: z.object({}),
         async execute() {
           const result = await worker.generate("independent task");
           assert.equal(result.status, "completed");

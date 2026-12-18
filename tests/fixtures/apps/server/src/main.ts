@@ -15,7 +15,7 @@ const model = new ScriptedProvider(process.env.TESSAR_FIXTURE_SUSPEND && !proces
   message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "work", toolCallId: "work-call", arguments: {} }])),
 } }] : [{ text: "server fixture answer" }, { text: "second answer" }]);
 const approval = defineInterruption({ id: "continue", version: 1,
-  response: { jsonSchema: { type: "boolean" }, parse(value) { if (typeof value !== "boolean") throw Error("Expected boolean"); return value; } },
+  responseSchema: z.boolean(),
   resolve: () => ToolDecision.allow(),
 });
 const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assistant", model }),
@@ -23,7 +23,7 @@ const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assis
     [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.TESSAR_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@tessar/core").PluginContext) {
         context.interruptions.register(approval);
-        context.tools.register(createTool({ name: "work", description: "Persist one effect", schema: z.object({}),
+        context.tools.register(createTool({ name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.TESSAR_FIXTURE_EFFECT!, "effect\n"); return "done"; } }));
         context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval, {}); });
       },

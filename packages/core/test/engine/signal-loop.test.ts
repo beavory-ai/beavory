@@ -23,7 +23,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
   const fast = createTool({
     name: "fast",
     description: "fast",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => {
       fastFinished = true;
       return "fast-result";
@@ -32,7 +32,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
   const wait = createTool({
     name: "wait",
     description: "wait",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       await slow.promise;
       return "wait-result";

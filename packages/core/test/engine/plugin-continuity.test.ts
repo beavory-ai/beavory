@@ -19,7 +19,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
       tessar.tools.register(createTool({ name: "work", description: "Work",
-        schema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
+        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
     },
   });
   const harness = await AgentHarness.create({
@@ -192,7 +192,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 calls++;
                 return "ok";

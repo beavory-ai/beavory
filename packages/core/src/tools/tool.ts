@@ -52,7 +52,7 @@ export interface ToolDefinition<
 > {
   name: string;
   description: string;
-  schema: z.ZodType<I>;
+  inputSchema: z.ZodType<I>;
   execute(input: I, context: ToolExecutionContext): O;
   resumeSchema?: z.ZodType<R>;
   resume?(
@@ -68,8 +68,8 @@ export interface ToolDefinition<
 export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
   readonly name: string;
   readonly description: string;
-  readonly schema: z.ZodType<I>;
-  readonly jsonSchema: JsonObject;
+  readonly inputSchema: z.ZodType<I>;
+  readonly inputJsonSchema: JsonObject;
   readonly execute: (
     input: I,
     context: ToolExecutionContext,
@@ -88,11 +88,11 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
   constructor(definition: ToolDefinition<I, R, O>) {
     this.name = requireId(definition.name, "tool name");
     this.description = definition.description;
-    this.schema = definition.schema;
+    this.inputSchema = definition.inputSchema;
     // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
-    this.jsonSchema = immutable(
+    this.inputJsonSchema = immutable(
       JSON.parse(
-        JSON.stringify(z.toJSONSchema(definition.schema, { io: "input" })),
+        JSON.stringify(z.toJSONSchema(definition.inputSchema, { io: "input" })),
       ),
     ) as JsonObject;
     this.resumeSchema = definition.resumeSchema;
@@ -109,11 +109,11 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
     this.configurationId = canonicalJson(
       definition.resumeSchema || definition.resume
         ? {
-            input: this.jsonSchema,
+            input: this.inputJsonSchema,
             response: this.resumeJsonSchema,
             resume: !!definition.resume,
           }
-        : this.jsonSchema,
+        : this.inputJsonSchema,
     );
     this.execute = async (input, context) => {
       const result = await definition.execute(input, context);

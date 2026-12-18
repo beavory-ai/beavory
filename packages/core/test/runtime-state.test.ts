@@ -178,7 +178,7 @@ it("projects tool progress and committed output without requiring a Session", as
   const tool = createTool({
     name: "search",
     description: "Search",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async (_input, context) => {
       context.emit({ found: 1 });
       return "result";
@@ -268,7 +268,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Which?" }),
   });
   const { controller } = await fixture(

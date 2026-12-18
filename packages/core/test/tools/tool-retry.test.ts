@@ -4,7 +4,7 @@ import { createTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { executeTool } from "../../src/engine/tool-executor.js";
 import { TessarError } from "../../src/errors.js";
 
-const definition = { name: "read", description: "Read", schema: z.object({}) };
+const definition = { name: "read", description: "Read", inputSchema: z.object({}) };
 const timeout = () => Object.assign(new Error("Operation timed out"), { code: "ETIMEDOUT" });
 const context = (signal = new AbortController().signal) => ({ signal }) as ToolExecutionContext;
 

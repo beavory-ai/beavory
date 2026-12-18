@@ -28,7 +28,7 @@ class AppInfoPlugin implements Plugin {
     tessar.tools.register(createTool({
       name: "app_info",
       description: "Read the application's name.",
-      schema: z.object({}),
+      inputSchema: z.object({}),
       execute: () => ({ name: "My assistant" }),
     }));
 

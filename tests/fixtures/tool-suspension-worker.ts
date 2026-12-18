@@ -18,7 +18,7 @@ const [command, filename] = process.argv.slice(2) as [string, string];
 const ask = createTool({
   name: "ask",
   description: "Ask",
-  schema: z.object({}),
+  inputSchema: z.object({}),
   resumeSchema: z.string().min(1),
   execute: (_input, context) => {
     appendFileSync(filename + ".calls", "execute\n");

@@ -14,7 +14,7 @@ const backend = await createLibsqlBackend({ database });
 if (participant.startsWith("crash-")) {
   const harness = await AgentHarness.create({
     backend, plugins: [
-      { id: "tools", setup(tessar) { tessar.tools.register(createTool({ name: "write", description: "write", schema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
+      { id: "tools", setup(tessar) { tessar.tools.register(createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
       {
         id: "crash-observer", setup(tessar) {
           tessar.hook(streamHooks.started, event => { writeFileSync(filename + ".execution", JSON.stringify({ threadId: event.threadId, streamId: event.streamId })); });

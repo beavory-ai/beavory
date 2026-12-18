@@ -145,7 +145,7 @@ it("rejects an invalid command or timeout configuration", async () => {
   expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(TessarWorkspaceError);
   expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(TessarWorkspaceError);
   const exec = createExecCommand({ root });
-  expect(exec.schema.safeParse({ command: input.command }).success).toBe(false);
+  expect(exec.inputSchema.safeParse({ command: input.command }).success).toBe(false);
   await expect(exec.execute({ ...input, command: "  " }, context))
     .rejects.toHaveProperty("code", "InvalidCommand");
   await expect(exec.execute({ ...input, reason: "  " }, context))

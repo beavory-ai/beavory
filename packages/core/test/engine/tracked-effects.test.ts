@@ -35,7 +35,7 @@ it("tracks auxiliary model attempts under their originating tool", async () => {
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async (_input, context) => {
                 for await (const _chunk of context.models.stream({
                     model,
@@ -100,7 +100,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async (_input, context) => {
                 for (let n = 0; n < 2; n++)
                   try {
@@ -161,7 +161,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async (_input, context) => {
                 expect(
                   await context.effects.execute(
@@ -244,7 +244,7 @@ it("lets plugins compose independent agents without a core child-execution proto
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async (_input, context) => {
                 toolHasExecutions = "executions" in context;
                 const result = await worker.generate("independent task");

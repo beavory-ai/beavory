@@ -4,7 +4,7 @@ import { z } from "zod";
 import { renderDeclarations, runCodeDescription } from "../src/declarations.js";
 
 const tool = (name: string, schema: z.ZodType, description = "A tool") =>
-  createTool({ name, description, schema, execute: async () => null });
+  createTool({ name, description, inputSchema: schema, execute: async () => null });
 
 describe("declarations", () => {
   it("declares objects with required and optional properties", () => {

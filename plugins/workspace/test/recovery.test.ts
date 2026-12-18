@@ -33,7 +33,7 @@ it.each([
     return createTool({
       name: tool.name,
       description: tool.description,
-      schema: tool.schema,
+      inputSchema: tool.inputSchema,
       recovery: tool.recovery,
       async execute(input, context) {
         executions++;
@@ -138,7 +138,7 @@ it.each([
     return createTool({
       name: tool.name,
       description: tool.description,
-      schema: tool.schema,
+      inputSchema: tool.inputSchema,
       recovery: tool.recovery,
       async execute(input, context) {
         if (++executions === 1) {

@@ -23,7 +23,7 @@ const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assis
     [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.TESSAR_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@tessar/core").PluginContext) {
         context.interruptions.register(approval);
-        context.tools.register(createTool({ name: "work", description: "Persist one effect", schema: z.object({}),
+        context.tools.register(createTool({ name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.TESSAR_FIXTURE_EFFECT!, "effect\n"); return "done"; } }));
         context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval, {}); });
       },

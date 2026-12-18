@@ -81,7 +81,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
             createTool({
               name: "write",
               description: "write",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 executions++;
                 return "wrote";

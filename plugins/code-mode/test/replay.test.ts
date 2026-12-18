@@ -23,7 +23,7 @@ function fixture() {
   const read = createTool({
     name: "read",
     description: "Read",
-    schema: any,
+    inputSchema: any,
     execute: (input) => {
       calls.read!.push(input as JsonValue);
       return 42;
@@ -32,7 +32,7 @@ function fixture() {
   const send = createTool({
     name: "send",
     description: "Send",
-    schema: any,
+    inputSchema: any,
     execute: (input) => {
       calls.send!.push(input as JsonValue);
       return "ok";
@@ -41,7 +41,7 @@ function fixture() {
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     resumeSchema: z.string(),
     execute: (input, context) => {
       calls.ask!.push(input);
@@ -90,7 +90,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         tessar.tools.register(createTool({
           name: first.name,
           description: first.description,
-          schema: first.schema,
+          inputSchema: first.inputSchema,
           execute: (input, context) => first.execute(input, context),
           resume: (response, input, context) => later.resume!(response, input, context),
         }));
@@ -207,7 +207,7 @@ it("journals inner errors so replay reproduces them", async () => {
   const flaky = createTool({
     name: "flaky",
     description: "Fails the first time",
-    schema: any,
+    inputSchema: any,
     execute: () => {
       if (++reads === 1) throw new Error("boom");
       return "fine";
@@ -251,7 +251,7 @@ it("reports progress for calls that run and none for replayed ones", async () =>
 
 it("never stores a result over the value cap", async () => {
   const { send } = fixture();
-  const large = createTool({ name: "large", description: "Large", schema: any, execute: () => "x".repeat(1_000_001) });
+  const large = createTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
   const code = 'try { await codemode.large({}); } catch {} await codemode.send({}); return "sent";';
   const { data, outcomes } = await drive({ tools: [large, send], requireApproval: ["send"] }, code);
   expect(data).toMatchObject({ error: { name: "CodeValueTooLarge" } });

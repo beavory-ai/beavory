@@ -12,11 +12,11 @@ import { buildRunCode } from "../src/run-code.js";
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
-const list = createTool({ name: "list", description: "List numbers", schema: empty, execute: () => [1, 2, 3] });
+const list = createTool({ name: "list", description: "List numbers", inputSchema: empty, execute: () => [1, 2, 3] });
 const double = createTool({
   name: "double",
   description: "Double a number",
-  schema: z.object({ n: z.number() }),
+  inputSchema: z.object({ n: z.number() }),
   execute: ({ n }) => n * 2,
 });
 
@@ -37,7 +37,7 @@ describe("createRunCode", () => {
   it("rejects unknown tools and invalid input inside the script", async () => {
     let parseError = "";
     try {
-      double.schema.parse({ n: "x" });
+      double.inputSchema.parse({ n: "x" });
     } catch (error) {
       parseError = (error as Error).name;
     }
@@ -56,7 +56,7 @@ describe("createRunCode", () => {
     const slow = createTool({
       name: "slow",
       description: "Slow",
-      schema: z.object({ n: z.number() }),
+      inputSchema: z.object({ n: z.number() }),
       async execute({ n }) {
         most = Math.max(most, ++active);
         await delay(20);
@@ -77,7 +77,7 @@ describe("createRunCode", () => {
     const probe = createTool({
       name: "probe",
       description: "Probe",
-      schema: empty,
+      inputSchema: empty,
       execute: (_input, ctx) => {
         ids.push(ctx.toolExecutionId);
         ctx.emit({ step: 1 });
@@ -95,7 +95,7 @@ describe("createRunCode", () => {
     const probe = createTool({
       name: "probe",
       description: "Probe",
-      schema: z.object({ fail: z.boolean() }),
+      inputSchema: z.object({ fail: z.boolean() }),
       execute: ({ fail }, ctx) => {
         ctx.emit({ step: 1 });
         if (fail) throw new Error("no");
@@ -115,7 +115,7 @@ describe("createRunCode", () => {
   });
 
   it("lets the script catch an inner tool's error", async () => {
-    const fail = createTool({ name: "fail", description: "Fail", schema: empty, execute: () => { throw new Error("boom"); } });
+    const fail = createTool({ name: "fail", description: "Fail", inputSchema: empty, execute: () => { throw new Error("boom"); } });
     expect(await run([fail], "try { await codemode.fail({}); } catch (e) { return e.message; }")).toEqual({ result: "boom", logs: [] });
   });
 
@@ -125,12 +125,12 @@ describe("createRunCode", () => {
   });
 
   it("returns text and data tool results", async () => {
-    const text = createTool({ name: "text", description: "Text", schema: empty, execute: () => "hello" });
-    const object = createTool({ name: "object", description: "Object", schema: empty, execute: () => ({ a: 1 }) });
+    const text = createTool({ name: "text", description: "Text", inputSchema: empty, execute: () => "hello" });
+    const object = createTool({ name: "object", description: "Object", inputSchema: empty, execute: () => ({ a: 1 }) });
     const image = createTool({
       name: "image",
       description: "Image",
-      schema: empty,
+      inputSchema: empty,
       execute: () => new ToolMessage([{ type: "image", mediaType: "image/png", data: "AAAA" }]),
     });
     const code = `
@@ -147,8 +147,8 @@ describe("createRunCode", () => {
 
   it("ends the run when a value exceeds the cap", async () => {
     const big = "x".repeat(1_000_001);
-    const echo = createTool({ name: "echo", description: "Echo", schema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
-    const large = createTool({ name: "large", description: "Large", schema: empty, execute: () => big });
+    const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
+    const large = createTool({ name: "large", description: "Large", inputSchema: empty, execute: () => big });
     const tools = [echo, large];
     const cases = [
       `return 1;${" ".repeat(1_000_000)}`,
@@ -182,7 +182,7 @@ describe("createRunCode", () => {
   });
 
   it("rejects a suspending inner tool without CodeModePlugin", async () => {
-    const ask = createTool({ name: "ask", description: "Ask", schema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+    const ask = createTool({ name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
     const code = "try { await codemode.ask({}); } catch (e) { return e.message; }";
     expect(await run([ask], code)).toMatchObject({ result: expect.stringContaining("CodeModePlugin") });
   });
@@ -236,7 +236,7 @@ describe("createRunCode", () => {
         call?.(fns);
       }),
     });
-    const echo = createTool({ name: "echo", description: "Echo", schema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
+    const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
     const timedOut = await buildRunCode({ tools: [list], timeoutMs: 50 }, undefined, stubborn()).execute({ code: "" }, context);
     expect(data(timedOut)).toMatchObject({ error: { name: "CodeTimeout" } });
     const tooLarge = await buildRunCode({ tools: [echo] }, undefined, stubborn((fns) => void fns.echo!({ s: "x".repeat(1_000_001) }).catch(() => {})))
@@ -246,7 +246,7 @@ describe("createRunCode", () => {
 
   it("aborts inner calls with an Error once the run finishes", async () => {
     let signal: AbortSignal | undefined;
-    const keep = createTool({ name: "keep", description: "Keep", schema: empty, execute: (_input, ctx) => { signal = ctx.signal; return 1; } });
+    const keep = createTool({ name: "keep", description: "Keep", inputSchema: empty, execute: (_input, ctx) => { signal = ctx.signal; return 1; } });
     await run([keep], "return await codemode.keep({});");
     expect(signal?.aborted).toBe(true);
     expect(signal?.reason).toBeInstanceOf(Error);
@@ -270,7 +270,7 @@ describe("createRunCode", () => {
   it("names the tool run_code with a strict code input and a resume method", () => {
     const tool = createRunCode({ tools: [list] });
     expect(tool.name).toBe("run_code");
-    expect(tool.schema.safeParse({ code: "", extra: 1 }).success).toBe(false);
+    expect(tool.inputSchema.safeParse({ code: "", extra: 1 }).success).toBe(false);
     expect(tool.resume).toBeTypeOf("function");
     expect(tool.resumeSchema).toBeUndefined();
   });

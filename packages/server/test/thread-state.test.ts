@@ -113,7 +113,7 @@ test("shared Thread viewers receive reasoning and transient tool progress withou
   const gate = new Promise<void>(done => { release = done; });
   let effects = 0;
   const work = createTool({
-    name: "work", description: "work", schema: z.object({}),
+    name: "work", description: "work", inputSchema: z.object({}),
     async execute(_, context) { effects++; context.emit({ done: 1 }); await gate; return "tool result"; }
   });
   const model = new ScriptedProvider([{

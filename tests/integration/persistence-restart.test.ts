@@ -224,7 +224,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
         createTool({
           name: "work",
           description: "work",
-          schema: z.object({}),
+          inputSchema: z.object({}),
           execute: () => {
             executions++;
             return "done";

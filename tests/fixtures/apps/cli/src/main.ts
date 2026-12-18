@@ -110,7 +110,7 @@ try {
           createTool({
             name: "echo",
             description: "Return a demonstration result",
-            schema: z.strictObject({}),
+            inputSchema: z.strictObject({}),
             execute: () => "echoed",
           }),
         );

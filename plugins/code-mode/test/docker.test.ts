@@ -25,7 +25,7 @@ function data(result: object): unknown {
   return ((result as { content: unknown[] }).content[0] as { data: unknown }).data;
 }
 
-const double = createTool({ name: "double", description: "Double", schema: z.object({ n: z.number() }), execute: ({ n }) => n * 2 });
+const double = createTool({ name: "double", description: "Double", inputSchema: z.object({ n: z.number() }), execute: ({ n }) => n * 2 });
 
 describe.runIf(REACHABLE)("Code Mode in DockerSandbox", () => {
   it("runs scripts in the container and recovers from a child that exhausts its heap", async () => {

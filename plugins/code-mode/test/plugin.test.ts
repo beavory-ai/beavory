@@ -15,7 +15,7 @@ const any = z.looseObject({});
 const double = createTool({
   name: "double",
   description: "Double a number",
-  schema: z.object({ n: z.number() }),
+  inputSchema: z.object({ n: z.number() }),
   execute: ({ n }) => n * 2,
 });
 
@@ -64,7 +64,7 @@ it("fails a second instance with a registration conflict", async () => {
 });
 
 it("fails when another tool is already named run_code", async () => {
-  const other = createTool({ name: "run_code", description: "Other", schema: any, execute: () => 1 });
+  const other = createTool({ name: "run_code", description: "Other", inputSchema: any, execute: () => 1 });
   const controller = new Controller({
     id: "clash",
     agent: new Agent({ id: "a", model }),
@@ -80,8 +80,8 @@ it("validates options at construction", () => {
 
 it("approves through the plugin", async () => {
   let reads = 0;
-  const read = createTool({ name: "read", description: "Read", schema: any, execute: () => ++reads });
-  const send = createTool({ name: "send", description: "Send", schema: any, execute: () => "ok" });
+  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
   const plugin = new CodeModePlugin({ tools: [read, send], requireApproval: ["send"] });
   const data = await drive(plugin, "const a = await codemode.read({}); await codemode.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
@@ -89,7 +89,7 @@ it("approves through the plugin", async () => {
 });
 
 it("says a suspending tool without resume cannot continue in a script", async () => {
-  const ask = createTool({ name: "ask", description: "Ask", schema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+  const ask = createTool({ name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
   const data = await drive(new CodeModePlugin({ tools: [ask] }), "try { await codemode.ask({}); } catch (e) { return e.message; }");
   expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
   expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });
@@ -98,8 +98,8 @@ it("says a suspending tool without resume cannot continue in a script", async ()
 it("approves and replays with an in-process executor", async () => {
   let reads = 0;
   const sent: JsonValue[] = [];
-  const read = createTool({ name: "read", description: "Read", schema: any, execute: () => ++reads });
-  const send = createTool({ name: "send", description: "Send", schema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
+  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
   // Ignores the code: calls read, then send with read's result, then returns it. Rejects with signal.reason on abort.
   const executor: CodeExecutor = {
     execute: (_code, fns, signal) => new Promise((resolve, reject) => {

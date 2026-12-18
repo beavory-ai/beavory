@@ -553,7 +553,7 @@ tiếp; ứng dụng cũng có thể đưa Tool vào `Agent.tools` mà không b�
 createTool({
   name: string,
   description: string,
-  schema: z.ZodType<I>,
+  inputSchema: z.ZodType<I>,
   execute(input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>,
   resumeSchema?: z.ZodType<R>,
   resume?(response: R, input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>,

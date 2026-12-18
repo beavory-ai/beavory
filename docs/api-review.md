@@ -439,7 +439,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }, context) => ({ sum: a + b }),
 });
 ```
@@ -459,7 +459,7 @@ const add = createTool({
 `ToolOutput = JsonValue | ToolMessage`, `ToolResult = ToolOutput | ToolSuspension`.
 `tool.execute()` trả Promise và normalize output thường thành ToolMessage; suspension giữ ToolSuspension. Không trả undefined. Chưa có `outputSchema`, `inputSchema`, `retry`, `enabled` hay `id` trong ToolDefinition.
 
-Thuộc tính Tool: `name`, `description`, `schema`, `jsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Tessar tạo từ schema để kiểm tra tương thích continuation.
+Thuộc tính Tool: `name`, `description`, `inputSchema`, `inputJsonSchema`, `execute`, `resumeSchema?`, `resumeJsonSchema`, `resume?`, `recovery?`, `configurationId`. `configurationId` là giá trị Tessar tạo từ schema để kiểm tra tương thích continuation.
 
 ### ToolExecutionContext
 
@@ -998,8 +998,8 @@ export declare class ToolMessage extends Message {
 export declare class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
     readonly name: string;
     readonly description: string;
-    readonly schema: z.ZodType<I>;
-    readonly jsonSchema: JsonObject;
+    readonly inputSchema: z.ZodType<I>;
+    readonly inputJsonSchema: JsonObject;
     readonly execute: (input: I, context: ToolExecutionContext) => Promise<Normalized<Awaited<O>>>;
     readonly resumeSchema?: z.ZodType<R>;
     readonly resumeJsonSchema: JsonObject;
@@ -1487,7 +1487,7 @@ export interface ToolRecovery<I> {
 export interface ToolDefinition<I, R = JsonValue, O extends ToolReturn = ToolReturn> {
     name: string;
     description: string;
-    schema: z.ZodType<I>;
+    inputSchema: z.ZodType<I>;
     execute(input: I, context: ToolExecutionContext): O;
     resumeSchema?: z.ZodType<R>;
     resume?(response: R, input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>;

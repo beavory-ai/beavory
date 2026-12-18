@@ -84,7 +84,7 @@ it("exports one shared trace through all three adapters without mixing their map
     const weather = createTool({
       name: "weather",
       description: "Weather",
-      schema: z.object({}),
+      inputSchema: z.object({}),
       execute: () => ({ condition: "sunny" }),
     });
     const harness = await AgentHarness.create({

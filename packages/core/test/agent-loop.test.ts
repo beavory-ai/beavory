@@ -43,7 +43,7 @@ it.each(["stop", "throw"] as const)(
               createTool({
                 name: "write",
                 description: "write",
-                schema: z.object({}),
+                inputSchema: z.object({}),
                 execute: async () => {
                   executed++;
                   return "written";
@@ -171,7 +171,7 @@ it("runs model tools model with committed trace and one terminal event", async (
   const tool = createTool({
     name: "lookup",
     description: "Lookup",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       executed++;
       return "found";
@@ -270,7 +270,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
   const tool = createTool({
     name: "lookup",
     description: "Lookup",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: async () => {
       calls++;
       return "ok";

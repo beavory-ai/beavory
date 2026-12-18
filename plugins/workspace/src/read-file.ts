@@ -17,7 +17,7 @@ export function createReadFile(location: FileLocation) {
       "Read complete lines from a UTF-8 text file in the workspace. " +
       "If nextLine is a number and you need more of the file, call again with the same path and set startLine to nextLine. " +
       "If nextLine is null, you have reached the end of the file.",
-    schema: z.object({
+    inputSchema: z.object({
       path: z.string().min(1).describe("Workspace-relative file path"),
       startLine: z.int().positive().optional().describe("First line to read, counted from 1"),
       limit: z.int().positive().optional().describe(`Maximum lines to read, defaults to and is capped at ${MAX_PAGE_LINES}`),

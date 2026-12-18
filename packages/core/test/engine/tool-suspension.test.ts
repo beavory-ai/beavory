@@ -30,7 +30,7 @@ it("does not count continuation as another tool call and can suspend again from 
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       executions++;
       return context.suspend("first");
@@ -87,7 +87,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     resumeSchema: z.string().min(1),
     execute: (_input, context) => {
       executions++;
@@ -162,7 +162,7 @@ it("continues approval through the tool resume callback without re-executing its
   const write = createTool({
     name: "write",
     description: "Write",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     resumeSchema: z.boolean(),
     execute: (_input, context) => {
       executions++;
@@ -213,7 +213,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       executions++;
       return context.suspend({ question: "Choose" });
@@ -222,7 +222,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => {
       finished++;
       return "worked";
@@ -281,13 +281,13 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("Choose"),
   });
   const later = createTool({
     name: "later",
     description: "Later",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => {
       work++;
       return "worked";
@@ -336,7 +336,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
         createTool({
           name: "ask",
           description: "Ask",
-          schema: z.object({}),
+          inputSchema: z.object({}),
           resumeSchema,
           execute: (_input, context) => context.suspend("Choose"),
         }),
@@ -395,7 +395,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       asks++;
       return context.suspend("Choose");
@@ -404,7 +404,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   const write = createTool({
     name: "write",
     description: "Write",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => {
       writes++;
       throw new TessarError("RecoveryRequired", "Unknown write outcome");
@@ -464,7 +464,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
   const ask = createTool({
     name: "ask",
     description: "Ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     resumeSchema: z.string(),
     execute: (_input, context) => context.suspend("Choose"),
   });

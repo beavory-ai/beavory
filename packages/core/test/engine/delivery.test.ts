@@ -181,7 +181,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
             createTool({
               name: "write",
               description: "write",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 started();
                 await gate;

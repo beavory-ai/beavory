@@ -12,7 +12,7 @@ it("executes only tool calls that remain in the prepared assistant message", asy
       { type: "tool-call", name: "write", toolCallId: "call", arguments: {} },
     ])) } }],
     plugins: [{ id: "prepare", setup(tessar) {
-      tessar.tools.register(createTool({ name: "write", description: "Write", schema: z.object({}), execute: async () => { calls++; return "done"; } }));
+      tessar.tools.register(createTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
       tessar.hook(message.prepare, ({ payload }) => {
         if (payload.role !== "assistant") return payload;
         prepares++;

@@ -92,7 +92,7 @@ export function createExecCommand({
     exclusive: true,
     description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."
       + (background ? ` Set background to return at once with a jobId; read its output with ${background.outputTool}; you are told when it exits.` : ""),
-    schema: (background ? withBackground(background.outputTool) : schema) as ReturnType<typeof withBackground>,
+    inputSchema: (background ? withBackground(background.outputTool) : schema) as ReturnType<typeof withBackground>,
     async execute({ command, reason, background: detach }, { signal, toolExecutionId }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))

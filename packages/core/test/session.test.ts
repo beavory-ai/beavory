@@ -436,7 +436,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
     id: "cancel-write",
     setup(tessar) {
       tessar.tools.register(createTool({
-        name: "write", description: "Write a file", schema: z.object({}),
+        name: "write", description: "Write a file", inputSchema: z.object({}),
         async execute(_, context) {
           calls++;
           running.resolve(context.streamId);

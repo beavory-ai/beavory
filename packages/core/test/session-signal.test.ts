@@ -89,7 +89,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
   const ask = createTool({
     name: "ask",
     description: "ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("question"),
   });
   const provider = new ScriptedProvider([
@@ -220,7 +220,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
   const ask = createTool({
     name: "ask",
     description: "ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       executions++;
       return context.suspend("question");

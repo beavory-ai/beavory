@@ -19,7 +19,7 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
   const enteredTool = new Promise<void>((resolve) => { entered = resolve; });
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const wait = createTool({
-    name: "wait", description: "Wait for the test", schema: z.object({}),
+    name: "wait", description: "Wait for the test", inputSchema: z.object({}),
     execute: async () => { entered(); await gate; return "tool result"; },
   });
   let harness: AgentHarness | undefined;

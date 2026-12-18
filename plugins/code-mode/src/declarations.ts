@@ -58,7 +58,7 @@ function propertyKey(name: string): string {
 export function renderDeclarations(tools: readonly Tool[]): string {
   const lines = tools.map((tool) => {
     const doc = tool.description ? `  ${docComment(tool.description)}\n` : "";
-    return `${doc}  ${propertyKey(tool.name)}(input: ${render(tool.jsonSchema)}): Promise<unknown>;`;
+    return `${doc}  ${propertyKey(tool.name)}(input: ${render(tool.inputJsonSchema)}): Promise<unknown>;`;
   });
   return `declare const codemode: {\n${lines.join("\n")}\n};`;
 }

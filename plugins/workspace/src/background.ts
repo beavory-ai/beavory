@@ -175,7 +175,7 @@ export function createStopCommand(commands: BackgroundCommands) {
   return createTool({
     name: STOP_COMMAND,
     description: "Stop a running background command and every process it started.",
-    schema: z.object({
+    inputSchema: z.object({
       jobId: z.string().min(1).describe("The jobId exec_command returned"),
     }),
     async execute({ jobId }, { toolExecutionId }) {
@@ -189,7 +189,7 @@ export function createCommandOutput(commands: BackgroundCommands) {
   return createTool({
     name: COMMAND_OUTPUT,
     description: "Read the end of a background command's output (stdout and stderr together) and whether it is still running.",
-    schema: z.object({
+    inputSchema: z.object({
       jobId: z.string().min(1).describe("The jobId exec_command returned"),
     }),
     async execute({ jobId }, { toolExecutionId }) {

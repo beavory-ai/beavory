@@ -20,7 +20,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers.",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }) => ({ sum: a + b }),
 });
 

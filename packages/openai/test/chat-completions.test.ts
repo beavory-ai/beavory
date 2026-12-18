@@ -152,7 +152,7 @@ it("executes fragmented parallel function calls and replays reasoning/tool ident
   const add = createTool({
     name: "add",
     description: "Add one",
-    schema: z.object({ value: z.number() }),
+    inputSchema: z.object({ value: z.number() }),
     execute: ({ value }) => ({ value: value + 1 }),
   });
   const model = new OpenAIChat({
@@ -218,7 +218,7 @@ it("executes fragmented parallel function calls and replays reasoning/tool ident
       function: {
         name: "add",
         description: "Add one",
-        parameters: add.jsonSchema,
+        parameters: add.inputJsonSchema,
       },
     },
   ]);
@@ -412,7 +412,7 @@ it.each(["missing", "duplicate"])(
     const tool = createTool({
       name: "tool",
       description: "Fixture",
-      schema: z.object({}),
+      inputSchema: z.object({}),
       execute: () => {
         executions++;
         return "done";
@@ -597,7 +597,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
   const write = createTool({
     name: "write",
     description: "Write",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => {
       executions++;
       return "written";
@@ -670,7 +670,7 @@ it("keeps tool-call identity when a stream repeats it across chunks", async () =
   const add = createTool({
     name: "add",
     description: "Add one",
-    schema: z.object({ value: z.number() }),
+    inputSchema: z.object({ value: z.number() }),
     execute: ({ value }) => ({ value: value + 1 }),
   });
   const call = (args: string) => ({

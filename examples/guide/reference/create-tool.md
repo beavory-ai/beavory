@@ -23,7 +23,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers and return their sum.",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }, context) => {
     context.signal.throwIfAborted();
     context.emit({ stage: "calculating" });
@@ -48,7 +48,7 @@ function createTool<I, R = JsonValue>(definition: ToolDefinition<I, R>): Tool<I,
 | --- | --- | --- | --- |
 | `name` (required) | `string` | | Tool name. The key in `AgentTools` overrides it. Must be unique across the Agent and plugins. |
 | `description` (required) | `string` | | Shown to the model. |
-| `schema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider. |
+| `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider. |
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. |
 | `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. |
 | `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. |
@@ -95,7 +95,7 @@ Return `context.suspend(payload)` to ask for input. Tessar saves the request and
 const publishReport = createTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
-  schema: z.object({ reportId: z.string() }),
+  inputSchema: z.object({ reportId: z.string() }),
   resumeSchema: z.boolean(),
   execute: ({ reportId }, context) =>
     context.suspend({ question: "Publish this report?", reportId }),
@@ -126,7 +126,7 @@ type ReconcileResult =
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `schema`, `jsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`.
 
 ## Related
 

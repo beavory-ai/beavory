@@ -231,7 +231,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         emit: (progress) => context.emit({ tool: tool.name, seq: n, progress }),
         suspend: (payload) => new ToolSuspension(payload),
       };
-      const parsed = tool.schema.parse(input);
+      const parsed = tool.inputSchema.parse(input);
       // Journaled results are checked against the cap before they are stored.
       if (journaled) return journaledCall(tool, n, input, parsed, inner);
       return track(tool, n, async () => {
@@ -287,7 +287,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
   return createTool({
     name: RUN_CODE,
     description: runCodeDescription(tools),
-    schema,
+    inputSchema: schema,
     execute: ({ code }, context) => run(code, context),
     // Core passes the raw response, not the payload; the journal finds the call it answers.
     resume: (response, { code }, context) => run(code, context, { value: response }),

@@ -256,7 +256,7 @@ describe.skipIf(!connectionString)(
           lookup: createTool({
             name: "lookup",
             description: "Lookup",
-            schema: z.object({}),
+            inputSchema: z.object({}),
             execute: () => "evidence",
           }),
         },

@@ -33,7 +33,7 @@ const response = (count: number) => ({
   },
 });
 it("uses Agent tool keys as aliases without mutating the reusable Tool", async () => {
-  const original = createTool({ name: "original", description: "Shared tool", schema: z.object({}), execute: () => "result" });
+  const original = createTool({ name: "original", description: "Shared tool", inputSchema: z.object({}), execute: () => "result" });
   const harness = await AgentHarness.create({
     tools: { first: original, second: original },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
@@ -55,7 +55,7 @@ it("retries transient failures as a single tool call through an Agent alias", as
   const work = createTool({
     name: "shared-read",
     description: "Read",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     retry: { maxRetries: 2, delayMs: 0 },
     execute({ index }, { toolExecutionId }) {
       attempts.push({ id: toolExecutionId, index });
@@ -94,7 +94,7 @@ it("returns invalid arguments to the model without executing a retry-enabled too
   const work = createTool({
     name: "work",
     description: "Read",
-    schema: z.object({ index: z.string() }),
+    inputSchema: z.object({ index: z.string() }),
     retry: { maxRetries: 2, delayMs: 0 },
     execute() {
       attempts++;
@@ -150,7 +150,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({
+    inputSchema: z.object({
       index: z.number().transform((value) => {
         transforms++;
         return value;
@@ -168,7 +168,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
   const pluginTool = createTool({
     name: "plugin-work",
     description: "Plugin work",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => "plugin",
   });
   const script = response(5);
@@ -242,7 +242,7 @@ it("limits active executions but publishes out-of-order completions in call orde
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async ({ index }) => {
       started.push(index);
       peak = Math.max(peak, ++active);
@@ -294,7 +294,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: ({ index }) => {
       ran.push(index);
       return "done";
@@ -348,7 +348,7 @@ it("recovers every dispatched tool and preserves completed siblings without redi
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async ({ index }) => {
       executions.push(index);
       if (index !== 1)
@@ -399,7 +399,7 @@ it("rejects invalid concurrency and plugin registrations colliding with Agent to
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => "ok",
   });
   for (const concurrency of [0, -1, 1.5, NaN, Infinity])
@@ -440,7 +440,7 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async ({ index }) => {
       started.push(index);
       await gate.promise;
@@ -491,7 +491,7 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async ({ index }, context) => {
       if (++ready === 2) gate.resolve();
       await gate.promise;
@@ -535,7 +535,7 @@ it("keeps denied, invalid and missing results isolated to their own calls", asyn
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: ({ index }) => {
       ran.push(index);
       return index === 2
@@ -593,7 +593,7 @@ it("keeps concurrent auxiliary requests inside the model-attempt budget", async 
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async (_, context) => {
       if (++ready === 2) gate.resolve();
       await gate.promise;
@@ -628,7 +628,7 @@ it("accepts ToolMessage results from a plugin transform and binds their correlat
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: () => "original",
   });
   const harness = await AgentHarness.create({
@@ -671,7 +671,7 @@ it("rejects a result ID already used by a different message", async () => {
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: () => new ToolMessage("result", { id: "input-message" }),
   });
   const harness = await AgentHarness.create({
@@ -708,7 +708,7 @@ it.each([1, 2])(
     const work = createTool({
       name: "work",
       description: "Work",
-      schema: z.object({ index: z.number() }),
+      inputSchema: z.object({ index: z.number() }),
       execute: async ({ index }) => {
         ran.push(index);
         await gate.promise;
@@ -766,8 +766,8 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
     active--;
     return label;
   };
-  const work = createTool({ name: "work", description: "Work", schema: z.object({ index: z.number() }), execute: ({ index }) => run("work" + index) });
-  const write = createTool({ name: "write", description: "Write", schema: z.object({ index: z.number() }), exclusive: true, execute: ({ index }) => run("write" + index) });
+  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({ index: z.number() }), execute: ({ index }) => run("work" + index) });
+  const write = createTool({ name: "write", description: "Write", inputSchema: z.object({ index: z.number() }), exclusive: true, execute: ({ index }) => run("write" + index) });
   const calls = ["work", "work", "write", "work"].map((name, index) => ({
     type: "tool-call" as const, toolCallId: "call-" + index, name, arguments: { index },
   }));
@@ -792,7 +792,7 @@ it("rejects non-JSON progress in emit and contains failing tool.update hooks", a
   const harness = await AgentHarness.create({
     tools: {
       work: createTool({
-        name: "work", description: "Work", schema: z.object({}),
+        name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => {
           try { context.emit({ at: new Date() } as never); } catch (error) { emitError = error; }
           context.emit({ step: 1 });

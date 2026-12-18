@@ -20,7 +20,7 @@ const call = (toolCallId: string): ModelScript => ({
   },
 });
 
-async function session(scripts: ModelScript[], tool: Tool, plugins: readonly Plugin[] = []) {
+async function start(scripts: ModelScript[], tool: Tool, plugins: readonly Plugin[] = []) {
   const model = new ScriptedProvider(scripts);
   const agent = new Agent({ id: "agent", model, tools: { work: tool } });
   const controller = new Controller({ id: "runtime", agent, plugins });
@@ -81,7 +81,7 @@ it.each([
       return "ok";
     },
   });
-  const { model, controller, followUp, activeStreamId } = await session(
+  const { model, controller, followUp, activeStreamId } = await start(
     [call("a"), { text: "one" }, call("b"), { text: "two" }, { text: "three" }],
     tool,
     [{ id: "effects", setup: (tessar) => tessar.effects.register(Effect) }],
@@ -93,6 +93,76 @@ it.each([
     expect(toolMessages(model).at(-1)).toContain("Tool failed:");
     expect(await activeStreamId()).toBeNull();
     expect(await followUp("third")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("records a tool result with a lone surrogate as well-formed text and keeps the Thread usable", async () => {
+  const tool = createTool({
+    name: "work",
+    description: "work",
+    inputSchema: z.object({}),
+    execute: async () => "😀😀😀".slice(0, 3),
+  });
+  const { model, controller, session, followUp, activeStreamId } = await start(
+    [call("a"), { text: "one" }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "completed" });
+    const stored = JSON.stringify(session.state.get().messages);
+    expect(stored).toContain("😀�");
+    expect(toolMessages(model).at(-1)).toContain("😀�");
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("records model text with a lone surrogate as well-formed text", async () => {
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const { controller, session, followUp, activeStreamId } = await start(
+    [{ text: "😀😀😀".slice(0, 3) }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "completed" });
+    expect(JSON.stringify(session.state.get().messages)).toContain("😀�");
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("reports U+0000 in a tool result as a tool failure", async () => {
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "a\u0000b" });
+  const { model, controller, followUp, activeStreamId } = await start(
+    [call("a"), { text: "one" }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "completed" });
+    expect(toolMessages(model).at(-1)).toContain("Tool failed:");
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("fails the stream, without leaving it running, when model text holds U+0000", async () => {
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const { controller, followUp, activeStreamId } = await start(
+    [{ text: "a\u0000b" }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "failed" });
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
   } finally {
     await controller.dispose();
   }

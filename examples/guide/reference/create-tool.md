@@ -71,6 +71,8 @@ function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `context.suspend(payload)` | Suspends the execution and waits for an answer. |
 | `undefined` | Error `InvalidToolResult`. |
 
+Text that holds a lone UTF-16 surrogate, such as an emoji cut in half by `slice()`, is stored with U+FFFD in its place. A result that holds U+0000 anywhere, or a lone surrogate outside text parts, cannot be stored and fails with `InvalidToolResult`.
+
 Most thrown errors become a failed tool result (`Tool failed: <message>`) that the model sees, and the execution continues. See [errors and retries](#errors-and-retries).
 
 ## Errors and retries
@@ -83,7 +85,7 @@ What the model receives for each kind of failure:
 | The model calls a tool that is not registered | `Tool failed: No registered tool executor` | Continues |
 | A `tool.before` hook returns `deny` | The hook's `reason`, or `Tool denied`. The tool execution status is `denied`. | Continues |
 | `execute` or `resume` throws | `Tool failed: <message>` | Continues |
-| The result fails `outputSchema` | `Tool failed: <InvalidToolResult message>` | Continues |
+| The result fails `outputSchema`, or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
 | A `TessarError` with `source` `provider`, `plugin` or `storage`, or the code `StorageUnavailable`, `CommitConflict`, `OwnershipLost`, `PluginError` or `RecoveryRequired` | Nothing | Fails; `generate()` throws |
 
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.

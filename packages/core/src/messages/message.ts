@@ -78,6 +78,17 @@ export function validateContent(
   }
   return parts;
 }
+/** @internal Replace lone surrogates in text a tool or model produced: storage rejects them, and they cannot be encoded. */
+export function withWellFormedText<M extends MessageData>(message: M): M | MessageData {
+  if (message.content.every((part) => !("text" in part) || part.text.isWellFormed()))
+    return message;
+  return {
+    ...message,
+    content: message.content.map((part) =>
+      "text" in part ? { ...part, text: part.text.toWellFormed() } : part,
+    ),
+  };
+}
 export function normalizeContent(content: string | readonly ContentPart[]): readonly ContentPart[] {
   return immutable(validateContent(content));
 }

@@ -2,11 +2,12 @@ import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import {
   assertJson,
+  hasUnstorableText,
   immutable,
   type JsonObject,
   type JsonValue,
 } from "../helpers/json.js";
-import { ToolMessage } from "../messages/message.js";
+import { ToolMessage, withWellFormedText } from "../messages/message.js";
 import type { TrackedServices } from "../engine/tracked-effects.js";
 import { ToolSuspension } from "./suspension.js";
 import { canonicalJson } from "../state/commit.js";
@@ -259,13 +260,25 @@ export function normalizeToolOutput(
       typeof value === "string" ? value : [{ type: "data", data: value }],
     );
   }
-  if (toolCallId === undefined || value.toolCallId === toolCallId) return value;
-  if (value.toolCallId !== undefined)
+  const content = withWellFormedText(value).content;
+  // Rejected here so unstorable data fails the tool that returned it, not a later commit.
+  if (hasUnstorableText([content, value.metadata, value.providerState]))
+    fail(INVALID_TOOL_RESULT, "Tool result must not contain U+0000 or lone surrogates");
+  if (
+    content === value.content &&
+    (toolCallId === undefined || value.toolCallId === toolCallId)
+  )
+    return value;
+  if (
+    toolCallId !== undefined &&
+    value.toolCallId !== undefined &&
+    value.toolCallId !== toolCallId
+  )
     fail("InvalidMessage", "Tool result belongs to a different tool call");
-  return new ToolMessage(value.content, {
+  return new ToolMessage(content, {
     id: value.id,
     metadata: value.metadata,
     providerState: value.providerState,
-    toolCallId,
+    toolCallId: toolCallId ?? value.toolCallId,
   });
 }

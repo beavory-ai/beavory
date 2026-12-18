@@ -230,7 +230,7 @@ Every failure below goes back to the model, and the execution continues:
 | The model calls a tool name that isn't registered | `Tool failed: No registered tool executor` |
 | `execute` or `resume` throws | `Tool failed: <message>` |
 | An effect run by `execute` with `context.effects.execute()` throws | `Tool failed: <message>` |
-| The result doesn't match `outputSchema`, or is `undefined` | `Tool failed: <InvalidToolResult message>` |
+| The result doesn't match `outputSchema`, is `undefined`, or holds U+0000 | `Tool failed: <InvalidToolResult message>` |
 | A `tool.before` hook denies the call | The hook's reason, or `Tool denied` |
 
 A few failures are not the tool's problem, so they don't go to the model: a `TessarError` whose `source` is `"provider"`, `"plugin"` or `"storage"`, storage and ownership errors such as `StorageUnavailable`, and an effect whose outcome is unknown (`RecoveryRequired`). These end the whole execution. See [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) for how `generate()` and `stream()` report it.

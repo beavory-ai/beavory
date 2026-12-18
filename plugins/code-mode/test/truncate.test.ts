@@ -30,6 +30,14 @@ describe("truncateResult", () => {
     expect(input.text).toHaveLength(50_000);
   });
 
+  it("never cuts a string between the halves of a surrogate pair", () => {
+    for (let length = 50; length < 100; length++) {
+      const out = truncateResult({ text: "😀".repeat(length) }, { maxTokens: 25 }) as Record<string, string>;
+      expect(out.text!.isWellFormed()).toBe(true);
+      expect(out.text).toContain(MARKER);
+    }
+  });
+
   it("drops object keys with a marker entry", () => {
     const input = Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`k${i}`, i]));
     const out = truncateResult(input, { maxTokens: 100 });

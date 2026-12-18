@@ -78,7 +78,10 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
       for (const { holder, key } of slots) {
         const h = holder as Record<string | number, Json>;
         const text = h[key] as string;
-        h[key] = `${text.slice(0, Math.floor(text.length / 2))}${TRUNCATED_MARKER}`;
+        let cut = Math.floor(text.length / 2);
+        // Do not keep the first half of a surrogate pair: a lone surrogate is not storable text.
+        if (/[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--;
+        h[key] = `${text.slice(0, cut)}${TRUNCATED_MARKER}`;
       }
     } else if (objects.length > 0) {
       for (const object of objects) {

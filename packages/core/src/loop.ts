@@ -10,7 +10,7 @@ import { TessarError, errorInfo, fail } from "./errors.js";
 import { immutable, type Clock, type IdGenerator } from "./helpers/json.js";
 
 import type { AnyEvent, PayloadOf, ResultOf } from "./events/definition.js";
-import type { MessageData } from "./messages/message.js";
+import { withWellFormedText, type MessageData } from "./messages/message.js";
 import type { ModelResponse, ToolDescription } from "./models/contract.js";
 import type { CheckpointCause, RecordEntry } from "./state/schema.js";
 import {
@@ -303,7 +303,10 @@ async function callModel(
     if (response.message.role !== "assistant")
       fail("InvalidMessage", "Model response must be assistant");
     const complete = response;
-    const message = await context.prepareMessage(frame, complete.message);
+    const message = await context.prepareMessage(
+      frame,
+      withWellFormedText(complete.message),
+    );
     const turn = context
       .rows<TurnRecord>(frame, "turns")
       .find((t) => t.id === position.turnId)!;

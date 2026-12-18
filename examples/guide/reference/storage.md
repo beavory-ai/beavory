@@ -129,7 +129,7 @@ Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where re
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
 
-Stored text may not hold U+0000 or a lone UTF-16 surrogate: not every database can store them unchanged (PostgreSQL rejects both, and UTF-8 drivers replace lone surrogates). Core rejects them before a backend sees them, for every kind of stored data, so every backend behaves the same: in a message `validateBatch()` throws `InvalidMessage`; anywhere else in a commit, in an independent record (`prepareStoredRecord()`), in a Session (`validateSession()`) or in owned plugin state, the error is `InvalidData`. A valid surrogate pair, such as an emoji, is stored as is.
+Stored text may not hold U+0000 or a lone UTF-16 surrogate: not every database can store them unchanged (PostgreSQL rejects both, and UTF-8 drivers replace lone surrogates). Core rejects them before a backend sees them, for every kind of stored data, so every backend behaves the same: in a message `validateBatch()` throws `InvalidMessage`; anywhere else in a commit, in an independent record (`prepareStoredRecord()`), in a Session (`validateSession()`) or in owned plugin state, the error is `InvalidData`. A valid surrogate pair, such as an emoji, is stored as is. Text that a tool returns or a model writes is the exception: Tessar replaces its lone surrogates with U+FFFD before recording it, and a tool result that still holds unstorable data fails that tool with `InvalidToolResult`.
 
 ### OwnershipPort
 

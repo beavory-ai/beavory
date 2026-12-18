@@ -88,7 +88,7 @@ Then the route runs. Some details matter when you write a provider or a policy:
 
 | Package | Provider | Checks | User it returns |
 | --- | --- | --- | --- |
-| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | A copy of `identity` |
+| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | The `identity` object you passed |
 | `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWTs you issue | The token's claims |
 | `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID tokens for your OAuth client | The token's claims |
 | `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session tokens | The token's claims |

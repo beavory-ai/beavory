@@ -2,7 +2,7 @@
 
 Keys must be nonempty and fit in a Fetch Authorization header without whitespace.
 
-Verifies an Authorization Bearer API key with a constant-time comparison.
+Verifies an Authorization Bearer API key with a constant-time comparison of SHA-256 digests, so neither the key nor its length leaks through timing. A match returns the `identity` object you passed, as given.
 
 Install this package alongside `@tessar/core`, `@tessar/server` and their required peers.
 

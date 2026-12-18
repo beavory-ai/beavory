@@ -120,7 +120,11 @@ function buildIndex(entries: readonly ToolSearchEntry[]): Index {
   return { paths: entries.map((e) => e.path), nameKeys: docs.map((d) => d.nameKey), pathKeys: docs.map((d) => d.pathKey), postings, vocabulary: [...postings.keys()] };
 }
 
-/** BM25F keyword search over name, namespace, description and schema property text, with stemming, prefix and typo matching. Returns every match, best first. */
+/**
+ * BM25F keyword search over name, namespace, description and schema property text, with stemming, prefix and typo matching.
+ * Returns every match, best first. It indexes an entries array on its first search and reuses that index for the same
+ * array, so do not mutate the array after the first search.
+ */
 export class KeywordToolSearch implements ToolSearch {
   private readonly indexes = new WeakMap<readonly ToolSearchEntry[], Index>();
 

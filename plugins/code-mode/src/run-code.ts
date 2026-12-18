@@ -3,14 +3,18 @@ import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
 import vm from "node:vm";
 import { z } from "zod";
-import { IDENTIFIER, renderToolDeclaration, runCodeDescription } from "./declarations.js";
+import { IDENTIFIER, renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "./declarations.js";
 import { invalidConfiguration, TessarCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
 import { spawnNode } from "./host-process.js";
+import { KeywordToolSearch, type ToolSearch, type ToolSearchEntry } from "./search.js";
 import { StdioExecutor } from "./stdio-executor.js";
 
 export const CODEMODE = "codemode";
 const DEFAULT_TIMEOUT_MS = 60_000;
+const SEARCH_RESULT_LIMIT = 10;
+const SEARCH = `${CODEMODE}.search`;
+const DESCRIBE = `${CODEMODE}.describe`;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_VALUE_LENGTH = 1_000_000;
 const LOGS_DROPPED_MARKER = "[earlier console output dropped]";
@@ -39,6 +43,10 @@ export interface CodeModeOptions {
   tools: Readonly<Record<string, readonly Tool[]>>;
   /** Paths (`<namespace>.<toolName>`) of the tools whose calls need a person's approval. */
   requireApproval?: readonly string[];
+  /** Paths whose declarations always appear in the description, so the model can call them without searching. */
+  pinned?: readonly string[];
+  /** Ranks tools for `codemode.search`; defaults to a new KeywordToolSearch. */
+  search?: ToolSearch;
   timeoutMs?: number;
   transformResult?: (result: JsonValue) => JsonValue;
   /** Runs scripts with this sandbox's `node`; without one they run in a Node child on the host. */
@@ -137,6 +145,51 @@ function toolsByPath(tools: CodeModeOptions["tools"]): Map<string, Tool> {
   return byPath;
 }
 
+/**
+ * `codemode.search` and `codemode.describe`. They only read configuration, so they are neither journaled nor reported
+ * as tool calls. A custom search cannot add tools or change their description or approval.
+ */
+function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap<string, Tool>, approval: ReadonlySet<string>, toolSearch: ToolSearch): CodeFunctions {
+  // Built once, so a search that caches per entries array (KeywordToolSearch) indexes once.
+  const entries: ToolSearchEntry[] = [...byPath].map(([path, tool]) => ({
+    path,
+    namespace: path.slice(0, path.indexOf(".")),
+    name: tool.name,
+    description: tool.description,
+    inputJsonSchema: tool.inputJsonSchema,
+    ...(tool.outputJsonSchema === undefined ? {} : { outputJsonSchema: tool.outputJsonSchema }),
+  }));
+  const namespaces = new Map(Object.entries(tools));
+  return {
+    [SEARCH]: async (query) => {
+      if (typeof query !== "string" || query.trim() === "") return { results: [], total: 0, truncated: false };
+      const best = new Map<string, number>();
+      for (const { path, score } of await toolSearch.search(query, entries))
+        if (byPath.has(path) && Number.isFinite(score) && score > (best.get(path) ?? -Infinity)) best.set(path, score);
+      const ranked = [...best].sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0));
+      return {
+        results: ranked.slice(0, SEARCH_RESULT_LIMIT).map(([path, score]) => ({
+          path,
+          description: byPath.get(path)!.description,
+          ...(approval.has(path) ? { requiresApproval: true } : {}),
+          score,
+        })),
+        total: ranked.length,
+        truncated: ranked.length > SEARCH_RESULT_LIMIT,
+      };
+    },
+    [DESCRIBE]: async (target) => {
+      if (typeof target === "string") {
+        const list = namespaces.get(target);
+        if (list !== undefined) return renderNamespaceDeclaration(target, list, approval);
+        const tool = byPath.get(target);
+        if (tool !== undefined) return renderToolDeclaration(target, tool, approval.has(target));
+      }
+      return `${JSON.stringify(target)} not found. Use ${SEARCH}(query).`;
+    },
+  };
+}
+
 /** The `codemode` tool. Without CodeModePlugin, scripts cannot pause for approval. */
 export function createRunCode(options: CodeModeOptions): Tool {
   if (options.requireApproval !== undefined && options.requireApproval.length > 0)
@@ -146,10 +199,13 @@ export function createRunCode(options: CodeModeOptions): Tool {
 
 /** `executor` replaces the Node child in tests. */
 export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor): Tool {
-  const { tools, requireApproval = [], timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
+  const { tools, requireApproval = [], pinned = [], search = new KeywordToolSearch(), timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
   const byPath = toolsByPath(tools);
   for (const path of requireApproval)
     if (!byPath.has(path)) invalidConfiguration(`requireApproval names ${path}, which is not a tool path in tools`);
+  for (const path of pinned)
+    if (!byPath.has(path)) invalidConfiguration(`pinned names ${path}, which is not a tool path in tools`);
+  if (new Set(pinned).size !== pinned.length) invalidConfiguration("pinned names a path more than once");
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
   if ("executor" in options) invalidConfiguration("executor was removed; pass sandbox to run scripts in a sandbox");
@@ -160,6 +216,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     : (args) => sandbox.spawn(NODE, { args }));
   const approval = new Set(requireApproval);
   const canPause = approval.size > 0 || [...byPath.values()].some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
+  const discovery = discoveryFunctions(tools, byPath, approval, search);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
   async function run(code: string, context: ToolExecutionContext, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
@@ -275,14 +332,14 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         return capped(path, toolValue(message));
       });
     };
-    const fns: CodeFunctions = Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
+    const fns: CodeFunctions = { ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
       const result = queue.then(() => call(path, tool, seq++, input));
       queue = result.catch(() => {});
       // A Tessar error such as InvalidToolResult reaches the script with its code as the name.
       return result.catch((error: unknown) => {
         throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
       });
-    }]));
+    }])) };
 
     const timer = setTimeout(
       () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
@@ -321,7 +378,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
 
   return createTool({
     name: CODEMODE,
-    description: runCodeDescription(tools, approval),
+    description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
     execute: ({ code }, context) => run(code, context),
     // Core passes the raw response, not the payload; the journal finds the call it answers.

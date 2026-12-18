@@ -75,14 +75,36 @@ export function renderNamespaceDeclaration(namespace: string, tools: readonly To
   return `declare const ${namespace}: {\n${members.join("\n")}\n};`;
 }
 
-export function runCodeDescription(tools: Readonly<Record<string, readonly Tool[]>>, approvals: ReadonlySet<string>): string {
+/** The `codemode` description: how to discover tools, the rules, the namespaces and the pinned tools' declarations. */
+export function runCodeDescription(
+  tools: Readonly<Record<string, readonly Tool[]>>,
+  approvals: ReadonlySet<string>,
+  pinned: readonly string[] = [],
+): string {
+  const namespaces = Object.entries(tools).map(([namespace, list]) => `- \`${namespace}\` (${list.length} ${list.length === 1 ? "tool" : "tools"})`);
+  const declarations = pinned.map((path) => {
+    const dot = path.indexOf(".");
+    const tool = tools[path.slice(0, dot)]!.find((t) => t.name === path.slice(dot + 1))!;
+    return `// ${path}\n${renderToolDeclaration(path, tool, approvals.has(path))}`;
+  });
   return [
-    "Run a JavaScript script that calls the declared functions and returns a JSON value.",
-    "Call a function as `await <namespace>.<name>(input)` (or `<namespace>[\"name\"](input)` for names that are not identifiers) and `return` the final value.",
-    "Only the declared functions are available: scripts cannot use `require`, `import`, `fetch`, `process` or files.",
-    "Filter and summarize data inside the script and return only what is needed.",
-    "Call functions in a fixed order; do not let `Date.now()` or `Math.random()` decide which calls happen, because the script may be replayed after an approval.",
+    "Run a JavaScript script and return a JSON value. Scripts call tools through namespaces.",
     "",
-    Object.entries(tools).map(([namespace, list]) => renderNamespaceDeclaration(namespace, list, approvals)).join("\n\n"),
+    "## Workflow",
+    "1. Find tools: `return await codemode.search(\"short intent phrase\");`",
+    "2. Read the declaration of a result: `return await codemode.describe(\"<namespace>.<tool>\");` (or a namespace name for all its tools).",
+    "3. In the next script, call it: `return await <namespace>.<tool>(input);`",
+    "",
+    "## Rules",
+    "- The only globals are the namespaces below, `codemode` and `console`, plus standard JavaScript. Scripts cannot use `require`, `import`, `fetch`, `process` or files.",
+    `- Never guess a function. If you have not seen its declaration in this conversation, search and describe it first.${pinned.length > 0 ? " Pinned tools below need no search." : ""}`,
+    "- Call a tool as `await <namespace>.<tool>(input)`, or `<namespace>[\"tool-name\"](input)` when its name is not an identifier.",
+    "- Filter and summarize data inside the script and return only what is needed.",
+    "- Call tools in a fixed order; do not let `Date.now()` or `Math.random()` decide which calls happen, because the script may be replayed after an approval.",
+    ...(approvals.size > 0 ? ["- Some calls need approval: the run pauses and resumes after the person answers."] : []),
+    "",
+    "## Namespaces",
+    ...namespaces,
+    ...(declarations.length > 0 ? ["", "## Pinned tools", declarations.join("\n\n")] : []),
   ].join("\n");
 }

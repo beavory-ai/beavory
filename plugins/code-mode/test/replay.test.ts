@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import { createCallEffect } from "../src/journal.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
+import type { ToolSearch } from "../src/search.js";
 
 const model = { providerId: "scripted", modelId: "test" };
 const any = z.looseObject({});
@@ -290,4 +291,24 @@ it("replays completed calls when the resuming configuration cannot pause", async
   expect(data).toEqual({ result: "sent", logs: [] });
   expect(calls.read).toEqual([{}]);
   expect(calls.send).toEqual([{ a: 42 }]);
+});
+
+it("resumes a script that searched before it paused", async () => {
+  const { calls, read, send } = fixture();
+  const code = 'const r = await codemode.search("send"); await mail.send({ to: "a" }); return r.total;';
+  const { pending, data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
+  expect(pending).toEqual([{ tool: "mail.send", kind: "approval", input: { to: "a" } }]);
+  expect(data).toEqual({ result: 1, logs: [] });
+  expect(calls.send).toEqual([{ to: "a" }]);
+});
+
+it("ends with CodeReplayDiverged when a search answers differently on resume", async () => {
+  const { calls, read, send } = fixture();
+  let searches = 0;
+  const search: ToolSearch = { search: () => [{ path: searches++ === 0 ? "mail.send" : "mail.read", score: 1 }] };
+  const code = 'const r = await codemode.search("x"); const name = r.results[0].path.split(".")[1]; await mail[name]({}); return name;';
+  const { data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"], search }, code, [{ approved: true }]);
+  expect(data).toMatchObject({ error: { name: "CodeReplayDiverged" } });
+  expect(calls.read).toEqual([]);
+  expect(calls.send).toEqual([]);
 });

@@ -69,13 +69,28 @@ describe("declarations", () => {
     ].join("\n"));
   });
 
-  it("describes how to write scripts", () => {
-    const tools = { ns: [tool("t", z.object({}))] };
+  it("describes the search and describe workflow and lists namespaces with counts, without declarations", () => {
+    const tools = { calendar: [tool("listEvents", z.object({ from: z.string() })), tool("createEvent", z.object({}))], mail: [tool("sendEmail", z.object({}))] };
     const text = runCodeDescription(tools, new Set());
-    expect(text).toContain(renderDeclarations(tools.ns));
-    expect(text).toContain("<namespace>.<name>(input)");
-    expect(text).toContain("return");
+    expect(text).toContain('codemode.search("');
+    expect(text).toContain("codemode.describe(");
+    expect(text).toContain("Never guess a function");
+    expect(text).toContain("- `calendar` (2 tools)");
+    expect(text).toContain("- `mail` (1 tool)");
     expect(text).toMatch(/Date\.now\(\)/);
     expect(text).toMatch(/Math\.random\(\)/);
+    expect(text).not.toContain("(input:");
+    expect(text).not.toContain("## Pinned tools");
+  });
+
+  it("puts pinned declarations under Pinned tools and says they need no search", () => {
+    const sendEmail = tool("sendEmail", z.object({ to: z.string() }), "Send an email");
+    const tools = { calendar: [tool("listEvents", z.object({}))], mail: [sendEmail] };
+    const text = runCodeDescription(tools, new Set(["mail.sendEmail"]), ["mail.sendEmail"]);
+    const pinned = text.slice(text.indexOf("## Pinned tools"));
+    expect(text).toContain("## Pinned tools");
+    expect(pinned).toContain(renderToolDeclaration("mail.sendEmail", sendEmail, true));
+    expect(text.match(/\(input:/g)).toHaveLength(1);
+    expect(text).toMatch(/[Pp]inned tools .*need no search/);
   });
 });

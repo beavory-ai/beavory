@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 // Duplicated from the host because this entry cannot import package files.
 const SCRIPT_FILENAME = "codemode.js";
+const CODEMODE = "codemode";
 // Read by await and JSON.stringify, so a namespace without such a tool answers undefined instead of the help.
 const PROTOCOL_KEYS = new Set(["then", "toJSON"]);
 const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
@@ -63,8 +64,11 @@ function namespace(name: string, tools: Record<string, (input: unknown) => Promi
       if (typeof key !== "string") return undefined;
       if (Object.hasOwn(target, key)) return target[key];
       if (PROTOCOL_KEYS.has(key)) return undefined;
+      const help = name === CODEMODE
+        ? `${CODEMODE} has only search(query) and describe(target).`
+        : `Use ${CODEMODE}.search("...") or ${CODEMODE}.describe("${name}").`;
       return () => {
-        throw new TypeError(`${name}.${key} is not a function. Use codemode.search("...") or codemode.describe("${name}").`);
+        throw new TypeError(`${name}.${key} is not a function. ${help}`);
       };
     },
   });

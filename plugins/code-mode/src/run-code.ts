@@ -13,6 +13,8 @@ import { StdioExecutor } from "./stdio-executor.js";
 export const CODEMODE = "codemode";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const SEARCH_RESULT_LIMIT = 10;
+// Search runs on the host, synchronously for KeywordToolSearch, so a huge query could block it past the timeout.
+const MAX_QUERY_LENGTH = 1000;
 const SEARCH = `${CODEMODE}.search`;
 const DESCRIBE = `${CODEMODE}.describe`;
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -162,7 +164,9 @@ function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap
   const namespaces = new Map(Object.entries(tools));
   return {
     [SEARCH]: async (query) => {
-      if (typeof query !== "string" || query.trim() === "") return { results: [], total: 0, truncated: false };
+      if (typeof query !== "string") return { results: [], total: 0, truncated: false };
+      if (query.length > MAX_QUERY_LENGTH) throw new Error(`${SEARCH} query is longer than ${MAX_QUERY_LENGTH} characters.`);
+      if (query.trim() === "") return { results: [], total: 0, truncated: false };
       const best = new Map<string, number>();
       for (const { path, score } of await toolSearch.search(query, entries))
         if (byPath.has(path) && Number.isFinite(score) && score > (best.get(path) ?? -Infinity)) best.set(path, score);
@@ -180,6 +184,7 @@ function discoveryFunctions(tools: CodeModeOptions["tools"], byPath: ReadonlyMap
     },
     [DESCRIBE]: async (target) => {
       if (typeof target === "string") {
+        if (target.length > MAX_QUERY_LENGTH) throw new Error(`${DESCRIBE} target is longer than ${MAX_QUERY_LENGTH} characters.`);
         const list = namespaces.get(target);
         if (list !== undefined) return renderNamespaceDeclaration(target, list, approval);
         const tool = byPath.get(target);

@@ -72,8 +72,8 @@ describe("declarations", () => {
   it("describes the search and describe workflow and lists namespaces with counts, without declarations", () => {
     const tools = { calendar: [tool("listEvents", z.object({ from: z.string() })), tool("createEvent", z.object({}))], mail: [tool("sendEmail", z.object({}))] };
     const text = runCodeDescription(tools, new Set());
-    expect(text).toContain('codemode.search("');
-    expect(text).toContain("codemode.describe(");
+    expect(text).toContain('const { results } = await codemode.search("list events"); return await codemode.describe(results[0].path);');
+    expect(text).toContain("same script");
     expect(text).toContain("Never guess a function");
     expect(text).toContain("- `calendar` (2 tools)");
     expect(text).toContain("- `mail` (1 tool)");

@@ -82,6 +82,16 @@ describe("codemode.search", () => {
     ]);
   });
 
+  it("rejects a query longer than 1000 characters without asking the ToolSearch", async () => {
+    let asked = 0;
+    const search: ToolSearch = { search: () => { asked++; return []; } };
+    const code = (n: number) => `try { return (await codemode.search("a".repeat(${n}))).total; } catch (e) { return e.message; }`;
+    expect(await result({ tools, search }, code(1001))).toBe("codemode.search query is longer than 1000 characters.");
+    expect(asked).toBe(0);
+    expect(await result({ tools, search }, code(1000))).toBe(0);
+    expect(asked).toBe(1);
+  });
+
   it("rejects the script's call when the ToolSearch throws", async () => {
     const search: ToolSearch = { search: () => { throw new Error("index offline"); } };
     expect(await result({ tools, search }, 'try { await codemode.search("x"); } catch (e) { return e.message; }')).toBe("index offline");
@@ -116,6 +126,11 @@ describe("codemode.describe", () => {
       '"nope" not found. Use codemode.search(query).',
       "1 not found. Use codemode.search(query).",
     ]);
+  });
+
+  it("rejects a target longer than 1000 characters", async () => {
+    expect(await result({ tools }, 'try { return await codemode.describe("a".repeat(1001)); } catch (e) { return e.message; }'))
+      .toBe("codemode.describe target is longer than 1000 characters.");
   });
 
   it("renders the return type from the output schema, with defaulted fields required", async () => {

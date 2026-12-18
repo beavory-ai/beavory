@@ -43,11 +43,10 @@ The `codemode` description explains the workflow and the script rules, and
 lists each namespace with its number of tools. It holds no tool declarations,
 so its size does not grow with your tools:
 
-1. `return await codemode.search("short intent phrase");` finds tools.
-2. `return await codemode.describe("calendar.listEvents");` returns that tool's
-   TypeScript declaration; `codemode.describe("calendar")` returns the
-   declarations of a whole namespace.
-3. The next script calls the tool: `await calendar.listEvents({ from: "..." })`.
+1. One script finds a tool and returns its TypeScript declaration:
+   `const { results } = await codemode.search("list events"); return await codemode.describe(results[0].path);`.
+   `codemode.describe("calendar")` returns the declarations of a whole namespace.
+2. The next script calls the tool: `await calendar.listEvents({ from: "..." })`.
 
 The description tells the model never to guess a function it has not seen
 declared. Paths in `pinned` are the exception: their declarations always appear
@@ -169,6 +168,9 @@ inside the script.
 - Logs over the same cap lose their oldest half, repeatedly, until they fit,
   and an `[earlier console output dropped]` marker takes its place.
 - Inner calls run one at a time, in call order, even under `Promise.all`.
+- Discovery: a `codemode.search` query or `codemode.describe` target longer
+  than 1,000 characters rejects that call, so a huge query cannot block the
+  host.
 - Results pass through unchanged unless you set `transformResult`.
 
 `truncateResult(value, { maxTokens })` shrinks a value structurally to about

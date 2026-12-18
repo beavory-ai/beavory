@@ -1,0 +1,302 @@
+---
+title: Client API
+description: The TypeScript API of @tessar/client — TessarClient and its Agent, Session, Thread and graph handles, SSE streams, errors and exported types.
+---
+
+# Client API
+
+`@tessar/client` is a typed HTTP and SSE client for a Tessar server, for browsers and Node.js. It has no runtime dependencies and returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
+
+## Usage example
+
+```ts
+import { TessarClient } from "@tessar/client";
+
+const client = new TessarClient({
+  baseURL: "http://127.0.0.1:4117",
+  headers: { Authorization: `Bearer ${process.env.TESSAR_TOKEN}` },
+});
+
+const agents = await client.listAgents();
+const agent = client.getAgent(agents[0]!.id);
+const result = await agent.generate("Say hello.");
+console.log(result.status, result.output);
+
+const session = await agent.sessions.create();
+await session.thread.create({ title: "Support" });
+const stop = new AbortController();
+const events = await session.state.stream({ signal: stop.signal });
+const receipt = await session.followUp("Hello");
+console.log(receipt.threadId);
+for await (const event of events) {
+  if (event.payload.state.status === "completed") break;
+}
+
+const run = await client.getGraph("review").run({ text: "Refund order 42" });
+console.log(run.status);
+```
+
+## Conventions
+
+- **Handles.** `getAgent()`, `getGraph()`, `sessions.get()`, `thread.get()` and `runs.get()` build a handle without a request. They throw `InvalidConfiguration` for an empty ID, `.` or `..`. Every handle has a readonly `id`.
+- **Cancellation.** Every method takes `signal` in its last argument, as `RequestOptions` or an options type that extends it.
+- **Results.** A 204 response resolves to `undefined`. Pages are `Page<T>`: `{ items, nextCursor }`; pass `nextCursor` back as `cursor`.
+- **Queries.** Object values such as `scope` are sent as JSON in the query string. `undefined` options are left out.
+- **No retries.** The client never retries or replays a request.
+
+## TessarClient
+
+### Constructor
+
+```ts
+new TessarClient(options: TessarClientOptions)
+```
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `baseURL` (required) | `string` | | Server origin plus any `prefix`, for example `"https://example.com/tessar"`. HTTP or HTTPS, without credentials, query or fragment. The client appends `/api`. |
+| `headers` | `HeadersInit` | none | Sent with every request. Copied when the client is created. |
+| `credentials` | `RequestCredentials` | `fetch` default | Passed to `fetch`, for example `"include"` for cookies. |
+| `fetch` | `typeof fetch` | `globalThis.fetch` | Custom fetch, for example to refresh tokens per request. |
+
+An invalid `baseURL` throws `TessarClientError` with code `InvalidConfiguration`.
+
+### Methods
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `listAgents(options?: RequestOptions)` | `Promise<readonly AgentInfo[]>` | `GET /api/agents` ([Agents](http-api.md#agents)) |
+| `getAgent(id: string)` | `AgentClient` | none |
+| `listGraphs(options?: RequestOptions)` | `Promise<readonly GraphInfo[]>` | `GET /api/graphs` ([Graphs](http-api.md#graphs)) |
+| `getGraph(id: string)` | `GraphClient` | none |
+
+## AgentClient
+
+Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId` ([Agents](http-api.md#agents)).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `info(options?: RequestOptions)` | `Promise<AgentInfo>` | `GET` |
+| `listTool(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
+| `generate(input: Input, options?: ExecutionOptions)` | `Promise<GenerateResult>` | `POST /generate` |
+| `stream(input: Input, options?: ExecutionOptions)` | `Promise<StateStream>` | `POST /stream` (SSE) |
+| `resume(input: AgentResumeInput, options?: RequestOptions)` | `Promise<StateStream>` | `POST /resume` (SSE) |
+| `sendSignal(input: SignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
+| `abort(streamId: string, options?: AbortOptions)` | `Promise<void>` | `POST /streams/:streamId/abort` |
+
+`generate()` resolves when the run ends; a failed run still resolves, with `status` and `error` set. `stream()` and `resume()` resolve once the SSE response opens. `generate()` and `stream()` start a new Thread on each call; `resume()` continues the Thread it names. `abort()` stops a running execution; leaving a stream only stops viewing it.
+
+`ExecutionOptions` extends `RequestOptions`:
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Stream ID. The server generates one when it is left out. |
+| `model` | `string \| ModelRef` | A model ID, or `{ providerId, modelId, connectionId? }`. |
+| `modelOptions` | `JsonObject` | Provider options for this run. |
+| `scope` | `Scope` | Scope stored on the new Thread. The server adds its auth scope. |
+| `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
+| `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`. |
+
+`AgentResumeInput` is `{ threadId, interruptId, value, scope? }`. `SignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`. `AbortOptions` is `{ reason?, signal? }`.
+
+### sessions
+
+Works only for an Agent the server registered through a Controller; its `AgentInfo.links.sessions` is then set. Otherwise the server answers 404 `SessionsNotSupported`. Routes: [Sessions](http-api.md#sessions).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `sessions.get(id: string)` | `SessionClient` | none |
+| `sessions.create(options?: SessionOptions)` | `Promise<SessionClient>` | `POST /sessions` |
+| `sessions.list(options?: ScopedPageOptions)` | `Promise<Page<SessionData>>` | `GET /sessions` |
+
+`SessionOptions` extends `RequestOptions` with `id`, `scope`, `model` (a `ModelRef`), `metadata` and `threadId`. `threadId` creates that Thread and selects it.
+
+### records
+
+Records also need a Controller. Routes: [Records](http-api.md#records).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `records.append(input: AppendRecordInput, options?: RequestOptions)` | `Promise<RecordData>` | `POST /records/:namespace` |
+| `records.get(namespace: string, id: string, options?: RequestOptions & { scope?: Scope })` | `Promise<RecordData>` | `GET /records/:namespace/:recordId` |
+| `records.list(options: RecordsOptions)` | `Promise<Page<RecordData>>` | `GET /records/:namespace` |
+
+`AppendRecordInput` is `{ namespace, id?, scope?, data }`. `RecordsOptions` is `{ namespace, scope?, limit?, cursor?, signal? }`.
+
+## SessionClient
+
+Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below start with `/api/agents/:agentId/sessions/:sessionId` ([Sessions](http-api.md#sessions)).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
+| `close(options?: RequestOptions)` | `Promise<void>` | `POST /close` |
+| `followUp(input: Input, options?: RequestOptions)` | `Promise<InputReceipt>` | `POST /follow-up` |
+| `resume(input: ResumeInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /resume` |
+| `recover(input: RecoverInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /recover` |
+| `abort(options?: AbortOptions)` | `Promise<void>` | `POST /abort` |
+| `queue.info(options?: RequestOptions)` | `Promise<{ count: number; isEmpty: boolean }>` | `GET /queue` |
+| `model.info(options?: RequestOptions)` | `Promise<ModelInfo>` | `GET /model` |
+| `model.list(options?: RequestOptions)` | `Promise<readonly ModelInfo[]>` | `GET /models` |
+| `model.switch(modelId: string, options?: RequestOptions & { options?: JsonObject })` | `Promise<void>` | `PUT /model` |
+| `model.setEffort(level: string, options?: RequestOptions)` | `Promise<void>` | `PUT /model/effort` |
+| `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
+| `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
+
+`followUp()` queues input and returns `{ id, threadId }`, not the answer; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
+
+### thread
+
+Routes: [Threads](http-api.md#threads), below the Session path.
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `thread.get(id: string)` | `ThreadClient` | none |
+| `thread.create(options?: CreateThreadOptions)` | `Promise<ThreadClient>` | `POST /threads` |
+| `thread.list(options?: PageOptions)` | `Promise<Page<ThreadData>>` | `GET /threads` |
+| `thread.switch(id: string, options?: RequestOptions)` | `Promise<ThreadClient>` | `PUT /thread` |
+| `thread.rename(title: string, options: ThreadTarget)` | `Promise<void>` | `PATCH /threads/:threadId` |
+| `thread.fork(options: ForkOptions)` | `Promise<ThreadClient>` | `POST /threads/:threadId/fork` |
+| `thread.delete(options: ThreadTarget)` | `Promise<void>` | `DELETE /threads/:threadId` |
+| `thread.purge(options: ThreadTarget)` | `Promise<void>` | `DELETE /threads/:threadId?permanent=true` |
+
+`CreateThreadOptions` is `{ id?, title?, messages?, metadata? }`. `ThreadTarget` is `{ threadId, signal? }`. `ForkOptions` adds `id?`, `atCheckpointId?`, `atMessageId?` and `metadata?`. `delete()` is a soft delete; `purge()` removes a Thread that was already soft-deleted.
+
+## ThreadClient
+
+Returned by `session.thread.get(id)`, `create()`, `switch()` and `fork()`. Routes below start with `.../sessions/:sessionId/threads/:threadId` ([Threads](http-api.md#threads)).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `info(options?: RequestOptions)` | `Promise<ThreadDescriptor>` | `GET` |
+| `snapshot(options?: RequestOptions)` | `Promise<SnapshotData>` | `GET /snapshot` |
+| `getHistory(options?: HistoryOptions)` | `Promise<HistoryPage>` | `GET /history` |
+| `listCheckpoints(options?: PageOptions)` | `Promise<Page<CheckpointSummary>>` | `GET /checkpoints` |
+| `getCheckpoint(id: string, options?: RequestOptions)` | `Promise<CheckpointData>` | `GET /checkpoints/:checkpointId` |
+| `listStreams(options?: ExecutionListOptions)` | `Promise<Page<StreamData>>` | `GET /streams` |
+| `getStream(id: string, options?: RequestOptions)` | `Promise<StreamData>` | `GET /streams/:streamId` |
+| `listTurns(options?: ExecutionListOptions)` | `Promise<Page<TurnData>>` | `GET /turns` |
+| `listModelAttempts(options?: ExecutionListOptions)` | `Promise<Page<ModelAttemptData>>` | `GET /model-attempts` |
+| `listToolExecutions(options?: ExecutionListOptions)` | `Promise<Page<ToolExecutionData>>` | `GET /tool-executions` |
+| `listInterrupts(options?: ExecutionListOptions)` | `Promise<Page<InterruptData>>` | `GET /interrupts` |
+| `getInterrupt(id: string, options?: RequestOptions)` | `Promise<InterruptData>` | `GET /interrupts/:interruptId` |
+
+`HistoryOptions` adds `atCheckpointId` to `PageOptions`; `HistoryPage` adds the `checkpointId` and `revision` it was read at. `ExecutionListOptions` adds a `status` filter.
+
+## GraphClient
+
+Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId` ([Graphs](http-api.md#graphs)).
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `info(options?: RequestOptions)` | `Promise<GraphInfo>` | `GET` |
+| `run(input: JsonValue, options?: GraphRunOptions)` | `Promise<GraphRunData>` | `POST /run` |
+| `stream(input: JsonValue, options?: GraphRunOptions)` | `Promise<GraphEventStream>` | `POST /stream` (SSE) |
+| `runs.get(runId: string)` | `GraphRunClient` | none |
+| `runs.list(options?: GraphRunsOptions)` | `Promise<Page<GraphRunData>>` | `GET /runs` |
+
+`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `run.start`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
+
+## GraphRunClient
+
+Returned by `graph.runs.get(runId)`. Routes below start with `/api/graphs/:graphId/runs/:runId`.
+
+| Method | Returns | Route |
+| --- | --- | --- |
+| `info(options?: GraphRunOptions)` | `Promise<GraphRunData>` | `GET` |
+| `steps(options?: ScopedPageOptions)` | `Promise<Page<GraphStepData>>` | `GET /steps` |
+| `resume(answers: GraphAnswers, options?: GraphRunOptions)` | `Promise<GraphRunData>` | `POST /resume` |
+| `resumeStream(answers: GraphAnswers, options?: GraphRunOptions)` | `Promise<GraphEventStream>` | `POST /resume/stream` (SSE) |
+| `delete(options?: GraphRunOptions)` | `Promise<void>` | `DELETE` |
+
+`GraphAnswers` is `Record<string, JsonValue>`: one answer per interrupt `id` listed in the suspended run's `interrupts`. Resuming a run that is not suspended answers 409 `GraphRunConflict`.
+
+```ts
+const run = review.runs.get(runId);
+const data = await run.info();
+const answers: GraphAnswers = Object.fromEntries(data.interrupts.map(item => [item.id, { ok: true }]));
+const done = await run.resume(answers);
+```
+
+## Streams
+
+```ts
+interface StateStream extends AsyncIterable<StateEvent> {}
+interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
+```
+
+- `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
+- `GraphEventStream` yields each graph event in order: `run.start`, `step.start`, `node.event`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. See `GraphStreamEvent` for each shape.
+- A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
+- Breaking out of the loop or aborting the `signal` closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run.
+- A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
+
+## RequestOptions
+
+```ts
+interface RequestOptions { signal?: AbortSignal }
+```
+
+Aborting `signal` cancels the request with the native abort error, not a `TessarClientError`.
+
+## TessarClientError
+
+```ts
+class TessarClientError extends Error
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `code` | `string` | One of the codes below. |
+| `message` | `string` | The server's message for `HttpError`, when it sent one. |
+| `status` | `number \| undefined` | HTTP status, for `HttpError` and `InvalidResponse` from a response. |
+| `remote` | `ErrorInfo \| undefined` | The server's `error` object, when the body is a Tessar error. Read `remote.code`, for example `SessionsNotSupported`. |
+| `source` | `"tessar"` | Always `"tessar"`. |
+| `name` | `string` | `"TessarClientError"`. |
+
+`toJSON()` returns an `ErrorInfo` with `retryable: false`. `TessarClientError.isInstance(value)` checks the class.
+
+| Code | When |
+| --- | --- |
+| `InvalidConfiguration` | Invalid `baseURL`, or an empty, `.` or `..` resource ID. |
+| `HttpError` | The server answered a non-2xx status. `status` is set, and `remote` holds the body's `error` when it is a valid `ErrorInfo`. A proxy page leaves `remote` undefined and the message `HTTP request failed (<status>)`. |
+| `InvalidResponse` | A success body that is not a JSON object or array, or an invalid SSE response or event. |
+| `ConsumerAlreadyAttached` | A stream is iterated twice. |
+
+Network and abort failures come from `fetch` unchanged. A successful request can still report a failed run: check `status` and `error` in the result or state.
+
+```ts
+try {
+  await agent.info();
+} catch (error) {
+  if (TessarClientError.isInstance(error) && error.code === "HttpError") {
+    console.error(error.status, error.remote?.code, error.message);
+  } else throw error;
+}
+```
+
+See [HTTP status mapping](errors.md#http-status-mapping) for which server codes give which status.
+
+## Types
+
+All exported types are JSON shapes of what the server sends; dates are ISO strings.
+
+| Group | Types |
+| --- | --- |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphRunsOptions` |
+| Inputs | `Input` (text, a message or messages), `ResumeInput`, `RecoverInput`, `AgentResumeInput`, `SignalInput`, `AppendRecordInput`, `GraphAnswers` |
+| Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `InputReceipt`, `ContinuationReceipt`, `State`, `StateEvent` |
+| Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
+| Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |
+| Helpers | `Page<T>`, `Serialized<T>` |
+
+`AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.
+
+The package does not export the helper shapes these types use, such as `Scope`, `JsonValue`, `JsonObject`, `ModelRef`, `MessageData` and `ErrorInfo`. Read them from a field type, for example `NonNullable<SessionOptions["scope"]>`, or write the literal inline.
+
+## Related
+
+- [HTTP API](http-api.md): the routes these methods call.
+- [Server API](server.md): the server side.
+- [Client](../docs/client.md) guide, [Streaming](../docs/streaming.md), [Sessions and threads](../docs/sessions-and-threads.md).
+- [Errors](errors.md).

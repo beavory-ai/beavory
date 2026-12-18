@@ -7,7 +7,7 @@ description: The Controller owns one Agent, its plugins and storage lifecycle, a
 
 A `Controller` owns one [Agent](agent.md). It initializes plugins and the storage backend, and creates and restores [Sessions](session.md). Without a storage plugin it uses an in-memory backend.
 
-Creating an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only.
+Creating or registering an Agent never creates a Controller. A Controller binds its Agent for life: an Agent can belong to one Controller only, even after that Controller is disposed. The [Controller guide](../docs/controller.md) explains the lifecycle.
 
 ## Usage example
 
@@ -44,9 +44,9 @@ new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[] 
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `id` (required) | `string` | | Non-empty ID. Only one live Controller per ID is allowed in a process. |
+| `id` (required) | `string` | | Non-empty ID. Only one live Controller per ID is allowed in a process; a duplicate throws `RegistrationConflict` until the first is disposed. |
 | `agent` (required) | `Agent` | | The Agent this Controller owns. Throws `AgentAlreadyBound` if another Controller owns it. |
-| `plugins` | `readonly Plugin[]` | `[]` | Plugins set up by `initialize()`. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
+| `plugins` | `readonly Plugin[]` | `[]` | Plugins set up by `initialize()`, in array order. See [Plugin](plugin.md). |
 
 ## Properties
 
@@ -64,7 +64,7 @@ new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[] 
 initialize(): Promise<void>
 ```
 
-Sets up plugins, selects the storage backend and emits `ready`. Calling it again returns the same promise. Every other method except `isReady()` and `dispose()` throws `ControllerNotReady` until it resolves. If setup fails, plugins are disposed and the promise rejects.
+Sets up plugins in order, selects the storage backend (the in-memory backend when no plugin registers one) and emits `ready`. Calling it again returns the same promise. Every other method except `isReady()` and `dispose()` throws `ControllerNotReady` until it resolves, and `Disposed` once `dispose()` has started. If a plugin's setup fails, the plugins already set up are disposed and the promise rejects with that error. After `dispose()`, it rejects with `Disposed`.
 
 ### isReady()
 
@@ -85,7 +85,7 @@ Creates and stores a new Session for this Controller's Agent.
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | generated | Session ID. Throws `RegistrationConflict` if it exists. |
-| `scope` | `Scope` | `{}` | Filters every Thread the Session reads or creates. |
+| `scope` | `Scope` | `{}` | Filters every Thread the Session reads or creates. Values must be strings, finite numbers or booleans; otherwise `InvalidConfiguration`. |
 | `model` | `Model \| ModelRef` | Agent default | Initially selected model. |
 | `metadata` | `JsonObject` | `{}` | Stored with the Session. Read it with `session.metadata()`. |
 | `threadId` | `string` | | Creates a new Thread with this ID and selects it. Throws `RegistrationConflict` if the Thread exists. Without it, call `session.thread.create()` or `session.thread.switch()` before the first `followUp()`. |
@@ -96,7 +96,7 @@ Creates and stores a new Session for this Controller's Agent.
 getSession(id: string, query?: { scope?: Scope }): Promise<Session | null>
 ```
 
-Restores a stored Session, or returns `null` if it does not exist or does not match `scope`. Throws `SessionAgentMismatch` if it belongs to another Agent and `ThreadNotFound` if its selected Thread is gone. A restored Session never resumes unfinished work by itself; call [`session.resume()`](session.md#resume) or [`session.recover()`](session.md#recover).
+Restores a stored Session, or returns `null` if it does not exist or does not match `scope`. Throws `SessionAgentMismatch` if it belongs to another Agent, `ModelContextIncompatible` if its stored model connection no longer matches the provider's, and `ThreadNotFound` if its selected Thread is gone. A restored Session never resumes unfinished work by itself; call [`session.resume()`](session.md#resume) or [`session.recover()`](session.md#recover).
 
 ### listSessions()
 
@@ -104,7 +104,7 @@ Restores a stored Session, or returns `null` if it does not exist or does not ma
 listSessions(query?: { scope?: Scope; limit?: number; cursor?: string }): Promise<Page<SessionRecord>>
 ```
 
-Lists stored Session records for this Agent as `{ items, nextCursor }`. `limit` defaults to 50 and must be between 1 and 200.
+Lists stored Session records for this Agent as `{ items, nextCursor }`. These are records, not live handles; restore one with `getSession()`. `limit` defaults to 50 and must be between 1 and 200 (`InvalidConfiguration`).
 
 | `SessionRecord` field | Type |
 | --- | --- |
@@ -122,7 +122,7 @@ Lists stored Session records for this Agent as `{ items, nextCursor }`. `limit` 
 plugins.attach(plugin: Plugin): Promise<void>
 ```
 
-Sets up a plugin on a ready Controller.
+Sets up a plugin on a ready Controller. New executions see it; running executions keep the plugins they started with. Throws `RegistrationConflict` if a plugin with the same ID is attached or a capability it registers already exists, and `InvalidTransition` if it registers a storage backend. If `setup()` throws, its registrations are rolled back and the error is rethrown.
 
 ### plugins.detach()
 
@@ -130,7 +130,7 @@ Sets up a plugin on a ready Controller.
 plugins.detach(id: string): Promise<void>
 ```
 
-Disposes a plugin by ID. A plugin that registered the storage backend cannot be detached.
+Disposes a plugin by ID and removes its tools, hooks and providers for new executions. Does nothing if no plugin has that ID. Throws `InvalidTransition` for the plugin that registered the storage backend.
 
 ### dispose()
 
@@ -138,11 +138,14 @@ Disposes a plugin by ID. A plugin that registered the storage backend cannot be 
 dispose(): Promise<void>
 ```
 
-Waits for initialization, closes live Sessions (discarding queued input and emitting `session.closed`), shuts down the Agent, emits `shutdown`, then disposes plugins and the default in-memory backend. Calling it again returns the same promise. A disposed Controller cannot be initialized again.
+Waits for initialization, closes live Sessions (discarding queued input and emitting `session.closed`), shuts down the Agent, emits `shutdown`, then disposes plugins and the default in-memory backend. A storage plugin closes its own backend when it is disposed. Errors from closing Sessions, shutting down the Agent or `shutdown` hooks are reported as diagnostics instead of rejecting. Calling it again returns the same promise. A disposed Controller cannot be initialized again, and its Agent cannot join another Controller.
 
 ## Related
 
+- [Controller guide](../docs/controller.md)
 - [Sessions and threads guide](../docs/sessions-and-threads.md)
+- [Plugin](plugin.md)
+- [Storage](storage.md)
 - [Plugins and hooks guide](../plugins/plugins-and-hooks.md)
 - [Agent](agent.md)
 - [Session](session.md)

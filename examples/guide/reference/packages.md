@@ -44,7 +44,7 @@ Pass your own connection to a backend. See [Persist conversations](../integratio
 | `@tessar/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
 | `@tessar/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#5-store-runs).
+The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#6-store-runs).
 
 ## Authentication
 

@@ -1,0 +1,383 @@
+---
+title: Plugin
+description: The Plugin contract, the setup context and everything a plugin can register, with hook contexts, plugin state, effects, interruptions, custom events and the Node PluginManager.
+---
+
+# Plugin
+
+A plugin is an object with an `id` and a `setup(tessar)` method. Pass it to a [Controller](controller.md); `setup()` runs during `controller.initialize()` or `controller.plugins.attach()` and receives a `PluginContext`. Everything the plugin registers through that context is removed again when the plugin is detached or the Controller is disposed. The [plugins and hooks guide](../plugins/plugins-and-hooks.md) explains hook kinds and decisions.
+
+## Usage example
+
+```ts
+import {
+  defineEffect, defineInterruption, tool, ToolDecision,
+  type Plugin, type PluginContext,
+} from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { z } from "zod";
+
+// Ask a person before the deploy tool runs.
+const Approval = defineInterruption({
+  id: "deploy.approval",
+  version: 1,
+  payloadSchema: z.object({ service: z.string() }),
+  responseSchema: z.object({ approved: z.boolean() }),
+  resolve: (response, payload) =>
+    response.approved
+      ? ToolDecision.allow()
+      : ToolDecision.deny(`Deploy of ${payload.service} was declined.`),
+});
+
+// External work that must run once per key, even across restarts.
+const Deploy = defineEffect({
+  id: "deploy.run",
+  version: 1,
+  inputSchema: z.object({ service: z.string() }),
+  outputSchema: z.object({ deploymentId: z.string() }),
+  execute: async ({ service }, context) => {
+    const response = await fetch(`https://deploy.example.com/${service}`, {
+      method: "POST",
+      headers: { "Idempotency-Key": context.key },
+      signal: context.signal,
+    });
+    const body = (await response.json()) as { id: string };
+    return { deploymentId: body.id };
+  },
+});
+
+export class DeployPlugin implements Plugin {
+  readonly id = "deploy";
+  readonly version = 1;
+
+  setup(tessar: PluginContext): void {
+    const deploys = tessar.state.define<{ count: number }>({
+      namespace: "deploys",
+      schemaVersion: 1,
+      initial: { count: 0 },
+    });
+    tessar.interruptions.register(Approval);
+    tessar.effects.register(Deploy);
+
+    tessar.tools.register(createTool({
+      name: "deploy",
+      description: "Deploy one service.",
+      inputSchema: z.object({ service: z.string() }),
+      execute: async ({ service }, context) =>
+        context.effects.execute(Deploy, { service }, { key: context.toolExecutionId }),
+    }));
+
+    tessar.hook(tool.before, (event, context) => {
+      if (event.payload.tool.name !== "deploy") return;
+      const { count } = context.state.get(deploys);
+      context.state.update(deploys, { count: count + 1 });
+      return context.suspend(Approval, { service: String(event.payload.arguments.service) });
+    });
+  }
+}
+```
+
+## Plugin
+
+```ts
+interface Plugin {
+  readonly id: string;
+  readonly version?: number;
+  readonly configurationId?: string;
+  setup(tessar: PluginContext): void | Disposer | Promise<void | Disposer>;
+}
+type Disposer = () => void | Promise<void>;
+```
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `id` (required) | `string` | | Non-empty ID, unique per Controller. A duplicate throws `RegistrationConflict`. |
+| `version` | `number` | `1` | Saved with each execution. Resuming or recovering work saved under another version fails with `ResumeIncompatible`, so change it when old work must not continue on new code. |
+| `configurationId` | `string` | | Saved with each execution like `version`. Set it when a configuration change must not continue saved work. |
+| `setup` (required) | `(tessar) => void \| Disposer \| Promise<…>` | | Registers capabilities. May return a disposer. |
+
+- If `setup()` throws, everything it registered is rolled back, the error is reported as a diagnostic and rethrown.
+- On detach or Controller dispose, disposers run in reverse order of registration. A disposer that throws is reported as a diagnostic.
+- Running executions keep the capabilities they captured until they finish. New executions see the current set.
+- Plugins are classes or plain objects. There is no base class and no API version field.
+
+## PluginContext
+
+The `tessar` argument of `setup()`.
+
+| Member | Description |
+| --- | --- |
+| `tools.register(tool)` | Adds a [tool](create-tool.md) under `tool.name`. |
+| `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
+| `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
+| `storage.records` | A `RecordStore` on the selected backend. See [records](#storagerecords). |
+| `agent.register(agent)` | Registers another Agent this plugin owns. |
+| `state.define(definition)` | Defines checkpointed plugin state. See [plugin state](#plugin-state). |
+| `effects.register(definition)` | Registers a tracked effect. See [effects](#effects). |
+| `interruptions.register(definition)` | Registers a resumable interruption. See [interruptions](#interruptions). |
+| `hook(name, handler, options?)` | Registers a hook. See [hook()](#hook). |
+| `emit(name, payload)` | Dispatches an event. See [emit()](#emit). |
+| `defer(disposer)` | Runs `disposer` when the plugin is disposed. |
+| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. |
+
+Every registration is keyed by kind and ID. Registering a key that already exists, from this plugin or another, throws `RegistrationConflict`. The Controller's own Agent and its tools count as registrations too.
+
+### storage.register()
+
+```ts
+storage.register(backend: StorageBackend): void
+```
+
+A Controller has one backend. Register it during `initialize()`; after that it throws `InvalidTransition`, and so does detaching the plugin that registered it. The backend is closed when the plugin is disposed.
+
+### storage.records
+
+```ts
+storage.records: RecordStore
+```
+
+Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Use them after `initialize()`; before that every call throws `ControllerNotReady`.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `append({ id?, namespace, scope?, data })` | `Promise<StoredRecord>` | Stores one record. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. `data` must be JSON. |
+| `get(namespace, id, { scope? })` | `Promise<StoredRecord \| null>` | One record, or `null` when it is missing or outside `scope`. |
+| `list(query: RecordsQuery)` | `Promise<Page<StoredRecord>>` | Records of one namespace, oldest first. |
+
+`RecordsQuery` is `{ namespace, scope?, limit?, cursor? }`; `append()` takes `AppendRecordOptions`. A `StoredRecord` has `id`, `namespace`, `scope`, `data` and `createdAt`.
+
+### agent.register()
+
+```ts
+agent.register(agent: Agent): void
+```
+
+Registers an Agent the plugin owns, for example a subagent. Hooks can find it with `context.registry.get("agent", id)`. Its `shutdown()` runs when the plugin is disposed. The registered Agent gets no hooks, history or tools from the parent: how it runs and what its results mean is up to the plugin.
+
+### hook()
+
+```ts
+hook<N extends AnyEvent>(name: N, handler: EventHandler<N>, options?: HookOptions): Disposer
+type EventHandler<N> = (event: EventEnvelope<PayloadOf<N>, N>, context: ContextOf<N>) =>
+  ResultOf<N> | void | Promise<ResultOf<N> | void>
+```
+
+Registers `handler` for event `name` and returns a function that removes it. Built-in event names come from the event groups, such as `tool.before`; see [events and hooks](events-and-hooks.md). Handlers run in registration order.
+
+| `HookOptions` field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `kind` | `"notification" \| "transformation" \| "decision" \| "barrier"` | the event's kind, or `"notification"` | Only needed for a new custom event. |
+| `version` | `number` | `1` | Contract version of a custom event. |
+
+A `kind` or `version` that differs from the event's existing contract throws `RegistrationConflict`. A version that is not a positive integer throws `InvalidConfiguration`.
+
+### emit()
+
+```ts
+emit<N extends AnyEvent>(name: N, payload: PayloadOf<N>): Promise<ResultOf<N>>
+```
+
+Dispatches an event to every hook registered for it, outside any execution, and returns the combined result. Handlers receive a context with `registry` only. Inside an execution, emit with `context.events.emit()` instead.
+
+## Hook contexts
+
+The second argument of a hook handler. Which one an event gets is part of its contract.
+
+| Context | Events | Adds |
+| --- | --- | --- |
+| `HookContext` | Notifications, such as `text.delta` and `tool.end` | `registry`, `sessionId?`, `signal?`, `session?`, `thread?` and event identity such as `threadId` and `streamId`. |
+| `SessionHookContext` | `session.*` | `session` is always set. |
+| `ThreadHookContext` | `thread.*` operations | `thread` is always set. |
+| `StateHookContext` | `turn.start` | `state`. |
+| `ExecutionHookContext` | Transformations, such as `context.prepare` and `tool.result` | `state`, `signal`, `threadId`, `streamId`, and the `TrackedServices` `models`, `effects` and `events`. |
+| `DecisionHookContext` | Execution decisions, such as `tool.before` and `turn.decision` | Everything in `ExecutionHookContext`, plus `suspend()`. |
+
+| Member | Type | Description |
+| --- | --- | --- |
+| `registry.get(kind, id)` | `T \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
+| `registry.list(kind)` | `readonly T[]` | All captured capabilities of one kind. |
+| `session` | `SessionHookHandle` | `id`, `scope`, `model`, `thread`, `followUp`, `state`, `isIdle` and `isDisposed` of the Session. Present when the work started through a Session. |
+| `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
+| `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |
+| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key. See [effects](#effects). |
+| `events.emit(name, payload)` | `Promise<void>` | Emits a notification event inside the execution. Other kinds throw `InvalidEvent`. |
+| `suspend(definition, payload)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. |
+
+The `session` and `thread` handles are typed capabilities for trusted plugins, not a sandbox. They are never written into events or checkpoints.
+
+## Plugin state
+
+```ts
+state.define<T extends JsonValue>(definition: {
+  namespace: string;
+  schemaVersion: number;
+  initial: T;
+  migrate?: (value: JsonValue, fromVersion: number) => T;
+  fork?: "copy" | "reset" | ((value: T, context: { sourceThreadId: string; targetThreadId: string }) => T);
+}): PluginStateDefinition<T>
+```
+
+Defines a versioned state namespace owned by this plugin and returns its definition. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `namespace` (required) | `string` | | Unique within the plugin. |
+| `schemaVersion` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
+| `initial` (required) | `T` | | JSON value used before the first update. |
+| `migrate` | `(value, fromVersion) => T` | | Upgrades data saved with an older `schemaVersion`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
+| `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. |
+
+`definePluginState({ pluginId, ...definition })` builds the same definition outside `setup()`. Register it from the plugin whose ID it names: hooks can only use definitions that their plugin registered.
+
+### PluginStateContext
+
+`context.state` in execution, decision and `turn.start` hooks.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `get(definition)` | `T` | Current value for the current owner (the Thread by default). |
+| `update(definition, value)` | `void` | Sets a new value, or `(previous) => next`. Saved with the next checkpoint. |
+| `commit()` | `Promise<string>` | Writes a checkpoint now and returns its ID. Throws `UnsupportedBoundary` where the execution cannot commit. |
+| `withOwner({ type, id })` | `PluginStateContext` | State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends. |
+| `owned({ type, id })` | `{ read, update }` | State owned by an `"agent"` or `"session"`, outside checkpoints. |
+
+`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, schemaVersion }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
+
+Using a definition the plugin did not register throws `RegistrationConflict`.
+
+## Effects
+
+```ts
+defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>
+```
+
+An effect is external work, such as a payment or a deploy, that must happen at most once per key even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
+
+| `EffectDefinition` field | Type | Description |
+| --- | --- | --- |
+| `id` (required) | `string` | Effect ID, unique per Controller. |
+| `version` (required) | `number` | Positive integer. Otherwise `InvalidConfiguration`. |
+| `inputSchema` (required) | `z.ZodType` | Parses the input before `execute`. |
+| `outputSchema` (required) | `z.ZodType` | Parses what `execute` or `reconcile` returns. The parsed output must be JSON. |
+| `execute` (required) | `(input, context: EffectContext) => Promise<z.input<O>>` | Does the work. |
+| `reconcile` | `({ input, key, id }) => Promise<{ status: "completed", output } \| { status: "safeToRetry" } \| { status: "unknown" }>` | Finds out what happened to a dispatch whose outcome was not saved. |
+
+`EffectContext` has `signal`, `threadId`, `streamId`, `turnId`, `toolExecutionId?`, `operationId` and `key`. Send `key` or `operationId` to the external system as an idempotency key.
+
+```ts
+context.effects.execute(definition, input, { key }): Promise<z.output<O>>
+```
+
+1. Tessar saves that the effect was dispatched, then calls `execute`.
+2. It saves the parsed output and returns it. Calling again with the same key returns the saved output without running `execute`, and without parsing it again.
+3. If `execute` throws, the error is saved and thrown again for that key.
+4. If the outcome is unknown (the process stopped, the execution was cancelled, or storage failed), the next call runs `reconcile`. `completed` saves its output, `safeToRetry` runs `execute` again, and `unknown` or a missing `reconcile` throws `RecoveryRequired`.
+
+The same key with different input throws `CommitConflict`. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
+
+## Interruptions
+
+```ts
+defineInterruption<R extends z.ZodType, D extends ResolvedDecision, P extends z.ZodType<JsonValue> | undefined>(
+  definition: { id: string; version: number; responseSchema: R; payloadSchema?: P; resolve: (response: z.output<R>, payload) => D },
+): InterruptionDefinition<R, D, P>
+```
+
+An interruption lets a decision hook pause an execution until someone answers. Define it once, register it with `tessar.interruptions.register()`, then return `context.suspend(definition, payload)` from a decision hook.
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `id` (required) | `string` | Interruption ID, unique per Controller. |
+| `version` (required) | `number` | Positive integer. Otherwise `InvalidConfiguration`. |
+| `responseSchema` (required) | `z.ZodType` | Parses the answer. Its input side is saved on the interrupt as JSON Schema, so it must be representable; otherwise `defineInterruption()` throws `InvalidConfiguration`. |
+| `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()`. Without it, any JSON is accepted. |
+| `resolve` (required) | `(response, payload) => D` | Turns the parsed answer into the decision the hook would have returned, such as `ToolDecision.allow()`. Must be deterministic. |
+
+The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseSchema`.
+
+- `suspend()` throws `ResumeIncompatible` if the interruption is not registered with the same version.
+- The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or `agent.resume()`.
+- An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidResumeResponse`. The interrupt stays pending.
+- Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
+- After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
+
+Tools ask for input differently, with `context.suspend(payload)` and `resumeSchema`; see [createTool](create-tool.md#suspend-and-resume).
+
+## Custom events
+
+Declare a custom event by adding it to `EventMap`, then hook and emit it like a built-in one.
+
+```ts
+import type { HookSpec } from "@tessar/core";
+
+declare module "@tessar/core" {
+  interface EventMap {
+    "deploy.finished": HookSpec<{ service: string; deploymentId: string }>;
+  }
+}
+
+// In setup():
+tessar.hook("deploy.finished", event => console.log(event.payload.deploymentId));
+// In a tool or execution hook:
+await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-1" });
+```
+
+`HookSpec<Payload, Result = void, Context = HookContext>` sets the payload, the handler result and the context type. A custom event is a notification unless its first `hook()` passes another `kind`.
+
+| Type | Description |
+| --- | --- |
+| `EventMap` | Every event name mapped to its `HookSpec`. |
+| `AnyEvent` | Union of all event names. |
+| `PayloadOf<N>`, `ResultOf<N>`, `ContextOf<N>` | Payload, result and context type of event `N`. |
+| `EventKind` | `"notification" \| "transformation" \| "decision" \| "barrier"`. |
+| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). |
+| `StreamEvent` | Union of the envelopes of all events. `session.subscribe()` receives it. |
+
+## PluginManager
+
+`@tessar/core/plugin` loads plugins from a directory in Node.js hosts. Import it only in Node; the main `@tessar/core` entry does not depend on it.
+
+```ts
+import { resolve } from "node:path";
+import { Agent, Controller } from "@tessar/core";
+import { PluginManager } from "@tessar/core/plugin";
+
+const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
+let controller: Controller | undefined;
+try {
+  const plugins = await manager.load();
+  controller = new Controller({ id: "host", agent: new Agent({ id: "host", model }), plugins });
+  await controller.initialize();
+} finally {
+  try { await controller?.dispose(); } finally { manager.dispose(); }
+}
+```
+
+| `PluginManagerOptions` field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `directory` (required) | `string` | | Root directory. Resolved to an absolute path, available as `manager.directory`. |
+| `hostUrl` | `string` | the `@tessar/core/plugin` module | Module URL from which plugin imports of `@tessar/*` resolve, so plugins share the host's SDK copy. |
+
+The directory holds `plugins/` (local plugin files or folders with an `index` file), `plugins.json` (`{ "packages": [...] }`) and `npm/` (the managed npm environment).
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `discover()` | `Promise<string[]>` | Local entry files in `plugins/`, sorted, then the package names in `plugins.json`. |
+| `load(sources?)` | `Promise<Plugin[]>` | Imports each source (default: `discover()`) and returns its default export. It must be an object with `id` and `setup`; IDs must be unique. Does not call `setup()`. |
+| `install(source, { name? })` | `Promise<string>` | Runs npm install in `npm/` and adds the package name to `plugins.json`. `source` is an npm spec or a local path; give `name` for git or URL sources. |
+| `update(name?)` | `Promise<void>` | Updates one installed plugin package, or all. |
+| `remove(name)` | `Promise<void>` | Uninstalls a package and removes it from `plugins.json`. |
+| `dispose()` | `void` | Removes the import hooks. Call it after the Controller is disposed. Later calls throw. |
+
+Methods throw plain `Error`s. Loading runs plugin code, so load only trusted sources. Install, update and remove run one at a time. The [plugin authoring guide](../plugins/authoring.md) covers layout and packaging.
+
+## Related
+
+- [Plugins and hooks guide](../plugins/plugins-and-hooks.md)
+- [Writing a plugin](../plugins/authoring.md)
+- [Events and hooks](events-and-hooks.md)
+- [Decisions](decisions.md)
+- [State and checkpoints guide](../docs/state-and-checkpoints.md)
+- [Controller](controller.md)
+- [Storage](storage.md)

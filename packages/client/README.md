@@ -36,7 +36,7 @@ Each direct Agent call starts its own execution with a new Thread. For a continu
 | --- | --- |
 | Client | listAgents, getAgent, listGraphs, getGraph |
 | Agent | info, listTools, generate, stream, resume, sendSignal, abort; sessions.create/get/list; records.append/get/list |
-| Session | info, close, followUp, resume, recover, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
+| Session | info, dispose, followUp, resume, recover, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |
 | Graph run | info, steps, resume, resumeStream, abort, delete |

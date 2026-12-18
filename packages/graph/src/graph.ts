@@ -12,8 +12,8 @@ export interface GraphDescription {
   id: string;
   nodes: string[];
   mermaid: string;
-  inputSchema: JsonObject | null;
-  interruptions: { id: string; version: number; responseSchema: JsonObject }[];
+  inputJsonSchema: JsonObject | null;
+  interruptions: { id: string; version: number; responseJsonSchema: JsonObject }[];
 }
 
 export const END = "__end__";
@@ -23,7 +23,7 @@ export type End = typeof END;
 export interface NodeContext {
   readonly signal: AbortSignal;
   readonly step: number;
-  emit(data: unknown): void;
+  progress(value: JsonValue): void;
   suspend<P extends JsonValue>(definition: NodeInterruption<any, P, any>, payload: P): Suspend;
 }
 type Awaitable<T> = T | Promise<T>;
@@ -130,8 +130,8 @@ export class Graph<R extends StateShape, N extends string = never> {
       id: this.id,
       nodes: [...this.#nodes.keys()],
       mermaid: this.toMermaid(),
-      inputSchema: this.#inputJsonSchema,
-      interruptions: [...this.#interruptions.values()].map(({ id, version, responseJsonSchema }) => ({ id, version, responseSchema: responseJsonSchema })),
+      inputJsonSchema: this.#inputJsonSchema,
+      interruptions: [...this.#interruptions.values()].map(({ id, version, responseJsonSchema }) => ({ id, version, responseJsonSchema })),
     };
   }
 
@@ -200,8 +200,8 @@ export class Graph<R extends StateShape, N extends string = never> {
     for (const id of Object.keys(answers)) if (!ids.has(id)) invalid("No pending interrupt: " + id);
     const parsed = new Map<string, unknown>();
     for (const entry of suspended) {
-      const interruption = this.#interruptions.get(interruptionKey(entry.interruption.id, entry.interruption.version));
-      if (!interruption) invalid(`Interruption is not registered: ${entry.interruption.id}@${entry.interruption.version}`);
+      const interruption = this.#interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion));
+      if (!interruption) invalid(`Interruption is not registered: ${entry.definitionId}@${entry.definitionVersion}`);
       if (!Object.hasOwn(answers, entry.id)) invalid("Missing answer for interrupt " + entry.id);
       try { parsed.set(entry.id, interruption.responseSchema.parse(answers[entry.id])); }
       catch (error) { invalid("Invalid answer for interrupt " + entry.id, error); }
@@ -222,7 +222,7 @@ export class Graph<R extends StateShape, N extends string = never> {
     const resumed: Resumed[] = active.map((node) => {
       const entry = suspended.get(node);
       if (!entry) return { node, value: structuredClone(checkpoint.pending.updates[node] ?? {}) };
-      const interruption = definition.interruptions.get(interruptionKey(entry.interruption.id, entry.interruption.version))!;
+      const interruption = definition.interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion))!;
       return { node, resolve: () => interruption.resolve(parsed.get(entry.id), entry.payload) };
     });
     const cursor = {

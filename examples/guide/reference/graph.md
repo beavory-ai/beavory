@@ -142,8 +142,8 @@ What a client needs to show, start and answer the graph:
 | `id` | `string` | Graph ID. |
 | `nodes` | `string[]` | Node names, in order. |
 | `mermaid` | `string` | The output of `toMermaid()`. |
-| `inputSchema` | `JsonObject \| null` | `inputSchema`'s input side as JSON Schema, or `null`. |
-| `interruptions` | `{ id, version, responseSchema }[]` | Each registered interruption; `responseSchema` is JSON Schema. |
+| `inputJsonSchema` | `JsonObject \| null` | `inputSchema`'s input side as JSON Schema, or `null`. |
+| `interruptions` | `{ id, version, responseJsonSchema }[]` | Each registered interruption; `responseJsonSchema` is JSON Schema. |
 
 ### parseInput()
 
@@ -259,7 +259,7 @@ A node reads a frozen snapshot of the state and returns the fields it changes, n
 | --- | --- | --- |
 | `signal` | `AbortSignal` | Aborts when the run's `signal` aborts, a sibling node fails or the consumer stops reading. Pass it to Agent calls. |
 | `step` | `number` | The step index, from 0. |
-| `emit(data)` | `(data: unknown) => void` | Yields a `node.event` with `data` right away. Calls after the node settles are ignored. |
+| `progress(value)` | `(value: JsonValue) => void` | Yields a `node.progress` with `progress: value` right away. Calls after the node settles are ignored. |
 | `suspend(definition, payload)` | `(definition: NodeInterruption, payload: JsonValue) => Suspend` | Returns the value that suspends the run. `definition` must be registered with `.interruption()`, or the run fails with `GraphInvalid`. `payload` must be JSON. |
 
 `Suspend` is the class of that value, with `definition` and `payload`. Create it only through `ctx.suspend`.
@@ -293,7 +293,7 @@ Returns a frozen `NodeInterruption`, which adds `responseJsonSchema`: `responseS
 | Constant | `type` | Payload | When |
 | --- | --- | --- | --- |
 | `STEP_START` | `step.start` | `step`, `nodes` | A step begins with these nodes. |
-| `NODE_EVENT` | `node.event` | `step`, `node`, `data` | A node called `ctx.emit(data)`. |
+| `NODE_PROGRESS` | `node.progress` | `step`, `node`, `progress` | A node called `ctx.progress(value)`. |
 | `NODE_END` | `node.end` | `step`, `node`, `update` | A node finished with this update, in finishing order. On resume, an answered node's update from `resolve`. |
 | `STEP_END` | `step.end` | `step`, `state` | The step's updates merged into `state`. |
 | `SUSPENDED` | `graph.suspended` | `result: SuspendedResult` | The last event of a run that paused. The paused step has no `step.end`. |
@@ -316,7 +316,7 @@ Returns a frozen `NodeInterruption`, which adds `responseJsonSchema`: `responseS
 | Type | Fields |
 | --- | --- |
 | `StepEntry<S, U>` | `index`, `nodes`, `updates` (by node), `state` after the step. |
-| `GraphInterrupt` | `id` (`"<step>:<node>"`), `node`, `interruption: { id, version }`, `payload`. |
+| `GraphInterrupt` | `id` (`"<step>:<node>"`), `node`, `definitionId`, `definitionVersion`, `payload`. |
 | `GraphCheckpoint` | `version` (`CHECKPOINT_VERSION`), `graphId`, `step`, `state`, `joins`, `pending: { nodes, updates, suspended }`. Plain JSON that holds the whole state; keep it on the server and never accept one from a client. |
 
 ### RunOptions
@@ -373,7 +373,7 @@ After the claim it behaves like `runGraph`.
 
 | Constant | `type` | Payload | When |
 | --- | --- | --- | --- |
-| `RUN_START` | `run.start` | `graphId`, `runId` | First event, once the run is created or claimed. |
+| `STARTED` | `graph.started` | `graphId`, `runId`, `startedAt` | First event, once the run is created or claimed; `startedAt` is the stored run's `createdAt`. |
 | `FAILED` | `graph.failed` | `error: ErrorInfo` | Last event of a failed run, after it is stored. |
 
 ## GraphStore
@@ -501,7 +501,7 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 | `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
-- **Output.** `run` and `resume` print the `runId`, each step with its nodes, each `ctx.emit()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it.
+- **Output.** `run` and `resume` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
 - **Stores.** `resume` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
 - **Exit code.** A failed run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.

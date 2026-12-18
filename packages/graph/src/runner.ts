@@ -6,10 +6,10 @@ import type { Graph } from "./graph.js";
 import type { StateOf, StateShape, UpdateOf } from "./state.js";
 import { GRAPH_RUN_STATUS, type GraphRun, type GraphRunOutcome, type GraphStore } from "./store.js";
 
-export const GRAPH_RUNNER_EVENT = { RUN_START: "run.start", FAILED: "graph.failed" } as const;
+export const GRAPH_RUNNER_EVENT = { STARTED: "graph.started", FAILED: "graph.failed" } as const;
 
 export type GraphRunnerEvent<S, U = Record<string, unknown>> =
-  | { type: "run.start"; graphId: string; runId: string }
+  | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | GraphEvent<S, U>
   | { type: "graph.failed"; error: ErrorInfo };
 
@@ -86,7 +86,7 @@ async function* persist<S, U>(
     }
   };
   try {
-    yield { type: GRAPH_RUNNER_EVENT.RUN_START, graphId, runId };
+    yield { type: GRAPH_RUNNER_EVENT.STARTED, graphId, runId, startedAt: run.createdAt };
     for await (const event of events) {
       if (event.type === GRAPH_EVENT.STEP_START) { nodes = event.nodes; updates = {}; }
       else if (event.type === GRAPH_EVENT.NODE_END) updates[event.node] = event.update;

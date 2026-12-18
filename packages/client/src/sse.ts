@@ -7,7 +7,7 @@ const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
 const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
-  RUN_START: "run.start", STEP_START: "step.start", NODE_EVENT: "node.event", NODE_END: "node.end",
+  STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_END: "node.end",
   STEP_END: "step.end", SUSPENDED: "graph.suspended", COMPLETED: "graph.completed", FAILED: "graph.failed",
 } as const;
 const GRAPH_RESULT_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed" } as const;
@@ -32,12 +32,12 @@ export function graphEventStream(response: Response, signal?: AbortSignal): Prom
 
 function validGraphEvent(value: Record<string, unknown>): boolean {
   switch (value.type) {
-    case GRAPH_EVENT.RUN_START:
-      return typeof value.graphId === "string" && typeof value.runId === "string";
+    case GRAPH_EVENT.STARTED:
+      return typeof value.graphId === "string" && typeof value.runId === "string" && typeof value.startedAt === "string";
     case GRAPH_EVENT.STEP_START:
       return Number.isInteger(value.step) && strings(value.nodes);
-    case GRAPH_EVENT.NODE_EVENT:
-      return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "data");
+    case GRAPH_EVENT.NODE_PROGRESS:
+      return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "progress");
     case GRAPH_EVENT.NODE_END:
       return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.update);
     case GRAPH_EVENT.STEP_END:

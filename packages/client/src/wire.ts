@@ -513,7 +513,8 @@ export type GraphRunStatus = "running" | "suspended" | "completed" | "failed" | 
 export interface GraphInterrupt {
   id: string;
   node: string;
-  interruption: { id: string; version: number };
+  definitionId: string;
+  definitionVersion: number;
   payload: JsonValue;
 }
 

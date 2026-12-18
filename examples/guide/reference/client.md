@@ -195,7 +195,7 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 | `runs.get(runId: string)` | `GraphRunClient` | none |
 | `runs.list(options?: GraphRunsOptions)` | `Promise<Page<GraphRunData>>` | `GET /runs` |
 
-`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `run.start`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphStartOptions` adds `runId?` and `maxSteps?`: with a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
+`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `graph.started`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphStartOptions` adds `runId?` and `maxSteps?`: with a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
 
 ## GraphRunClient
 
@@ -229,7 +229,7 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 ```
 
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
-- `GraphEventStream` yields each graph event in order: `run.start`, `step.start`, `node.event`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. See `GraphStreamEvent` for each shape.
+- `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
 - Breaking out of the loop or aborting the `signal` closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run.
 - A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
@@ -293,7 +293,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |
 | Helpers | `Page<T>`, `Serialized<T>` |
 
-`AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.
+`AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.
 
 The package does not export the helper shapes these types use, such as `Scope`, `JsonValue`, `JsonObject`, `ModelRef`, `MessageData` and `ErrorInfo`. Read them from a field type, for example `NonNullable<SessionOptions["scope"]>`, or write the literal inline.
 

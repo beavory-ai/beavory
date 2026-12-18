@@ -90,9 +90,9 @@ export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<Gra
   const follow = async (events: AsyncIterable<GraphRunnerEvent<unknown>>): Promise<number> => {
     let runId = "";
     for await (const event of events) {
-      if (event.type === "run.start") { runId = event.runId; io.print(`run ${runId}`); }
+      if (event.type === "graph.started") { runId = event.runId; io.print(`run ${runId}`); }
       else if (event.type === "step.start") io.print(`step ${event.step}: ${event.nodes.join(", ")}`);
-      else if (event.type === "node.event") io.print(`  ${event.node} event ${printable(event.data)}`);
+      else if (event.type === "node.progress") io.print(`  ${event.node} progress ${printable(event.progress)}`);
       else if (event.type === "node.end") io.print(`  ${event.node} done`);
       else if (event.type === "graph.completed") { io.print("completed"); io.print(JSON.stringify(event.result.state, null, 2)); }
       else if (event.type === "graph.suspended") {

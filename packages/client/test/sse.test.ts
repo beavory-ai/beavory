@@ -103,9 +103,9 @@ test("oversized SSE data and partial lines reject and release the reader", async
 });
 
 const graphEvents = [
-  { type: "run.start", graphId: "g", runId: "r" },
+  { type: "graph.started", graphId: "g", runId: "r", startedAt: "2026-01-01T00:00:00.000Z" },
   { type: "step.start", step: 0, nodes: ["a"] },
-  { type: "node.event", step: 0, node: "a", data: { note: "hi" } },
+  { type: "node.progress", step: 0, node: "a", progress: { note: "hi" } },
   { type: "node.end", step: 0, node: "a", update: { log: "a" } },
   { type: "step.end", step: 0, state: { log: ["a"] } },
   { type: "graph.completed", result: { status: "completed", state: { log: ["a"] }, steps: [] } },
@@ -137,8 +137,8 @@ test("a graph event with a mismatched or unknown type is rejected", async () => 
   }
 });
 
-test("a graph run.start event must include its run ID", async () => {
-  const malformed = { type: "run.start", graphId: "g" };
+test("a graph.started event must include its run ID", async () => {
+  const malformed = { type: "graph.started", graphId: "g", startedAt: "2026-01-01T00:00:00.000Z" };
   const text = graphFrames([malformed]);
   const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
   const stream = await client.getGraph("g").stream({});

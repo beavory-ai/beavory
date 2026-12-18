@@ -19,13 +19,13 @@ describe("Graph definition", () => {
       .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
     const description = graph.describe();
     expect(description).toEqual({
-      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputSchema: z.toJSONSchema(inputSchema, { io: "input" }),
-      interruptions: [{ id: "approve", version: 1, responseSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(inputSchema, { io: "input" }),
+      interruptions: [{ id: "approve", version: 1, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
-    expect(description.inputSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
-    expect(description.interruptions[0]!.responseSchema).toMatchObject({ type: "boolean" });
-    expect(Object.isFrozen(description.inputSchema)).toBe(true);
-    expect(new Graph({ id: "h", state: shape() }).describe().inputSchema).toBeNull();
+    expect(description.inputJsonSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
+    expect(description.interruptions[0]!.responseJsonSchema).toMatchObject({ type: "boolean" });
+    expect(Object.isFrozen(description.inputJsonSchema)).toBe(true);
+    expect(new Graph({ id: "h", state: shape() }).describe().inputJsonSchema).toBeNull();
   });
 
   it("rejects duplicate node names", () => {

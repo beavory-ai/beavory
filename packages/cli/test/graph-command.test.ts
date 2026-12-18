@@ -160,7 +160,7 @@ describe("tessar graph", () => {
     const { command, lines, store, tessar } = setup([approvalGraph()]);
     const { graph } = tessar.getGraph("approval");
     let runId = "";
-    for await (const event of runGraph(store, graph as Graph<any, any>, {}, { scope: { userId: "u" } })) if (event.type === "run.start") runId = event.runId;
+    for await (const event of runGraph(store, graph as Graph<any, any>, {}, { scope: { userId: "u" } })) if (event.type === "graph.started") runId = event.runId;
     await command("runs", "approval");
     expect(lines[0]).toMatch(new RegExp(`^${runId}  suspended`));
     expect(await command("resume", "approval", runId, "--answer", '{"ok":true}')).toBe(0);
@@ -180,12 +180,12 @@ describe("tessar graph", () => {
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 
-  it("a node event that is not JSON is printed without failing the run", async () => {
+  it("a node progress value that is not JSON is printed without failing the run", async () => {
     const graph = new Graph({ id: "big", state: { v: last<number>() } })
-      .node("a", (_state, ctx) => { ctx.emit({ n: 1n }); return { v: 1 }; }).edge("a", END).start("a");
+      .node("a", (_state, ctx) => { ctx.progress({ n: 1n } as never); return { v: 1 }; }).edge("a", END).start("a");
     const { command, lines } = setup([graph]);
     expect(await command("run", "big", "--input", "{}")).toBe(0);
-    expect(lines).toContain("  a event [object Object]");
+    expect(lines).toContain("  a progress [object Object]");
     expect(lines).toContain("completed");
   });
 

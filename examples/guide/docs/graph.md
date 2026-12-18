@@ -63,7 +63,7 @@ export const model = new OpenAIChat({
 });
 ```
 
-The `research` node streams its Agent and forwards each piece of text with `ctx.emit()`, so a caller can show progress while it runs:
+The `research` node streams its Agent and forwards each piece of text with `ctx.progress()`, so a caller can show progress while it runs:
 
 ```ts
 // src/nodes/research.ts
@@ -83,7 +83,7 @@ export const research: Node = async (state, ctx) => {
   for await (const event of researcher.stream(`Topic: ${state.topic}${known}`, { signal: ctx.signal })) {
     if (event.type === text.delta) {
       notes += event.payload.delta;
-      ctx.emit(event.payload.delta);
+      ctx.progress(event.payload.delta);
     }
     if (event.type === stream.error) throw new Error(event.payload.error.message);
     if (event.type === stream.end && event.payload.error) throw new Error(event.payload.error.message);
@@ -229,7 +229,7 @@ A node is a function `(state, ctx) => update`, sync or async. It reads a frozen 
 - Returning nothing, or `{}`, changes nothing.
 - An update that is not an object, such as an array or a string, fails the run with `GraphInvalidUpdate`. So does a field that is not in the state.
 - `ctx.signal` aborts when the run is cancelled or another node of the same step fails. Pass it to every Agent call and `fetch`.
-- `ctx.emit(data)` sends live data to [`stream()`](#stream-progress) as a `node.event`. `ctx.step` is the step index, from 0.
+- `ctx.progress(value)` sends a live JSON value to [`stream()`](#stream-progress) as a `node.progress` event. `ctx.step` is the step index, from 0.
 - `ctx.suspend(definition, payload)` pauses the run for a person; see [Wait for a person](#wait-for-a-person).
 
 ### Routes are synchronous, pure functions
@@ -559,7 +559,7 @@ const result = await ticket.run({ subject: "Login fails" });
 
 ## Stream progress
 
-`stream()` runs the graph and yields an event as each step starts and ends, as each node finishes, and for each `ctx.emit()`:
+`stream()` runs the graph and yields an event as each step starts and ends, as each node finishes, and for each `ctx.progress()`:
 
 ```ts
 // src/stream.ts
@@ -567,7 +567,7 @@ import { report } from "./graph.js";
 
 for await (const event of report.stream({ topic: "solid-state batteries" })) {
   if (event.type === "step.start") console.log(`\nstep ${event.step}:`, event.nodes.join(", "));
-  if (event.type === "node.event") process.stdout.write(String(event.data));
+  if (event.type === "node.progress") process.stdout.write(String(event.progress));
   if (event.type === "graph.completed") console.log("\n", event.result.state.summary);
 }
 ```
@@ -576,7 +576,7 @@ Each step yields these events, in this order:
 
 ```ts
 // { type: "step.start", step: 0, nodes: ["research"] }
-// { type: "node.event", step: 0, node: "research", data: "Solid-state" }   one per ctx.emit()
+// { type: "node.progress", step: 0, node: "research", progress: "Solid-state" }   one per ctx.progress()
 // { type: "node.end", step: 0, node: "research", update: { notes: "…", rounds: 1 } }
 // { type: "step.end", step: 0, state: { topic: "…", notes: ["…"], rounds: 1, … } }
 ```
@@ -669,7 +669,7 @@ const paused = await report.run({ topic: "solid-state batteries" });
 if (paused.status === "suspended") {
   const [interrupt] = paused.interrupts;
   // interrupt → { id: "2:approve", node: "approve",
-  //               interruption: { id: "report:approve", version: 1 }, payload: { summary: "…" } }
+  //               definitionId: "report:approve", definitionVersion: 1, payload: { summary: "…" } }
   const done = await report.resume(paused.checkpoint, { [interrupt!.id]: { approved: true } });
   console.log(done.status, done.state.approved); // "completed" true
 }
@@ -698,7 +698,7 @@ const scope = { userId: "u1" };
 
 let runId = "";
 for await (const event of runGraph(store, report, { topic: "solid-state batteries" }, { scope })) {
-  if (event.type === "run.start") runId = event.runId;
+  if (event.type === "graph.started") runId = event.runId;
   if (event.type === "graph.failed") console.error(event.error.message);
 }
 
@@ -711,7 +711,7 @@ if (run?.status === "suspended") {
 }
 ```
 
-Both start with a `run.start` event that carries the `runId`, then yield the events of `stream()`. A stored run has a status:
+Both start with a `graph.started` event that carries the `runId` and `startedAt`, then yield the events of `stream()`. A stored run has a status:
 
 | Status | Meaning |
 | --- | --- |
@@ -795,7 +795,7 @@ if (run.status === "suspended") {
 }
 
 for await (const event of await graph.stream({ topic: "sodium-ion batteries" })) {
-  if (event.type === "node.event") console.log(event.data);
+  if (event.type === "node.progress") console.log(event.progress);
 }
 ```
 
@@ -816,7 +816,7 @@ npx @tessar/cli graph runs report --status suspended
 npx @tessar/cli graph draw report -o report.mmd
 ```
 
-- `run` and `resume` print each step, each `ctx.emit()` value and each node as it finishes. A suspended run prints its `runId`, each interrupt's ID and payload, and the `resume` command to answer it.
+- `run` and `resume` print each step, each `ctx.progress()` value and each node as it finishes. A suspended run prints its `runId`, each interrupt's ID and payload, and the `resume` command to answer it.
 - `--answer` answers the only pending interrupt, or the one you name with `--interrupt <id>`. With several pending interrupts, pass one JSON object keyed by interrupt ID.
 - `resume` and `runs` start a new process, so they need a database store. Runs in `MemoryGraphStore` end with the process.
 - A failed run or any error exits with code 1.

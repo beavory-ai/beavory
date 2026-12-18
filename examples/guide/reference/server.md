@@ -353,7 +353,7 @@ interface GraphRegistration {
 | Type | Shape |
 | --- | --- |
 | `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription }`. The constructor also requires the runner methods of a `@tessar/graph` `Graph` (`parseInput`, `streamParsed`, `resumeParsed`, `parseAnswers`), or it throws `InvalidConfiguration`. |
-| `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputSchema: Record<string, unknown> \| null; interruptions: { id; version; responseSchema }[] }`. Served by `GET /api/graphs`. |
+| `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputJsonSchema: Record<string, unknown> \| null; interruptions: { id; version; responseJsonSchema }[] }`. Served by `GET /api/graphs`. |
 | `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
 
 Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph.md#serve-graphs-over-http) and the [graph routes](http-api.md#graphs).

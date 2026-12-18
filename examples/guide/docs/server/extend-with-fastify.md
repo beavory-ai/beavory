@@ -142,7 +142,7 @@ const tessar = new Tessar({
       app.post<{ Body: { topic: string } }>("/webhooks/report", async (request) => {
         let runId = "";
         for await (const event of runGraph(store, report, { topic: request.body.topic })) {
-          if (event.type === "run.start") runId = event.runId;
+          if (event.type === "graph.started") runId = event.runId;
         }
         const run = await store.get(report.id, runId);
         return { runId, status: run?.status };

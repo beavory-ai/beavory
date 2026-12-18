@@ -169,7 +169,7 @@ export default new Tessar({
 ```
 
 - `POST /api/graphs/report/run` waits for the run to finish or pause and answers the stored run. A failed run is a result, not an HTTP error: it answers 200 with `status: "failed"` and `error`.
-- `POST /api/graphs/report/stream` sends every graph event in order, starting with `run.start`, which carries the `runId`.
+- `POST /api/graphs/report/stream` sends every graph event in order, starting with `graph.started`, which carries the `runId`.
 - Clients see a run's state and interrupts, never its checkpoint.
 - The store is yours. Tessar never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph.md#serve-graphs-over-http).
 
@@ -202,7 +202,7 @@ id: 3
 - **A Session's state stream stays open between turns.** It starts with the current state, then sends each change of every turn. A `completed` status ends one turn, not the stream. The stream ends when the Session closes or the server shuts down.
 - **A direct run's stream ends with the run**, after its last snapshot.
 
-**Graph streams** carry graph events: `run.start`, `step.start`, `node.event`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. Each event is named by its own type, and every event is sent in order, none skipped.
+**Graph streams** carry graph events: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. Each event is named by its own type, and every event is sent in order, none skipped.
 
 For both kinds:
 

@@ -239,7 +239,7 @@ async function watch(session: SessionClient, render: (state: State) => void, sig
 
 **A direct run's stream**, from `agent.stream()`, cannot be reattached; the server has no route to watch a run that a Session does not own. The run itself goes on after the drop. If the conversation matters, run it in a Session. If you only need to stop it, call `agent.abort(streamId)`.
 
-**A graph stream** cannot be reattached either, but the run is stored: read it with `getGraph(id).runs.get(runId).info()`, using the `runId` from the first event, `run.start`.
+**A graph stream** cannot be reattached either, but the run is stored: read it with `getGraph(id).runs.get(runId).info()`, using the `runId` from the first event, `graph.started`.
 
 ## Reload a conversation
 
@@ -369,7 +369,7 @@ const run = await review.run({ text: "Refund order 42" });
 console.log(run.status, run.runId);
 
 for await (const event of await review.stream({ text: "Refund order 43" })) {
-  if (event.type === "run.start") console.log("run", event.runId);
+  if (event.type === "graph.started") console.log("run", event.runId);
   if (event.type === "node.end") console.log("finished", event.node);
   if (event.type === "graph.suspended") console.log(event.result.interrupts);
 }
@@ -383,7 +383,7 @@ for (const waiting of runs.items) {
 
 - **`run()`** waits until the run completes, fails or suspends, and returns the stored run. A failed run resolves with `status: "failed"` and `error`; it does not throw.
 - **Pass `{ runId }` to retry safely.** A run started with your own `runId` is created once: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit of `run()`, `stream()`, `resume()` and `resumeStream()`.
-- **`stream()`** yields every event in order: `run.start`, then `step.start`, `node.event`, `node.end` and `step.end` for each step, then `graph.completed`, `graph.suspended` or `graph.failed`. No event is skipped.
+- **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.completed`, `graph.suspended` or `graph.failed`. No event is skipped.
 - **`resume(answers)`** answers a suspended run's interrupts, keyed by interrupt ID; `resumeStream(answers)` streams the rest. Resuming a run that is not suspended fails with 409 `GraphRunConflict`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
 - **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. A run that is not running fails with 409 `GraphRunConflict`.

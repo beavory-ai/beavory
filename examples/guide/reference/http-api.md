@@ -87,10 +87,10 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputSchema`, `interruptions` and `links.runs`. |
+| GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputJsonSchema`, `interruptions` and `links.runs`. |
 | GET | `/api/graphs/:graphId` | 200 | One graph. |
 | POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope?, runId?, maxSteps? }`. Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. `runId` names the run, so a retry with the same `runId` answers 409 `GraphRunConflict` instead of running twice. `maxSteps` (a positive integer, 25 by default) is the run's step limit; an invalid one answers 400 `GraphInvalid`. |
-| POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `run.start` (with `runId`) comes first. Disconnecting does not cancel the run. |
+| POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `graph.started` (with `runId`) comes first. Disconnecting does not cancel the run. |
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
@@ -107,4 +107,4 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
 - SSE responses use `text/event-stream`.
-- Graph SSE serializes `ctx.emit(undefined)` with `data: null`.
+- Graph SSE serializes `ctx.progress(undefined)` with `progress: null`.

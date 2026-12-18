@@ -118,7 +118,7 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
     const ctx: NodeContext = {
       signal,
       step: cursor.step,
-      emit: (data) => { if (!done) push({ type: GRAPH_EVENT.NODE_EVENT, step: cursor.step, node, data }); },
+      progress: (progress) => { if (!done) push({ type: GRAPH_EVENT.NODE_PROGRESS, step: cursor.step, node, progress }); },
       suspend: (interruption, payload) => new Suspend(interruption, payload),
     };
     const fail = (error: unknown, invalid = false) => {
@@ -209,13 +209,14 @@ function suspension(
   const updates: Record<string, JsonObject> = {};
   for (const entry of settled) {
     if (!(entry.value instanceof Suspend)) { updates[entry.node] = (entry.value ?? {}) as JsonObject; continue; }
-    const { definition: interruption, payload } = entry.value;
-    if (definition.interruptions.get(interruptionKey(interruption.id, interruption.version)) !== interruption)
-      failRun(GRAPH_ERROR_CODE.INVALID, `Node ${entry.node} suspended with an unregistered interruption: ${interruption.id}`, { node: entry.node });
+    const { definition: registered, payload } = entry.value;
+    if (definition.interruptions.get(interruptionKey(registered.id, registered.version)) !== registered)
+      failRun(GRAPH_ERROR_CODE.INVALID, `Node ${entry.node} suspended with an unregistered interruption: ${registered.id}`, { node: entry.node });
     interrupts.push({
       id: `${cursor.step}:${entry.node}`,
       node: entry.node,
-      interruption: { id: interruption.id, version: interruption.version },
+      definitionId: registered.id,
+      definitionVersion: registered.version,
       payload,
     });
   }

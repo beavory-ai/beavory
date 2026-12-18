@@ -15,7 +15,7 @@ const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
-const GRAPH_EVENT = { RUN_START: "run.start", NODE_EVENT: "node.event", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
+const GRAPH_EVENT = { STARTED: "graph.started", NODE_PROGRESS: "node.progress", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
 const DEFAULT_ABORT_REASON = "Graph run cancelled";
 const DELETED_RUN_REASON = "Graph run deleted";
 
@@ -35,7 +35,7 @@ function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
 }
 function wireEvent(event: GraphRunnerEvent<unknown>): WireEvent {
   if (event.type === GRAPH_EVENT.FAILED) return { ...event, error: safeError(event.error) };
-  if (event.type === GRAPH_EVENT.NODE_EVENT && event.data === undefined) return { ...event, data: null };
+  if (event.type === GRAPH_EVENT.NODE_PROGRESS && event.progress === undefined) return { ...event, progress: null };
   if (event.type === GRAPH_EVENT.SUSPENDED) {
     const { checkpoint: _checkpoint, ...result } = event.result;
     return { ...event, result };
@@ -70,11 +70,11 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   };
   const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
 
-  /** Runs `start` in the runtime; a run becomes abortable at its `run.start` event. */
+  /** Runs `start` in the runtime; a run becomes abortable at its `graph.started` event. */
   const track = (start: Start, onEvent: (event: GraphRunnerEvent<unknown>, signal: AbortSignal) => void) =>
     runtime.track(async (signal, started) => {
       for await (const event of start(signal)) {
-        if (event.type === GRAPH_EVENT.RUN_START) started(event.graphId, event.runId);
+        if (event.type === GRAPH_EVENT.STARTED) started(event.graphId, event.runId);
         onEvent(event, signal);
       }
     });
@@ -82,7 +82,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   const complete = async (c: EndpointRequest, scope: ReturnType<typeof scoped>, start: Start) => {
     const { graph, store } = registration(c);
     let runId: string | undefined;
-    await track(start, event => { if (event.type === GRAPH_EVENT.RUN_START) runId = event.runId; });
+    await track(start, event => { if (event.type === GRAPH_EVENT.STARTED) runId = event.runId; });
     return json(publicRun(required(await store.get(graph.id, runId!, { scope }) as GraphRun | null)));
   };
   /**

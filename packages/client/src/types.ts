@@ -100,8 +100,8 @@ export interface GraphInfo {
   id: string;
   nodes: readonly string[];
   mermaid: string;
-  inputSchema: JsonObject | null;
-  interruptions: readonly { id: string; version: number; responseSchema: JsonObject }[];
+  inputJsonSchema: JsonObject | null;
+  interruptions: readonly { id: string; version: number; responseJsonSchema: JsonObject }[];
   links: { runs: string };
 }
 export interface GraphRunOptions extends RequestOptions { scope?: Scope }
@@ -111,11 +111,11 @@ export interface GraphStartOptions extends GraphRunOptions { runId?: string; max
 export interface GraphResumeOptions extends GraphRunOptions { maxSteps?: number }
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 export interface GraphStepEntry { index: number; nodes: readonly string[]; updates: Readonly<Record<string, JsonObject>>; state: JsonObject }
-/** Graph stream events in the order the server sends them; `run.start` is first and carries the run's id. */
+/** Graph stream events in the order the server sends them; `graph.started` is first and carries the run's id. */
 export type GraphStreamEvent =
-  | { type: "run.start"; graphId: string; runId: string }
+  | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: readonly string[] }
-  | { type: "node.event"; step: number; node: string; data: JsonValue }
+  | { type: "node.progress"; step: number; node: string; progress: JsonValue }
   | { type: "node.end"; step: number; node: string; update: JsonObject }
   | { type: "step.end"; step: number; state: JsonObject }
   | { type: "graph.suspended"; result: { status: "suspended"; state: JsonObject; steps: readonly GraphStepEntry[]; interrupts: readonly GraphInterruptData[] } }

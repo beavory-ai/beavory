@@ -6,7 +6,7 @@ import type { GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
-const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", interruption: { id: "approve", version: 1 }, payload: { amount: 5 } };
+const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", definitionId: "approve", definitionVersion: 1, payload: { amount: 5 } };
 const CHECKPOINT: GraphCheckpoint = {
   version: 1, graphId: GRAPH, step: 0, state: { v: 1 }, joins: [[]],
   pending: { nodes: ["a", "b"], updates: { b: { v: 2 } }, suspended: [INTERRUPT] },

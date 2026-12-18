@@ -4,7 +4,7 @@ import type { CHECKPOINT_VERSION } from "./engine.js";
 export const GRAPH_EVENT = {
   STEP_START: "step.start",
   NODE_END: "node.end",
-  NODE_EVENT: "node.event",
+  NODE_PROGRESS: "node.progress",
   STEP_END: "step.end",
   SUSPENDED: "graph.suspended",
   COMPLETED: "graph.completed",
@@ -20,7 +20,8 @@ export interface StepEntry<S, U = Record<string, unknown>> {
 export interface GraphInterrupt {
   id: string;
   node: string;
-  interruption: { id: string; version: number };
+  definitionId: string;
+  definitionVersion: number;
   payload: JsonValue;
 }
 export interface GraphCheckpoint {
@@ -48,7 +49,7 @@ export type GraphResult<S, U = Record<string, unknown>> = CompletedResult<S, U> 
 export type GraphEvent<S, U = Record<string, unknown>> =
   | { type: "step.start"; step: number; nodes: string[] }
   | { type: "node.end"; step: number; node: string; update: U }
-  | { type: "node.event"; step: number; node: string; data: unknown }
+  | { type: "node.progress"; step: number; node: string; progress: JsonValue }
   | { type: "step.end"; step: number; state: S }
   | { type: "graph.suspended"; result: SuspendedResult<S, U> }
   | { type: "graph.completed"; result: CompletedResult<S, U> };

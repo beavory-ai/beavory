@@ -389,7 +389,7 @@ completed
 }
 ```
 
-A node that calls `ctx.emit(value)` adds a line such as `  write event {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
+A node that calls `ctx.progress(value)` adds a line such as `  write progress {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
 
 ### Resume a paused run
 

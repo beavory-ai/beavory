@@ -41,7 +41,7 @@ export type EventSubscription = (push: (event: WireEvent) => void, end: () => vo
 
 /** Writes every event in push order; the ordered counterpart of LatestStateWriter. */
 export class EventQueueWriter {
-  // shortcut: unbounded per viewer, upgrade to a bounded queue if graphs emit high-volume node.event streams.
+  // shortcut: unbounded per viewer, upgrade to a bounded queue if graphs emit high-volume node.progress streams.
   private readonly queue: WireEvent[] = [];
   private writing = false;
   private ending = false;

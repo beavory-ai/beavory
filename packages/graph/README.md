@@ -51,7 +51,7 @@ console.log(graph.toMermaid());
 |---|---|
 | `signal` | an AbortSignal for cancellation |
 | `step` | the step index |
-| `emit(data)` | live `node.event` stream events |
+| `progress(value)` | live `node.progress` stream events |
 | `suspend(interruption, payload)` | pause the graph |
 
 ## Suspend and resume
@@ -81,7 +81,7 @@ if (paused.status === "suspended")
 
 | Behavior | Detail |
 |---|---|
-| First event | `run.start` (with `runId`) |
+| First event | `graph.started` (with `runId` and `startedAt`) |
 | Saving | after every step |
 | A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
 | A caller abort | stored as `cancelled`, then rethrown |

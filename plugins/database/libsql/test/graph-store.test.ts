@@ -48,7 +48,7 @@ it("persists runs across reopen", async () => {
   let runId = "";
   const first = createTestDatabase(filename);
   for await (const event of runGraph(await createLibsqlGraphStore({ database: first }), graph, {}))
-    if (event.type === "run.start") runId = event.runId;
+    if (event.type === "graph.started") runId = event.runId;
   first.close();
   const reopened = await createLibsqlGraphStore({ database: createTestDatabase(filename) });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "suspended" });

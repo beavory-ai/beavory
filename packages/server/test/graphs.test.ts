@@ -153,18 +153,18 @@ describe("graph routes", () => {
     expect(JSON.stringify(data)).not.toContain("secret");
   });
 
-  it("stream sends run.start first and every event in order", async () => {
+  it("stream sends graph.started first and every event in order", async () => {
     const graph = new Graph({ id: "events", state: { log: append<string>() } })
-      .node("a", (_state, ctx) => { ctx.emit({ note: "hi" }); ctx.emit(undefined); return { log: "a" }; })
+      .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(undefined as never); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const events = await streamEvents(url + "/api/graphs/events/stream", { input: {} });
     expect(events.map((event) => event.type)).toEqual([
-      "run.start", "step.start", "node.event", "node.event", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.completed",
+      "graph.started", "step.start", "node.progress", "node.progress", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.completed",
     ]);
     expect(events[0]).toMatchObject({ graphId: "events", runId: expect.any(String) });
-    expect(events[2]).toMatchObject({ node: "a", data: { note: "hi" } });
-    expect(events[3]).toMatchObject({ node: "a", data: null });
+    expect(events[2]).toMatchObject({ node: "a", progress: { note: "hi" } });
+    expect(events[3]).toMatchObject({ node: "a", progress: null });
   });
 
   it("checkpoints never reach the client", async () => {
@@ -190,7 +190,7 @@ describe("graph routes", () => {
     });
     const reader = response.body!.getReader();
     const first = parseEvents(new TextDecoder().decode((await reader.read()).value).split("\n\n")[0]! + "\n\n")[0];
-    expect(first.type).toBe("run.start");
+    expect(first.type).toBe("graph.started");
     controller.abort();
     await reader.cancel().catch(() => undefined);
     // Give the server time to see the disconnect: a run cancelled by it would be stored cancelled by now.
@@ -246,7 +246,7 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/three/runs/${runId}`, "DELETE")).status).toBe(404);
   });
 
-  it("a stream that breaks after run.start ends with a safe graph.failed", async () => {
+  it("a stream that breaks after graph.started ends with a safe graph.failed", async () => {
     class BrokenStore extends MemoryGraphStore {
       // Refuses every outcome, so the runner cannot store a failure either and the stream itself breaks.
       override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("disk gone"); }
@@ -254,7 +254,7 @@ describe("graph routes", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { url } = await serve([{ graph: linear("broken"), store: new BrokenStore() }]);
     const events = await streamEvents(url + "/api/graphs/broken/stream", { input: {} });
-    expect(events[0].type).toBe("run.start");
+    expect(events[0].type).toBe("graph.started");
     expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: expect.any(String) } });
     expect(JSON.stringify(events)).not.toContain("disk gone");
     error.mockRestore();
@@ -324,7 +324,7 @@ describe("graph routes", () => {
       .toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
     expect((await store.list({ graphId: "three" })).items).toHaveLength(1);
     const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, runId: "order-43" });
-    expect(streamed[0]).toMatchObject({ type: "run.start", runId: "order-43" });
+    expect(streamed[0]).toMatchObject({ type: "graph.started", runId: "order-43" });
     for (const runId of [".", "", 5]) expect((await call("/api/graphs/three/run", "POST", { input: {}, runId })).status).toBe(400);
     expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 2 }))
       .toMatchObject({ status: 200, data: { status: "failed", error: { code: "GraphStepLimit" } } });
@@ -378,7 +378,7 @@ describe("graph routes", () => {
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     await server.shutdown();
     // The adapter closes SSE connections before the runtime cancels runs, so the viewer sees the connection end.
-    expect(parseEvents(await text)[0].type).toBe("run.start");
+    expect(parseEvents(await text)[0].type).toBe("graph.started");
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
     expect(error).not.toHaveBeenCalled();
     error.mockRestore();
@@ -399,7 +399,7 @@ async function exerciseGraphRoutes(call: Call, base: string) {
   const streamed = await call("POST", base + "/api/graphs/approval/stream", { input: {} });
   expect(streamed.type).toContain("text/event-stream");
   const events = parseEvents(streamed.text);
-  expect(events.map((event) => event.type)).toEqual(["run.start", "step.start", "graph.suspended"]);
+  expect(events.map((event) => event.type)).toEqual(["graph.started", "step.start", "graph.suspended"]);
   expect(streamed.text).not.toContain("checkpoint");
   const read = await call("GET", `${base}/api/graphs/approval/runs/${events[0].runId}`);
   expect(JSON.parse(read.text)).toMatchObject({ status: "suspended" });

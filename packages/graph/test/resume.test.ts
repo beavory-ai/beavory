@@ -29,7 +29,7 @@ describe("node suspend and resume", () => {
     const result = await suspended();
     expect(result.status).toBe("suspended");
     expect(result.interrupts).toEqual([
-      { id: "1:approve", node: "approve", interruption: { id: "refund:approve", version: 1 }, payload: { amount: 500 } },
+      { id: "1:approve", node: "approve", definitionId: "refund:approve", definitionVersion: 1, payload: { amount: 500 } },
     ]);
     expect(JSON.parse(JSON.stringify(result.checkpoint))).toEqual(result.checkpoint);
     expect(result.steps).toHaveLength(1);
@@ -92,7 +92,7 @@ describe("node suspend and resume", () => {
       { ...checkpoint, graphId: "other" },
       { ...checkpoint, version: 2 as 1 },
       { ...checkpoint, pending: { ...checkpoint.pending, nodes: ["ghost"] } },
-      { ...checkpoint, pending: { ...checkpoint.pending, suspended: [{ ...checkpoint.pending.suspended[0]!, interruption: { id: "refund:approve", version: 9 } }] } },
+      { ...checkpoint, pending: { ...checkpoint.pending, suspended: [{ ...checkpoint.pending.suspended[0]!, definitionId: "refund:approve", definitionVersion: 9 }] } },
     ];
     for (const variant of variants)
       await expect(graph.resume(variant, answers)).rejects.toEqual(code("GraphInvalidResume"));

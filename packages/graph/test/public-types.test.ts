@@ -1,6 +1,6 @@
-import { expect, it } from "vitest";
+import { expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint } from "../src/index.js";
+import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type GraphDescription } from "../src/index.js";
 
 interface Finding { readonly rule: string }
 
@@ -45,4 +45,7 @@ if (false) {
   void checkpoint;
 }
 
-it("type checks the public builder", () => expect(true).toBe(true));
+it("type checks the public builder", () => {
+  expectTypeOf<GraphDescription>().toHaveProperty("inputJsonSchema");
+  expect(true).toBe(true);
+});

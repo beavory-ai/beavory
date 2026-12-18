@@ -191,28 +191,28 @@ describe("superstep engine", () => {
     expect(merged.state.log).toEqual(["b", "c"]);
   });
 
-  it("emit forwards node.event live and ignores calls after the node settled", async () => {
+  it("progress forwards node.progress live and ignores calls after the node settled", async () => {
     let late: (() => void) | undefined;
     const graph = new Graph({ id: "g", state: { v: last<number>() } })
-      .node("a", (_s, ctx) => { ctx.emit("x"); late = () => ctx.emit("late"); return {}; })
+      .node("a", (_s, ctx) => { ctx.progress("x"); late = () => ctx.progress("late"); return {}; })
       .node("b", async () => { late!(); return {}; })
       .edge("a", "b").edge("b", END).start("a");
     const events = await collect(graph.stream({}));
     const types = events.map((event) => event.type);
-    expect(events.filter((event) => event.type === "node.event")).toEqual([{ type: "node.event", step: 0, node: "a", data: "x" }]);
-    expect(types.indexOf("node.event")).toBeLessThan(types.indexOf("node.end"));
+    expect(events.filter((event) => event.type === "node.progress")).toEqual([{ type: "node.progress", step: 0, node: "a", progress: "x" }]);
+    expect(types.indexOf("node.progress")).toBeLessThan(types.indexOf("node.end"));
   });
 
   it("breaking out of stream aborts running nodes", async () => {
     let aborted = false;
     const graph = new Graph({ id: "g", state: { v: last<number>() } })
       .node("a", async (_s, ctx) => {
-        ctx.emit("started");
+        ctx.progress("started");
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
         aborted = ctx.signal.aborted;
       })
       .edge("a", END).start("a");
-    for await (const event of graph.stream({})) if (event.type === "node.event") break;
+    for await (const event of graph.stream({})) if (event.type === "node.progress") break;
     expect(aborted).toBe(true);
   });
 

@@ -25,9 +25,9 @@ const approvalGraph = () => new Graph({ id: "approval", state: { approved: last<
 const runIdOf = (events: readonly GraphRunnerEvent<any>[]) => (events[0] as { runId: string }).runId;
 
 describe("store-backed runner", () => {
-  it("run.start is the first event", async () => {
+  it("starts with graph.started carrying graphId, runId and startedAt", async () => {
     const events = await collect(runGraph(new MemoryGraphStore(), linear(), {}));
-    expect(events[0]).toEqual({ type: "run.start", graphId: "linear", runId: expect.any(String) });
+    expect(events[0]).toEqual({ type: "graph.started", graphId: "linear", runId: expect.any(String), startedAt: expect.any(String) });
     expect(events.at(-1)!.type).toBe("graph.completed");
   });
 
@@ -45,7 +45,7 @@ describe("store-backed runner", () => {
     const suspended = (await store.get("approval", runId))!;
     expect(suspended).toMatchObject({ status: "suspended", interrupts: [{ id: "0:ask" }] });
     const events = await collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }));
-    expect(events[0]).toEqual({ type: "run.start", graphId: "approval", runId });
+    expect(events[0]).toEqual({ type: "graph.started", graphId: "approval", runId, startedAt: expect.any(String) });
     const done = (await store.get("approval", runId))!;
     expect(done).toMatchObject({ status: "completed", state: { approved: true, log: ["yes"] } });
     expect(done.version).toBeGreaterThan(suspended.version);
@@ -142,20 +142,20 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     let runId = "";
     for await (const event of runGraph(store, linear(), {})) {
-      if (event.type === "run.start") runId = event.runId;
+      if (event.type === "graph.started") runId = event.runId;
       if (event.type === "step.end") break;
     }
     expect(await store.get("linear", runId)).toMatchObject({ status: "cancelled", error: { message: "Run stopped by its consumer" } });
   });
 
-  it("a consumer that stops right after run.start does not leave the run running", async () => {
+  it("a consumer that stops right after graph.started does not leave the run running", async () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
     let runId = "";
-    for await (const event of runGraph(store, linear(), {})) { if (event.type === "run.start") { runId = event.runId; break; } }
+    for await (const event of runGraph(store, linear(), {})) { if (event.type === "graph.started") { runId = event.runId; break; } }
     expect((await store.get("linear", runId))!.status).toBe("cancelled");
     const suspendedId = runIdOf(await collect(runGraph(store, graph, {})));
-    for await (const event of resumeGraph(store, graph, suspendedId, { "0:ask": { ok: true } })) if (event.type === "run.start") break;
+    for await (const event of resumeGraph(store, graph, suspendedId, { "0:ask": { ok: true } })) if (event.type === "graph.started") break;
     expect((await store.get("approval", suspendedId))!.status).toBe("cancelled");
   });
 

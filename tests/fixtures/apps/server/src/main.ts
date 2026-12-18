@@ -15,7 +15,7 @@ const model = new ScriptedProvider(process.env.TESSAR_FIXTURE_SUSPEND && !proces
   message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "work", toolCallId: "work-call", arguments: {} }])),
 } }] : [{ text: "server fixture answer" }, { text: "second answer" }]);
 const approval = defineInterruption({ id: "continue", version: 1,
-  response: { jsonSchema: { type: "boolean" }, parse(value) { if (typeof value !== "boolean") throw Error("Expected boolean"); return value; } },
+  responseSchema: z.boolean(),
   resolve: () => ToolDecision.allow(),
 });
 const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assistant", model }),

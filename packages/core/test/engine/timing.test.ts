@@ -103,7 +103,7 @@ it.each(["closed", "legacy", "open"] as const)(
     const approval = defineInterruption({
       id: "pause",
       version: 1,
-      response: { jsonSchema: {}, parse: () => ({}) },
+      responseSchema: z.unknown(),
       resolve: () => ToolDecision.allow(),
     });
     const h = await AgentHarness.create({

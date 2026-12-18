@@ -82,8 +82,8 @@ it("requires reconciliation for unknown effects and does not invoke the executor
   const Effect = defineEffect({
     id: "effect.unknown",
     version: 1,
-    input: { jsonSchema: {}, parse: () => ({}) },
-    output: { jsonSchema: {}, parse: () => ({}) },
+    inputSchema: z.object({}),
+    outputSchema: z.object({}),
     execute: async () => {
       calls++;
       throw new TessarError("StorageUnavailable", "external ack lost");
@@ -137,14 +137,8 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
   const Effect = defineEffect({
     id: "effect.write",
     version: 1,
-    input: {
-      jsonSchema: {},
-      parse: (value: unknown) => value as { value: number },
-    },
-    output: {
-      jsonSchema: {},
-      parse: (value: unknown) => value as { value: number },
-    },
+    inputSchema: z.object({ value: z.number() }),
+    outputSchema: z.object({ value: z.number() }),
     execute: async (input) => {
       writes++;
       return { value: input.value + 1 };
@@ -213,6 +207,60 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
     expect((await harness.records(stream.id!)).tools[0]!.status).toBe(
       "succeeded",
     );
+  } finally {
+    await harness.dispose();
+  }
+});
+it("returns a completed effect's stored output on replay without parsing it again", async () => {
+  let writes = 0;
+  const Effect = defineEffect({
+    id: "effect.length",
+    version: 1,
+    inputSchema: z.object({ text: z.string() }),
+    outputSchema: z.string().transform((text) => text.length),
+    execute: async (input) => {
+      writes++;
+      return input.text;
+    },
+  });
+  const outputs: number[] = [];
+  const harness = await AgentHarness.create({
+    modelScripts: [call(), { text: "done" }],
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            createTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                for (let n = 0; n < 2; n++)
+                  outputs.push(
+                    await context.effects.execute(Effect, { text: "abc" }, { key: "once" }),
+                  );
+                return "done";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    const stream = harness.admit({
+      kind: "input",
+      threadId: thread.id,
+      input: [MessageCodec.encode(new HumanMessage("ask"))],
+      model,
+    });
+    await harness.collect(stream);
+    expect(writes).toBe(1);
+    expect(outputs).toEqual([3, 3]);
+    expect((await harness.records(stream.id!)).tools[0]!.status).toBe("succeeded");
   } finally {
     await harness.dispose();
   }

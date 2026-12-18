@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   getThread,
   createThread,
@@ -287,7 +288,7 @@ it(
     const pause = hooks.defineInterruption({
       id: "pause",
       version: 1,
-      response: { jsonSchema: {}, parse: () => ({}) },
+      responseSchema: z.unknown(),
       resolve: () => hooks.ToolDecision.allow(),
     });
     const seen: { session: unknown; threadId?: string }[] = [];

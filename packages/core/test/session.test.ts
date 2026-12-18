@@ -35,7 +35,7 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
   const gate = Promise.withResolvers<void>();
   const pause = defineInterruption({
     id: "control-pause", version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: value => value },
+    responseSchema: z.boolean(),
     resolve: () => ToolDecision.allow(),
   });
   const { controller } = await fixture([{ text: "answer A" }], [{
@@ -283,13 +283,7 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
   const question = defineInterruption({
     id: "approve",
     version: 1,
-    response: {
-      jsonSchema: { type: "boolean" },
-      parse(value) {
-        if (typeof value !== "boolean") throw Error("boolean required");
-        return value;
-      },
-    },
+    responseSchema: z.boolean(),
     resolve: () => ToolDecision.allow(),
   });
   let asks = 0;
@@ -483,7 +477,7 @@ it("forks without selecting and allows suspended state to survive Session dispos
   const question = defineInterruption({
     id: "pause",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const { controller } = await fixture(

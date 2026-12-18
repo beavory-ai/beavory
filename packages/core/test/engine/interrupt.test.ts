@@ -17,26 +17,23 @@ import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
   id: "approval.request",
   version: 1,
-  response: {
-    jsonSchema: {
-      type: "object",
-      properties: { approved: { type: "boolean" } },
-    },
-    parse(value: unknown) {
-      if (
-        !value ||
-        typeof (value as { approved?: unknown }).approved !== "boolean"
-      )
-        throw Error("Invalid approval");
-      return value as { approved: boolean };
-    },
-  },
+  responseSchema: z.object({ approved: z.boolean() }),
   resolve: (response) =>
     response.approved ? ToolDecision.allow() : ToolDecision.deny("declined"),
 });
+it("rejects a response schema JSON Schema cannot represent when defined", () => {
+  expect(() =>
+    defineInterruption({
+      id: "dated",
+      version: 1,
+      responseSchema: z.object({ at: z.date() }),
+      resolve: () => ToolDecision.allow(),
+    }),
+  ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
 it("keeps an interrupt pending when a JavaScript resolver returns a decision for another boundary", async () => {
   const invalid = defineInterruption({ id: "invalid-decision", version: 1,
-    response: { jsonSchema: {}, parse: (value: unknown) => value },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "retry" as const }),
   });
   const h = await AgentHarness.create({ plugins: [{ id: "invalid", setup(tessar) {
@@ -120,6 +117,10 @@ it("suspends durably, validates before consume, and resumes past previous handle
     const events = await harness.collect(first),
       pending = events.find((e) => e.type === streamHooks.suspended)!;
     expect(pending).toBeDefined();
+    expect(pending.payload.interrupt.responseSchema).toMatchObject({
+      type: "object",
+      properties: { approved: { type: "boolean" } },
+    });
     expect(executions).toBe(0);
     expect(before).toBe(1);
     const interruptId = pending.payload.interrupt.id;
@@ -190,7 +191,7 @@ it.each([
   const Resume = defineInterruption({
     id: "boundary.resume",
     version: 1,
-    response: Approval.response,
+    responseSchema: Approval.responseSchema,
     resolve: () => ({
       decision:
         boundary === modelHooks.recover
@@ -249,7 +250,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
   const Resume = defineInterruption({
     id: "turn.resume",
     version: 1,
-    response: Approval.response,
+    responseSchema: Approval.responseSchema,
     resolve: () => ({ decision: "allow" as const }),
   });
   const ends: unknown[] = [];
@@ -302,7 +303,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
   const pause = defineInterruption({
     id: "concurrent.resume",
     version: 1,
-    response: Approval.response,
+    responseSchema: Approval.responseSchema,
     resolve: () => ({ decision: "allow" as const }),
   });
   const harness = await AgentHarness.create({

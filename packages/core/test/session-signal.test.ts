@@ -451,7 +451,7 @@ it("retains transient stream.before input only in memory when resuming later han
   const approval = defineInterruption({
     id: "approval",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" as const }),
   });
   let inspected = false;
@@ -516,7 +516,7 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   const backend = createMemoryBackend();
   const pause = defineInterruption({
     id: "stale-pause", version: 1,
-    response: { jsonSchema: {}, parse: (value: unknown) => value },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" as const }),
   });
   let asked = false;

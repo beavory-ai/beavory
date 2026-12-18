@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { getThread } from "../src/state/thread-operations.js";
 import { stream as streamHooks } from "../src/index.js";
 import { expect, it } from "vitest";
@@ -41,7 +42,7 @@ it("returns suspended generate with durable interrupt and does not wait for a re
   const approval = defineInterruption({
     id: "ask",
     version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: (v) => Boolean(v) },
+    responseSchema: z.coerce.boolean(),
     resolve: () => ToolDecision.allow(),
   });
   const { agent, controller } = await fixture(

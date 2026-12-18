@@ -130,7 +130,7 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
   const Question = defineInterruption({
     id: "pause.question",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const harness = await AgentHarness.create({

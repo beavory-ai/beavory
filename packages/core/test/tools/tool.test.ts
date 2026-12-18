@@ -141,3 +141,14 @@ it("exposes inputSchema and inputJsonSchema", () => {
   });
   expect("jsonSchema" in tool).toBe(false);
 });
+
+it("rejects an input schema JSON Schema cannot represent when created", () => {
+  expect(() =>
+    createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({ at: z.date() }),
+      execute: async () => null,
+    }),
+  ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

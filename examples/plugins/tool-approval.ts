@@ -11,10 +11,7 @@ export class ToolApprovalPlugin implements Plugin {
   private readonly approval = defineInterruption({
     id: `${this.id}:confirm`,
     version: INTERRUPTION_VERSION,
-    response: {
-      jsonSchema: JSON.parse(JSON.stringify(z.toJSONSchema(APPROVAL_RESPONSE))),
-      parse: value => APPROVAL_RESPONSE.parse(value),
-    },
+    responseSchema: APPROVAL_RESPONSE,
     resolve: response => response.approved
       ? ToolDecision.allow()
       : ToolDecision.deny("The user declined this action."),

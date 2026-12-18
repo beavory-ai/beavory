@@ -292,7 +292,7 @@ function pausePlugin(): Plugin {
   const question = defineInterruption({
     id: "pause",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" }),
   });
   return {

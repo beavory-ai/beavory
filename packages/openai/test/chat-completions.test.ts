@@ -591,7 +591,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
   const approval = defineInterruption({
     id: "approval",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const write = createTool({

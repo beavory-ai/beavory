@@ -10,6 +10,7 @@ import { ToolMessage } from "../messages/message.js";
 import type { TrackedServices } from "../engine/tracked-effects.js";
 import { ToolSuspension } from "./suspension.js";
 import { canonicalJson } from "../state/commit.js";
+import { jsonSchema } from "./json-schema.js";
 export { ToolSuspension } from "./suspension.js";
 
 const DEFAULT_RETRY_DELAY_MS = 250;
@@ -175,14 +176,6 @@ export function createTool<
   S extends z.ZodType | undefined = undefined,
 >(definition: ToolDefinition<I, R, O, S>): Tool<I, R, O, S> {
   return new Tool(definition);
-}
-function jsonSchema(schema: z.ZodType, io: "input" | "output"): JsonObject {
-  // A transform's output type is unknown to Zod, so the output side describes it as any.
-  const unrepresentable = io === "output" ? "any" : "throw";
-  // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
-  return immutable(
-    JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io, unrepresentable }))),
-  ) as JsonObject;
 }
 /** Parse a non-suspension result; issues name paths and expectations, never received values. */
 async function checkOutput(name: string, schema: z.ZodType, result: unknown) {

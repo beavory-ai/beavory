@@ -14,7 +14,7 @@ import { createTool } from "../../src/tools/tool.js";
 it("rejects changed input schemas for ordinary plugin tools when resuming", async () => {
   const approval = defineInterruption({
     id: "approval", version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) }, resolve: () => ToolDecision.allow(),
+    responseSchema: z.unknown(), resolve: () => ToolDecision.allow(),
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
@@ -107,7 +107,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
   const Question = defineInterruption({
     id: "policy.question",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const harness = await AgentHarness.create({
@@ -257,7 +257,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
   const Question = defineInterruption({
     id: "configured.question",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const plugin = (configurationId: string) => ({

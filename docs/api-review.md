@@ -541,17 +541,17 @@ Tên map, tên string, kind, payload và result của **tất cả hook built-in
 | API | Parameter | Trả về |
 | --- | --- | --- |
 | `definePluginState(definition)` | `PluginStateDefinition<T>`: pluginId, namespace, schemaVersion, initial, migrate?, fork? | Definition |
-| `defineEffect(definition)` | id, version, input/output InputDefinition, execute, reconcile? | Definition |
-| `defineInterruption(definition)` | id, version, response InputDefinition, payload InputDefinition?, resolve(response,payload) | Definition |
+| `defineEffect(definition)` | id, version, inputSchema/outputSchema (zod), execute, reconcile? | Definition |
+| `defineInterruption(definition)` | id, version, responseSchema (zod), payloadSchema? (zod), resolve(response,payload) | Definition (thêm `responseJsonSchema`) |
 
-`InputDefinition<T> = { readonly jsonSchema: JsonObject; parse(value: unknown): T }`. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
+Mọi schema là zod; kiểu giá trị suy ra từ schema (`z.output`). Mỗi giá trị chỉ parse một lần; output của effect đã hoàn thành được trả lại nguyên như đã lưu khi replay. `responseJsonSchema` tính một lần khi define bằng `z.toJSONSchema(schema, { io: "input" })`; schema không biểu diễn được (ví dụ `z.date()`) lỗi `InvalidConfiguration` ngay lúc define. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
 
 ### TrackedServices trong tool và execution hook
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
 | `models.stream(request)` | `ModelRequest` | `AsyncIterable<ModelChunk>` |
-| `effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `input: I`, `{ key: string }` | `Promise<O>` |
+| `effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `input: z.input<I>`, `{ key: string }` | `Promise<z.output<O>>` |
 | `events.emit(name, payload)` | Tên notification event và payload | `Promise<void>` |
 
 Không có protocol child reservation/admission trong core. Plugin tự kết hợp Agent và các primitive chung để quyết định dispatch, quan hệ và tổng hợp kết quả/usage. `StreamRecord.directUsage` chỉ tính các model attempt của chính execution đó, gồm auxiliary calls.
@@ -1499,17 +1499,6 @@ export declare function createTool<I, R = JsonValue, O extends ToolReturn = Tool
 
 `ToolReturn` và `Normalized<T>` trong block trên chỉ là ký hiệu type hỗ trợ chữ ký Tool; không phải tên export từ root.
 
-### InputDefinition
-
-Nguồn: [packages/core/src/tools/input-definition.ts](packages/core/src/tools/input-definition.ts).
-
-```ts
-export interface InputDefinition<T> {
-    readonly jsonSchema: JsonObject;
-    parse(value: unknown): T;
-}
-```
-
 ### Event và plugin contracts
 
 Nguồn: [packages/core/src/events/definition.ts](packages/core/src/events/definition.ts).
@@ -2076,19 +2065,19 @@ export interface EffectContext {
     key: string;
 }
 
-export interface EffectDefinition<I = any, O = any> {
+export interface EffectDefinition<I extends z.ZodType = any, O extends z.ZodType = any> {
     id: string;
     version: number;
-    input: InputDefinition<I>;
-    output: InputDefinition<O>;
-    execute: (input: I, context: EffectContext) => Promise<O>;
+    inputSchema: I;
+    outputSchema: O;
+    execute: (input: z.output<I>, context: EffectContext) => Promise<z.input<O>>;
     reconcile?: (operation: {
-        input: I;
+        input: z.output<I>;
         key: string;
         id: string;
     }) => Promise<{
         status: "completed";
-        output: O;
+        output: z.input<O>;
     } | {
         status: "safeToRetry";
     } | {
@@ -2096,16 +2085,16 @@ export interface EffectDefinition<I = any, O = any> {
     }>;
 }
 
-export declare function defineEffect<I, O>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>;
+export declare function defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>;
 
 export interface TrackedServices {
     models: {
         stream(request: ModelRequest): AsyncIterable<ModelChunk>;
     };
     effects: {
-        execute<I, O>(definition: EffectDefinition<I, O>, input: I, options: {
+        execute<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>, input: z.input<I>, options: {
             key: string;
-        }): Promise<O>;
+        }): Promise<z.output<O>>;
     };
     events: {
         emit<D extends AnyEvent>(definition: D, payload: PayloadOf<D>): Promise<void>;
@@ -2125,12 +2114,20 @@ export interface ExecutionHookContext extends HookContext, TrackedServices {
 Nguồn: [packages/core/src/engine/interrupt.ts](packages/core/src/engine/interrupt.ts).
 
 ```ts
-export interface InterruptionDefinition<R = any, D extends ResolvedDecision = ResolvedDecision, P extends JsonValue = JsonValue> {
+type PayloadSchema = z.ZodType<JsonValue> | undefined;
+export type PayloadInput<P extends PayloadSchema> = P extends z.ZodType ? z.input<P> : JsonValue;
+export type PayloadOutput<P extends PayloadSchema> = P extends z.ZodType ? z.output<P> : JsonValue;
+
+interface InterruptionOptions<R extends z.ZodType, D extends ResolvedDecision, P extends PayloadSchema> {
     readonly id: string;
     readonly version: number;
-    readonly response: InputDefinition<R>;
-    readonly payload?: InputDefinition<P>;
-    readonly resolve: (response: R, payload: P) => D;
+    readonly responseSchema: R;
+    readonly payloadSchema?: P;
+    readonly resolve: (response: z.output<R>, payload: PayloadOutput<P>) => D;
+}
+
+export interface InterruptionDefinition<R extends z.ZodType = any, D extends ResolvedDecision = ResolvedDecision, P extends PayloadSchema = any> extends InterruptionOptions<R, D, P> {
+    readonly responseJsonSchema: JsonObject;
 }
 
 export interface DecisionHookContext<D extends ControlDecision = ControlDecision> extends ExecutionHookContext {
@@ -2138,10 +2135,10 @@ export interface DecisionHookContext<D extends ControlDecision = ControlDecision
     readonly signal: AbortSignal;
     readonly threadId: string;
     readonly streamId: string;
-    suspend<R, P extends JsonValue>(definition: InterruptionDefinition<R, Exclude<D, SuspendDecision>, P>, payload: P): SuspendDecision;
+    suspend<R extends z.ZodType, P extends PayloadSchema>(definition: InterruptionDefinition<R, Exclude<D, SuspendDecision>, P>, payload: PayloadInput<P>): SuspendDecision;
 }
 
-export declare function defineInterruption<R, D extends ResolvedDecision, P extends JsonValue = JsonValue>(definition: InterruptionDefinition<R, D, P>): InterruptionDefinition<R, D, P>;
+export declare function defineInterruption<R extends z.ZodType, D extends ResolvedDecision, P extends PayloadSchema = undefined>(definition: InterruptionOptions<R, D, P>): InterruptionDefinition<R, D, P>;
 ```
 
 ### Model adapter/request/response contract

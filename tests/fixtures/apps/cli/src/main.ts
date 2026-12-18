@@ -72,13 +72,7 @@ try {
     const question = defineInterruption({
       id: "demo.approval",
       version: 1,
-      response: {
-        jsonSchema: { type: "boolean" },
-        parse(value) {
-          if (typeof value !== "boolean") throw Error("Boolean required");
-          return value;
-        },
-      },
+      responseSchema: z.boolean(),
       resolve: (approved) =>
         approved ? ToolDecision.allow() : ToolDecision.deny("Declined"),
     });

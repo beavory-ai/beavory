@@ -282,10 +282,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
   const Approval = defineInterruption({
     id: "batch-approval",
     version: 1,
-    response: {
-      jsonSchema: { type: "boolean" },
-      parse: (value) => Boolean(value),
-    },
+    responseSchema: z.coerce.boolean(),
     resolve: (value) =>
       value ? ToolDecision.allow() : ToolDecision.deny("denied"),
   });

@@ -117,7 +117,7 @@ The second argument of `execute` and the third of `resume`.
 | `emit(progress)` | `(progress: JsonValue) => void` | Emits a `tool.update` event with JSON progress. |
 | `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. |
-| `effects.execute(definition, input, { key })` | `Promise<O>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
 | `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
 
 ## Suspend and resume

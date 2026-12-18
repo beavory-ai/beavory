@@ -4,7 +4,6 @@ import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import {
   type ControlDecision,
-  type ResolvedDecision,
   type SuspendDecision,
 } from "../events/type.js";
 import type {
@@ -84,9 +83,9 @@ export async function hook<D extends AnyEvent>(
       .map((r) => r.id),
     suspend:
       kind === "decision"
-        ? <R, P extends JsonValue>(
-          def: InterruptionDefinition<R, ResolvedDecision, P>,
-          data: P,
+        ? (
+          def: InterruptionDefinition,
+          data: unknown,
         ): SuspendDecision => {
           phaseForEvent(definition);
           const binding = frame.registry.find<{
@@ -104,7 +103,7 @@ export async function hook<D extends AnyEvent>(
             definitionVersion: def.version,
             pluginId: binding.pluginId,
             payload: immutable(
-              def.payload ? def.payload.parse(data) : data,
+              def.payloadSchema ? def.payloadSchema.parse(data) : data,
             ) as JsonValue,
           };
         }
@@ -185,7 +184,7 @@ async function suspend(
     definitionVersion: decision.definitionVersion,
     pluginId: decision.pluginId,
     payload: decision.payload,
-    responseSchema: binding.definition.response.jsonSchema,
+    responseSchema: binding.definition.responseJsonSchema,
     actionRef: tool
       ? {
         toolExecutionId: tool.id,

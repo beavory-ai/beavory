@@ -26,6 +26,7 @@ import { canonicalJson } from "../state/commit.js";
 import { abortable } from "./abort.js";
 
 const RECOVERY_REQUIRED = "RecoveryRequired";
+const EFFECT_KEY_CONFLICT = "EffectKeyConflict";
 export interface EffectContext {
   signal: AbortSignal;
   threadId: string;
@@ -144,11 +145,15 @@ export class EffectService {
     const binding = this.lookup(definition.id);
     if (!binding || binding.definition.version !== definition.version)
       fail("ResumeIncompatible", "Effect contract is missing");
+    const origin: ErrorOrigin = this.origin ?? {
+      source: "plugin",
+      pluginId: binding.pluginId,
+    };
     const data = this.state.get(binding.stateDefinition),
       prior = data[key] as unknown as EffectRecord | undefined;
     if (prior && prior.digest !== digest)
       fail(
-        "CommitConflict",
+        EFFECT_KEY_CONFLICT,
         "Effect key reused with another input or contract",
       );
     const save = async (record: EffectRecord) => {
@@ -165,6 +170,19 @@ export class EffectService {
       throw errorFromInfo(prior.error as unknown as ErrorInfo);
     }
     const operationId = prior?.operationId ?? this.nextId();
+    if (prior?.status === "dispatched" && prior.error && !definition.reconcile) {
+      // Rethrow the invalid output as this caller's failure; the work ran, so the key stays dispatched.
+      const { name, code, message, retryable, details } =
+        prior.error as unknown as ErrorInfo;
+      throw errorFromInfo({
+        name,
+        code,
+        message,
+        retryable,
+        ...(details ? { details } : {}),
+        ...origin,
+      });
+    }
     if (prior) {
       const outcome = definition.reconcile
         ? await definition.reconcile({ input, key, id: operationId })
@@ -213,16 +231,22 @@ export class EffectService {
       });
       return immutable(output) as z.output<O>;
     } catch (error) {
-      const info = errorInfo(error, this.origin ?? {
-        source: "plugin",
-        pluginId: binding.pluginId,
-      }),
+      const info = errorInfo(error, origin),
         unknown =
           ["StorageUnavailable", "OwnershipLost", RECOVERY_REQUIRED].includes(
             info.code,
           ) || info.source === "storage";
       // The external call ran; an invalid output keeps the dispatched record so the next attempt reconciles.
-      if (executed && !unknown) throw error;
+      if (executed && !unknown) {
+        await save({
+          digest,
+          status: "dispatched",
+          input: input as JsonValue,
+          error: info as unknown as JsonValue,
+          operationId,
+        });
+        throw error;
+      }
       await save({
         digest,
         status: unknown ? "unknown" : "failed",

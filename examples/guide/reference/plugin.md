@@ -290,10 +290,10 @@ context.effects.execute(definition, input, { key }): Promise<z.output<O>>
 1. Tessar saves that the effect was dispatched, then calls `execute`.
 2. It saves the parsed output and returns it. Calling again with the same key returns the saved output without running `execute`, and without parsing it again.
 3. If `execute` throws, the error is saved and thrown again for that key. Run from a tool's `execute`, that error is the tool's failure: if the tool does not catch it, the model gets `Tool failed: <message>` and the run continues. Run from a hook, it is the plugin's error and fails the execution.
-4. If `execute` returns but `outputSchema` rejects the output, or the parsed output is not JSON, the error is thrown and nothing is saved as failed: the work already happened, so the key stays dispatched and the next call follows step 5.
+4. If `execute` returns but `outputSchema` rejects the output, or the parsed output is not JSON, the error is thrown and nothing is saved as failed: the work already happened, so the key stays dispatched. The next call runs `reconcile` as in step 5; without a `reconcile`, it throws the same validation error again, as the caller's failure like step 3, and does not run `execute`.
 5. If the outcome is unknown (the process stopped, the execution was cancelled, or storage failed), the next call runs `reconcile`. `completed` saves its output, `safeToRetry` runs `execute` again, and `unknown` or a missing `reconcile` throws `RecoveryRequired`.
 
-The same key with different input throws `CommitConflict`. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
+The same key with different input throws `EffectKeyConflict`; like step 3, run from a tool it is that tool's failure. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
 
 Effect records are saved in the Thread's checkpoints, so a later `followUp` or stream on the same Thread that runs the same key with the same input gets the saved output. A fork starts with the records saved at its fork point. Tessar does not deduplicate across Threads: for that, send `key` or `operationId` to the external service as its own idempotency key.
 

@@ -177,7 +177,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
                     { value: 9 },
                     { key: "once" },
                   ),
-                ).rejects.toMatchObject({ code: "CommitConflict" });
+                ).rejects.toMatchObject({ code: "EffectKeyConflict" });
                 return "done";
               },
             }),
@@ -378,7 +378,7 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
         }),
       );
     expect(writes).toBe(1);
-    expect(outcomes).toEqual([{ receipt: 1 }, { receipt: 1 }, "CommitConflict"]);
+    expect(outcomes).toEqual([{ receipt: 1 }, { receipt: 1 }, "EffectKeyConflict"]);
   } finally {
     await harness.dispose();
   }

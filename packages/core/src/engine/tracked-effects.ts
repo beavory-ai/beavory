@@ -187,18 +187,19 @@ export class EffectService {
       input: input as JsonValue,
       operationId,
     });
+    let executed = false;
     try {
-      const output = definition.outputSchema.parse(
-        await abortable(
-          definition.execute(input, { ...this.context, key, operationId }),
-          this.context.signal,
-          () =>
-            new TessarError(
-              RECOVERY_REQUIRED,
-              "Effect cancelled with unknown external outcome",
-            ),
-        ),
+      const result = await abortable(
+        definition.execute(input, { ...this.context, key, operationId }),
+        this.context.signal,
+        () =>
+          new TessarError(
+            RECOVERY_REQUIRED,
+            "Effect cancelled with unknown external outcome",
+          ),
       );
+      executed = true;
+      const output = definition.outputSchema.parse(result);
       assertJson(output);
       await save({
         digest,
@@ -217,6 +218,8 @@ export class EffectService {
           ["StorageUnavailable", "OwnershipLost", RECOVERY_REQUIRED].includes(
             info.code,
           ) || info.source === "storage";
+      // The external call ran; an invalid output keeps the dispatched record so the next attempt reconciles.
+      if (executed && !unknown) throw error;
       await save({
         digest,
         status: unknown ? "unknown" : "failed",

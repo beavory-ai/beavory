@@ -383,3 +383,65 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
     await harness.dispose();
   }
 });
+it("does not poison an effect key when execute succeeded but its output is invalid", async () => {
+  let executions = 0,
+    reconciles = 0;
+  const outcomes: unknown[] = [];
+  const Effect = defineEffect({
+    id: "effect.invalid-output",
+    version: 1,
+    inputSchema: z.object({}),
+    outputSchema: z.object({ receipt: z.number() }),
+    execute: async () => {
+      executions++;
+      return { receipt: "not-a-number" } as unknown as { receipt: number };
+    },
+    reconcile: async () => {
+      reconciles++;
+      return { status: "completed", output: { receipt: 7 } };
+    },
+  });
+  const harness = await AgentHarness.create({
+    modelScripts: [call(), { text: "done" }],
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            createTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                for (let n = 0; n < 2; n++)
+                  try {
+                    outcomes.push(await context.effects.execute(Effect, {}, { key: "once" }));
+                  } catch (error) {
+                    outcomes.push((error as Error).name);
+                  }
+                return "done";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    await harness.collect(
+      harness.admit({
+        kind: "input",
+        threadId: thread.id,
+        input: [MessageCodec.encode(new HumanMessage("ask"))],
+        model,
+      }),
+    );
+    expect(executions).toBe(1);
+    expect(reconciles).toBe(1);
+    expect(outcomes).toEqual(["ZodError", { receipt: 7 }]);
+  } finally {
+    await harness.dispose();
+  }
+});

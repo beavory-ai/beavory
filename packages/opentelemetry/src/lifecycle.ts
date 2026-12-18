@@ -35,7 +35,7 @@ export function registerLifecycleHooks(
       turnId: saved.turnId,
     });
   });
-  tessar.hook(turn.start, async (event, context) => {
+  tessar.hook(turn.start, (event, context) => {
     if (!event.sessionId || !event.payload.turnId) return;
     const link = links.get(event.streamId!);
     if (!link) return;
@@ -45,9 +45,9 @@ export function registerLifecycleHooks(
       turnId: event.payload.turnId,
       turnCount: saved.turnCount + (fresh ? 1 : 0),
     };
+    // Rides the engine's next checkpoint: a commit of its own could fail the Agent.
     context.state.update(savedTrace, value);
     Object.assign(link, value);
-    await context.state.commit();
   });
   tessar.defer(async () => {
     for (const streamId of [...executions.keys()])

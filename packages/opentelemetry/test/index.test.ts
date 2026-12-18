@@ -953,3 +953,34 @@ it("restores Thread grouping and Turn counters with a fresh Agent trace after re
     ),
   ).toBe(true);
 });
+
+it("saves Turn counters with the engine's own checkpoints instead of committing on every turn.start", async () => {
+  const harness = await AgentHarness.create({
+    modelScripts: [{ text: "first answer" }, { text: "second answer" }],
+    plugins: [createTracing()],
+  });
+  const causes: string[] = [];
+  const stage = harness.backend.commits.stage;
+  harness.backend.commits.stage = async (batch) => {
+    causes.push(batch.checkpoint.cause);
+    await stage(batch);
+  };
+  try {
+    const session = await harness.controller.createSession({ threadId: "turn-commits" });
+    for (const input of ["first", "second"]) {
+      const done = new Promise<void>((resolve, reject) => {
+        const stop = session.subscribe((event) => {
+          if (event.type === "stream.end") { stop(); resolve(); }
+          if (event.type === "stream.error") { stop(); reject(Error(event.payload.error.message)); }
+        });
+      });
+      await session.followUp(input);
+      await done;
+    }
+    expect(causes).not.toContain("PluginStateCommitted");
+    const saved = (await harness.backend.checkpoints.list("turn-commits")).at(-1)?.state.pluginStates.find(
+      (value) => value.pluginId === "opentelemetry" && value.namespace === "trace",
+    );
+    expect(saved?.data).toMatchObject({ turnCount: 2 });
+  } finally { await harness.dispose(); }
+});

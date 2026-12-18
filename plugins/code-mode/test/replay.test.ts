@@ -237,6 +237,22 @@ it("runs directly when no tool can pause", async () => {
   expect(binds).toBe(0);
 });
 
+it("runs directly when the only tool has an outputSchema", async () => {
+  const typed = createTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
+  const { data, binds } = await drive({ tools: { mail: [typed] } }, "return await mail.typed({});");
+  expect(data).toEqual({ result: { n: 1 }, logs: [] });
+  expect(binds).toBe(0);
+});
+
+it("keeps an inner InvalidToolResult's name on a journaled call", async () => {
+  const { send } = fixture();
+  const bad = createTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
+  const code = 'let name = "none"; try { await mail.bad({}); } catch (e) { name = e.name; } await mail.send({}); return name;';
+  const { data, binds } = await drive({ tools: { mail: [bad, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
+  expect(data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect(binds).toBeGreaterThan(0);
+});
+
 it("reports progress for calls that run and none for replayed ones", async () => {
   const { read, send } = fixture();
   const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';

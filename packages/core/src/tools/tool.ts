@@ -116,8 +116,9 @@ export class Tool<
     const check = async (result: unknown) =>
       outputSchema ? checkOutput(this.name, outputSchema, result) : result;
     const resume = definition.resume as Tool<I, R>["resume"];
-    // A resume response without a resume function is the result, so it is checked too.
-    this.resume = outputSchema
+    // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
+    // resumeSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
+    this.resume = outputSchema && (resume || definition.resumeSchema)
       ? async (response, input, context) =>
           (await check(
             resume ? await resume(response, input, context) : response,

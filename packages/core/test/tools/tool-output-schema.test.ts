@@ -108,6 +108,17 @@ it("validates a resume response that is the result", async () => {
   expect(await tool.resume!({ n: 1 }, {}, context)).toEqual({ n: 1 });
 });
 
+it("adds no resume to a tool with only an outputSchema", () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    execute: async () => ({ n: 1 }),
+  });
+  expect(tool.resume).toBeUndefined();
+});
+
 it("no output schema keeps today's behavior", async () => {
   const tool = createTool({
     name: "t",

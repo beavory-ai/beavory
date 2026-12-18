@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -362,3 +362,32 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     expect((await controller.queries.requireThread(stream.threadId!)).activeStreamId).toBeNull();
   } finally { toolReturn.resolve("late"); await controller.dispose(); }
 });
+
+it.each([
+  ["handle", 0],
+  ["signal", 0],
+  ["handle", 50],
+  ["signal", 50],
+] as const)(
+  "cancels a suspended Controller stream through its %s with the caller's reason (after %i ms)",
+  async (method, wait) => {
+    const { agent } = fixture();
+    const controller = new Controller({ id: randomUUID(), agent });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      await collect(first);
+      await delay(wait);
+      if (method === "handle") first.abort("leave");
+      else control.abort("leave");
+      await vi.waitFor(async () => {
+        expect(
+          await controller.queries.getRecord("streams", first.threadId, first.id!),
+        ).toMatchObject({ status: "cancelled", stopReason: "leave" });
+      });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);

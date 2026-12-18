@@ -224,6 +224,8 @@ You can also cancel from the handle with `run.abort(reason)`, or pass an `AbortS
 await agent.generate("Draft a reply to this email.", { signal: request.signal });
 ```
 
+The handle and the `signal` keep this power while the execution is [waiting for a person](tools.md#ask-the-user-before-continuing), with or without a Controller: aborting either one cancels the waiting execution with your reason, like `agent.abort()`. Once the execution is resumed, the handle that `resume()` returned takes over, and the old handle and `signal` do nothing.
+
 Leaving a `for await` loop early does not cancel anything: it only stops your reading, and the execution keeps running and spending tokens. Call `abort()` when you mean to stop it.
 
 ### What happens to a running tool

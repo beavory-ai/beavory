@@ -94,7 +94,7 @@ export async function executeTool(
           ? Promise.resolve(
             tool.resume
               ? tool.resume(response.value, input, context)
-              : response.value,
+              : tool.checkResult(response.value),
           ).then((value) =>
             value instanceof ToolSuspension
               ? value

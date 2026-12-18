@@ -155,7 +155,7 @@ type ReconcileResult =
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `resumeSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
 
 ## Related
 

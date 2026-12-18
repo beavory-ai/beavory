@@ -231,7 +231,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       const parsed = tool.resumeSchema === undefined ? { success: true as const, data: value } : tool.resumeSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
-      if (resume === undefined) return toStored(path, parsed.data);
+      if (resume === undefined) return toStored(path, await tool.checkResult(parsed.data));
       return track(path, n, async () => toStored(path, await resume(parsed.data, input, inner)));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.

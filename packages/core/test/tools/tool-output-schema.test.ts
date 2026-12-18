@@ -165,3 +165,36 @@ it("reports an invalid result to the model as a tool failure without retrying", 
     await harness.dispose();
   }
 });
+
+it("checks a resumed value of a tool without resume or resumeSchema", async () => {
+  const resumed = async (value: unknown) => {
+    const t = createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ n: z.number().default(1) }),
+      execute: (_input, context) => context.suspend({}),
+    });
+    expect(t.resume).toBeUndefined();
+    const harness = await AgentHarness.create({
+      tools: { t },
+      modelScripts: [
+        { response: { message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
+        ])) } },
+        { text: "done" },
+      ],
+    });
+    try {
+      const first = await harness.agent.generate("use t");
+      expect(first.status).toBe("suspended");
+      await harness.collect(harness.agent.resume({ threadId: first.threadId, interruptId: first.interrupt!.id, value: value as never }));
+      return harness.provider.calls[1]!.messages.find((message) => message.role === "tool")!.content;
+    } finally {
+      await harness.dispose();
+    }
+  };
+  const failed = (await resumed({ n: "x" })) as { type: string; text: string }[];
+  expect(failed[0]!.text.startsWith("Tool failed: " + PREFIX)).toBe(true);
+  expect(await resumed({})).toEqual([{ type: "data", data: { n: 1 } }]);
+});

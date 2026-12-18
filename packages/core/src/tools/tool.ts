@@ -113,8 +113,7 @@ export class Tool<
     this.resumeJsonSchema = definition.resumeSchema
       ? jsonSchema(definition.resumeSchema, "input")
       : {};
-    const check = async (result: unknown) =>
-      outputSchema ? checkOutput(this.name, outputSchema, result) : result;
+    const check = (result: unknown) => this.checkResult(result);
     const resume = definition.resume as Tool<I, R>["resume"];
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
     // resumeSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
@@ -156,6 +155,10 @@ export class Tool<
         fail(INVALID_CONFIGURATION, "Tool retry delayMs must be within the timer range");
       this.retry = Object.freeze({ maxRetries, delayMs });
     }
+  }
+  /** The parsed result under outputSchema (a suspension passes); the result itself without one. Also checks a resume response that is the result. */
+  async checkResult(result: unknown): Promise<ToolResult> {
+    return (this.outputSchema ? await checkOutput(this.name, this.outputSchema, result) : result) as ToolResult;
   }
 }
 export function createTool<

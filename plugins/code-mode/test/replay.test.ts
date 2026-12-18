@@ -253,6 +253,15 @@ it("keeps an inner InvalidToolResult's name on a journaled call", async () => {
   expect(binds).toBeGreaterThan(0);
 });
 
+it("checks a response to a tool without resume against its outputSchema", async () => {
+  const { send } = fixture();
+  const typed = createTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
+  const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
+  const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
+  expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect((await drive(options, code, [{}])).data).toEqual({ result: { n: 1 }, logs: [] });
+});
+
 it("reports progress for calls that run and none for replayed ones", async () => {
   const { read, send } = fixture();
   const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';

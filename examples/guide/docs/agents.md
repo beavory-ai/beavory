@@ -1,148 +1,93 @@
 ---
 title: Agents
-description: Create an Agent, choose between an Agent, a Controller with Sessions, or a Graph, and configure instructions, limits, models and running executions.
+description: What an Agent is, a complete agent with a tool, when to use an Agent instead of a Session or a Graph, and where to go next.
 ---
 
 # Agents
 
-An `Agent` is the smallest runnable unit in Tessar. It holds a model, instructions and tools, and runs the agent loop: call the model, run the tools it asks for, send the results back, and repeat until the model answers. Each run of that loop is called an **execution**. An Agent runs on its own; it does not need a Controller or Session.
+An Agent uses a model and your tools to finish an open-ended task. You give it a goal; it decides which tools to call, reads their results, and keeps going until the model gives a final answer or a limit stops it. Each of these runs is an **execution**.
+
+An Agent runs on its own. It needs no server, database or setup step, so you can call it from a script, a CLI command or a request handler. When you need conversations that last, storage or plugins, you add them around the same Agent.
 
 ## Quickstart
 
+A tool is a typed function the model can call. This agent answers with a tool that looks up an order:
+
 ```ts
+// agent.ts
 import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
+import { z } from "zod";
 
-const agent = new Agent({
-  id: "assistant",
-  model: new OpenAIChat({
-    apiKey: process.env.OPENAI_API_KEY!,
-    model: process.env.OPENAI_MODEL!,
-  }),
-  instructions: "You are a concise assistant.",
+const getOrder = createTool({
+  name: "get_order",
+  description: "Look up an order by its number.",
+  inputSchema: z.object({ orderId: z.string() }),
+  execute: ({ orderId }) => ({ orderId, status: "shipped", eta: "Friday" }),
 });
 
-const result = await agent.generate("Explain what an agent loop does.");
-console.log(result.status); // "completed"
-```
-
-Save it as `agent.ts` in a project from the [installation](installation.md) page and run `node --env-file=.env agent.ts`.
-
-- `id` and `model` are required. Only one Agent per `id` can exist in a process at a time; `await agent.shutdown()` releases the ID.
-- `generate()` returns when the execution completes, stops or waits for input, and throws if it fails. [`stream()`](streaming.md) runs the same execution and yields events as they happen.
-- Add tools with the `tools` option; see [Tools](tools.md).
-
-## Choose Agent, Controller and Session, or Graph
-
-Start with the simplest option that does the job.
-
-**Use an Agent directly** for a script, a CLI command or one request in a server handler: a question goes in, an answer comes out. Each call starts with no memory of earlier calls, and nothing is stored after the process exits.
-
-**Add a Controller and Session** when you need any of these:
-
-- a conversation that remembers earlier messages, stored in a Thread
-- plugins, such as logging, workspace tools or approval hooks
-- storage in a database, so conversations and paused runs survive a restart
-- a queue for messages that arrive while the agent is still working
-
-A Controller wraps one Agent and owns its plugins and storage. A Session, created from the Controller, is one conversation. See [Controller](controller.md) and [Sessions and threads](sessions-and-threads.md).
-
-**Use a Graph** when the work has fixed steps you decide in code: research, then summarize, then wait for a person to approve. Steps can call Agents or run plain TypeScript, and the graph keeps typed state between them. Inside one step the model decides what to do; the graph decides which step runs next. See [Graphs](graph.md).
-
-## Write instructions
-
-For a short prompt, pass a string. When different parts of your code, or plugins, add instructions, build named sections instead:
-
-```ts
-import { Agent, buildInstruction } from "@tessar/core";
-
-const agent = new Agent({
+export const support = new Agent({
   id: "support",
-  model,
-  instructions: buildInstruction([
-    { id: "role", order: 0, content: "You answer billing questions." },
-    { id: "style", order: 10, content: "Explain unfamiliar terms simply." },
-  ]),
-});
-```
-
-Sections with a lower `order` come first; an omitted `order` counts as 0, and IDs break ties. Section IDs must be unique. A plugin can add a section at any position without editing yours. Put sections that rarely change first, so providers that cache the start of a prompt can reuse it.
-
-## Continue a conversation
-
-Every `generate()` and `stream()` call starts fresh. To continue, pass the earlier messages with the new one:
-
-```ts
-import { HumanMessage } from "@tessar/core";
-
-const question = new HumanMessage("Name one planet.");
-const first = await agent.generate(question);
-const next = await agent.generate([
-  question,
-  ...first.output,
-  new HumanMessage("How far is it from the Sun?"),
-]);
-```
-
-`first.output` holds only the messages the execution produced, not its input, so include the question yourself. If you are doing this for every call, switch to a [Session](sessions-and-threads.md), which stores the history for you. Message classes and content parts are in the [Messages reference](../reference/messages.md).
-
-## Limit how long a run can go
-
-Limits stop a confused model from looping forever. The defaults are 32 turns, 64 model attempts and 128 tool calls per execution. A **turn** is one model response plus the tools it asked for.
-
-```ts
-const agent = new Agent({
-  id: "researcher",
-  model,
-  limits: { maxTurns: 8, maxToolCalls: 20 },
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You answer questions about orders. Use get_order to check an order.",
+  tools: { getOrder },
 });
 
-// Tighter limits for one call only:
-await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
+const result = await support.generate("Where is order 42?");
+console.log(result.status); // "completed"
+for (const message of result.output)
+  for (const part of message.content)
+    if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
 ```
 
-When an execution reaches a limit, it ends with status `"stopped"` instead of `"completed"`, and `generate()` returns normally. Check `result.status` before you trust the answer.
+Run it with `node --env-file=.env agent.ts` in a project set up as in [Installation](installation.md).
 
-## Change the model for one call
+- `result.output` holds the messages the execution produced: the tool call, its result and the final answer.
+- `result.status` is `"completed"`, `"stopped"` when a [limit](executions.md#limit-how-long-a-run-can-go) ended it, or `"suspended"` when a tool is [waiting for a person](tools.md#ask-the-user-before-continuing). A failed execution throws.
+- The model sees the tool's `name`, `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
-The second argument of `generate()` and `stream()` applies to that execution only:
+## When to use an Agent
+
+Use an Agent when the steps aren't known in advance: the model decides what to call and when it is done.
+
+| You need | Use |
+| --- | --- |
+| One question in, one answer out: a script, a CLI command, one request in your handler | The Agent directly, as above |
+| A conversation that remembers earlier messages, storage that survives a restart, plugins | The same Agent inside a [Controller with Sessions](controller.md) |
+| Fixed steps you decide in code, such as research, then summarize, then wait for approval | A [Graph](graph.md) whose steps call Agents |
+
+## Use your Agent
+
+Call `generate()` to wait for the whole answer, or `stream()` to show it as it arrives:
 
 ```ts
-await agent.generate("Summarize this report.", {
-  model: "another-model-id",
-  modelOptions: { max_output_tokens: 1024 },
-});
+import { text } from "@tessar/core";
+
+for await (const event of support.stream("Where is order 42?")) {
+  if (event.type === text.delta) process.stdout.write(event.payload.delta);
+}
 ```
 
-A string `model` is a model ID on the same connection and credentials. Pass a model instance, such as another `OpenAIChat`, to use a different connection. `modelOptions` replaces top-level provider options; nested objects are replaced, not merged.
+Both run the same execution. `stream()` yields events for text, tool calls and the end of the run; see [Streaming](streaming.md).
 
-## Cancel or update a running execution
-
-Give the execution an ID so other code can reach it:
-
-```ts
-const run = agent.stream("Review this repository.", { id: "review-42" });
-
-// From a webhook handler: add information before the next model request.
-await agent.sendSignal({
-  streamId: "review-42",
-  content: "The CI checks have passed.",
-});
-
-// From a cancel button:
-await agent.abort("review-42", { reason: "user cancelled" });
-```
-
-Without `id`, Tessar generates one, available as `run.id` once the execution has started. Code that holds the handle can also cancel with `run.abort()`. A signal becomes a user message that the model sees before its next request. The `await` confirms Tessar received it, not that the model has answered. Executions that a Session started are cancelled with `session.abort()` instead.
-
-## Next
+## Expand your Agent
 
 | Goal | Start here |
 | --- | --- |
 | Give the Agent functions to call | [Tools](tools.md) |
-| Show progress and text as it arrives | [Streaming](streaming.md) |
-| Add plugins and storage | [Controller](controller.md) |
-| Hold a conversation | [Sessions and threads](sessions-and-threads.md) |
-| Build a multi-step workflow | [Graphs](graph.md) |
+| Show text and tool progress as they happen | [Streaming](streaming.md) |
+| Keep a conversation across messages and restarts | [Sessions and threads](sessions-and-threads.md) |
+| Pause for a person's approval, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
+| Write instructions, set limits, cancel a run or send it new information | [Control executions](executions.md) |
+| Validate what a tool returns | [Tools: return a result](tools.md#return-a-result) |
+| Give the Agent many tools without filling its context | [Code Mode](../plugins/code-mode.md) |
+| Let the Agent read and edit files or run commands | [Workspace tools](../plugins/workspace-tools.md) and [Sandbox](../plugins/sandbox.md) |
+| Log, trace, approve or block actions with hooks | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
+| Search your documents | [RAG](rag.md) |
+| Get a typed decision back, such as a category or a route | [TypeSafe](typesafe.md) |
+| Run several steps and Agents in a fixed order | [Graphs](graph.md) |
+| Serve the Agent over HTTP | [Server](server/index.md) |
 | Test an Agent without a real model | [Reference: Testing](../reference/testing.md) |
-| See every option and method | [Reference: Agent](../reference/agent.md) |
+
+Every option and method is in the [Agent reference](../reference/agent.md).

@@ -39,7 +39,7 @@ Start with the smallest piece and add the next one only when you need it:
 - A **Session**, created by a Controller, is a conversation that continues: it keeps history in a **Thread** and queues follow-up messages.
 - A **Graph** wires Agents and plain TypeScript steps into a workflow with typed state.
 
-[Agents](agents.md#choose-agent-controller-and-session-or-graph) explains when to move from one to the next.
+[Agents](agents.md#when-to-use-an-agent) explains when to move from one to the next.
 
 ## Where to go next
 

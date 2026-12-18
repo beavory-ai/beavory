@@ -61,7 +61,7 @@ for await (const event of agent.stream("What is 27 + 15?")) {
 
 An execution ends with one of these events:
 
-- `stream.end`, with a `status`: `"completed"`, `"stopped"` (a [limit](agents.md#limit-how-long-a-run-can-go) was reached or a hook stopped it), `"cancelled"` or `"failed"`. A failed run also sets `error`. The payload carries the `output` messages and token `usage`.
+- `stream.end`, with a `status`: `"completed"`, `"stopped"` (a [limit](executions.md#limit-how-long-a-run-can-go) was reached or a hook stopped it), `"cancelled"` or `"failed"`. A failed run also sets `error`. The payload carries the `output` messages and token `usage`.
 - `stream.suspended`, when a tool or hook is waiting for an answer; see [Ask the user before continuing](tools.md#ask-the-user-before-continuing).
 - `stream.error`, when Tessar could not run or record the execution at all, for example when it could not start or a resume answer was rejected.
 

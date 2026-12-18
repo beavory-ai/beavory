@@ -109,7 +109,7 @@ A browser app served from one origin, such as `https://app.example.com`, may cal
 Whatever the host, the server must:
 
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
-- **allow the `content-type` and `authorization` headers.** The client sends JSON bodies with `content-type: application/json`, so every write makes the browser send a preflight `OPTIONS` request first;
+- **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
 - **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.

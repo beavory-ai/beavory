@@ -194,7 +194,7 @@ export default new Tessar({
 ```
 
 - **It reaches the Tessar routes**, because `@fastify/cors` uses `fastify-plugin`. It also answers the browser's preflight `OPTIONS` requests, which Tessar has no routes for.
-- **Preflight happens on every write.** The client sends JSON with `content-type: application/json` and often an `authorization` header, so the browser asks first. Allow both headers, as above.
+- **Preflight happens on every write.** Tessar write routes (`POST`, `PUT`, `PATCH`) accept only `content-type: application/json` (or another `application/*+json` type) and answer 415 `UnsupportedMediaType` to anything else, even when the route ignores its body. A browser sends a JSON content type cross-origin only after a preflight, so a form post or a no-CORS `fetch` from another site never reaches a Tessar route, cookies or not. The client sends that header on every write, and often an `authorization` header too. Allow both headers, as above.
 - **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@tessar/client`](../client.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
 - **SSE needs nothing extra.** `@tessar/client` reads streams with `fetch`, so the same CORS rules apply to them.
 
@@ -369,7 +369,7 @@ export default new Tessar({
 });
 ```
 
-Your parsers apply to your routes only. The Tessar scope replaces all parsers with its own, which reads every body as JSON whatever its `content-type`. A form post to a Tessar route answers 400 `InvalidRequest` with `Expected JSON object`.
+Your parsers apply to your routes only. The Tessar scope replaces all parsers with its own JSON parser and checks the `content-type` of every write before it parses the body or authenticates: anything other than `application/json` or `application/*+json`, including a write with no `content-type`, answers 415 `UnsupportedMediaType`. A form post to a Tessar route therefore never runs it.
 
 ## Handle errors and unknown paths
 

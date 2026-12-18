@@ -22,7 +22,7 @@ test("multiple independent Agents run without registering or creating Controller
   const listed = await (await app.request("/api/agents")).json();
   expect(listed.map((item: { id: string }) => item.id)).toEqual([researcher.id, coder.id]);
   expect(listed.map((item: { links: object }) => item.links)).toEqual([{}, {}]);
-  const sessions = await app.request(`/api/agents/${researcher.id}/sessions`, { method: "POST", body: "{}" });
+  const sessions = await app.request(`/api/agents/${researcher.id}/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   expect(sessions.status).toBe(404);
   expect((await sessions.json()).error).toMatchObject({ code: "SessionsNotSupported", message: expect.stringContaining(researcher.id) });
   expect((await app.request(`/api/agents/${researcher.id}/records/notes`)).status).toBe(404);

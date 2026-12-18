@@ -97,6 +97,7 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. Errors with 
 | 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
 | 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict` |
 | 413 | `PayloadTooLarge` (body over 16 MiB on Tessar routes; the Fastify adapter uses your app's `bodyLimit`) |
+| 415 | `UnsupportedMediaType` (a `POST`, `PUT` or `PATCH` without a JSON `content-type`) |
 | 429 | `InputQueueFull` |
 | 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |
 

@@ -40,6 +40,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const signals = document.paths["/tessar/api/agents/{agentId}/signals"]!.post as { responses: Record<string, unknown> };
   expect(signals.responses["204"]).toEqual({ description: "No content" });
   expect(signals.responses["413"]).toMatchObject({ description: "Request body too large" });
+  expect(signals.responses["415"]).toMatchObject({ description: "Request body is not JSON" });
   expect(signals.responses["429"]).toMatchObject({ description: "Pending input capacity exceeded" });
   const rename = document.paths["/tessar/api/agents/{agentId}/sessions/{sessionId}/threads/{threadId}"]!.patch as {
     requestBody: { content: { "application/json": { schema: { required: string[] } } } };

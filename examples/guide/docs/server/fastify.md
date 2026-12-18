@@ -114,7 +114,7 @@ The answer is Tessar's envelope, for example `Request body exceeds 1048576 bytes
 - **Tessar errors keep their format.** The Tessar plugin sets its own error handler inside its scope, so its routes answer the [error envelope](index.md#errors) whatever your `setErrorHandler` does. Your handler still handles your routes.
 - **Errors your hooks throw on Tessar routes** are answered by Tessar's handler: the status of your error is kept if it is a 4xx, but the message becomes `Runtime request failed`. To reject a request from a hook with your own message, answer with `reply.code(...).send(...)` instead of throwing.
 - **Unknown paths are yours.** Tessar registers only its own routes, so `/tessar/api/nope` is answered by your app's not-found handler, or by Fastify's default 404.
-- **Bodies are always JSON.** The Tessar scope replaces the content-type parsers with its own, which reads every body as JSON. Parsers you add to your app keep working for your routes.
+- **Bodies are always JSON.** The Tessar scope replaces the content-type parsers with its own JSON parser. A write (`POST`, `PUT`, `PATCH`) whose `content-type` is not `application/json` or `application/*+json` answers 415 `UnsupportedMediaType` before authentication. Parsers you add to your app keep working for your routes.
 
 ## Allow browsers on other origins
 

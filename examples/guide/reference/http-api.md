@@ -7,7 +7,7 @@ description: Every route of the Tessar server by resource, with verbs, success s
 
 Routes served by `@tessar/server`. Set up hosting in [Serve agents over HTTP](../docs/server/index.md) and call them with the [client](../docs/client.md). The live OpenAPI 3.1 document is served at `GET /openapi.json` (configurable with `openapiPath`, which must be outside `/api`). All routes live under the optional `prefix` and `/api`.
 
-Request and response bodies are JSON. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../docs/server/auth.md).
+Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send `content-type: application/json` (parameters such as `charset` are allowed, and so is any `application/*+json` type), even when the route takes no body; any other type, or none, answers 415 `UnsupportedMediaType` before authentication. Sessions, threads and records exist only for agents registered through a Controller; otherwise they answer 404 `SessionsNotSupported`. When `auth` is configured, every route below requires it; see [Authenticate server requests](../docs/server/auth.md).
 
 ## Agents
 

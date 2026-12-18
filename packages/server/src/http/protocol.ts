@@ -14,6 +14,7 @@ export const HTTP_STATUS = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
   TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
   BAD_GATEWAY: 502,
@@ -27,6 +28,7 @@ export const HTTP_ERROR_CODE = {
   INPUT_QUEUE_FULL: "InputQueueFull",
   SESSION_BUSY: "SessionBusy",
   PAYLOAD_TOO_LARGE: "PayloadTooLarge",
+  UNSUPPORTED_MEDIA_TYPE: "UnsupportedMediaType",
 } as const;
 
 export const HTTP_ERROR_MESSAGE = {
@@ -69,11 +71,18 @@ const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
 const CONTENT_LENGTH_HEADER = "content-length";
+export const CONTENT_TYPE_HEADER = "content-type";
+/** The only request body media type Tessar routes accept, besides `application/*+json`. */
+export const JSON_MEDIA_TYPE = "application/json";
+const JSON_MEDIA_TYPE_PREFIX = "application/";
+const JSON_MEDIA_TYPE_SUFFIX = "+json";
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const ERROR_STATUS_BY_CODE = new Map<string, number>([
   [SERVER_ERROR_CODE.UNAUTHORIZED, HTTP_STATUS.UNAUTHORIZED],
   [SERVER_ERROR_CODE.FORBIDDEN, HTTP_STATUS.FORBIDDEN],
   [HTTP_ERROR_CODE.INPUT_QUEUE_FULL, HTTP_STATUS.TOO_MANY_REQUESTS],
   [HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE, HTTP_STATUS.PAYLOAD_TOO_LARGE],
+  [HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE],
   ...[
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
     "InvalidMessage", "InvalidResumeResponse", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
@@ -101,6 +110,16 @@ export function bad(message: string): never { throw new TessarServerError(HTTP_E
 export function required<T>(value: T | null | undefined): T {
   if (value == null) throw new TessarServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
   return value;
+}
+/**
+ * Write routes accept only JSON, even when they ignore the body: a cross-site form or simple `fetch` can send
+ * `text/plain`, form or bodyless POSTs without a CORS preflight, so checking the type first stops those before auth.
+ */
+export function requireJsonContent(method: string, contentType: string | null | undefined): void {
+  if (!BODY_METHODS.has(method)) return;
+  const type = contentType?.split(";")[0]!.trim().toLowerCase() ?? "";
+  if (type === JSON_MEDIA_TYPE || (type.startsWith(JSON_MEDIA_TYPE_PREFIX) && type.endsWith(JSON_MEDIA_TYPE_SUFFIX))) return;
+  throw new TessarServerError(HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, `Expected ${JSON_MEDIA_TYPE} request body`);
 }
 export function limitBody(request: Request): Request {
   const overflow = () => payloadTooLarge(MAX_REQUEST_BODY_BYTES);

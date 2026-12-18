@@ -5,13 +5,14 @@ import type { Tessar } from "../tessar.js";
 import { authenticate } from "./access.js";
 import { endpoints, handleEndpoint } from "./endpoints.js";
 import { openapiDocument } from "./openapi.js";
-import { describeHttpError, HTTP_ERROR_CODE, HTTP_STATUS, MAX_REQUEST_BODY_BYTES, payloadTooLarge } from "./protocol.js";
+import { describeHttpError, requireJsonContent, CONTENT_TYPE_HEADER, HTTP_ERROR_CODE, HTTP_STATUS, MAX_REQUEST_BODY_BYTES, payloadTooLarge } from "./protocol.js";
 import { SSE_HEADERS, type SseTransport } from "./sse.js";
 
 export type FastifyApp = FastifyInstance<any, any, any, any, any>;
 export const FASTIFY_PRE_CLOSE_HOOK = "preClose";
 
 const HEAD_METHOD = "HEAD";
+const REQUEST_HOOK = "onRequest";
 const BODYLESS_METHODS = new Set(["GET", HEAD_METHOD]);
 const BODY_TOO_LARGE_CODE = "FST_ERR_CTP_BODY_TOO_LARGE";
 const INVALID_BODY_CODES = new Set([
@@ -45,7 +46,10 @@ export function registerFastifyApi(
   const { auth } = tessar.server;
   const bodies = new WeakMap<FastifyRequest, { raw?: Buffer; error?: Error }>();
   const parseJson = app.getDefaultJsonParser(app.initialConfig.onProtoPoisoning ?? "error", app.initialConfig.onConstructorPoisoning ?? "error");
+  // Checked before Fastify parses the body or Tessar authenticates.
+  app.addHook(REQUEST_HOOK, async request => { requireJsonContent(request.method, request.headers[CONTENT_TYPE_HEADER]); });
   app.removeAllContentTypeParsers();
+  // Only JSON media types reach this parser; the request hook answers 415 to the rest.
   app.addContentTypeParser<Buffer>("*", { parseAs: "buffer" }, (request, body, done) => {
     parseJson(request, body.toString(), (error, value) => {
       // Native hooks see parsed JSON. Tessar reports parse errors after authentication.

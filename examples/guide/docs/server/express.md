@@ -82,7 +82,7 @@ app.use(express.json({ limit: JSON_BODY_LIMIT }));
 app.use("/app", express.json());
 ```
 
-`express.json()` parses only requests whose `content-type` is JSON. Bodies it skips reach Tessar raw, and Tessar reads them as JSON whatever their type.
+`express.json()` parses only requests whose `content-type` is JSON. Tessar itself accepts writes (`POST`, `PUT`, `PATCH`) only with `content-type: application/json` or another `application/*+json` type, and answers 415 `UnsupportedMediaType` before authentication otherwise, even when a parser such as `express.urlencoded()` or `express.text()` already read the body.
 
 ## Allow browsers on other origins
 

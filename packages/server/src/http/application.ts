@@ -6,7 +6,7 @@ import { authenticate } from "./access.js";
 import { endpoints, handleEndpoint } from "./endpoints.js";
 import { openapiDocument } from "./openapi.js";
 import { DEFAULT_OPENAPI_PATH } from "./paths.js";
-import { bad, describeHttpError, limitBody, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
+import { bad, describeHttpError, limitBody, requireJsonContent, CONTENT_TYPE_HEADER, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
 import { SSE_HEADERS, SseTransport } from "./sse.js";
 
 const METHOD = { GET: "GET", HEAD: "HEAD" } as const;
@@ -35,6 +35,7 @@ export class ServerApplication {
         if (endpoint.method !== method) continue;
         const match = pattern.exec({ pathname: url.pathname });
         if (!match) continue;
+        requireJsonContent(method, request.headers.get(CONTENT_TYPE_HEADER));
         const input = limitBody(request);
         return await this.runtime.sessions.request(async () => {
           const scope = this.config.auth ? await authenticate(input, this.config.auth) : undefined;

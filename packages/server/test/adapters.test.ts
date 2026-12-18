@@ -68,7 +68,7 @@ test("Express handles parsed JSON, unparsed JSON and streaming without owning th
     if (!parsed) {
       const status = await new Promise((resolve, reject) => {
         const request = httpRequest(`${url}/tessar/api/agents/${agent.id}/generate`, {
-          method: "POST", headers: { "content-length": 17 * 1024 * 1024 },
+          method: "POST", headers: { "content-type": "application/json", "content-length": 17 * 1024 * 1024 },
         }, response => { response.resume(); resolve(response.statusCode); });
         request.once("error", reject);
         request.end();
@@ -166,10 +166,10 @@ test("Express passes non-Tessar routes through and answers 400 to Tessar routes 
 });
 
 test("Express streams the request when middleware left a placeholder body without reading it", async () => {
-  // body-parser 1.x (Express 4) sets req.body to {} for a content type it does not parse and leaves the stream unread.
+  // body-parser 1.x (Express 4) sets req.body to {} when no parser read the body and leaves the stream unread.
   const { agent, url } = await expressHost(app => app.use((request, _, next) => { request.body ??= {}; next(); }));
   const response = await fetch(`${url}/tessar/api/agents/${agent.id}/generate`, {
-    method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ input: "hello" }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "hello" }),
   });
   const text = await response.text();
   expect(response.status, text).toBe(200);

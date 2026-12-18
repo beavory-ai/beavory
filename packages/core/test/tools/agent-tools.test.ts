@@ -452,25 +452,10 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
   try {
     await expect.poll(() => started.length).toBe(2);
     execution.stream.abort();
-    await expect(execution.collected).rejects.toMatchObject({
-      code: "RecoveryRequired",
-    });
-    expect(started).toEqual([0, 1]);
-    expect(
-      (await harness.records(execution.stream.id!)).tools.map(
-        (tool) => tool.status,
-      ),
-    ).toEqual(["interrupted", "interrupted", "pending", "pending"]);
-    await harness.collect(
-      harness.admit({
-        kind: "recover",
-        threadId: execution.thread.id,
-        streamId: execution.stream.id!,
-      }),
-    );
-    const recovered = await harness.records(execution.stream.id!);
-    expect(recovered.stream.status).toBe("cancelled");
-    expect(recovered.tools.map((tool) => tool.status)).toEqual([
+    await execution.collected;
+    const records = await harness.records(execution.stream.id!);
+    expect(records.stream.status).toBe("cancelled");
+    expect(records.tools.map((tool) => tool.status)).toEqual([
       "interrupted", "interrupted", "cancelled", "cancelled",
     ]);
     expect(started).toEqual([0, 1]);
@@ -736,16 +721,12 @@ it.each([1, 2])(
         model: { providerId: "scripted", modelId: "test" },
         signal: cancellation.signal,
       });
-      const collected = harness.collect(stream);
-      if (count === 1) await collected;
-      else
-        await expect(collected).rejects.toMatchObject({
-          code: "RecoveryRequired",
-        });
+      await harness.collect(stream);
       expect(ran).toEqual(count === 1 ? [] : [0]);
       const records = await harness.records(stream.id!);
+      expect(records.stream!.status).toBe("cancelled");
       expect(records.tools.map((tool) => tool.status)).toEqual(
-        count === 1 ? ["cancelled"] : ["interrupted", "pending"],
+        count === 1 ? ["cancelled"] : ["interrupted", "cancelled"],
       );
     } finally {
       gate.resolve();

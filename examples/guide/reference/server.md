@@ -134,7 +134,7 @@ Returns every graph registration, in registration order.
 listen(port?: number, hostname?: string): Promise<SelfHost>
 ```
 
-Starts the standalone host: a new Fastify app that serves the routes on `hostname:port`. `port` defaults to `4117` and `hostname` to `"127.0.0.1"`; port `0` picks a free port. The host uses `server.prefix`, `openapiPath`, `auth`, `fastifyOptions` and `configure`, and limits request bodies to 16 MiB unless `fastifyOptions.bodyLimit` is set.
+Starts the standalone host: a new Fastify app that serves the routes on `hostname:port`. `port` defaults to `4117` and `hostname` to `"127.0.0.1"`; port `0` picks a free port. The host uses `server.prefix`, `openapiPath`, `auth`, `fastifyOptions` and `configure`, and limits request bodies on Tessar routes to 16 MiB unless `fastifyOptions.bodyLimit` is set. Routes you add in `configure` get Fastify's own default (1 MiB) unless you set `fastifyOptions.bodyLimit` or a per-route `bodyLimit`. On the standalone host and the Fastify adapter, an unknown path under `prefix` gets Fastify's default 404 body, not `{ error: ErrorInfo }`.
 
 It resolves to a `SelfHost`:
 

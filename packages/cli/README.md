@@ -68,6 +68,7 @@ tessar g session chat
 tessar g plugin logging
 tessar g plugin guard --type hook --event tool.before
 tessar g plugin context --type hook --event context.prepare
+tessar g graph review-flow
 ```
 
 | Kind | Destination |
@@ -77,6 +78,7 @@ tessar g plugin context --type hook --event context.prepare
 | controller | `src/controllers/<name>.ts` |
 | session | `src/sessions/<name>.ts` |
 | plugin | `src/plugins/<name>.ts` |
+| graph | `src/graphs/<name>.ts` |
 
 Names use lowercase kebab-case. Existing files are never overwritten. Generators
 create files; import and connect the resulting exports yourself. Existing projects

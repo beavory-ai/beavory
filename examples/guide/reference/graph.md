@@ -103,7 +103,7 @@ edge<T extends N | End>(
 - **Fan-in.** `edge([a, b], c)` runs `c` once every source has finished, however many steps each branch takes. Throws `GraphInvalid` with fewer than two sources.
 - **Conditional edge.** `route` runs after `from`'s step, on the merged state, and returns one target or an array of targets. `targets` lists every target it may return; `toMermaid()` draws each as a dashed arrow. Throws `GraphInvalid` without targets.
 
-Throws `GraphInvalid` if `from`, or a fan-in source, is not a node yet. Targets are checked when a run starts. While a run executes, a route that returns a target outside `targets` fails it with `GraphUnknownNode`, and a route that throws fails it with `GraphNodeFailed`, `details.phase: "route"` and the thrown error as `cause`. Routes are called synchronously; return a value, not a Promise.
+Throws `GraphInvalid` if `from`, or a fan-in source, is not a node yet. Targets are checked when a run starts. While a run executes, a route that returns a target outside `targets` fails it with `GraphUnknownNode`, and a route that throws fails it with `GraphNodeFailed`, `details.phase: "route"` and the thrown error as `cause`. Routes are called synchronously; return a value, not a Promise. A route that returns a Promise fails the run with a plain `TypeError`, not a `TessarGraphError`.
 
 ### start()
 

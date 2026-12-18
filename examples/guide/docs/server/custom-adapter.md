@@ -1,15 +1,15 @@
 ---
 title: Custom adapter
-description: Serve Tessar from a framework without a built-in adapter by extending TessarServerAdapter and bridging its requests to Web Request and Response.
+description: Serve Tessar from a framework without a built-in adapter by extending TessarServerAdapter — what the handler does for you, what your bridge must do with requests, responses, streams and disconnects, and the shared lifecycle.
 ---
 
 # Custom adapter
 
-An adapter connects the Tessar routes to a web framework. Express, Fastify and Hono adapters ship with `@tessar/server`. For any other framework, extend `TessarServerAdapter` from the same package: you write one method that hands Tessar a Web `Request` and sends back the `Response` it returns.
+An adapter connects the Tessar routes to a web framework. Express, Fastify and Hono adapters ship with `@tessar/server`. For any other framework, extend `TessarServerAdapter` from the same package. You write one method, `registerHandler()`, that hands Tessar a Web `Request` and sends back the `Response` it returns. Routing, validation, authentication, errors and SSE stay in Tessar, so the adapter is only a bridge between your framework's request objects and the Web standard ones.
 
 ## Quickstart
 
-This example uses a small Node.js app, `NodeApp`, in place of your framework. Its middleware takes a Web `Request` and returns a `Response`, or `undefined` to pass the request on. Many frameworks work this way; for the others, the `toRequest()` and `writeResponse()` functions below show the conversion.
+This example uses a small Node.js app, `NodeApp`, in place of your framework. Its middleware takes a Web `Request` and returns a `Response`, or `undefined` to pass the request on. Many frameworks work this way; for the others, the `toRequest()` and `writeResponse()` functions below show the conversion from and to Node's `http` objects.
 
 `src/node-app.ts`:
 
@@ -86,7 +86,13 @@ const app = new NodeApp();
 const server = new NodeAppServer({ app, tessar, prefix: "/tessar" });
 await server.init();
 app.use(async (request) => (new URL(request.url).pathname === "/health" ? Response.json({ ok: true }) : undefined));
-app.listen(PORT);
+const listener = app.listen(PORT);
+
+process.once("SIGTERM", async () => {
+  await server.shutdown();
+  await new Promise((resolve) => listener.close(resolve));
+  await tessar.shutdown();
+});
 ```
 
 `src/index.ts` is the runtime from [Serve agents over HTTP](index.md#quickstart). Build and run it, then call it:
@@ -97,34 +103,75 @@ curl http://localhost:3000/tessar/api/agents
 curl http://localhost:3000/health
 ```
 
+The first `curl` answers the Agent list, the second `{"ok":true}`. Here is what happens for the first one:
+
+1. `NodeApp` turns Node's request into a Web `Request` with the full URL, `http://localhost:3000/tessar/api/agents`.
+2. The adapter's middleware runs first, because `init()` registered it before `/health`. `this.accepts("/tessar/api/agents")` is `true`, so it calls `handler`.
+3. The handler strips the prefix, checks credentials if [`server.auth`](auth.md) is set, runs the route and resolves with a `Response`.
+4. `writeResponse()` copies the status and headers and pipes the body to the socket.
+
+For `/health`, `accepts()` is `false`, the middleware returns `undefined`, and `NodeApp` tries the next one.
+
+## What the handler does for you
+
+`TessarRequestHandler` is `(request: Request) => Promise<Response>`. It turns every Tessar error into a `Response`, so your bridge only has to send what it gets. For each request it:
+
+- answers 404 for a path outside `prefix`, so a mistake in `accepts()` cannot reach another route;
+- strips the prefix and matches a Tessar route, answering 404 `NotFound` in the error envelope for an unknown path under `/api`;
+- answers `HEAD` on every `GET` route, with headers and no body;
+- limits the body to 16 MiB and answers 413 `PayloadTooLarge` above that;
+- checks credentials with `server.auth`, then validates the request and calls the runtime;
+- answers JSON, or a streaming `text/event-stream` body for the SSE routes;
+- answers every error in the [error envelope](index.md#errors), with the message hidden for 5xx errors;
+- answers 503 `Disposed` after `server.shutdown()`.
+
 ## What your adapter must do
 
-`init()` calls `registerHandler(handler)` once. Register `handler` with `this.app`, and use `this.accepts(pathname)` to pick the requests it handles: `true` for `prefix + "/api"`, the paths below it and the OpenAPI path. Pass every other request on to the app.
+`init()` calls `registerHandler(handler)` once. Register `handler` with `this.app`, and use `this.accepts(pathname)` to pick the requests it handles: it is `true` for `prefix + "/api"`, the paths below it and `prefix + openapiPath`. Pass every other request on to the app. `this.app`, `this.tessar`, `this.prefix` and `this.openapiPath` are available in the method. `registerHandler` may be `async`, for frameworks whose registration is.
 
 When you bridge a request and its response:
 
-- **Keep the full URL**, including `prefix`, plus the method, headers and body.
-- **Stream the response.** SSE responses stay open, so pipe the body with backpressure instead of reading it whole.
-- **Pass disconnects as the request's `signal`.** A closed connection then detaches an SSE viewer. It does not stop or replay the run.
-- **Rebuild consumed bodies.** If a body parser in your framework already read the body, build the `Request` from the parsed value, as the Express adapter does.
+- **Keep the full URL**, including `prefix`, plus the method and headers. Tessar strips the prefix itself. Join repeated request headers with `, `, as `toRequest()` does. Behind a proxy, build the URL from the forwarded protocol and host if your framework knows them, so auth providers see what the client used.
+- **Pass the body as a stream**, or as the bytes your framework already read. Leave the body out for `GET` and `HEAD`.
+- **Rebuild consumed bodies.** If a body parser in your framework already read the body, build the `Request` from the parsed value, for example `JSON.stringify(parsed)`, and drop `content-length` and `content-encoding`, which no longer match. The Express adapter does both.
+- **Pass disconnects as the request's `signal`.** Abort it when the client's connection closes before the response has finished, as `toRequest()` does. A closed connection then detaches an SSE viewer at once. It does not stop or replay the run.
+- **Stream the response.** SSE responses stay open for minutes or hours, so pipe the body with backpressure instead of reading it whole, and do not buffer or compress it. `pipeline()` does both, and its error on a disconnect is expected, which is why `writeResponse()` ignores it.
+- **Copy the status and every header** of the `Response`, including `content-type: text/event-stream` and `cache-control: no-cache`.
 
-The handler limits bodies to 16 MiB, answers errors in Tessar's error format and answers 503 after shutdown. The [Hono adapter source](https://github.com/tessar-ai/tessar/blob/main/packages/server/src/framework/hono.ts) is a complete example of about 20 lines.
+The [Hono adapter source](https://github.com/tessar-ai/tessar/blob/main/packages/server/src/framework/hono.ts) is a complete example of about 20 lines, for a framework that already speaks Web `Request`. The [Express adapter source](https://github.com/tessar-ai/tessar/blob/main/packages/server/src/framework/express.ts) shows the full conversion from Node's objects, including parsed bodies.
 
 ## Initialize and shut down
 
 Your adapter gets the same constructor options and lifecycle as the built-in ones:
 
-- **`await server.init()`** waits for the registered Controllers to initialize, then calls `registerHandler`. Call it before the app starts serving. A failure rejects, and the adapter cannot be used again.
-- **`await server.shutdown()`** ends Tessar SSE streams, and later Tessar requests answer 503 `Disposed`. It does not remove your middleware, close your listener or dispose the runtime.
+- **`new NodeAppServer({ app, tessar, prefix?, openapiPath? })`** checks the options. `prefix` and `openapiPath` default to `server.prefix` and `server.openapiPath` from the `Tessar` options. An unknown option, a missing `app` or an invalid path throws `InvalidConfiguration`.
+- **`await server.init()`** waits for the registered Controllers to initialize, then calls `registerHandler`. Call it before the app starts serving. Repeated calls share one initialization. A failure rejects, and the adapter is shut down and cannot be used again.
+- **`await server.shutdown()`** ends Tessar SSE streams, and later Tessar requests answer 503 `Disposed`. It does not remove your middleware, close your listener or dispose the runtime. Repeated calls share one promise.
 
-At application shutdown: `server.shutdown()`, then close your listener, then `tessar.shutdown()`, then your own database connections.
+At application shutdown: `server.shutdown()`, then close your listener, then `tessar.shutdown()`, then your own database connections. Ending the SSE streams first matters: open streams keep a listener from closing.
 
-## Next steps
+## Test your adapter
+
+Check the bridge with the cases that break adapters most:
+
+| Check | Expect |
+| --- | --- |
+| `GET {prefix}/api/agents` | 200 and the Agent list |
+| `GET {prefix}/openapi.json` | 200 and the OpenAPI document |
+| A path of your app next to Tessar | Your app answers it |
+| `POST .../generate` with a body parsed by your framework first | 200, not 400 `Expected JSON object` |
+| `POST .../stream` | Events arrive one by one, not all at the end |
+| Closing a Session's state stream during a turn | The turn goes on; `GET .../sessions/:sessionId/state` later shows it `completed` |
+| Any request after `server.shutdown()` | 503 `Disposed` |
+
+[`@tessar/client`](../client.md) is a convenient driver for these checks, and `ScriptedProvider` from `@tessar/core/testing` gives the Agents fixed answers without a model provider.
+
+## Related
 
 | Goal | Start here |
 | --- | --- |
 | Require credentials on the Tessar routes | [Authentication](auth.md): `server.auth` works in every adapter |
-| See a built-in adapter in use | [Hono](hono.md), [Express](express.md) |
+| See a built-in adapter in use | [Hono](hono.md), [Express](express.md), [Fastify](fastify.md) |
 | Call the routes from an app | [Client](../client.md) |
 
 See [TessarServerAdapter](../../reference/server.md#tessarserveradapter) in the Server API reference.

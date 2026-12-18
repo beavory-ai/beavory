@@ -61,6 +61,7 @@ await session.followUp("What is my name?");
 | `ThreadNotSelected` | The method acts on the selected Thread and none is selected. |
 | `ThreadNotFound` | The target Thread does not exist or does not match the Session scope. |
 | `CommitConflict` | Another handle changed this Session in storage. Restore a current handle with `controller.getSession()`. |
+| `ThreadBusy` | Another Session, or another execution, is already writing the selected Thread. |
 
 Control operations run one at a time: Thread create, switch, rename, fork, delete and purge, model switch and setEffort, `resume()` and `recover()`. Await each one; a second one, or `followUp()`, sent while one is pending throws `SessionBusy`.
 

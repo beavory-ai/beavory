@@ -1,22 +1,13 @@
 ---
 title: Sandbox
-description: Pick a sandbox for Workspace commands and Code Mode scripts, LocalSandbox, DockerSandbox or your own, with @tessar/sandbox.
+description: Run the commands an agent starts away from the rest of your machine with @tessar/sandbox. Pick LocalSandbox, DockerSandbox or your own, allow network hosts, hide secrets, and share one sandbox between Workspace and Code Mode.
 ---
 
 # Sandbox
 
-A sandbox runs the commands an agent starts away from the rest of your machine. [Workspace tools](workspace-tools.md) run `exec_command` through it, and [Code Mode](code-mode.md) runs its scripts in it. Inside a sandbox a command can read and write the project directory, has no network unless you allow hosts, and cannot read your credentials.
+A sandbox runs the commands an agent starts away from the rest of your machine. When a model writes shell commands or scripts, it can make mistakes, and the text it reads (a web page, an issue, a file) can tell it to do things you did not ask for. A sandbox limits what such a command can reach: it can read and write the project directory, it has no network unless you allow hosts, and it cannot read your credentials.
 
-## Pick a sandbox
-
-| You run on | Use | Isolation |
-| --- | --- | --- |
-| Linux, or macOS | `LocalSandbox` | Operating-system sandbox around each process: bubblewrap on Linux (install it if missing), `sandbox-exec` on macOS. |
-| Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox; only the project directory is mounted. |
-| Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
-| A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })` | None. Commands run with your operating-system permissions. |
-
-`LocalSandbox` has no Windows implementation: on Windows use `DockerSandbox`, or run your application in WSL and use `LocalSandbox` there. Its macOS profile is not tested in CI, so check it on a Mac before you rely on it.
+`@tessar/sandbox` defines the `Sandbox` interface and ships two implementations: `LocalSandbox`, which wraps each process in the operating system's own sandbox, and `DockerSandbox`, which runs commands in a container. [Workspace tools](workspace-tools.md) run `exec_command` through a sandbox, and [Code Mode](code-mode.md) runs its scripts in one. Neither plugin knows which kind you passed, so changing the isolation level is a one-line change.
 
 ## Quickstart
 
@@ -35,85 +26,154 @@ const sandbox = new LocalSandbox({ root: process.cwd() });
 try {
   const child = await sandbox.spawn("sh", { args: ["-c", "ls && touch /etc/blocked"] });
   await child.stdin.close();
-  console.log(await new Response(child.stdout).text());
-  console.log(await new Response(child.stderr).text());
-  console.log(await child.exited); // { exitCode: 1, signal: null }
+  const [stdout, stderr, exit] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  console.log(stdout); // the files in the project directory
+  console.log(stderr); // touch reports that /etc is read-only
+  console.log(exit);   // { exitCode: 1, signal: null }
 } finally {
   await sandbox.close();
 }
 ```
 
-`ls` lists the project, and `touch` fails because nothing outside the project is writable. On Windows, swap in `new DockerSandbox({ root: process.cwd() })`; the rest of the code stays the same.
+What happens when it runs:
 
-What to know:
+1. The constructor checks the platform. On Linux it finds `bwrap` (bubblewrap) and runs a probe to make sure it can create user namespaces. If anything is missing, it throws `InvalidConfiguration` at once. It never falls back to running without isolation.
+2. `spawn()` starts the sandbox on first use: it creates the sandbox's private temporary directory. Then it starts `sh` inside a new bubblewrap namespace, in the project directory.
+3. `ls` lists the project, because the project is mounted read-write. `touch /etc/blocked` fails, because the rest of the filesystem is mounted read-only. `sh -c` stops at the first failure and exits with 1.
+4. `close()` kills anything still running and removes the temporary directory. Files written in the project stay.
 
-- The constructor throws `InvalidConfiguration` when the sandbox cannot work on this machine, for example `LocalSandbox` on Windows. It never falls back to a weaker mode.
-- `spawn()` starts the sandbox on first use. `DockerSandbox` pulls its image (`node:24-slim` by default) and creates the container then.
-- Always `close()` the sandbox. It kills running commands and removes what the sandbox created; files written in the project stay.
+`spawn()` returns a `SandboxProcess` with web streams for `stdin`, `stdout` and `stderr`, an `exited` promise and a `kill()` method. Close `stdin` when the command reads no input, and read `stdout` and `stderr` together: a command that fills one pipe while you wait on the other stops until you read it.
 
-## Use it with Workspace and Code Mode
+On Windows, replace `new LocalSandbox(...)` with `new DockerSandbox({ root: process.cwd() })` and start Docker Desktop. The rest of the code stays the same.
 
-Pass the same instance to each plugin. The Controller starts it once, during `initialize()`:
+## When to use a sandbox
+
+Use a sandbox whenever the model decides which commands run. Skip it only when you would run the model's commands yourself without reading them.
+
+| You run on | Use | What separates commands from your machine |
+| --- | --- | --- |
+| Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
+| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI. |
+| Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
+| Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
+| A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
+
+There is no "no isolation" sandbox class: leave the sandbox out. `LocalSandbox` has no Windows implementation. On Windows use `DockerSandbox`, or run your application inside WSL and use `LocalSandbox` there.
+
+## How LocalSandbox isolates commands
+
+`LocalSandbox` starts a new operating-system sandbox around every command. There is no long-running process to manage, and starting a command costs about as much as starting it without a sandbox.
+
+On Linux, each command runs under bubblewrap with:
+
+- **A read-only host.** The whole filesystem is mounted read-only. The project directory is mounted read-write, and so is the sandbox's private temporary directory. Commands can still *read* most of the host, including your home directory, except the paths listed in [Keep secrets out of reach](#keep-secrets-out-of-reach).
+- **No network.** The command gets its own network namespace with only loopback. Without a network there is no DNS either. See [Allow network access to some hosts](#allow-network-access-to-some-hosts).
+- **Its own process tree.** A private PID namespace, a new session (so it cannot inject input into your terminal) and `--die-with-parent`, so commands die if your process does.
+- **No host sockets.** `/run`, `/var/run` and `/mnt/wsl` are replaced by empty directories, so ssh-agent, D-Bus, container engine sockets and WSL interop are out of reach, including sockets created while the command runs. A few files that `/etc/resolv.conf` may point to are put back read-only.
+- **A private temporary directory.** Commands see it as `/tmp` and at the host's temporary directory path, so `TMPDIR` keeps working. Other sandboxes' files there stay out of sight. Files in it last between commands until `close()`.
+
+On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it.
+
+Commands get only a few variables from your environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR`. Your API keys and tokens stay with your process. Anything you pass in `spawn(file, { env })` is added on top.
+
+Two details protect the launcher itself. On Linux, `LocalSandbox` looks for `bwrap` in `/usr/bin`, `/bin` and `/usr/local/bin` before your `PATH`, and skips any directory a command could write (such as `<root>/node_modules/.bin`), so a command cannot plant a fake `bwrap` for the next one. Environment values are passed to bubblewrap through a file descriptor, so they never appear in the host's process list.
+
+### Package caches
+
+Package managers write caches in your home directory, which is read-only inside the sandbox. By default `LocalSandbox` points them into `.caches` in its temporary directory instead (`npm_config_cache`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `PIP_CACHE_DIR`, `GOCACHE`, `GOMODCACHE` and `COREPACK_HOME`). `npm install` works, but every new sandbox starts with empty caches and downloads everything again through the allowed hosts. `CARGO_HOME` is left alone, because it also holds cargo's configuration; point it into the temporary directory yourself if cargo must download crates.
+
+`writableCaches: true` makes your real caches writable instead (`~/.npm`, `~/.cache`, `~/.local/share/pnpm/store`, `~/.cargo/registry` and `~/go/pkg`, when they exist):
+
+```ts
+import { LocalSandbox } from "@tessar/sandbox";
+
+const sandbox = new LocalSandbox({ root: process.cwd(), writableCaches: true });
+```
+
+This is faster, but it lets a command plant code that your machine later runs outside the sandbox: Corepack runs pnpm and Yarn from `~/.cache/node/corepack`, `npx` runs packages from `~/.npm/_npx`, and Go reuses `~/.cache/go-build`. Turn it on only for commands you trust.
+
+## How DockerSandbox isolates commands
+
+`DockerSandbox` creates one long-lived container for the sandbox and runs each command as an `exec` in it. It talks to the Docker Engine API over its socket (`/var/run/docker.sock`, or the named pipe `//./pipe/docker_engine` on Windows), so it needs neither the Docker CLI nor an SDK.
+
+```ts
+import { DockerSandbox } from "@tessar/sandbox";
+
+const sandbox = new DockerSandbox({
+  root: process.cwd(),
+  image: "node:24-slim",          // the default; the image needs sh, and node for Code Mode
+  memoryBytes: 2 * 1024 ** 3,     // default 1 GiB
+  pidsLimit: 1024,                // default 512 processes
+});
+```
+
+- **Only the project is mounted.** The project directory is bind-mounted read-write. Your home directory and the rest of the host are not in the container at all.
+- **Paths.** On Linux and macOS the project is mounted at the same path as on the host. On Windows it is mounted at `/workspace`: `sandbox.root` is `/workspace` and `sandbox.hostRoot` is the Windows path. Workspace's file tools translate between the two forms.
+- **User.** On Linux commands run as your user and group, so files they create in the project stay yours, with `HOME=/tmp` because your user ID usually has no home in the image. Commands use the image's environment plus `env`.
+- **Limits.** Memory and process count are capped, and `no-new-privileges` is set. There is no CPU limit.
+- **Images.** `start()` pulls a missing image without registry credentials. Pull private images yourself before you start the sandbox.
+
+Starting a container takes longer than a `LocalSandbox` command, but it happens once per sandbox; each later command is a fast `exec`.
+
+Some behavior to plan for:
+
+- If Docker stops the container (Docker Desktop restarted, say), the next `spawn()` starts it again once and retries. If that fails, `spawn()` rejects with `SandboxEngineFailed`: close the sandbox and create a new one. With `allowedDomains`, the proxy container is not restarted, so restart the sandbox after Docker restarts.
+- `kill()` ends the command's process group and every process that inherited its marker variable. A process that leaves the group and also scrubs its environment survives until `close()`.
+- Docker stops relaying an exec's output about two seconds after its main process exits, so output that background children write after that may be cut off.
+
+## Start, use and close a sandbox
+
+A sandbox moves through three steps:
+
+1. **Construct.** The constructor validates options and the platform and throws `InvalidConfiguration` when the sandbox cannot work here. It does no slow work.
+2. **Start.** `start()` prepares the sandbox. `LocalSandbox` creates its temporary directory (and the proxy if you allowed hosts). `DockerSandbox` checks the engine, pulls the image if needed and creates the container. `start()` is idempotent and concurrent calls share one start; `spawn()` calls it for you.
+3. **Close.** `close()` kills running commands and removes what the sandbox created: the temporary directory, the container, the proxy and the network. Files written in the project stay. `start()` and `spawn()` after `close()` reject with `SandboxClosed`, so a closed sandbox cannot be reused.
+
+**You own the sandbox.** Workspace and Code Mode call `start()` in their `setup()`, so a sandbox that cannot start (Docker not running, image not found) fails `controller.initialize()` with `SandboxUnavailable` instead of failing the model's first command. They never call `close()`, so one instance can serve several plugins, and you close it after the Controller:
 
 ```ts
 import { Agent, Controller } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { ScriptedProvider } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { DockerSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
+import { z } from "zod";
+
+const listEvents = createTool({
+  name: "listEvents",
+  description: "List calendar events on one day.",
+  inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),
+  execute: () => [{ title: "Standup", start: "09:00" }],
+});
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
-const agent = new Agent({ id: "assistant", model });
+const agent = new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "Ready." }]) });
 const controller = new Controller({
   id: "my-app",
   agent,
   plugins: [
     new WorkspacePlugin({ sandbox }),
-    new CodeModePlugin({ tools: { calendar: [listEvents, createEvent] }, sandbox }),
+    new CodeModePlugin({ tools: { calendar: [listEvents] }, sandbox }),
   ],
 });
+
 try {
-  await controller.initialize(); // starts the sandbox once
-  // ...
+  await controller.initialize(); // starts the sandbox once, for both plugins
+  await agent.generate("Get ready.");
 } finally {
   await controller.dispose();
-  await sandbox.close();
+  await sandbox.close(); // after the Controller: plugins never close it
 }
 ```
 
-- You own the sandbox. Plugins start it but never close it, so close it after the Controller.
-- A sandbox that cannot start (Docker not running, image not found) fails `controller.initialize()` with `SandboxUnavailable`, not the first command.
-- For one sandbox per user or per conversation, create one per Controller and close each yourself.
+Every command shares the sandbox's temporary directory, caches and (for Docker) container. To keep users or conversations apart, create one sandbox per Controller and close each yourself.
 
-## Allow network access to some hosts
-
-Commands have no network by default. List the hosts they may reach:
-
-```ts
-const sandbox = new LocalSandbox({
-  root: process.cwd(),
-  allowedDomains: ["registry.npmjs.org", "*.github.com"],
-});
-```
-
-Traffic goes through an HTTP proxy that the sandbox sets in `HTTP_PROXY` and `HTTPS_PROXY`. `*.github.com` matches subdomains. `DockerSandbox` takes the same option.
-
-## Keep secrets out of reach
-
-Commands cannot read common credential paths (`~/.ssh`, `~/.aws`, `~/.npmrc` and others) or any `.env*` file at the top of the project. Hide more with `denyRead`; relative paths start at the project root:
-
-```ts
-const sandbox = new LocalSandbox({
-  root: process.cwd(),
-  denyRead: ["secrets", "~/.config/my-cli"],
-});
-```
-
-- `denyRead` applies to commands only. Workspace's file tools run on the host and can read any file in the project, `.env` included. Turn off `read_file` or check paths in `tool.before` if the model must not see such files.
-- `DockerSandbox` hides denied paths when the container starts. If a new `.env*` file appears later, even one the agent wrote, every later command fails with `SandboxRestartRequired` and you must build a new sandbox, plugins and Controller. Create the `.env*` files you need before starting, or use `LocalSandbox`, which rechecks denied paths for every command.
-
-## Clean up after a crash
-
-`close()` removes everything `DockerSandbox` created. If your process crashes or is stopped before `close()`, its containers and network stay behind. They carry the `tessar.sandbox` label:
+If your process ends before `close()`, `LocalSandbox` still removes its temporary directories, as long as Node runs its `exit` event: an uncaught error or `process.exit()` does, but a kill signal such as an unhandled Ctrl+C does not. `DockerSandbox` leaves its containers and network behind. They carry the `tessar.sandbox` label, so you can remove them:
 
 ```sh
 docker rm -f $(docker ps -aq --filter label=tessar.sandbox)
@@ -122,9 +182,62 @@ docker network rm $(docker network ls -q --filter label=tessar.sandbox)
 
 This also removes the sandboxes of applications that are still running.
 
+## Allow network access to some hosts
+
+Commands have no network by default. List the hosts they may reach in `allowedDomains`:
+
+```ts
+import { LocalSandbox } from "@tessar/sandbox";
+
+const sandbox = new LocalSandbox({
+  root: process.cwd(),
+  allowedDomains: ["registry.npmjs.org", "*.github.com"],
+});
+```
+
+Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both.
+
+- The proxy forwards plain HTTP requests and HTTPS `CONNECT` tunnels. For HTTPS it sees only the host name, not the URL, so allowing a host allows every path on it.
+- A tool that ignores the proxy variables gets no network at all: there is no route out except the proxy. This includes raw TCP, SSH (`git@github.com:...`) and DNS lookups. The proxy resolves names for the command.
+- `LocalSandbox` runs the proxy in your process. On Linux it listens on a Unix socket, and a small Node bridge inside the sandbox relays a loopback port to it. On macOS it listens on a loopback port that the profile allows.
+- `DockerSandbox` puts the container on an internal network whose only exit is a proxy sidecar container (always `node:24-slim`). `host.docker.internal` names your machine, if you list it.
+
+## Keep secrets out of reach
+
+Every sandbox hides these paths from commands, whether or not you configure anything: `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`, `~/.config/gh`, `~/.git-credentials`, and every file or directory whose name starts with `.env` at the top of the project. On Linux and in Docker a hidden directory or file appears empty; on macOS reading it fails. Add more with `denyRead`; relative paths start at the project root and `~` is your home directory:
+
+```ts
+import { LocalSandbox } from "@tessar/sandbox";
+
+const sandbox = new LocalSandbox({
+  root: process.cwd(),
+  denyRead: ["secrets", "config/production.json", "~/.config/my-cli"],
+});
+```
+
+Things that are easy to miss:
+
+- **`LocalSandbox` hides only the listed paths.** The rest of your home directory stays readable. If you keep tokens elsewhere, such as `~/.config/my-cli`, add them to `denyRead`. Unix sockets under your home directory are reachable unless denied.
+- **`denyRead` applies to commands only.** Workspace's file tools (`read_file`, `edit_file`, `apply_patch`) run on the host and can read any file in the project, `.env` included. Turn off `read_file` or check paths in a `tool.before` hook if the model must not see such files. See [Workspace tools](workspace-tools.md).
+- **`LocalSandbox` rechecks for every command.** A `.env.local` that appears after the sandbox started is hidden from the next command.
+- **`DockerSandbox` hides paths when it creates the container.** Mounts cannot change afterwards. If a denied path appears later, or a hidden file is replaced, every later `spawn()` rejects with `SandboxRestartRequired`. The model can cause this itself: `cp .env.example .env`, or `edit_file` rewriting `.env.example`. Because plugins hold the sandbox and `close()` is final, recovering means a new sandbox, new plugins and a new Controller. Create the `.env*` files your project needs before you start, or use `LocalSandbox`.
+- **`DockerSandbox` mounts only the project**, so `denyRead` entries outside it have nothing to hide and are ignored.
+
+## Handle sandbox failures
+
+Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
+
+- `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback.
+- `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
+- `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started. Close the sandbox and create a new one.
+- `SandboxRestartRequired`: `DockerSandbox` only, see above.
+- `SandboxClosed`: `start()` or `spawn()` after `close()`.
+
+When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
+
 ## Write your own sandbox
 
-Implement the `Sandbox` interface for anything Tessar does not ship:
+Implement the `Sandbox` interface for anything Tessar does not ship. Declare how strong the isolation is and whether commands see the host's project directory:
 
 ```ts
 import type { Sandbox, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
@@ -145,8 +258,9 @@ export class MySandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
-    // Start `file` with options.args, options.cwd and options.env in your runner
-    // and return its stdin, stdout, stderr, an `exited` promise and kill().
+    // Start `file` with options.args, in options.cwd (default: root), with the sandbox's
+    // base environment plus options.env. Return its stdin, stdout, stderr, an
+    // `exited` promise and kill(), which must stop the whole process tree.
     throw new Error(`Not implemented: ${file} ${options.args?.join(" ") ?? ""}`);
   }
 
@@ -156,7 +270,9 @@ export class MySandbox implements Sandbox {
 }
 ```
 
-Then check it against the same suite the built-in sandboxes pass. Save this as `my-sandbox.test.ts` and run it with Vitest:
+A sandbox with `location: "remote"` has its own filesystem instead of `hostRoot` and must provide `files` with `read(path)` and `write(path, data)`. Workspace accepts only `location: "local"` sandboxes, because its file tools work on the project directory on the host. Code Mode needs only `spawn`, with `node` on the sandbox's `PATH` and two-way stdio. Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
+
+Then run the same conformance suite the built-in sandboxes pass. Save this as `my-sandbox.test.ts` and run it with Vitest:
 
 ```ts
 import { sandboxConformance } from "@tessar/sandbox/testing";
@@ -165,15 +281,25 @@ import { MySandbox } from "./my-sandbox.js";
 sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
 ```
 
-- Workspace accepts only `location: "local"` sandboxes, because its file tools work on the project directory on the host. Code Mode needs only `spawn`, with `node` on the sandbox's PATH and two-way stdio.
-- Throw `InvalidConfiguration` from the constructor when your sandbox cannot keep the contract on this machine.
+The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
 
-## Next
+## Choosing a sandbox
+
+| | `LocalSandbox` | `DockerSandbox` | No sandbox |
+| --- | --- | --- | --- |
+| Runs on | Linux, macOS | Any OS with Docker Engine | Any OS |
+| Rest of the host | Readable, not writable | Not visible | Readable and writable |
+| Your home directory | Readable except denied paths | Not visible | Fully accessible |
+| Network | Allowed hosts through a proxy | Allowed hosts through a proxy container | Unrestricted |
+| New `.env*` after start | Hidden from the next command | `SandboxRestartRequired` | Readable |
+| Start cost | Small, per command | One container per sandbox, plus an image pull the first time | None |
+| Left behind after a crash | Temporary directories, only if Node was killed by a signal | Labeled containers and networks | Nothing |
+
+## Related
 
 | Goal | Start here |
 | --- | --- |
 | Give an agent file and shell tools | [Workspace tools](workspace-tools.md) |
-| Run Code Mode scripts in the sandbox | [Code Mode](code-mode.md#run-scripts-in-a-sandbox) |
-| Ask a person before a command runs | [Plugins and hooks](plugins-and-hooks.md#ask-a-person-before-a-tool-runs) |
-
-The [`@tessar/sandbox` README](../../../packages/sandbox/README.md) has the full API: every option of each sandbox, what every sandbox guarantees, the `Sandbox` interface, error codes and what the conformance suite checks.
+| Run model-written scripts that call your tools | [Code Mode](code-mode.md) |
+| Ask a person before a command runs | [Plugins and hooks](plugins-and-hooks.md) |
+| Every option, guarantee and error code | [`@tessar/sandbox` README](../../../packages/sandbox/README.md) |

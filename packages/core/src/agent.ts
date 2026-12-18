@@ -17,6 +17,7 @@ import {
   type DeliveryTarget,
 } from "./engine/delivery.js";
 export type { Stream, DeliveryTarget } from "./engine/delivery.js";
+import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
 import {
   errorInfo,
   errorFromInfo,
@@ -87,7 +88,6 @@ const ERROR_CODE = {
   STREAM_NOT_FOUND: "StreamNotFound",
 } as const;
 const SUSPENDED_STATUS = "suspended";
-const DEFAULT_CANCEL_REASON = "Cancelled";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 

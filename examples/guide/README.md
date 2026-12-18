@@ -14,6 +14,7 @@ Getting started
 Build
 
 - [Agents](docs/agents.md)
+- [Control executions](docs/executions.md)
 - [Tools](docs/tools.md)
 - [Streaming](docs/streaming.md)
 - [Controller](docs/controller.md)

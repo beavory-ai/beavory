@@ -145,18 +145,24 @@ compatible published internal dependencies before attempting publication.
 
 Publish changed dependencies first and wait for their release to succeed before
 tagging dependents. Optional peers count: Server and the storage backends peer on
-Graph, and the backends on RAG, so those must be on npm before them. For the
-December 2026 audit release, publish `core@0.1.9` and `client@0.1.2` first;
-then `graph@0.1.1`, `rag@0.1.2`, `openai@0.1.8`, `opentelemetry@0.1.4`,
-`typesafe@0.1.1`, `logger@0.1.1` and `workspace@0.2.0`; then `server@0.1.3`,
-`libsql@0.1.6` and `mongodb@0.1.7`; and last `auth-api-key@0.1.1` and
-`auth-jwt@0.1.1`. Workspace moves to 0.2.0 because its file tools no longer
-confine paths to `root` unless `confine` is set. Packed Core peers for the
-released extensions use `^0.1.9`.
+Graph, and the backends on RAG, so those must be on npm before them. Workspace
+and Code Mode peer on Sandbox.
+
+For the Core 0.2 release, publish `core@0.2.0` and `client@0.1.3` first; then
+`graph@0.2.0`, `rag@0.1.3`, `openai@0.1.9`, `opentelemetry@0.1.5`,
+`typesafe@0.1.2`, `logger@0.1.2` and the first `@tessar/sandbox@0.1.0` (manual,
+see below); then `server@0.1.4`, `workspace@0.3.0`, the first
+`@tessar/code-mode@0.2.0` (manual), `libsql@0.1.7`, `mongodb@0.1.8` and
+`postgresql@0.1.7`; and last `cli@0.1.2`, whose scaffolds pin the versions above.
+Core and Graph move to 0.2.0 because tool, effect, interruption and graph schemas
+are now Zod schemas (`inputSchema` replaces `schema`, `InputDefinition` is gone).
+A `^0.1.x` Core peer does not accept 0.2.0, so every extension that peers on Core
+is released again with `^0.2.0`. The `auth-*` packages peer only on Server
+`^0.1` and need no release.
 When releasing multiple versions of the same package, finish the earlier
 release first so the `latest` npm tag cannot race backwards.
 
-Push release tags one at a time (`git push origin core@0.1.9`). GitHub creates no
+Push release tags one at a time (`git push origin core@0.2.0`). GitHub creates no
 events for a push of more than three tags, so a combined push starts no release
 workflow; delete such tags from the remote and push them again individually.
 
@@ -166,7 +172,9 @@ permission to run `npm publish`. The workflow uses OIDC rather than `NPM_TOKEN`.
 See [npm's setup instructions](https://docs.npmjs.com/trusted-publishers/).
 
 New packages need an initial authenticated publish before configuring their
-package settings. OpenTelemetry `0.1.0` has already been published manually and
+package settings: run `pnpm build:release`, then `npm publish
+dist/release/<archive>.tgz --access public` while logged in to npm, configure
+Trusted Publishing on the new package, and release later versions with tags. OpenTelemetry `0.1.0` has already been published manually and
 Trusted Publishing configured. Publish its next version through Actions:
 
 ```sh

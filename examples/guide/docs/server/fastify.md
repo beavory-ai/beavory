@@ -1,11 +1,11 @@
 ---
 title: Fastify
-description: Register Tessar's HTTP and SSE routes as a plugin in an existing Fastify app with @tessar/server/fastify.
+description: Register Tessar's HTTP and SSE routes as a plugin in an existing Fastify app with @tessar/server/fastify — how it mounts, hooks and encapsulation, body limits, errors, CORS and shutdown.
 ---
 
 # Fastify
 
-`@tessar/server/fastify` registers the Tessar routes as a plugin in a Fastify app you already run. Your app keeps its port, hooks and plugins. If Tessar is the whole service, the [standalone host](standalone.md) gives you a Fastify app without this setup.
+`@tessar/server/fastify` registers the Tessar routes as a plugin in a Fastify app you already run. Your app keeps its port, hooks, plugins, error handling and lifecycle; Tessar adds one plugin with a native Fastify route for each Tessar route, under a prefix you choose. If Tessar is the whole service, the [standalone host](standalone.md) builds the Fastify app for you instead.
 
 ## Quickstart
 
@@ -43,26 +43,114 @@ Build and run it, then list the Agents:
 ```sh
 npm run build && node --env-file=.env dist/app.js
 curl http://localhost:3000/tessar/api/agents
+curl http://localhost:3000/health
 ```
+
+The first `curl` answers the Agent list, the second `{"ok":true}`. The Agents are at `/tessar/api/agents` and the OpenAPI document at `/tessar/openapi.json`.
+
+- **`new TessarServer()`** checks the options and nothing else.
+- **`init()`** waits for the runtime's Controllers to initialize, then registers the Tessar plugin under `prefix`. Call it before `app.listen()` or `app.ready()`.
+- **`app.close()`** ends Tessar's SSE streams through a `preClose` hook the adapter adds, then closes your server. `tessar.shutdown()` disposes the runtime afterwards; the adapter never does that for you, because one runtime can be served by several adapters.
 
 ## How it fits in your app
 
-- **A child plugin.** `init()` registers the Tessar routes in a plugin under `prefix`. Hooks and `fastify-plugin` plugins of the parent scope, such as `@fastify/cors`, also run for them. Call `init()` before the app is ready, as above.
-- **Body limit.** The Tessar routes use your app's `bodyLimit`. Fastify's own default is 1 MiB.
-- **Errors.** Tessar sets its own error handler inside its plugin, so its routes keep their error format. Your `setErrorHandler` handles your routes.
-- **Authentication.** [`server.auth`](auth.md) from the `Tessar` options checks the Tessar routes after your hooks.
-- **`server.configure` and `server.fastifyOptions`** are for the standalone host. The adapter ignores them, because you own the app.
+The adapter registers a child plugin of the instance you pass:
+
+```text
+your app                ← your hooks, plugins, routes, error handler
+├─ your routes
+└─ Tessar scope         ← under prefix: /api/... and the OpenAPI document
+```
+
+- **Your hooks reach the Tessar routes.** Hooks on `app`, and plugins wrapped with `fastify-plugin`, such as `@fastify/cors` or `@fastify/rate-limit`, apply to the Tessar routes as to any child. Register them before `init()`, as you would for any plugin.
+- **The routes are native Fastify routes.** `onRoute` hooks see them, Fastify's logger logs them and `app.printRoutes()` lists them.
+- **Authentication runs inside Tessar's handlers.** [`server.auth`](auth.md) from the `Tessar` options checks the Tessar routes after all your hooks, so a hook that rejects a request answers before Tessar sees it.
+- **`server.configure` and `server.fastifyOptions` are ignored**, because you own the app. Pass Fastify options to your own `Fastify()` call and add routes to your own app.
+
+`prefix` and `openapiPath` default to `server.prefix` and `server.openapiPath` from the `Tessar` options; the adapter's options override them.
+
+## Mount Tessar in a scope of its own
+
+`app` can also be an encapsulated scope instead of the root instance. Mount the adapter inside a plugin to give the Tessar routes hooks that the rest of your app does not get:
+
+```ts
+import Fastify from "fastify";
+import { TessarServer } from "@tessar/server/fastify";
+import tessar from "./index.js";
+
+const PORT = 3000;
+
+const app = Fastify();
+app.get("/health", async () => ({ ok: true }));
+
+await app.register(async (agents) => {
+  agents.addHook("onRequest", async (_request, reply) => {
+    reply.header("cache-control", "no-store");
+  });
+  await new TessarServer({ app: agents, tessar, prefix: "/tessar" }).init();
+});
+
+await app.listen({ port: PORT });
+```
+
+The hook runs for `/tessar/api/...` only; `/health` is not affected. Use this for logging, headers or a rate limit that applies to the Agents alone.
+
+## Body limit
+
+The Tessar routes use your app's `bodyLimit`. Fastify's default is 1 MiB, so a long conversation history or a large input can answer 413 `PayloadTooLarge` sooner than in the other hosts, which accept 16 MiB:
+
+```ts
+import Fastify from "fastify";
+
+const BODY_LIMIT_BYTES = 16 * 1024 * 1024;
+
+const app = Fastify({ bodyLimit: BODY_LIMIT_BYTES });
+```
+
+The answer is Tessar's envelope, for example `Request body exceeds 1048576 bytes`. Raise the limit for the whole app as above; the Tessar plugin has no limit option of its own.
+
+## Errors and unknown paths
+
+- **Tessar errors keep their format.** The Tessar plugin sets its own error handler inside its scope, so its routes answer the [error envelope](index.md#errors) whatever your `setErrorHandler` does. Your handler still handles your routes.
+- **Errors your hooks throw on Tessar routes** are answered by Tessar's handler: the status of your error is kept if it is a 4xx, but the message becomes `Runtime request failed`. To reject a request from a hook with your own message, answer with `reply.code(...).send(...)` instead of throwing.
+- **Unknown paths are yours.** Tessar registers only its own routes, so `/tessar/api/nope` is answered by your app's not-found handler, or by Fastify's default 404.
+- **Bodies are always JSON.** The Tessar scope replaces the content-type parsers with its own, which reads every body as JSON. Parsers you add to your app keep working for your routes.
+
+## Allow browsers on other origins
+
+Register `@fastify/cors` on your app before `init()`. It uses `fastify-plugin`, so it covers the Tessar routes and answers their preflight requests:
+
+```ts
+import cors from "@fastify/cors";
+import Fastify from "fastify";
+import { TessarServer } from "@tessar/server/fastify";
+import tessar from "./index.js";
+
+const app = Fastify();
+await app.register(cors, { origin: ["https://app.example.com"], credentials: true });
+await new TessarServer({ app, tessar, prefix: "/tessar" }).init();
+```
+
+[Extend the server with Fastify](extend-with-fastify.md#add-plugins) explains the options. Rate limits, security headers and every other plugin work the same way: everything on that page applies to your own app, with `app` in place of the `configure` scope.
 
 ## Shut down
 
-`app.close()` ends Tessar SSE streams through a Fastify `preClose` hook, then closes the server. Then call `tessar.shutdown()` to dispose Controllers and Agents, and close your own database connections last.
+`app.close()` runs the adapter's `shutdown()` through a Fastify `preClose` hook: Tessar's SSE streams end, and Tessar routes answer 503 `Disposed` from then on. Fastify then closes the server and runs your `onClose` hooks. After that:
 
-## Next steps
+1. `await tessar.shutdown()` cancels graph runs still in progress, disposes Controllers and shuts down Agents.
+2. Close your own database connections and graph stores.
+
+You can also call `server.shutdown()` yourself to stop serving Tessar while your app keeps running; Tessar paths then answer 503. A shut-down adapter cannot be initialized again: create a new one.
+
+If `init()` fails, for example because a Controller failed to initialize, it rejects and the adapter shuts itself down. Calling `init()` after the app has booted rejects with Fastify's `AVV_ERR_ROOT_PLG_BOOTED`.
+
+## Related
 
 | Goal | Start here |
 | --- | --- |
-| Add CORS, rate limits and other plugins | [Extend the server with Fastify](extend-with-fastify.md); the same plugins work in your own app |
 | Require credentials | [Authentication](auth.md) |
+| Add CORS, rate limits, hooks and parsers | [Extend the server with Fastify](extend-with-fastify.md) |
 | Call the routes from an app | [Client](../client.md) |
+| Compare hosts | [Choose a host](index.md#choose-a-host) |
 
 See [Framework adapters](../../reference/server.md#framework-adapters) in the Server API reference.

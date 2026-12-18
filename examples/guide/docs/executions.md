@@ -1,15 +1,72 @@
 ---
 title: Control executions
-description: Write instructions, continue a conversation by hand, limit how long an execution runs, change the model for one call, and cancel or send new information to a running execution.
+description: Build instructions from sections, continue a conversation, limit how long an execution runs and what "stopped" means, handle failures, change the model for one call, and cancel or send new information to a running execution.
 ---
 
 # Control executions
 
-Each `generate()` or `stream()` call on an [Agent](agents.md) starts one **execution**: the loop of model requests and tool calls that ends with an answer. This page covers the settings and controls around that loop. Set defaults when you create the Agent, and override them for one call in the second argument of `generate()` or `stream()`.
+Each `generate()` or `stream()` call on an [Agent](agents.md) starts one **execution**: the loop of model requests and tool calls that ends with an answer. This page covers the settings and controls around that loop: the instructions it starts from, how long it may run, which model it uses, how it reports failure, and how other code can cancel it or add information while it runs.
 
-## Write instructions
+Set defaults when you create the Agent. Override them for one execution in the second argument of `generate()` or `stream()`; the override never changes the Agent.
 
-For a short prompt, pass a string. When different parts of your code, or plugins, add instructions, build named sections instead:
+## Quickstart
+
+This script reviews a pull request with a tighter limit than the Agent's default, gives up after two minutes, and prints how the execution ended:
+
+```ts
+// review.ts
+import { Agent, stream, text } from "@tessar/core";
+import { OpenAIChat } from "@tessar/openai";
+
+const REVIEW_TIMEOUT_MS = 120_000;
+
+const reviewer = new Agent({
+  id: "reviewer",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You review pull requests. List bugs first, then style problems.",
+  limits: { maxTurns: 10 },
+});
+
+const run = reviewer.stream("Review this change: rename getUser() to findUser().", {
+  id: "review-128",
+  limits: { maxToolCalls: 30 },
+});
+const timer = setTimeout(
+  () => void reviewer.abort("review-128", { reason: "Took longer than two minutes" }),
+  REVIEW_TIMEOUT_MS,
+);
+
+try {
+  for await (const event of run) {
+    if (event.type === text.delta) process.stdout.write(event.payload.delta);
+    if (event.type === stream.error) throw new Error(event.payload.error.message);
+    if (event.type === stream.end) console.log(`\n[${event.payload.status}] ${event.payload.reason ?? ""}`);
+  }
+} finally {
+  clearTimeout(timer);
+}
+```
+
+Run it with `node --env-file=.env review.ts` in a project set up as in [Installation](installation.md).
+
+- The execution gets the ID `review-128`, so code that never saw `run`, such as the timer, can reach it with `reviewer.abort()`.
+- The limits merge: this execution may take 10 turns (from the Agent) and 30 tool calls (from the call); the model-attempt limit keeps its default of 64.
+- The last line shows how the execution ended. Usually that is `[completed]`. If the model needed more than 10 turns, it is `[stopped] MaxTurns`. If the timer fired first, it is `[cancelled] Took longer than two minutes`.
+
+## When to use each control
+
+| You need | Use |
+| --- | --- |
+| Instructions that several parts of your code, or plugins, contribute to | [`buildInstruction()` sections](#build-instructions-from-sections) |
+| A follow-up question that remembers the first answer | [Pass the earlier messages](#continue-a-conversation), or a [Session](sessions-and-threads.md) |
+| A cap on cost and time for a confused model | [Limits](#limit-how-long-a-run-can-go) |
+| A bigger or cheaper model, or other provider options, for one request | [`model` and `modelOptions`](#change-the-model-for-one-call) |
+| A Stop button, a timeout or a closed connection to end the run | [Cancel an execution](#cancel-an-execution) |
+| News for the model while it works, such as a webhook result | [Signals](#send-new-information-to-a-running-execution) |
+
+## Build instructions from sections
+
+For a short prompt, pass a string as `instructions`. When different parts of your code, or plugins, add instructions, build named sections instead:
 
 ```ts
 import { Agent, buildInstruction } from "@tessar/core";
@@ -18,17 +75,24 @@ const agent = new Agent({
   id: "support",
   model,
   instructions: buildInstruction([
-    { id: "role", order: 0, content: "You answer billing questions." },
-    { id: "style", order: 10, content: "Explain unfamiliar terms simply." },
+    { id: "role", order: 0, content: "You answer billing questions for Acme Cloud." },
+    { id: "policy", order: 10, content: "Never promise a refund. Offer to open a ticket instead." },
+    { id: "style", order: 20, content: "Explain unfamiliar terms simply." },
   ]),
 });
 ```
 
-Sections with a lower `order` come first; an omitted `order` counts as 0, and IDs break ties. Section IDs must be unique. A plugin can add a section at any position without editing yours. Put sections that rarely change first, so providers that cache the start of a prompt can reuse it.
+- Sections are sorted by `order`, lowest first; an omitted `order` counts as 0, and section IDs break ties. The array order doesn't matter.
+- Section IDs must be unique, `content` must be a string and `order` a finite number; otherwise `buildInstruction()` throws `InvalidConfiguration`.
+- The provider receives one text. `@tessar/openai` joins the sections with a blank line between them, as the Responses API `instructions` or one leading system message for Chat Completions. IDs and orders are never sent.
+- A plugin adds its own section from a `context.prepare` hook, at any position, without editing yours; see [Plugins and hooks](../plugins/plugins-and-hooks.md). A string `instructions` becomes one section with the ID `default` and order 0, so plugins can still place theirs before or after it.
+- A Session's Thread can carry its own instructions too. They are merged with the Agent's sections by the same `order` rule; at equal order the Agent's come first.
+
+Put sections that rarely change first and sections that change per request, such as today's date, last. Providers that cache the start of a prompt can then reuse the cached part across requests. `agent.getInstruction()` returns the Agent's sections, before any plugin changes.
 
 ## Continue a conversation
 
-Every `generate()` and `stream()` call starts fresh. To continue, pass the earlier messages with the new one:
+Every `generate()` and `stream()` call starts a new conversation with no memory of earlier calls. To continue, pass the earlier messages with the new one:
 
 ```ts
 import { HumanMessage } from "@tessar/core";
@@ -42,11 +106,19 @@ const next = await agent.generate([
 ]);
 ```
 
-`first.output` holds only the messages the execution produced, not its input, so include the question yourself. If you are doing this for every call, switch to a [Session](sessions-and-threads.md), which stores the history for you. Message classes and content parts are in the [Messages reference](../reference/messages.md).
+`first.output` holds only the messages the execution produced: assistant messages, tool calls and tool results. It doesn't include your input, so add the question yourself, or the model sees an answer with no question. It doesn't include [signals](#send-new-information-to-a-running-execution) either.
+
+Each call still starts a new Thread, the record of one conversation, and nothing is kept after the call returns. If you do this for every message, switch to a [Session](sessions-and-threads.md): it stores the history, queues messages that arrive while the model is still answering, and with [storage](../integrations/storage.md) survives a restart. Message classes and content parts are in the [Messages reference](../reference/messages.md).
 
 ## Limit how long a run can go
 
-Limits stop a confused model from looping forever. The defaults are 32 turns, 64 model attempts and 128 tool calls per execution. A **turn** is one model response plus the tools it asked for.
+Limits stop a confused model from looping forever and cap what one execution can cost. Each counts per execution:
+
+| Limit | Counts | Default |
+| --- | --- | --- |
+| `maxTurns` | Turns. A **turn** is one model response plus the tools it asked for. | 32 |
+| `maxModelAttempts` | Model requests, including retries after a failed request and model calls a tool makes through `context.models` | 64 |
+| `maxToolCalls` | Tool calls that ran | 128 |
 
 ```ts
 const agent = new Agent({
@@ -59,39 +131,161 @@ const agent = new Agent({
 await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
 ```
 
-When an execution reaches a limit, it ends with status `"stopped"` instead of `"completed"`, and `generate()` returns normally. Check `result.status` before you trust the answer.
+Per-call limits are merged over the Agent's, key by key, and may be higher or lower. Each value must be a positive integer; anything else throws `InvalidConfiguration` before the execution starts. `agent.limits()` returns the Agent's limits including defaults.
+
+Limits count turns and calls, not time or tokens. To stop after a period of time, cancel the execution from a timer, as the [quickstart](#quickstart) does. To cap output length per response, use a provider option such as `max_output_tokens` in [`modelOptions`](#change-the-model-for-one-call).
+
+### What "stopped" means
+
+When an execution reaches a limit, it ends with status `"stopped"` instead of `"completed"`. `generate()` returns normally, so check the status before you trust the answer:
+
+```ts
+const result = await agent.generate("Compare our three pricing plans.", { limits: { maxTurns: 4 } });
+if (result.status === "stopped") {
+  // The model ran out of turns. The last message may be a tool result, not an answer.
+}
+```
+
+- The execution stops at a boundary: before the next turn (`maxTurns`), before the next model request (`maxModelAttempts`) or before the next tool call (`maxToolCalls`). Work already done is kept. With `maxTurns: 1` and a tool call, `output` ends with the tool's result and holds no answer at all.
+- Tool calls the model asked for that never ran get the result `Execution stopped`, so the history stays valid if you continue the conversation.
+- The `stream.end` event says why in `reason`: `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. A plugin can also stop an execution, with `ToolDecision.stop(reason)` or `TurnDecision.stop(reason)`; then `reason` is the plugin's. `generate()` doesn't return `reason`; stream the execution when you need it.
+
+## Handle a failed execution
+
+An execution fails when something other than a tool breaks: the model provider returns an error, a plugin throws, or storage is unavailable. Failures inside a tool go to the model instead; see [Tools: handle errors](tools.md#handle-errors).
+
+How you learn about a failure depends on what failed:
+
+| What failed | `stream()` delivers | `generate()` |
+| --- | --- | --- |
+| The model provider, such as a rate limit or a network error | `model.error`, then `stream.end` with status `"failed"` and `error` set | Throws the provider's own error object, such as the OpenAI SDK's `RateLimitError` |
+| Something else inside the execution, such as a plugin error or an invalid model response | `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set; it does not throw |
+| Tessar could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws |
+| An invalid option, such as `limits: { maxTurns: 0 }` | Nothing: `stream()` throws before returning | Throws |
+
+So a robust caller does both:
+
+```ts
+try {
+  const result = await agent.generate("Summarize yesterday's support tickets.");
+  if (result.status === "failed") {
+    console.error(`Failed: ${result.error?.code}: ${result.error?.message}`);
+  }
+} catch (error) {
+  console.error("Failed before or outside the execution:", error); // provider errors arrive here unchanged
+}
+```
+
+`result.error` and the event's `error` are an `ErrorInfo`: plain data with `code`, `message`, `source` (`"provider"`, `"plugin"`, `"storage"` and so on) and, for provider errors, provider details such as the HTTP `status`. The codes are in the [Errors reference](../reference/errors.md). An error thrown from a hook that only watches, such as `turn.start` or `tool.end`, is reported as a `diagnostic` event but doesn't fail the execution. Tessar doesn't retry a failed model request by itself; a plugin can retry from a `model.recover` hook, and each attempt counts toward `maxModelAttempts`.
 
 ## Change the model for one call
 
-The second argument of `generate()` and `stream()` applies to that execution only:
+The second argument of `generate()` and `stream()` can switch the model or its provider options for that execution only:
 
 ```ts
-await agent.generate("Summarize this report.", {
+await agent.generate("Summarize this 40-page report.", {
   model: "another-model-id",
   modelOptions: { max_output_tokens: 1024 },
 });
 ```
 
-A string `model` is a model ID on the same connection and credentials. Pass a model instance, such as another `OpenAIChat`, to use a different connection. `modelOptions` replaces top-level provider options; nested objects are replaced, not merged.
+- **A string `model`** is a model ID on the same connection: the same endpoint, API key and headers. `OpenAIChat` supports this; an adapter without `withModel()` throws `UnsupportedModelSelection`.
+- **A model instance**, such as another `OpenAIChat`, uses its own connection, so it can point at a different endpoint or account.
+- **`modelOptions`** are provider options, typed by the model's adapter: `max_output_tokens` or `reasoning` for the OpenAI Responses API, `max_completion_tokens` for Chat Completions. They are merged over the options you gave the model's constructor, top-level key by key. A nested object such as `reasoning` replaces the constructor's value whole; nothing is deep-merged. A key set to `undefined` is ignored, so it can't remove a constructor option.
 
-## Cancel or update a running execution
+`agent.getModel()` keeps returning the Agent's default. In a [Controller](controller.md), a `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }` that the Controller's providers resolve.
 
-Give the execution an ID so other code can reach it:
+## Name an execution
+
+Every execution has an ID, called the stream ID in the API. Pass your own with `id` when other code needs to reach the execution, for example a cancel button or a webhook:
 
 ```ts
 const run = agent.stream("Review this repository.", { id: "review-42" });
+console.log(run.id); // "review-42"
+```
 
-// From a webhook handler: add information before the next model request.
+Without `id`, Tessar generates one, available as `run.id` as soon as `stream()` returns and as `result.streamId` from `generate()`. An ID must not be in use by another execution of the same Agent, or the call throws `RegistrationConflict`; use something unique per request, such as your own job ID. `run.threadId` and `result.threadId` identify the conversation the execution belongs to.
+
+## Cancel an execution
+
+Cancel from anywhere that knows the execution's ID:
+
+```ts
+await agent.abort("review-42", { reason: "User pressed Stop" });
+```
+
+The execution stops at once: a model response being written is cut off, and tools that haven't started never run. The stream emits `stream.cancel`, then `stream.end` with status `"cancelled"` and your `reason` (default `"Cancelled"`), and `generate()` returns that status instead of throwing. The `await` resolves once cancellation is under way.
+
+`agent.abort()` throws `StreamNotFound` when no execution with that ID is running or waiting, for example because it already finished. It also cancels an execution that is [waiting for a person](tools.md#ask-the-user-before-continuing), which is the way to give up on an unanswered question; resuming it afterwards throws `ThreadNotFound`. Executions that a Session started belong to the Session: cancel them with `session.abort()`.
+
+You can also cancel from the handle with `run.abort(reason)`, or pass an `AbortSignal` as `signal` in the options to tie the execution to something else, such as an HTTP request:
+
+```ts
+await agent.generate("Draft a reply to this email.", { signal: request.signal });
+```
+
+Leaving a `for await` loop early does not cancel anything: it only stops your reading, and the execution keeps running and spending tokens. Call `abort()` when you mean to stop it.
+
+### What happens to a running tool
+
+When you cancel while a tool is running, the tool's `context.signal` fires with your reason. Tessar stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
+
+After `agent.abort()`, the call is recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
+
+`run.abort()` and the `signal` option behave differently while a tool is running: Tessar can't record the call's outcome, so the execution ends with a `stream.error` event with the code `RecoveryRequired` instead of `stream.end`, and `generate()` throws it. When no tool is running, all three ways end with status `"cancelled"`, but only `agent.abort()` keeps your `reason` in `stream.end`. Prefer `agent.abort()` whenever tools may be running.
+
+## Send new information to a running execution
+
+A **signal** adds a user message to an execution that is already running, for example when a webhook reports that CI has finished while the agent is still working:
+
+```ts
 await agent.sendSignal({
   streamId: "review-42",
   content: "The CI checks have passed.",
+  tagName: "notification",
+  attributes: { source: "ci" },
 });
-
-// From a cancel button:
-await agent.abort("review-42", { reason: "user cancelled" });
 ```
 
-Without `id`, Tessar generates one, available as `run.id` once the execution has started. Code that holds the handle can also cancel with `run.abort()`. A signal becomes a user message that the model sees before its next request. The `await` confirms Tessar received it, not that the model has answered. Executions that a Session started are cancelled with `session.abort()` instead.
+The model sees the signal before its next request. If a tool is running, that is after the tool finishes. With `tagName`, the content is wrapped in an XML element, which helps the model tell your notices apart from what the user typed:
+
+```text
+<notification source="ci">
+The CI checks have passed.
+</notification>
+```
+
+- The `await` confirms Tessar accepted the message, not that the model has read or answered it.
+- A signal accepted before the execution finishes is never dropped. If the model has already given its final answer, the execution takes another turn so the model can respond to the signal.
+- After the execution has ended, `sendSignal()` throws `StreamNotFound`. Start a new execution, or use a Session, which queues new messages for you.
+- Signals become part of the conversation that the model sees, but not of `result.output`. With `persist: false`, the model still sees the message for the rest of the execution, but it is not saved in the Thread's history.
+- In a Session, target the conversation with `threadId` instead of `streamId`; the Session must be open.
+
+All options are in the [Agent reference: sendSignal()](../reference/agent.md#sendsignal).
+
+## Pass request data to plugins
+
+Two more options carry your application's data into the execution:
+
+- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it, and it isn't saved: hooks that run after the execution is [resumed](tools.md#ask-the-user-before-continuing) don't receive it.
+- `scope` is a set of key-value pairs saved with the new Thread, such as `{ tenantId: "acme" }`. Later queries, `abort()` and `sendSignal()` calls can pass a `scope` and only reach Threads that match it.
+
+```ts
+await agent.generate("What does my plan include?", {
+  context: { plan: "pro", requestId: "req-981" },
+  scope: { tenantId: "acme" },
+});
+```
+
+## Choosing how to cancel
+
+| Method | Reaches the execution from | While a tool runs | Keeps your reason |
+| --- | --- | --- | --- |
+| `agent.abort(id, { reason })` | Anywhere in the process that knows the ID | Ends `"cancelled"`; the call is marked interrupted | Yes |
+| `run.abort(reason)` | Code that holds the `stream()` handle | Ends with `stream.error` `RecoveryRequired` | No |
+| `signal` option | Whatever owns the `AbortController`, such as a request | Ends with `stream.error` `RecoveryRequired` | No |
+| `session.abort()` | The Session, for executions it started | See the [Session reference](../reference/session.md#abort) | |
+| Leaving the `for await` loop | Nothing; the execution keeps running | | |
 
 ## Next
 
@@ -99,5 +293,6 @@ Without `id`, Tessar generates one, available as `run.id` once the execution has
 | --- | --- |
 | Let a Session keep the history and queue new messages | [Sessions and threads](sessions-and-threads.md) |
 | Watch an execution's events as they happen | [Streaming](streaming.md) |
+| Pause for a person, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
 | Resume an execution after a restart | [State and checkpoints](state-and-checkpoints.md) |
 | See every option and method | [Reference: Agent](../reference/agent.md) |

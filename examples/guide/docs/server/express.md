@@ -1,11 +1,11 @@
 ---
 title: Express
-description: Mount Tessar's HTTP and SSE routes in an existing Express app with @tessar/server/express.
+description: Mount Tessar's HTTP and SSE routes in an existing Express app with @tessar/server/express — middleware order, body parsers and their limits, CORS, proxies, errors and shutdown.
 ---
 
 # Express
 
-`@tessar/server/express` adds the Tessar routes to an Express app you already run. Your app keeps its port, middleware and error handling; Tessar answers only the paths under its prefix.
+`@tessar/server/express` adds the Tessar routes to an Express app you already run. Your app keeps its port, middleware, error handling and lifecycle; Tessar adds one middleware that answers only the paths under its prefix and passes every other request on. It works with Express 4 and 5.
 
 ## Quickstart
 
@@ -26,7 +26,7 @@ const PORT = 3000;
 
 const app = express();
 app.use(express.json());
-// Your own middleware, such as auth or logging, goes here and runs before Tessar.
+// Your own middleware, such as logging or CORS, goes here and runs before Tessar.
 
 const server = new TessarServer({ app, tessar, prefix: "/tessar" });
 await server.init();
@@ -46,32 +46,86 @@ Build and run it, then list the Agents:
 ```sh
 npm run build && node --env-file=.env dist/app.js
 curl http://localhost:3000/tessar/api/agents
+curl http://localhost:3000/health
 ```
+
+The first `curl` answers the Agent list, the second `{"ok":true}`.
+
+- **`init()`** waits for the runtime's Controllers to initialize, then adds the Tessar middleware with `app.use()`. Call it before the app takes requests.
+- **The middleware answers** `/tessar/api`, every path below it and `/tessar/openapi.json`. Every other request goes to `next()`, so `/health`, added after `init()`, still works.
+- **The adapter never listens.** Your `app.listen()` owns the port, and closing it stays your job, as the quickstart does.
 
 ## How it fits in your app
 
-- **One middleware.** `init()` adds one `app.use()` middleware. Requests outside `/tessar/api` and `/tessar/openapi.json` go on to `next()`.
-- **Order.** Middleware you add before `init()` runs first, for Tessar paths too. [`server.auth`](auth.md) from the `Tessar` options still checks the Tessar routes after your middleware.
-- **Body parsers.** Tessar accepts a body that `express.json()` already parsed, or reads the raw body itself. It limits its own reads to 16 MiB, but a parser that runs before it must enforce its own limit.
-- **`server.configure` and `server.fastifyOptions`** are for the standalone host. The adapter ignores them, because you own the app.
+- **Order is registration order.** Middleware you add before `init()` runs first, for Tessar paths too: logging, CORS, rate limits or a check of your own. Middleware you add after `init()` never sees a Tessar path, because Tessar answers it.
+- **Authentication runs inside Tessar.** [`server.auth`](auth.md) from the `Tessar` options checks the Tessar routes after your middleware. If your app already authenticates every request, for example with a session cookie, you can reuse that check in an `AuthProvider`; see [Write your own provider](auth.md#write-your-own-provider).
+- **`server.configure` and `server.fastifyOptions` are ignored**, because you own the app.
+- **`prefix` and `openapiPath`** default to `server.prefix` and `server.openapiPath` from the `Tessar` options; the adapter's options override them.
+
+## Body parsers and limits
+
+Tessar accepts a request body in either form:
+
+- **Already parsed.** If a parser such as `express.json()` ran first and read the body, Tessar takes the parsed value.
+- **Raw.** If nothing read the body, Tessar reads it from the request stream and limits it to 16 MiB, answering 413 `PayloadTooLarge` above that.
+
+A parser that runs first enforces its own limit, and that limit wins. `express.json()` defaults to 100 kB, so a request with a long history or a large input fails there, with Express's own 413 page, before Tessar sees it. Raise the parser's limit, or mount the parser on your own paths only:
+
+```ts
+import express from "express";
+
+const JSON_BODY_LIMIT = "16mb";
+
+const app = express();
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
+// Or parse JSON only where your own routes need it:
+app.use("/app", express.json());
+```
+
+`express.json()` parses only requests whose `content-type` is JSON. Bodies it skips reach Tessar raw, and Tessar reads them as JSON whatever their type.
+
+## Allow browsers on other origins
+
+Browser apps on another origin need CORS. Tessar has no CORS option and no route for the browser's preflight `OPTIONS` request; a preflight that reaches Tessar answers 404. Register a CORS middleware, such as [`cors`](https://github.com/expressjs/cors), before `init()`; it answers the preflight itself:
+
+```ts
+import cors from "cors";
+import express from "express";
+import { TessarServer } from "@tessar/server/express";
+import tessar from "./index.js";
+
+const app = express();
+app.use(cors({ origin: ["https://app.example.com"], credentials: true, allowedHeaders: ["authorization", "content-type"] }));
+await new TessarServer({ app, tessar, prefix: "/tessar" }).init();
+```
+
+Allow `authorization` and `content-type`, because the client sends JSON and usually a bearer token. `credentials: true` is needed when the browser sends cookies.
+
+## Errors and proxies
+
+- **Tessar answers its own errors** in the [error envelope](index.md#errors), including unknown paths under its prefix: `/tessar/api/nope` answers 404 `NotFound` in the envelope. Your Express error handler sees only failures while a response is being written, such as a broken pipe outside a client disconnect.
+- **Errors raised before Tessar** come from your middleware and are answered by your error handler, in your format. A body parser's 413 is one of them.
+- **Behind a proxy**, set Express's [`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html) setting. Tessar builds the URL that auth providers see from `request.protocol` and the `host` header, so without it they see `http` where the client used `https`. An invalid `host` header answers 400 `InvalidRequest`.
+- **Compression** middleware such as `compression` can buffer output, which holds SSE events back until the buffer fills. Make sure it skips `text/event-stream` responses, or mount it on your own paths only.
 
 ## Shut down
 
 Shut down in this order, as the quickstart does:
 
-1. `await server.shutdown()` ends Tessar SSE streams. Later requests to Tessar paths answer 503 `Disposed`.
-2. Close your listener.
-3. `await tessar.shutdown()` disposes Controllers and Agents.
+1. `await server.shutdown()` ends Tessar SSE streams. Later requests to Tessar paths answer 503 `Disposed`; the middleware stays in place.
+2. Close your listener. Open SSE connections would keep it from closing, which is why step 1 comes first.
+3. `await tessar.shutdown()` cancels graph runs still in progress, disposes Controllers and shuts down Agents.
 4. Close your own database connections.
 
-The adapter never listens, closes your listener or changes `process.exitCode`.
+The adapter never listens, closes your listener or changes `process.exitCode`. A shut-down adapter cannot be initialized again, and an `init()` that failed, for example because a Controller failed to initialize, leaves the adapter shut down.
 
-## Next steps
+## Related
 
 | Goal | Start here |
 | --- | --- |
 | Require credentials | [Authentication](auth.md) |
 | Call the routes from an app | [Client](../client.md) |
 | Use Fastify or Hono instead | [Fastify](fastify.md), [Hono](hono.md) |
+| Compare hosts | [Choose a host](index.md#choose-a-host) |
 
 See [Framework adapters](../../reference/server.md#framework-adapters) in the Server API reference.

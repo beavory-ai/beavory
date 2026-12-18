@@ -56,7 +56,7 @@ The Thread's scope.
 getHistory(options?: HistoryOptions): Promise<HistoryPage>
 ```
 
-Thread messages as [`Message`](messages.md) instances. `HistoryOptions` adds `atCheckpointId` to read history as it was at that checkpoint. `HistoryPage` adds `checkpointId` and `revision` to `Page<Message>`.
+Thread messages as [`Message`](messages.md) instances. Pages run from the newest messages back. `HistoryOptions` adds `atCheckpointId` to read history as it was at that checkpoint. `HistoryPage` adds `checkpointId` and `revision` to `Page<Message>`.
 
 ### snapshot()
 
@@ -80,7 +80,7 @@ One checkpoint of this Thread, or `null`. A `Checkpoint` has `id`, `threadId`, `
 listCheckpoints(options?: PageOptions): Promise<Page<CheckpointInfo>>
 ```
 
-Checkpoint summaries.
+Checkpoint summaries, oldest first. To fork from the latest checkpoint, take the last item of the last page.
 
 | `CheckpointInfo` field | Type | Description |
 | --- | --- | --- |

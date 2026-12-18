@@ -1,9 +1,10 @@
 # @tessar/code-mode
 
-Give the model one tool, `codemode`. The model writes a short JavaScript
-program that calls your tools, combines their results and returns a concise
-value. Several dependent calls cost one model round trip, and only the returned
-value enters the context.
+Give the model one tool, `codemode`, for agents with many tools. The model
+searches your tools, reads the declarations it needs and writes a short
+JavaScript program that calls them, combines their results and returns a concise
+value. The tool list never has to fit in the context, several dependent calls
+cost one model round trip, and only the returned value enters the context.
 
 Install with `npm install @tessar/code-mode`. It needs Node.js 24.22.1 or newer.
 
@@ -11,7 +12,7 @@ Install with `npm install @tessar/code-mode`. It needs Node.js 24.22.1 or newer.
 
 ```ts
 import { Controller } from "@tessar/core";
-import { CodeModePlugin, truncateResult } from "@tessar/code-mode";
+import { CodeModePlugin, KeywordToolSearch, truncateResult } from "@tessar/code-mode";
 
 const controller = new Controller({
   id: "my-app",
@@ -19,7 +20,9 @@ const controller = new Controller({
   plugins: [
     new CodeModePlugin({
       tools: { calendar: [listEvents, createEvent], mail: [sendEmail] },
-      requireApproval: ["mail.send_email"],                // optional, tool paths
+      requireApproval: ["mail.sendEmail"],                 // optional, tool paths
+      pinned: ["calendar.listEvents"],                     // optional, tool paths
+      search: new KeywordToolSearch(),                     // default
       timeoutMs: 60_000,                                   // default
       transformResult: (result) => truncateResult(result), // optional
     }),
@@ -32,14 +35,86 @@ path is `<namespace>.<toolName>`. A namespace name must be a JavaScript identifi
 that is not reserved (`codemode`, `console`) or already a script global (`Math`,
 `JSON`, ...), and tool names are unique within a namespace. The listed tools are callable only from
 scripts; register a tool on the Agent as well if the model should also call it
-directly. The `codemode` description holds a TypeScript declaration of each
-namespace and its tools, so the model sees names, descriptions and input types.
+directly.
+
+## What the model sees
+
+The `codemode` description explains the workflow and the script rules, and
+lists each namespace with its number of tools. It holds no tool declarations,
+so its size does not grow with your tools:
+
+1. `return await codemode.search("short intent phrase");` finds tools.
+2. `return await codemode.describe("calendar.listEvents");` returns that tool's
+   TypeScript declaration; `codemode.describe("calendar")` returns the
+   declarations of a whole namespace.
+3. The next script calls the tool: `await calendar.listEvents({ from: "..." })`.
+
+The description tells the model never to guess a function it has not seen
+declared. Paths in `pinned` are the exception: their declarations always appear
+in the description under `## Pinned tools`, so the model can call them on the
+first turn without searching. Pin the few tools most conversations need. Pinned
+tools are still searchable. An unknown or repeated path in `pinned` throws
+`InvalidConfiguration`.
+
+Inside a script:
+
+- `codemode.search(query)` resolves to
+  `{ results: { path, description, requiresApproval?: true, score }[], total, truncated }`:
+  at most 10 results, best first. `total` counts every match and `truncated`
+  says whether results were cut. An empty query returns no results.
+- `codemode.describe(target)` resolves to the declaration of a namespace or a
+  tool path. A tool's declaration has its description as a doc comment, a
+  `/** Requires approval. */` note when it needs approval, the input type from
+  its `inputSchema` and the return type from its `outputSchema`
+  (`Promise<unknown>` without one). An unknown target returns
+  `"<target>" not found. Use codemode.search(query).`
+
+`search` and `describe` only read configuration: they are not tool calls, emit
+no progress, are not stored for replay and do not pause the run.
+
+Write tool descriptions with the words people use when they ask for the task,
+since search ranks on them. Declare an `outputSchema` (or describe the result's
+shape in the description) so scripts can use results without guessing.
+
+## Tool search
+
+Search sits behind a small public interface, so you can replace it:
+
+```ts
+interface ToolSearch {
+  search(query: string, entries: readonly ToolSearchEntry[]): ToolSearchMatch[] | Promise<ToolSearchMatch[]>;
+}
+interface ToolSearchEntry {
+  path: string; namespace: string; name: string; description: string;
+  inputJsonSchema: JsonObject; outputJsonSchema?: JsonObject;
+}
+interface ToolSearchMatch { path: string; score: number }
+```
+
+Tessar provides `KeywordToolSearch`, the default: a BM25F keyword ranking over
+tool names, namespaces, descriptions and the property names and descriptions of
+the input and output schemas, with stemming, prefix and one-typo matching. It
+needs no dependency or service and indexes the entries on the first search. It
+only matches ASCII words.
+
+Embeddings, a hosted search service or anything else is yours to write:
+implement `ToolSearch` and pass it as `search`. The entries array is built once
+per `codemode` tool and passed to every search, so you can cache per array.
+Return the same matches for the same query and entries, because a script that
+pauses is replayed. The host drops paths that are not configured tools and
+non-finite scores, keeps the best score per path, sorts by score and then path,
+keeps the first 10 and fills `description` and `requiresApproval` from your
+configuration, so a search cannot add tools or change approval. An error your
+search throws rejects the script's `codemode.search` call.
+
+## Scripts
 
 A script is the body of an async function. It calls `await <namespace>.<name>(input)`
 and returns a JSON value. A tool name that is not a JavaScript identifier is
 called as `<namespace>["name"](input)`. A call without an argument, such as
 `calendar.list()`, sends `{}`. No variables survive between `codemode`
-calls.
+calls. A missing name on a namespace is still a function: calling it throws
+help that points to `codemode.search` and `codemode.describe`.
 
 A completed run returns `{ result, logs }` to the model. A failure returns
 `{ error: { name, message, line? }, logs }`, so the model can read it and react.
@@ -129,6 +204,9 @@ order with fixed inputs. Do not let `Date.now()` or `Math.random()` decide which
 calls happen or what they receive. The approval request is stored with the exact
 input the person saw. If the script reaches that call with a different input on
 replay, the run ends with `CodeReplayDiverged` and the tool does not run.
+`codemode.search` and `codemode.describe` are not stored: on replay they answer
+from the current configuration. If that makes the script call a different tool
+than before the pause, the run ends with `CodeReplayDiverged` as well.
 
 Notes:
 

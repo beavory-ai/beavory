@@ -101,6 +101,7 @@ Session handles and their live state are held in the process that serves them. I
 ## Next steps
 
 - Call this server from a browser or Node app with the [client](../client.md).
+- Add your own routes and Fastify plugins with [Custom routes and Fastify](custom-routes.md).
 - Require credentials with [Authentication](auth.md).
 - Add [persistent storage](../../integrations/storage.md) to the Controller.
 - Reference: the [HTTP API](../../reference/http-api.md) and the [event list](../../reference/events-and-hooks.md).

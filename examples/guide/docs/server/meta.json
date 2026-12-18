@@ -1,4 +1,4 @@
 {
   "title": "Server",
-  "pages": ["standalone", "express", "fastify", "hono", "custom-adapter", "auth"]
+  "pages": ["standalone", "express", "fastify", "hono", "custom-routes", "custom-adapter", "auth"]
 }

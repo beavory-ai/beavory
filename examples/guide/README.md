@@ -28,7 +28,7 @@ Workflows
 
 Deploy
 
-- [Server](docs/server/index.md): [Standalone](docs/server/standalone.md), [Express](docs/server/express.md), [Fastify](docs/server/fastify.md), [Hono](docs/server/hono.md), [Custom adapter](docs/server/custom-adapter.md), [Authentication](docs/server/auth.md)
+- [Server](docs/server/index.md): [Standalone](docs/server/standalone.md), [Express](docs/server/express.md), [Fastify](docs/server/fastify.md), [Hono](docs/server/hono.md), [Custom routes and Fastify](docs/server/custom-routes.md), [Custom adapter](docs/server/custom-adapter.md), [Authentication](docs/server/auth.md)
 - [Client](docs/client.md)
 
 ## Plugins

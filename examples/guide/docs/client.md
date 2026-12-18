@@ -26,7 +26,7 @@ const client = new TessarClient({
 });
 ```
 
-Your application supplies authentication. Use `credentials: "include"` for cookies. For another browser origin, the server must allow the origin, headers and credentials through CORS. Headers are read when the client is created, so build a new client or pass a `fetch` override to refresh tokens.
+Your application supplies authentication. Use `credentials: "include"` for cookies. For another browser origin, the server must allow the origin, headers and credentials through CORS; see [Custom routes and Fastify](server/custom-routes.md#2-configure-fastify). Headers are read when the client is created, so build a new client or pass a `fetch` override to refresh tokens.
 
 ## 2. Run an Agent directly
 

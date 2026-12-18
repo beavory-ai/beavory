@@ -311,6 +311,6 @@ describe("createRunCode", () => {
     expect(tool.inputJsonSchema).toMatchObject({ type: "object", properties: { code: { type: "string" } }, required: ["code"] });
     expect(tool.inputSchema.safeParse({ code: "", extra: 1 }).success).toBe(false);
     expect(tool.resume).toBeTypeOf("function");
-    expect(tool.resumeSchema).toBeUndefined();
+    expect(tool.responseSchema).toBeUndefined();
   });
 });

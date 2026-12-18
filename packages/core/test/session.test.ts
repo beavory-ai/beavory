@@ -473,7 +473,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
           return toolReturn.promise;
         },
         recovery: {
-          idempotencyKey: (_, context) => context.toolExecutionId,
+          idempotencyKey: (_, { id }) => id,
           async reconcile() { reconciliations++; return { status: "unknown" }; },
         },
       }));

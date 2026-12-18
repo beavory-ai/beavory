@@ -95,7 +95,7 @@ it("infers parsed resume responses and original tool arguments", () => {
     name: "ask",
     description: "Ask",
     inputSchema: z.object({ count: z.number() }),
-    resumeSchema: z.string().transform(Number),
+    responseSchema: z.string().transform(Number),
     execute: (_input, context) => context.suspend("Choose"),
     resume: (response, input) => {
       const sum: number = response + input.count;
@@ -107,7 +107,7 @@ it("infers parsed resume responses and original tool arguments", () => {
       return sum;
     },
   });
-  expect(ask.resumeSchema!.parse("2")).toBe(2);
+  expect(ask.responseSchema!.parse("2")).toBe(2);
 });
 
 it("accepts a conditional suspension alongside an asynchronous result", async () => {

@@ -29,7 +29,7 @@ install the test runner automatically.
 - Core manages state and checkpoints, using memory storage by default.
 
 Tools can return `context.suspend(payload)` to wait for external input. Optional
-`resumeSchema` validates the response; `resume(response, input, context)` can
+`responseSchema` validates the response; `resume(response, input, context)` can
 continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
 `agent.resume({ threadId, interruptId, value })`, which returns a new event stream
@@ -79,7 +79,7 @@ parse and retry inside `execute`, and treat core validation as the final guard.
 
 Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.
-`tools: { concurrency: 4, addTool }` overrides the default limit of three
+`toolConcurrency: 4` on the Agent overrides the default limit of three
 concurrent calls, including plugin tools. Tools are authorized before dispatch
 and results enter the conversation in call order after the executions complete.
 Execution budgets such as `limits.maxToolCalls` still apply.

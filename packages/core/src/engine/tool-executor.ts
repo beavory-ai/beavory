@@ -332,7 +332,7 @@ export async function callTools(
       } else {
         record.idempotencyKey =
           tool.recovery?.idempotencyKey(input, {
-            toolExecutionId: record.id,
+            id: record.id,
           }) ?? null;
         prepared.push({ record, tool, input });
         if (!record.response) fresh++;
@@ -502,7 +502,7 @@ export async function recoverTools(
           : { status: "unknown" as const };
       if (outcome.status === "unknown") return false;
       if (outcome.status === "completed") {
-        saveResult(record, normalizeToolOutput(outcome.result), context);
+        saveResult(record, normalizeToolOutput(outcome.output), context);
         record.status = "succeeded";
         await context.commit(frame, EXECUTION_TRANSITION);
       } else retry.push(record);

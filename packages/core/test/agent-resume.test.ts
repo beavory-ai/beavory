@@ -50,7 +50,7 @@ function fixture() {
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => {
       calls++;
       return context.suspend({ question: "Choose" });
@@ -340,7 +340,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
   const write = defineTool({
     name: "write", description: "Write", inputSchema: z.object({}),
     async execute() { running.resolve(); return toolReturn.promise; },
-    recovery: { idempotencyKey: (_, context) => context.toolExecutionId, async reconcile() { return { status: "unknown" }; } },
+    recovery: { idempotencyKey: (_, { id }) => id, async reconcile() { return { status: "unknown" }; } },
   });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", name: "write", toolCallId: "write-1", arguments: {} },

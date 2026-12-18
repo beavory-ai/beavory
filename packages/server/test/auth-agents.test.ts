@@ -34,7 +34,7 @@ test("independent Agent controls cannot cross scope, including a supplied stream
 });
 
 test("suspended independent Agent retains owner scope across resume", async () => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), resumeSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "call", arguments: {} }])) } }, { text: "resumed" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   host = await start({ agents: [agent], server: { auth } });
@@ -52,7 +52,7 @@ test("suspended independent Agent retains owner scope across resume", async () =
 test.each([
   ["stream", false], ["generate", false], ["stream", true], ["generate", true],
 ] as const)("aborts a waiting Agent after %s has ended (Controller: %s)", async (method, controlled) => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), resumeSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "call", arguments: {} }])) } }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   host = await start(controlled
@@ -79,7 +79,7 @@ test.each([
 });
 
 test("persisted Agent continuation checks scope before SSE without a selected Session", async () => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), resumeSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "persisted-call", arguments: {} }])) } }, { text: "resumed" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
@@ -136,7 +136,7 @@ test("leaves Session-owned work to the Session abort route", async () => {
 });
 
 test("lets a suspended hook request abort without waiting for itself", async () => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), resumeSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "call", arguments: {} }])) } }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   const controller = new Controller({ id: crypto.randomUUID(), agent, plugins: [{
@@ -155,7 +155,7 @@ test("lets a suspended hook request abort without waiting for itself", async () 
 });
 
 test.each([["adapter", startServer], ["self-host", startSelfHost]] as const)("%s Session viewers see a waiting Agent's committed cancellation", async (_, boot) => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), resumeSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "call", arguments: {} }])) } }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
@@ -181,12 +181,12 @@ test.each([["adapter", startServer], ["self-host", startSelfHost]] as const)("%s
   } finally { await iterator.return?.(); }
 });
 
-test("lists a tool's outputSchema only when it declares one", async () => {
+test("lists a tool's outputJsonSchema only when it declares one", async () => {
   const typed = defineTool({ name: "typed", description: "Typed", inputSchema: z.object({}), outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
   const plain = defineTool({ name: "plain", description: "Plain", inputSchema: z.object({}), execute: () => "done" });
   const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]), tools: { typed, plain } });
   host = await start({ agents: [agent], server: { auth } });
   const tools = await (await fetch(`${host.url}/api/agents/${agent.id}/tools`, { headers: { "x-user": "alice" } })).json();
-  expect(tools[0]).toMatchObject({ name: "typed", outputSchema: { type: "object", properties: { n: { type: "number" } } } });
-  expect(tools[1]).not.toHaveProperty("outputSchema");
+  expect(tools[0]).toMatchObject({ name: "typed", outputJsonSchema: { type: "object", properties: { n: { type: "number" } } } });
+  expect(tools[1]).not.toHaveProperty("outputJsonSchema");
 });

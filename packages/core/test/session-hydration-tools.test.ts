@@ -15,9 +15,9 @@ async function toolHistory() {
     ...previous, id: "suspended-tools", parentCheckpointId: previous.id, revision: previous.revision + 1,
     execution: {
       streamId: "active", turnId: "active-turn", phase: ExecutionPhase.Suspended,
-      model: h.provider.ref, baseInstructions: h.agent.getInstruction(),
+      model: h.provider.ref, baseInstructions: h.agent.getInstructions(),
       pendingToolExecutionIds: ["active-204"], pendingInterruptId: "question", handlerCursor: null,
-      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.limits(), maxToolCalls: 1000 } },
+      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
       registryManifest: [],
     },
   };

@@ -42,7 +42,7 @@ it("uses Agent tool keys as aliases without mutating the reusable Tool", async (
   });
   try {
     expect(original.name).toBe("original");
-    expect(harness.agent.listTool().map((tool) => tool.name)).toEqual(["first", "second"]);
+    expect(harness.agent.listTools().map((tool) => tool.name)).toEqual(["first", "second"]);
     const result = await harness.agent.generate("use second");
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]!.tools.map((tool) => tool.name)).toEqual(["first", "second"]);
@@ -252,7 +252,8 @@ it("limits active executions but publishes out-of-order completions in call orde
     },
   });
   const harness = await AgentHarness.create({
-    tools: { concurrency: 2, work },
+    toolConcurrency: 2,
+    tools: { work },
     modelScripts: [response(4), { text: "done" }],
   });
   const execution = await start(harness);
@@ -353,10 +354,10 @@ it("recovers every dispatched tool and preserves completed siblings without redi
       return "saved sibling";
     },
     recovery: {
-      idempotencyKey: (_, identity) => identity.toolExecutionId,
+      idempotencyKey: (_, identity) => identity.id,
       reconcile: async ({ input }) => {
         reconciled.push(input.index);
-        return { status: "completed", result: "reconciled " + input.index };
+        return { status: "completed", output: "reconciled " + input.index };
       },
     },
   });
@@ -392,6 +393,15 @@ it("recovers every dispatched tool and preserves completed siblings without redi
   }
 });
 
+it("validates toolConcurrency", () => {
+  const model = { providerId: "test", modelId: "test" };
+  expect(() => new Agent({ id: "bad-concurrency", model, toolConcurrency: 0 })).toThrow(
+    expect.objectContaining({ code: "InvalidConfiguration" }),
+  );
+  expect(() => new Agent({ id: "bad-key", model, tools: { concurrency: 2 } as never })).toThrow(
+    expect.objectContaining({ code: "InvalidConfiguration" }),
+  );
+});
 it("rejects invalid concurrency and plugin registrations colliding with Agent tool aliases", async () => {
   const work = defineTool({
     name: "work",
@@ -405,7 +415,8 @@ it("rejects invalid concurrency and plugin registrations colliding with Agent to
         new Agent({
           id: "bad",
           model: { providerId: "test", modelId: "test" },
-          tools: { concurrency, work },
+          toolConcurrency: concurrency,
+          tools: { work },
         }),
     ).toThrow();
   const controller = new Controller({
@@ -445,7 +456,8 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
     },
   });
   const harness = await AgentHarness.create({
-    tools: { concurrency: 2, work },
+    toolConcurrency: 2,
+    tools: { work },
     modelScripts: [response(4)],
   });
   const execution = await start(harness);

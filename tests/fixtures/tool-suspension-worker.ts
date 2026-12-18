@@ -19,7 +19,7 @@ const ask = defineTool({
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
-  resumeSchema: z.string().min(1),
+  responseSchema: z.string().min(1),
   execute: (_input, context) => {
     appendFileSync(filename + ".calls", "execute\n");
     return context.suspend({ question: "Choose" });

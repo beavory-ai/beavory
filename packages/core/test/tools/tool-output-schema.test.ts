@@ -116,7 +116,7 @@ it("validates resume results", async () => {
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend({}),
     resume: () => ({ n: "x" }) as never,
   });
@@ -131,7 +131,7 @@ it("validates a resume response that is the result", async () => {
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.unknown(),
+    responseSchema: z.unknown(),
     execute: (_input, context) => context.suspend({}),
   });
   await expect(tool.resume!({ n: "x" }, {}, context)).rejects.toMatchObject({ code: "InvalidToolResult" });
@@ -196,7 +196,7 @@ it("reports an invalid result to the model as a tool failure without retrying", 
   }
 });
 
-it("checks a resumed value of a tool without resume or resumeSchema", async () => {
+it("checks a resumed value of a tool without resume or responseSchema", async () => {
   const resumed = async (value: unknown) => {
     const t = defineTool({
       name: "t",
@@ -265,20 +265,20 @@ it("parses the resume result of an aliased tool once", async () => {
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend({}),
     resume: () => ({ n: "2" }),
   }));
   expect(await alias.resume!("yes", {}, context)).toEqual({ n: 2 });
 });
 
-it("keeps the configurationId of an aliased tool with only a resumeSchema", async () => {
+it("keeps the configurationId of an aliased tool with only a responseSchema", async () => {
   const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.unknown(),
+    responseSchema: z.unknown(),
     execute: (_input, context) => context.suspend({}),
   });
   const alias = await aliased(t);

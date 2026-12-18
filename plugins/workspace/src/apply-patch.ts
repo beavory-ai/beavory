@@ -44,7 +44,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
       return { paths };
     },
     recovery: {
-      idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+      idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { patch } }) {
         if (!reconcilePatch || !patch.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await writes.run(undefined, (root) => findPatchTargets(root, hostPatch(patch))).catch(() => []);
@@ -58,7 +58,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
         ) {
           const confirmed = new Set(decision.paths);
           if (paths.every((path) => confirmed.has(path)))
-            return { status: RECOVERY.COMPLETED, result: { paths } };
+            return { status: RECOVERY.COMPLETED, output: { paths } };
         }
         return { status: RECOVERY.UNKNOWN };
       },

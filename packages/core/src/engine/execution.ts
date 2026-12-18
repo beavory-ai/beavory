@@ -169,7 +169,7 @@ export async function execute(
       phase: ExecutionPhase.BeforeTurn,
       model: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
-      baseInstructions: execution.agent.getInstruction(),
+      baseInstructions: execution.agent.getInstructions(),
       pendingToolExecutionIds: [],
       pendingInterruptId: null,
       handlerCursor: null,
@@ -177,7 +177,7 @@ export async function execute(
         turns: 0,
         modelAttempts: 0,
         toolCalls: 0,
-        limits: { ...execution.agent.limits(), ...request.limits },
+        limits: { ...execution.agent.getLimits(), ...request.limits },
       },
       registryManifest: [
         ...registry.values.map((r) => ({

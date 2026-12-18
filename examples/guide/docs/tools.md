@@ -269,7 +269,7 @@ const shop = new Agent({
 });
 ```
 
-The `name` you gave `defineTool()` is used only when the key is the same. Under another key Tessar makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller. The key `concurrency` is reserved; see [Run tools at the same time, or one at a time](#run-tools-at-the-same-time-or-one-at-a-time).
+The `name` you gave `defineTool()` is used only when the key is the same. Under another key Tessar makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller.
 
 Every tool's name, description and JSON Schema goes into every model request. A handful of tools costs little. With dozens, the definitions take a large part of the context and the model picks the wrong tool more often; that is when to move to [Code Mode](#when-to-move-to-code-mode).
 
@@ -321,10 +321,10 @@ const summarizeReviews = defineTool({
 
 ## Run tools at the same time, or one at a time
 
-When the model asks for several tools in one response, Tessar runs up to three at the same time. Change the limit for the whole Agent with the reserved key `concurrency`:
+When the model asks for several tools in one response, Tessar runs up to three at the same time. Change the limit for the whole Agent with `toolConcurrency`:
 
 ```ts
-const agent = new Agent({ id: "researcher", model, tools: { concurrency: 5, search: searchProducts, get_price: getPrice } });
+const agent = new Agent({ id: "researcher", model, toolConcurrency: 5, tools: { search: searchProducts, get_price: getPrice } });
 ```
 
 Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or changes an order:
@@ -346,7 +346,7 @@ const writeNote = defineTool({
 
 Calls run in the order the model wrote them, in groups. Consecutive ordinary calls form one group and run together, up to the concurrency limit. An exclusive call is a group of its own: the calls before it finish first, it runs alone, and later calls wait until it is done. For the calls `read, read, write_note, read` with the default limit, the two reads run together, then `write_note`, then the last read.
 
-Running at the same time means your tools can interleave. Two calls that read and then update the same record can overwrite each other; mark such a tool `exclusive`, or set `concurrency: 1` to run every call one at a time.
+Running at the same time means your tools can interleave. Two calls that read and then update the same record can overwrite each other; mark such a tool `exclusive`, or set `toolConcurrency: 1` to run every call one at a time.
 
 The `maxToolCalls` limit (128 by default) counts calls across the execution. When the model asks for more calls than are left, the extra calls don't run: each gets the result `Execution stopped`, and the execution ends with status `"stopped"`. See [Control executions](executions.md#limit-how-long-a-run-can-go).
 
@@ -381,7 +381,7 @@ const cancelOrder = defineTool({
   name: "cancel_order",
   description: "Cancel an order after the customer confirms.",
   inputSchema: z.object({ orderId: z.string() }),
-  resumeSchema: z.boolean(),
+  responseSchema: z.boolean(),
   execute: ({ orderId }, context) => context.suspend({ question: `Cancel order ${orderId}?` }),
   resume: async (confirmed, { orderId }) => {
     if (!confirmed) return "The customer kept the order.";
@@ -411,7 +411,7 @@ if (result.status === "suspended" && result.interrupt) {
 What happens:
 
 1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. `generate()` returns with `status: "suspended"`, `interrupt` set and `output` holding the messages so far: here only the assistant's tool call.
-2. `shop.resume()` checks the answer with `resumeSchema` and returns a new stream for the same execution. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
+2. `shop.resume()` checks the answer with `responseSchema` and returns a new stream for the same execution. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 
 The final `stream.end` carries the output of the whole execution, including the messages from before the pause.

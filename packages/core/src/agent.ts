@@ -99,11 +99,9 @@ export interface AgentOptions<M extends ModelSelection = ModelSelection> {
   instructions?: string | Instruction;
   limits?: Partial<StreamLimits>;
   tools?: AgentTools;
+  toolConcurrency?: number;
 }
-export interface AgentTools {
-  concurrency?: number;
-  readonly [alias: string]: Tool | number | undefined;
-}
+export type AgentTools = Readonly<Record<string, Tool>>;
 export interface AgentExecutionOptions<M = ModelAdapter> {
   model?: M | Model | ModelRef | string;
   modelOptions?: ModelOptions<M>;
@@ -181,10 +179,11 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   constructor(options: AgentOptions<M>) {
     this.id = requireId(options.id, "agent id");
     if (!options.model) fail("MissingModel", "Agent requires a default model");
-    const { concurrency, ...tools } = options.tools ?? {};
+    const tools = options.tools ?? {};
+    const { toolConcurrency } = options;
     if (
-      concurrency !== undefined &&
-      (!Number.isInteger(concurrency) || concurrency < 1)
+      toolConcurrency !== undefined &&
+      (!Number.isInteger(toolConcurrency) || toolConcurrency < 1)
     )
       fail(
         ERROR_CODE.INVALID_CONFIGURATION,
@@ -196,11 +195,10 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     this.tools = Object.freeze(
       Object.entries(tools).map(([name, tool]) => {
         requireId(name, "tool alias");
-        const value = tool as Tool;
-        return name === value.name ? value : new Tool({ ...value, name });
+        return name === tool.name ? tool : new Tool({ ...tool, name });
       }),
     );
-    this.toolConcurrency = concurrency ?? DEFAULT_TOOL_CONCURRENCY;
+    this.toolConcurrency = toolConcurrency ?? DEFAULT_TOOL_CONCURRENCY;
     this.model = (
       "ref" in options.model ? options.model : immutable(options.model)
     ) as M;
@@ -220,7 +218,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     this.releaseId = reserveId("Agent", this.id, this);
   }
   /** Tools configured on this Agent, before execution-time plugin selection. */
-  listTool(): readonly Tool[] {
+  listTools(): readonly Tool[] {
     return this.tools;
   }
   /** Default model; per-execution overrides do not change this selection. */
@@ -228,11 +226,11 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     return this.model;
   }
   /** Base instructions, before execution-time hook transformations. */
-  getInstruction(): Instruction {
+  getInstructions(): Instruction {
     return this.instructions;
   }
   /** Configured loop limits, including defaults; execution overrides are separate. */
-  limits(): StreamLimits {
+  getLimits(): StreamLimits {
     return this.configuredLimits;
   }
   stream<T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter>(

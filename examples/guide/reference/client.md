@@ -77,7 +77,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | Method | Returns | Route |
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<AgentInfo>` | `GET` |
-| `listTool(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
+| `listTools(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
 | `generate(input: Input, options?: ExecutionOptions)` | `Promise<GenerateResult>` | `POST /generate` |
 | `stream(input: Input, options?: ExecutionOptions)` | `Promise<StateStream>` | `POST /stream` (SSE) |
 | `resume(input: AgentResumeInput, options?: RequestOptions)` | `Promise<StateStream>` | `POST /resume` (SSE) |

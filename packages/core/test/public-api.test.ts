@@ -10,6 +10,17 @@ import type { ExecutionFrame, PluginHost } from "../src/index.js";
 // @ts-expect-error Child orchestration protocols are not part of the core SDK.
 import type { ChildReservation } from "../src/index.js";
 
+it("names Agent accessors get* and list*", async () => {
+  const agent = new core.Agent({ id: randomUUID(), model: { providerId: "test", modelId: "test" } });
+  try {
+    expect(agent.listTools()).toEqual([]);
+    expect(agent.getInstructions()).toBeDefined();
+    expect(agent.getLimits()).toMatchObject({ maxTurns: 32 });
+    for (const old of ["listTool", "limits", "getInstruction"]) expect(old in agent).toBe(false);
+  } finally {
+    await agent.shutdown();
+  }
+});
 it("provides Agent Controller and Session directly from the core package", () => {
   expect(typeof (core as any).Agent).toBe("function");
   expect(typeof (core as any).Controller).toBe("function");
@@ -35,15 +46,15 @@ it("reads Agent defaults without initialization or changing them during executio
     instructions,
   });
   try {
-    expect(agent.listTool()).toEqual([tool]);
+    expect(agent.listTools()).toEqual([tool]);
     expect(agent.getModel()).toBe(model);
-    expect(agent.getInstruction()).toEqual(instructions);
-    expect(agent.limits()).toEqual({
+    expect(agent.getInstructions()).toEqual(instructions);
+    expect(agent.getLimits()).toEqual({
       maxTurns: 32,
       maxModelAttempts: 64,
       maxToolCalls: 128,
     });
-    expect(Object.isFrozen(agent.limits())).toBe(true);
+    expect(Object.isFrozen(agent.getLimits())).toBe(true);
     expect(model.calls).toHaveLength(0);
     const concrete: ScriptedProvider = agent.getModel();
     expect(concrete).toBe(model);
@@ -58,7 +69,7 @@ it("reads Agent defaults without initialization or changing them during executio
     await agent.generate("hello", { model: "alternate" });
     expect(agent.getModel()).toBe(model);
     expect(agent.getModel().ref.modelId).toBe("test");
-    expect(agent.getInstruction()).toEqual(instructions);
+    expect(agent.getInstructions()).toEqual(instructions);
   } finally {
     await agent.shutdown();
   }

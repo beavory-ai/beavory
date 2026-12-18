@@ -68,7 +68,7 @@ export interface SessionInfo {
   selectedThreadId: string | null; model: ModelInfo; idle: boolean; disposed: boolean;
 }
 export interface ThreadDescriptor { id: string; scope: Scope }
-export interface ToolInfo { name: string; description: string; inputSchema: JsonObject; outputSchema?: JsonObject }
+export interface ToolInfo { name: string; description: string; inputJsonSchema: JsonObject; outputJsonSchema?: JsonObject }
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
 export type State = Serialized<RuntimeState>;
 export type StateEvent = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State } };

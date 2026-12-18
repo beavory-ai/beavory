@@ -26,7 +26,7 @@ it("types execute and resume against outputSchema", () => {
       description: "d",
       inputSchema: z.object({}),
       outputSchema: z.object({ n: z.number() }),
-      resumeSchema: z.string(),
+      responseSchema: z.string(),
       execute: (_input, context) => context.suspend({}),
       // @ts-expect-error resume results must match outputSchema too
       resume: () => ({ n: "x" }),

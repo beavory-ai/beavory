@@ -138,7 +138,7 @@ console.log(result.status, result.threadId);
 
 The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, or `suspended` when a tool waits for an answer. A run that fails, for example because the model provider is down, throws a [`TessarClientError`](#handle-errors) instead.
 
-`agent.info()` returns the Agent's descriptor, and `agent.listTool()` its tools with their JSON Schemas, for example to show them in a UI.
+`agent.info()` returns the Agent's descriptor, and `agent.listTools()` its tools with their JSON Schemas, for example to show them in a UI.
 
 ## Stream an Agent run
 

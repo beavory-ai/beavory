@@ -46,14 +46,14 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
       return editResult(edited!);
     },
     recovery: {
-      idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+      idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await writes.run(undefined, (root) => findEditTarget(root, workspace.toHost(path))).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });
-        if (status === RECOVERY.COMPLETED) return { status, result: editResult(existing) };
+        if (status === RECOVERY.COMPLETED) return { status, output: editResult(existing) };
         return { status: status === RECOVERY.SAFE_TO_RETRY ? status : RECOVERY.UNKNOWN };
       },
     },

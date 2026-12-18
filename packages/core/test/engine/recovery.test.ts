@@ -235,7 +235,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
                 return "retried";
               },
               recovery: {
-                idempotencyKey: (_input, identity) => identity.toolExecutionId,
+                idempotencyKey: (_input, identity) => identity.id,
                 reconcile: async () => {
                   if (outcome === "safeToRetry") return { status: outcome };
                   if (outcome === "slow") {
@@ -244,7 +244,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
                       await vi.advanceTimersByTimeAsync(LEASE_RENEW_INTERVAL_MS);
                     }
                   }
-                  return { status: "completed", result: "already wrote" };
+                  return { status: "completed", output: "done" };
                 },
               },
             }),
@@ -291,6 +291,8 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
     expect(result.tools[0]!.status).toBe(
       "succeeded",
     );
+    expect(result.tools[0]!.idempotencyKey).toBe(result.tools[0]!.id);
+    if (outcome !== "safeToRetry") expect(JSON.stringify(result.tools[0]!.result)).toContain("done");
     expect(result.stream.status).toBe("completed");
   } finally {
     await harness.dispose();
@@ -312,7 +314,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
               description: "write",
               inputSchema: z.object({}),
               recovery: {
-                idempotencyKey: (_, { toolExecutionId }) => toolExecutionId,
+                idempotencyKey: (_, { id }) => id,
                 reconcile: async () => {
                   reconciled++;
                   return { status: "unknown" };

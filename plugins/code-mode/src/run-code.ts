@@ -72,7 +72,7 @@ type Stored = { value: JsonValue } | Marker;
 /** The `codemode` suspension payload, for the application's approval UI. */
 export type CodeModePending =
   | { tool: string; input: JsonValue; kind: "approval"; invalidResponse?: string }
-  | { tool: string; input: JsonValue; kind: "suspension"; payload: JsonValue; resumeSchema: JsonObject; invalidResponse?: string };
+  | { tool: string; input: JsonValue; kind: "suspension"; payload: JsonValue; responseSchema: JsonObject; invalidResponse?: string };
 
 // Aborts the run when a call needs a person; the run returns a ToolSuspension with the payload.
 class PendingCall extends Error {
@@ -84,7 +84,7 @@ class PendingCall extends Error {
 function pendingPayload(path: string, tool: Tool, input: JsonValue, marker: Marker): CodeModePending {
   const invalid = marker.invalidResponse === undefined ? {} : { invalidResponse: marker.invalidResponse };
   if ("$codeModeApproval" in marker) return { tool: path, input, kind: "approval", ...invalid };
-  return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, resumeSchema: tool.resumeJsonSchema, ...invalid };
+  return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, responseSchema: tool.responseJsonSchema, ...invalid };
 }
 
 function size(value: unknown): number {
@@ -219,7 +219,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     ? async (args) => spawnNode(args)
     : (args) => sandbox.spawn(NODE, { args }));
   const approval = new Set(requireApproval);
-  const canPause = approval.size > 0 || [...byPath.values()].some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
+  const canPause = approval.size > 0 || [...byPath.values()].some((tool) => tool.resume !== undefined || tool.responseSchema !== undefined);
   const discovery = discoveryFunctions(tools, byPath, approval, search);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
@@ -289,7 +289,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
         return track(path, n, async () => toStored(path, await tool.execute(input, inner)));
       }
-      const parsed = tool.resumeSchema === undefined ? { success: true as const, data: value } : tool.resumeSchema.safeParse(value);
+      const parsed = tool.responseSchema === undefined ? { success: true as const, data: value } : tool.responseSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
       if (resume === undefined) return toStored(path, await tool.checkResult(parsed.data));
@@ -332,7 +332,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         if (message instanceof ToolSuspension)
           throw new Error(journal === undefined
             ? `${path} needs a person to continue; approval in scripts needs CodeModePlugin.`
-            : `${path} suspended, but it declares no resume or resumeSchema, so a script cannot continue it.`);
+            : `${path} suspended, but it declares no resume or responseSchema, so a script cannot continue it.`);
         return capped(path, toolValue(message));
       });
     };

@@ -191,8 +191,8 @@ The suspension payload is typed as `CodeModePending`:
 - `{ kind: "approval", tool, input }`, where `tool` is the call's path. Respond with `{ approved: boolean }`.
   Declining ends the run with `CodeApprovalDeclined`; calls already made stay
   done.
-- `{ kind: "suspension", tool, input, payload, resumeSchema }`. `payload` and
-  `resumeSchema` come from the inner tool; respond as that tool expects.
+- `{ kind: "suspension", tool, input, payload, responseSchema }`. `payload` and
+  `responseSchema` come from the inner tool; respond as that tool expects.
 
 An invalid response suspends again with the same payload plus an
 `invalidResponse` message.
@@ -217,7 +217,7 @@ Notes:
 - Stored call records are kept in the thread's plugin state, per `codemode`
   call, through core's tracked effects. Pruning them is future work.
 - Calls are stored only when a tool can pause (`requireApproval` is set, or a
-  listed tool has `resume` or `resumeSchema`), and on every resume, so a
+  listed tool has `resume` or `responseSchema`), and on every resume, so a
   configuration change between the pause and the resume does not run completed
   calls again. Otherwise calls run directly.
 - Each stored call writes the thread's checkpoint twice, and its record lasts

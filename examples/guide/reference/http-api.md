@@ -15,7 +15,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | --- | --- | --- | --- |
 | GET | `/api/agents` | 200 | Agent descriptors; `links.sessions` appears only for agents with a Controller. |
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
-| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputSchema, outputSchema? }` per tool; `outputSchema` only when the tool declares one. |
+| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema? }` per tool; `outputJsonSchema` only when the tool declares one. |
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`. Returns the outcome. |
 | POST | `/api/agents/:agentId/stream` | 200 SSE | Body `{ input, options? }`. |
 | POST | `/api/agents/:agentId/resume` | 200 SSE | Body `{ threadId, interruptId, value, scope? }`. |

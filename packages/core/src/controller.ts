@@ -145,7 +145,7 @@ export class Controller {
           pluginVersion: 1,
           configurationId: null,
         },
-        ...toolRegistrations(this.agent.id, this.agent.listTool()),
+        ...toolRegistrations(this.agent.id, this.agent.listTools()),
         ...(isModelAdapter(model)
           ? [
             {

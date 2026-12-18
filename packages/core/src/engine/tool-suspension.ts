@@ -30,7 +30,7 @@ export function waitForTool(
     definitionVersion: registration.version,
     pluginId: registration.pluginId,
     payload: result.payload,
-    responseJsonSchema: tool.resumeJsonSchema,
+    responseJsonSchema: tool.responseJsonSchema,
     actionRef: {
       toolExecutionId: record.id,
       toolName: tool.name,

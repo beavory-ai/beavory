@@ -36,6 +36,7 @@ export class AgentHarness {
       instructions?: string;
       limits?: Partial<StreamLimits>;
       tools?: AgentTools;
+      toolConcurrency?: number;
     } = {},
   ): Promise<AgentHarness> {
     const backend = options.backend ?? createMemoryBackend(),
@@ -46,6 +47,7 @@ export class AgentHarness {
       instructions: options.instructions,
       limits: options.limits,
       tools: options.tools,
+      toolConcurrency: options.toolConcurrency,
     });
     const controller = new Controller({
       id: "test-controller",

@@ -109,7 +109,7 @@ The model is any object that implements `ModelAdapter`. `@tessar/openai` provide
 
 ### Tools
 
-A tool is a function the model can ask to call. `defineTool()` from `@tessar/core/tool` takes a `name`, a `description` the model reads to decide when to call it, a zod `inputSchema` and an `execute` function. Optional fields add an `outputSchema`, and a `resumeSchema` with `resume` for tools that wait for a person.
+A tool is a function the model can ask to call. `defineTool()` from `@tessar/core/tool` takes a `name`, a `description` the model reads to decide when to call it, a zod `inputSchema` and an `execute` function. Optional fields add an `outputSchema`, and a `responseSchema` with `resume` for tools that wait for a person.
 
 When the model's arguments do not match `inputSchema`, `execute` does not run. The model gets the validation error as the tool result and can try again. When `execute` throws, the model gets `Tool failed: <message>` and the run continues, so a failing tool does not fail the execution. [Tools](tools.md) covers results, errors and approvals.
 

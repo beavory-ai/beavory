@@ -425,11 +425,11 @@ The `codemode` description tells the model not to let `Date.now()` or `Math.rand
 
 ### Inner tools that suspend on their own
 
-A tool in `tools` that asks for input itself, with `context.suspend()` and a `resumeSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `resumeSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
+A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
 
 ### What approval costs
 
-Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `resumeSchema`. Then every inner call is saved in the Thread's plugin state through Tessar's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
+Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `responseSchema`. Then every inner call is saved in the Thread's plugin state through Tessar's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
 
 When nothing can pause, calls run directly and nothing is stored. Then, if your process crashes while a script runs, Tessar runs `codemode` again on recovery and calls that already completed may run a second time. With stored calls, a completed call does not run again; a call that was running during the crash fails as recovery required.
 
@@ -515,7 +515,7 @@ It cannot pause: calls are never stored, so there is nothing to replay. `require
 | You need | Use |
 | --- | --- |
 | A person approves some calls a script makes | `requireApproval` with `CodeModePlugin` |
-| A tool asks the person for its own input | A tool with `context.suspend()` and `resumeSchema`, listed in `tools`, with `CodeModePlugin` |
+| A tool asks the person for its own input | A tool with `context.suspend()` and `responseSchema`, listed in `tools`, with `CodeModePlugin` |
 | A script must never call a tool | Leave it out of `tools` |
 | Block or inspect the whole script | A `tool.before` hook on `codemode`, reading `arguments.code` |
 | Show which tool a script is running | `tool.progress` events with `{ tool, seq, status }` |

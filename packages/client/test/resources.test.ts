@@ -13,7 +13,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
   const A = "/api/agents/a", S = A + "/sessions/s", T = S + "/threads/t";
   const cases: [() => Promise<unknown>, string, string, unknown?][] = [
     [() => client.listAgents(), "GET", "/api/agents"],
-    [() => agent.info(), "GET", A], [() => agent.listTool(), "GET", A + "/tools"],
+    [() => agent.info(), "GET", A], [() => agent.listTools(), "GET", A + "/tools"],
     [() => agent.generate("hi", { model: "m" }), "POST", A + "/generate", { input: "hi", options: { model: "m" } }],
     [() => agent.sendSignal({ threadId: "t", content: "hey" }), "POST", A + "/signals", { threadId: "t", content: "hey" }],
     [() => agent.abort("run", { reason: "stop" }), "POST", A + "/streams/run/abort", { reason: "stop" }],

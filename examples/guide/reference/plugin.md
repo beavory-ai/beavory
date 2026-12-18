@@ -323,7 +323,7 @@ The returned definition also has `responseJsonSchema`, the JSON Schema of the an
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
 
-Tools ask for input differently, with `context.suspend(payload)` and `resumeSchema`; see [defineTool](define-tool.md#suspend-and-resume).
+Tools ask for input differently, with `context.suspend(payload)` and `responseSchema`; see [defineTool](define-tool.md#suspend-and-resume).
 
 ## Custom events
 

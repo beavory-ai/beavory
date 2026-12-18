@@ -25,7 +25,7 @@ const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report. Asks the user for approval first.",
   inputSchema: z.object({ reportId: z.string() }),
-  resumeSchema: z.boolean(),
+  responseSchema: z.boolean(),
   execute: ({ reportId }, context) => context.suspend({ question: `Publish ${reportId}?` }),
   resume: (approved, { reportId }) => (approved ? `Published ${reportId}.` : "The user declined."),
 });
@@ -88,7 +88,7 @@ Here is what happens across the two processes:
 
 1. **First run.** The model calls `publish_report`. The tool's `execute()` returns `context.suspend(...)` instead of a result. Tessar writes a checkpoint with cause `Suspended` that records the pending tool call and the question, emits `stream.suspended`, and the script prints the Session ID and exits. `dispose()` leaves the paused answer in the database.
 2. **Second run.** `getSession(id)` restores the Session with its selected Thread. Its snapshot is rebuilt from the database, so `session.state.get().interrupt` holds the question, `{ question: "Publish r-1?" }`.
-3. `resume({ interruptId, value: true })` checks `true` against `resumeSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
+3. `resume({ interruptId, value: true })` checks `true` against `responseSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
 4. The model receives `Published r-1.` as the tool result and writes its final reply, which streams to the terminal and ends with `stream.end`.
 
 The history now holds four messages: your request, the assistant's tool call, the tool result, and the final answer.
@@ -199,7 +199,7 @@ Answer it with:
 await session.resume({ interruptId, value: true });
 ```
 
-- **The answer is validated.** For a tool, `value` is parsed with its `resumeSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
+- **The answer is validated.** For a tool, `value` is parsed with its `responseSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
 - **Each question is answered once.** A second `resume()` with the same `interruptId` throws `AlreadyResumed`.
 - **The answer continues the same execution.** For a tool, `resume()` runs with the answer and the original input, and its return value becomes the tool result. For a hook, the interruption's `resolve()` turns the answer into the decision the hook would have returned, and the remaining hooks run. The model and options are the ones the answer started with, unless you pass `model` to `resume()`.
 - **`resume()` resolves once the answer is admitted.** The rest arrives as events on your subscribers, ending with `stream.end`. Until it resolves, the Session treats it like a Thread operation: `followUp()` and other operations throw `SessionBusy`, so await it first. The same holds for `recover()`.
@@ -280,15 +280,15 @@ const chargeOrder = defineTool({
   description: "Charge the customer for an order.",
   inputSchema: z.object({ orderId: z.string(), amountCents: z.number().int() }),
   recovery: {
-    idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+    idempotencyKey: (_input, { id }) => id,
     reconcile: async ({ key }) => {
       const charge = await payments.findCharge(key);
       if (!charge) return { status: "safeToRetry" };
-      return { status: "completed", result: `Charged ${charge.amountCents} cents (${charge.id}).` };
+      return { status: "completed", output: `Charged ${charge.amountCents} cents (${charge.id}).` };
     },
   },
   execute: async ({ amountCents }, context) => {
-    // The same toolExecutionId the key was built from, so the provider deduplicates retries.
+    // The same ID the key was built from, so the provider deduplicates retries.
     const charge = await payments.charge({ amountCents, idempotencyKey: context.toolExecutionId });
     return `Charged ${charge.amountCents} cents (${charge.id}).`;
   },
@@ -297,7 +297,7 @@ const chargeOrder = defineTool({
 
 `reconcile()` returns one of three outcomes:
 
-- `{ status: "completed", result }`: the action happened. The result is saved as the tool result, and the answer continues without running the tool.
+- `{ status: "completed", output }`: the action happened. The output is saved as the tool result, and the answer continues without running the tool.
 - `{ status: "safeToRetry" }`: the action did not happen. The tool runs again in the original call's slot, so it does not count as an extra tool call.
 - `{ status: "unknown" }`: you cannot tell either. The answer ends with `ToolOutcomeUnknown`, as without `recovery`.
 
@@ -323,7 +323,7 @@ This protects a paused answer from continuing under different rules than it star
 
 - Deploy the same tools and plugins to every process that may resume or recover a conversation.
 - Removing a plugin with a `tool.before` hook, for example, makes answers that started with it unresumable. Finish or abort them first, or keep the plugin.
-- Changing a tool's `resumeSchema` while a question is pending makes that question unanswerable (`ResumeIncompatible`). Change it after pending questions are answered.
+- Changing a tool's `responseSchema` while a question is pending makes that question unanswerable (`ResumeIncompatible`). Change it after pending questions are answered.
 - To move a paused answer to another model, pass `model` to `resume()` or `recover()`. The provider of that model must be registered.
 
 ## Fork a conversation

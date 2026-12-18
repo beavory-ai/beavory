@@ -9,7 +9,7 @@ export class AgentClient {
   private readonly path: readonly string[];
   constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.AGENTS, id]; }
   info(options?: RequestOptions): Promise<AgentInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
-  listTool(options?: RequestOptions): Promise<readonly ToolInfo[]> { return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.TOOLS], options); }
+  listTools(options?: RequestOptions): Promise<readonly ToolInfo[]> { return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.TOOLS], options); }
   generate(input: Input, options: ExecutionOptions = {}): Promise<GenerateResult> {
     const { signal, ...execution } = options;
     return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal, body: { input, options: execution } });

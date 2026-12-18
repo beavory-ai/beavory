@@ -53,7 +53,7 @@ function defineTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider; a schema JSON Schema cannot represent (such as `z.date()`) throws `InvalidConfiguration` when the tool is created. |
 | `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
-| `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
+| `responseSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
 | `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
@@ -104,7 +104,7 @@ With `retry`, a thrown error is retried only when it, or an error in its `cause`
 
 ## Concurrency and side effects
 
-When the model asks for several tools in one turn, up to three run at the same time. Change that for the whole Agent with the reserved key `concurrency` in `tools`, for example `tools: { concurrency: 1, ... }`; see [AgentOptions](agent.md#agentoptions).
+When the model asks for several tools in one turn, up to three run at the same time. Change that for the whole Agent with `toolConcurrency` on the Agent, for example `toolConcurrency: 1`; see [AgentOptions](agent.md#agentoptions).
 
 Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or runs commands. Calls before it finish first, it runs alone, and later calls wait until it is done.
 
@@ -179,7 +179,7 @@ const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
   inputSchema: z.object({ reportId: z.string() }),
-  resumeSchema: z.boolean(),
+  responseSchema: z.boolean(),
   execute: ({ reportId }, context) =>
     context.suspend({ question: "Publish this report?", reportId }),
   resume: (approved, { reportId }) =>
@@ -187,7 +187,7 @@ const publishReport = defineTool({
 });
 ```
 
-Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.md#resume). An answer that fails `resumeSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
+Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.md#resume). An answer that fails `responseSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
 
 ## Recovery
 
@@ -195,21 +195,21 @@ Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.
 
 ```ts
 interface ToolRecovery<I> {
-  idempotencyKey(input: I, identity: { toolExecutionId: string }): string;
+  idempotencyKey(input: I, identity: { id: string }): string;
   reconcile(operation: { id: string; input: I; key: string }): Promise<ReconcileResult>;
 }
 
 type ReconcileResult =
-  | { status: "completed"; result: ToolOutput }
+  | { status: "completed"; output: ToolOutput }
   | { status: "safeToRetry" }
   | { status: "unknown" };
 ```
 
-`idempotencyKey` runs before `execute`; pass the key to the external service. On recovery, `reconcile` reports whether the call finished (`completed`, with its result), never happened (`safeToRetry`, runs again) or cannot be known (`unknown`, recovery stops). Without `recovery`, an interrupted call is `unknown`.
+`idempotencyKey` runs before `execute`; pass the key to the external service. On recovery, `reconcile` reports whether the call finished (`completed`, with its output), never happened (`safeToRetry`, runs again) or cannot be known (`unknown`, recovery stops). Without `recovery`, an interrupted call is `unknown`.
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `resumeSchema`, `resumeJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `resumeSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
 
 ## Related
 

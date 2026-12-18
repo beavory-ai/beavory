@@ -18,7 +18,7 @@ const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const INVALID_TOOL_RESULT = "InvalidToolResult";
-// Each wrapper a Tool builds maps to the definition function it wraps (undefined for a resumeSchema-only resume),
+// Each wrapper a Tool builds maps to the definition function it wraps (undefined for a responseSchema-only resume),
 // so a Tool built from a spread of another Tool (an alias) wraps the raw functions, not the wrappers.
 const RAW_FUNCTIONS = new WeakMap<object, unknown>();
 const raw = <F>(fn: F): F => (RAW_FUNCTIONS.has(fn as object) ? RAW_FUNCTIONS.get(fn as object) : fn) as F;
@@ -42,11 +42,11 @@ export interface ToolExecutionContext extends TrackedServices {
   suspend(payload: JsonValue): ToolSuspension;
 }
 export type ReconcileResult =
-  | { status: "completed"; result: ToolOutput }
+  | { status: "completed"; output: ToolOutput }
   | { status: "safeToRetry" }
   | { status: "unknown" };
 export interface ToolRecovery<I> {
-  idempotencyKey(input: I, identity: { toolExecutionId: string }): string;
+  idempotencyKey(input: I, identity: { id: string }): string;
   reconcile(operation: {
     id: string;
     input: I;
@@ -69,7 +69,7 @@ export interface ToolDefinition<
   /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
   outputSchema?: S;
   execute(input: I, context: ToolExecutionContext): Returns<S, O>;
-  resumeSchema?: z.ZodType<R>;
+  responseSchema?: z.ZodType<R>;
   resume?(
     response: R,
     input: I,
@@ -96,8 +96,8 @@ export class Tool<
     input: I,
     context: ToolExecutionContext,
   ) => Promise<Normalized<Awaited<O>>>;
-  readonly resumeSchema?: z.ZodType<R>;
-  readonly resumeJsonSchema: JsonObject;
+  readonly responseSchema?: z.ZodType<R>;
+  readonly responseJsonSchema: JsonObject;
   readonly resume?: (
     response: R,
     input: I,
@@ -115,15 +115,15 @@ export class Tool<
     const outputSchema = definition.outputSchema;
     this.outputSchema = outputSchema;
     this.outputJsonSchema = outputSchema && jsonSchema(outputSchema, "output");
-    this.resumeSchema = definition.resumeSchema;
-    this.resumeJsonSchema = definition.resumeSchema
-      ? jsonSchema(definition.resumeSchema, "input")
+    this.responseSchema = definition.responseSchema;
+    this.responseJsonSchema = definition.responseSchema
+      ? jsonSchema(definition.responseSchema, "input")
       : {};
     const check = (result: unknown) => this.checkResult(result);
     const resume = (definition.resume && raw(definition.resume)) as Tool<I, R>["resume"];
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
-    // resumeSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
-    this.resume = outputSchema && (resume || definition.resumeSchema)
+    // responseSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
+    this.resume = outputSchema && (resume || definition.responseSchema)
       ? async (response, input, context) =>
           (await check(
             resume ? await resume(response, input, context) : response,
@@ -131,10 +131,10 @@ export class Tool<
       : resume;
     if (this.resume !== resume) RAW_FUNCTIONS.set(this.resume!, resume);
     this.configurationId = canonicalJson(
-      definition.resumeSchema || resume
+      definition.responseSchema || resume
         ? {
             input: this.inputJsonSchema,
-            response: this.resumeJsonSchema,
+            response: this.responseJsonSchema,
             resume: !!resume,
           }
         : this.inputJsonSchema,

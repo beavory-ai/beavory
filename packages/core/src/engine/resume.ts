@@ -112,12 +112,12 @@ export async function validateResume(
       !tool ||
       registration!.pluginId !== interrupt.pluginId ||
       registration!.version !== interrupt.definitionVersion ||
-      canonicalJson(tool.resumeJsonSchema) !==
+      canonicalJson(tool.responseJsonSchema) !==
       canonicalJson(interrupt.responseJsonSchema)
     )
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Waiting tool contract changed");
     try {
-      const parsed = tool.resumeSchema ? tool.resumeSchema.parse(value) : value;
+      const parsed = tool.responseSchema ? tool.responseSchema.parse(value) : value;
       assertJson(parsed);
       return {
         interrupt,

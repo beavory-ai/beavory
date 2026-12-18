@@ -88,7 +88,7 @@ const agent = new Agent({
 - A plugin adds its own section from a `context.prepare` hook, at any position, without editing yours; see [Plugins and hooks](../plugins/plugins-and-hooks.md). A string `instructions` becomes one section with the ID `default` and order 0, so plugins can still place theirs before or after it.
 - A Session's Thread can carry its own instructions too. They are merged with the Agent's sections by the same `order` rule; at equal order the Agent's come first.
 
-Put sections that rarely change first and sections that change per request, such as today's date, last. Providers that cache the start of a prompt can then reuse the cached part across requests. `agent.getInstruction()` returns the Agent's sections, before any plugin changes.
+Put sections that rarely change first and sections that change per request, such as today's date, last. Providers that cache the start of a prompt can then reuse the cached part across requests. `agent.getInstructions()` returns the Agent's sections, before any plugin changes.
 
 ## Continue a conversation
 
@@ -131,7 +131,7 @@ const agent = new Agent({
 await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
 ```
 
-Per-call limits are merged over the Agent's, key by key, and may be higher or lower. Each value must be a positive integer; anything else throws `InvalidConfiguration` before the execution starts. `agent.limits()` returns the Agent's limits including defaults.
+Per-call limits are merged over the Agent's, key by key, and may be higher or lower. Each value must be a positive integer; anything else throws `InvalidConfiguration` before the execution starts. `agent.getLimits()` returns the Agent's limits including defaults.
 
 Limits count turns and calls, not time or tokens. To stop after a period of time, cancel the execution from a timer, as the [quickstart](#quickstart) does. To cap output length per response, use a provider option such as `max_output_tokens` in [`modelOptions`](#change-the-model-for-one-call).
 

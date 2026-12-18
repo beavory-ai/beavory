@@ -88,7 +88,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string().min(1),
+    responseSchema: z.string().min(1),
     execute: (_input, context) => {
       executions++;
       return context.suspend({ question: "Database?" });
@@ -163,7 +163,7 @@ it("continues approval through the tool resume callback without re-executing its
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
-    resumeSchema: z.boolean(),
+    responseSchema: z.boolean(),
     execute: (_input, context) => {
       executions++;
       return context.suspend({ question: "Allow?" });
@@ -294,7 +294,8 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
     },
   });
   const h = await AgentHarness.create({
-    tools: { concurrency: 1, ask, later },
+    toolConcurrency: 1,
+    tools: { ask, later },
     modelScripts: [calls(["ask", "later"]), { text: "done" }],
   });
   try {
@@ -329,7 +330,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
   ): import("../../src/plugins/context.js").Plugin => ({
     id: "questions",
     setup(tessar) {
-      const resumeSchema: z.ZodType<string | number> = numeric
+      const responseSchema: z.ZodType<string | number> = numeric
         ? z.number()
         : z.string();
       tessar.tools.register(
@@ -337,7 +338,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
           name: "ask",
           description: "Ask",
           inputSchema: z.object({}),
-          resumeSchema,
+          responseSchema,
           execute: (_input, context) => context.suspend("Choose"),
         }),
       );
@@ -413,7 +414,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       idempotencyKey: () => "write-once",
       reconcile: async () =>
         known
-          ? { status: "completed", result: "saved" }
+          ? { status: "completed", output: "saved" }
           : { status: "unknown" },
     },
   });
@@ -465,7 +466,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend("Choose"),
   });
   const h = await AgentHarness.create({

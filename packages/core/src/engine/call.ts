@@ -72,7 +72,7 @@ export function callAgent(
   controller?: Controller,
 ): Stream {
   const selected = chooseModel(agent, options.model ?? agent.getModel());
-  const runtime = controller ?? standaloneRuntime(agent.id, agent.listTool());
+  const runtime = controller ?? standaloneRuntime(agent.id, agent.listTools());
   let lifecycle: ReturnType<typeof retainStandalone> | undefined;
   try {
     controller?.requireReady();

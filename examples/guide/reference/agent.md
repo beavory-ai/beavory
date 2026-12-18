@@ -41,9 +41,10 @@ new Agent(options: AgentOptions)
 | `model` (required) | `ModelAdapter \| Model \| ModelRef` | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) is resolved by the Controller's providers. |
 | `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128 }` | Per-execution loop limits. Values must be positive integers. |
-| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). The reserved key `concurrency` (positive integer, default `3`) limits concurrent tool calls in one turn. |
+| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). |
+| `toolConcurrency` | `number` | `3` | Positive integer. Limits concurrent tool calls in one turn. |
 
-The constructor throws `InvalidConfiguration` for invalid limits, tool values or concurrency, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
+The constructor throws `InvalidConfiguration` for invalid limits, tool values or `toolConcurrency`, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
 ### Limits
 
@@ -105,7 +106,7 @@ Answers a pending interrupt, such as a suspended tool, and continues the same ex
 | --- | --- | --- | --- |
 | `threadId` (required) | `string` | | Thread of the suspended execution (`stream.threadId`). |
 | `interruptId` (required) | `string` | | `event.payload.interrupt.id` from `stream.suspended`. |
-| `value` (required) | `JsonValue` | | The answer. A tool validates it with its `resumeSchema`. |
+| `value` (required) | `JsonValue` | | The answer. A tool validates it with its `responseSchema`. |
 | `scope` | `Scope` | | Only resume if the Thread matches this scope. |
 | `signal` | `AbortSignal` | | Aborts the continuation. |
 
@@ -146,10 +147,10 @@ await agent.sendSignal({
 });
 ```
 
-### listTool()
+### listTools()
 
 ```ts
-listTool(): readonly Tool[]
+listTools(): readonly Tool[]
 ```
 
 Tools from the constructor, before plugin tools or execution-time selection.
@@ -162,18 +163,18 @@ getModel(): ModelAdapter | Model | ModelRef
 
 The default model. Per-call overrides do not change it.
 
-### getInstruction()
+### getInstructions()
 
 ```ts
-getInstruction(): Instruction
+getInstructions(): Instruction
 ```
 
 The base instructions as `{ sections }`, before hook transformations.
 
-### limits()
+### getLimits()
 
 ```ts
-limits(): StreamLimits
+getLimits(): StreamLimits
 ```
 
 The configured limits, including defaults.

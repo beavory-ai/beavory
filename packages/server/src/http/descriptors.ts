@@ -5,7 +5,7 @@ export function agentDescriptor(agent: Agent, sessionsPath?: string) {
   const model = agent.getModel();
   return {
     id: agent.id, model: "ref" in model ? model.ref : model,
-    instructions: agent.getInstruction(), limits: agent.limits(),
+    instructions: agent.getInstructions(), limits: agent.getLimits(),
     links: sessionsPath === undefined ? {} : { sessions: sessionsPath },
   };
 }

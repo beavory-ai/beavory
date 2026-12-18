@@ -12,11 +12,15 @@ import { createRunCode } from "../src/index.js";
 const SOCKET = process.platform === "win32" ? "//./pipe/docker_engine" : "/var/run/docker.sock";
 const PING_TIMEOUT_MS = 2_000;
 const CASE_TIMEOUT_MS = 180_000;
+const LINUX = "linux";
 
+// DockerSandbox runs Linux images; a Windows-containers engine (as on GitHub's Windows runners) cannot pull them.
 const REACHABLE = await new Promise<boolean>((done) => {
-  request({ socketPath: SOCKET, path: "/_ping", signal: AbortSignal.timeout(PING_TIMEOUT_MS) }, (reply) => {
+  request({ socketPath: SOCKET, path: "/version", signal: AbortSignal.timeout(PING_TIMEOUT_MS) }, (reply) => {
     let text = "";
-    reply.setEncoding("utf8").on("data", (chunk: string) => text += chunk).on("end", () => done(text === "OK"));
+    reply.setEncoding("utf8").on("data", (chunk: string) => text += chunk).on("end", () => {
+      try { done((JSON.parse(text) as { Os?: string }).Os === LINUX); } catch { done(false); }
+    });
   }).on("error", () => done(false)).end();
 });
 

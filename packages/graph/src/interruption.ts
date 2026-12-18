@@ -1,5 +1,6 @@
-import { z } from "zod";
-import { fail, immutable, requireId, type JsonObject, type JsonValue } from "@tessar/core";
+import type { z } from "zod";
+import { fail, requireId, type JsonObject, type JsonValue } from "@tessar/core";
+import { jsonSchema } from "./json-schema.js";
 
 /** Core's code for a bad definition, the same one requireId raises for the id. */
 const INVALID_CONFIGURATION = "InvalidConfiguration";
@@ -24,18 +25,6 @@ export function defineNodeInterruption<R extends z.ZodType, P extends JsonValue,
   if (!Number.isInteger(definition.version) || definition.version < 1)
     fail(INVALID_CONFIGURATION, "Invalid interruption version");
   return Object.freeze({ ...definition, responseJsonSchema: jsonSchema(definition.responseSchema) });
-}
-
-/** @internal A schema's input side as frozen plain JSON Schema; one JSON Schema cannot represent fails as InvalidConfiguration. */
-export function jsonSchema(schema: z.ZodType): JsonObject {
-  let converted: unknown;
-  try {
-    converted = z.toJSONSchema(schema, { io: "input" });
-  } catch (error) {
-    fail(INVALID_CONFIGURATION, "Schema cannot be represented as JSON Schema: " + (error as Error).message);
-  }
-  // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
-  return immutable(JSON.parse(JSON.stringify(converted))) as JsonObject;
 }
 
 export const interruptionKey = (id: string, version: number) => id + "@" + version;

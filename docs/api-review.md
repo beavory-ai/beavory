@@ -544,7 +544,7 @@ Tên map, tên string, kind, payload và result của **tất cả hook built-in
 | `defineEffect(definition)` | id, version, inputSchema/outputSchema (zod), execute, reconcile? | Definition |
 | `defineInterruption(definition)` | id, version, responseSchema (zod), payloadSchema? (zod), resolve(response,payload) | Definition (thêm `responseJsonSchema`) |
 
-Mọi schema là zod; kiểu giá trị suy ra từ schema (`z.output`). Mỗi giá trị chỉ parse một lần; output của effect đã hoàn thành được trả lại nguyên như đã lưu khi replay. `responseJsonSchema` tính một lần khi define bằng `z.toJSONSchema(schema, { io: "input" })`; schema không biểu diễn được (ví dụ `z.date()`) lỗi `InvalidConfiguration` ngay lúc define. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
+Mọi schema là zod; kiểu giá trị suy ra từ schema (`z.output`). Input, output và payload của effect hay interruption chỉ được parse một lần; riêng câu trả lời của interruption có thể được parse lại khi resume, nên refinement hay transform có tác dụng phụ có thể chạy hai lần. Output của effect đã hoàn thành được trả lại nguyên như đã lưu khi replay. `responseJsonSchema` tính một lần khi define bằng `z.toJSONSchema(schema, { io: "input" })`; schema không biểu diễn được (ví dụ `z.date()`) lỗi `InvalidConfiguration` ngay lúc define. Các callback migrate/fork/resolve/reconcile và kiểu kết quả đầy đủ ở phụ lục. Đây là hợp đồng cho plugin, không yêu cầu app tự quản lý checkpoint class.
 
 ### TrackedServices trong tool và execution hook
 

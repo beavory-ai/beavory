@@ -57,6 +57,9 @@ console.log(graph.toMermaid());
 ## Suspend and resume
 
 ```ts
+import { z } from "zod";
+import { defineNodeInterruption } from "@tessar/graph";
+
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
   responseSchema: z.boolean(),

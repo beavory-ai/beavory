@@ -3,7 +3,8 @@ import { requireId, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphResult, type RunOptions } from "./events.js";
-import { interruptionKey, jsonSchema, type NodeInterruption, type Suspend } from "./interruption.js";
+import { interruptionKey, type NodeInterruption, type Suspend } from "./interruption.js";
+import { jsonSchema } from "./json-schema.js";
 import { initialState, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */

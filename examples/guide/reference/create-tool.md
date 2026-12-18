@@ -50,10 +50,10 @@ function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | --- | --- | --- | --- |
 | `name` (required) | `string` | | Tool name. The key in `AgentTools` overrides it. Must be unique across the Agent and plugins. |
 | `description` (required) | `string` | | Shown to the model. |
-| `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider. |
+| `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider; a schema JSON Schema cannot represent (such as `z.date()`) throws `InvalidConfiguration` when the tool is created. |
 | `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
-| `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. |
+| `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
 | `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
@@ -117,7 +117,7 @@ The second argument of `execute` and the third of `resume`.
 | `emit(progress)` | `(progress: JsonValue) => void` | Emits a `tool.update` event with JSON progress. |
 | `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. |
-| `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
 | `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
 
 ## Suspend and resume

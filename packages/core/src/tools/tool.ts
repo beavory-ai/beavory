@@ -22,9 +22,9 @@ export type ToolResult = ToolOutput | ToolSuspension;
 type ToolReturn = ToolResult | Promise<ToolResult>;
 type Normalized<T> = T extends ToolSuspension ? ToolSuspension : ToolMessage;
 type SchemaReturn<T> = T | ToolSuspension | Promise<T | ToolSuspension>;
-/** With an outputSchema, execute and resume return its output type instead. */
+/** With an outputSchema, execute and resume return what it parses (its input type). */
 type Returns<S, Otherwise> = [S] extends [z.ZodType]
-  ? SchemaReturn<z.output<S>>
+  ? SchemaReturn<z.input<S>>
   : Otherwise;
 export interface ToolExecutionContext extends TrackedServices {
   readonly signal: AbortSignal;
@@ -166,9 +166,11 @@ export function createTool<
   return new Tool(definition);
 }
 function jsonSchema(schema: z.ZodType, io: "input" | "output"): JsonObject {
+  // A transform's output type is unknown to Zod, so the output side describes it as any.
+  const unrepresentable = io === "output" ? "any" : "throw";
   // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
   return immutable(
-    JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io }))),
+    JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io, unrepresentable }))),
   ) as JsonObject;
 }
 /** Parse a non-suspension result; issues name paths and expectations, never received values. */

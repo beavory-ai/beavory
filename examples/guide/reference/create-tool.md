@@ -75,7 +75,7 @@ Most thrown errors become a failed tool result (`Tool failed: <message>`) that t
 
 ## Output schema
 
-Declare `outputSchema` to type and validate what a tool returns. `execute` and `resume` must then return the schema's output type or a suspension; returning a `ToolMessage` is a type error.
+Declare `outputSchema` to type and validate what a tool returns. `execute` and `resume` must then return a value the schema accepts (its input type, so fields with defaults may be omitted) or a suspension; returning a `ToolMessage` is a type error.
 
 ```ts
 const weather = createTool({
@@ -95,7 +95,7 @@ Tool weather returned a result that does not match its outputSchema: celsius: ex
 
 The message lists field paths and expected types, never the received values. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
 
-`tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
+`tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required; a transformed field has no type, `{}`); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
 
 An Agent used as a tool should normally return text with no `outputSchema`. If it declares one, parse the Agent's output and retry inside `execute`; Tessar's validation is the final guard, not a retry loop.
 

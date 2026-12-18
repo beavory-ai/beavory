@@ -42,6 +42,28 @@ it("types execute and resume against outputSchema", () => {
       name: "t",
       description: "d",
       inputSchema: z.object({}),
+      outputSchema: z.object({ n: z.number().default(1) }),
+      execute: async () => ({}),
+    });
+    createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ n: z.string().transform(Number) }),
+      execute: async () => ({ n: "2" }),
+    });
+    createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ n: z.string().transform(Number) }),
+      // @ts-expect-error execute returns the schema input, not the transformed output
+      execute: async () => ({ n: 2 }),
+    });
+    createTool({
+      name: "t",
+      description: "d",
+      inputSchema: z.object({}),
       execute: async () => new ToolMessage("x"),
     });
   }

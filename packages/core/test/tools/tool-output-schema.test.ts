@@ -14,7 +14,7 @@ it("returns the parsed value", async () => {
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number().default(1) }),
-    execute: async () => ({}) as never,
+    execute: async () => ({}),
   });
   const message = (await tool.execute({}, context)) as ToolMessage;
   expect(message.content).toEqual([{ type: "data", data: { n: 1 } }]);
@@ -24,6 +24,19 @@ it("returns the parsed value", async () => {
     required: ["n"],
   });
   expect(Object.isFrozen(tool.outputJsonSchema)).toBe(true);
+});
+
+it("parses a transform from its input type", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.string().transform(Number) }),
+    execute: async () => ({ n: "2" }),
+  });
+  const message = (await tool.execute({}, context)) as ToolMessage;
+  expect(message.content).toEqual([{ type: "data", data: { n: 2 } }]);
+  expect(tool.outputJsonSchema).toMatchObject({ properties: { n: {} }, required: ["n"] });
 });
 
 it("rejects a result that does not match", async () => {

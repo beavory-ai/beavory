@@ -57,7 +57,7 @@ Use a sandbox whenever the model decides which commands run. Skip it only when y
 | You run on | Use | What separates commands from your machine |
 | --- | --- | --- |
 | Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
-| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI. |
+| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI, and not a boundary against hostile commands (see below). |
 | Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
 | Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
 | A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
@@ -76,7 +76,7 @@ On Linux, each command runs under bubblewrap with:
 - **No host sockets.** `/run`, `/var/run` and `/mnt/wsl` are replaced by empty directories, so ssh-agent, D-Bus, container engine sockets and WSL interop are out of reach, including sockets created while the command runs. A few files that `/etc/resolv.conf` may point to are put back read-only.
 - **A private temporary directory.** Commands see it as `/tmp` and at the host's temporary directory path, so `TMPDIR` keeps working. Other sandboxes' files there stay out of sight. Files in it last between commands until `close()`.
 
-On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it.
+On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it. The profile also starts from `(allow default)`: beyond file writes, hidden paths and network, everything stays allowed, including launchd and Mach services and DNS through mDNSResponder. A command can ask other processes to act for it outside the sandbox (`open`, `osascript` or `launchctl` start programs that run unsandboxed) and can leak data through name lookups. On macOS, `LocalSandbox` contains mistakes, not a hostile command; use `DockerSandbox` when commands may be hostile.
 
 Commands get only a few variables from your environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR`. Your API keys and tokens stay with your process. Anything you pass in `spawn(file, { env })` is added on top.
 

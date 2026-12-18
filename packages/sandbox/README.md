@@ -202,6 +202,15 @@ hidden too.
 The macOS profile is not tested in CI, nor are its temporary directory, the
 cache variables and the `writableCaches` rules; check it on a Mac before relying on it.
 
+**The macOS profile is not a security boundary against a hostile command.** It
+starts from `(allow default)` and denies only file writes, denied paths and
+network. Everything else stays allowed, including launchd and Mach services: a
+command can ask other processes on your Mac to act for it outside the sandbox
+(`open`, `osascript` or `launchctl` start programs that run unsandboxed), and
+name lookups through mDNSResponder still work, so DNS queries can leak data
+even without network. Use it to contain mistakes, not attacks; for commands
+that may be hostile, use `DockerSandbox`.
+
 ## DockerSandbox
 
 ```ts

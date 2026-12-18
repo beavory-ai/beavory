@@ -21,6 +21,7 @@ const HOST_REPLY = "hello from host";
 const PROXY_READY = "TESSAR_PROXY_READY";
 const LISTENING = "listening on ";
 const OTHER_HOME = "/elsewhere";
+const LINUX = "linux";
 
 /** Sends one Engine API request. */
 function engine<T>(path: string, options: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ status: number; text: string; json: () => T }> {
@@ -37,7 +38,9 @@ function engine<T>(path: string, options: { method?: string; body?: unknown; tim
   });
 }
 
-const REACHABLE = await engine("/_ping", { timeoutMs: PING_TIMEOUT_MS }).then((reply) => reply.text === "OK", () => false);
+// DockerSandbox runs Linux images; a Windows-containers engine (as on GitHub's Windows runners) cannot pull them.
+const REACHABLE = await engine<{ Os?: string }>("/version", { timeoutMs: PING_TIMEOUT_MS })
+  .then((reply) => reply.status === 200 && reply.json().Os === LINUX, () => false);
 
 describe.runIf(REACHABLE)("DockerSandbox conformance", () => {
   sandboxConformance("DockerSandbox", ({ root, denyRead }) => new DockerSandbox({ root, denyRead }));

@@ -230,9 +230,9 @@ Leaving a `for await` loop early does not cancel anything: it only stops your re
 
 When you cancel while a tool is running, the tool's `context.signal` fires with your reason. Tessar stops waiting for the tool at once, but it can't stop your code: a tool that ignores the signal keeps running in the background and its side effects still happen. Pass the signal to every request your tools make.
 
-After `agent.abort()`, the call is recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
+The call is then recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
 
-`run.abort()` and the `signal` option behave differently while a tool is running: Tessar can't record the call's outcome, so the execution ends with a `stream.error` event with the code `RecoveryRequired` instead of `stream.end`, and `generate()` throws it. When no tool is running, all three ways end with status `"cancelled"`, but only `agent.abort()` keeps your `reason` in `stream.end`. Prefer `agent.abort()` whenever tools may be running.
+`agent.abort()`, `run.abort()` and the `signal` option all end the same way, with or without a running tool: `stream.end` has status `"cancelled"` and your reason, and `generate()` resolves instead of throwing. A `signal` aborted without a string reason records `"Cancelled"`.
 
 ## Send new information to a running execution
 
@@ -282,8 +282,8 @@ await agent.generate("What does my plan include?", {
 | Method | Reaches the execution from | While a tool runs | Keeps your reason |
 | --- | --- | --- | --- |
 | `agent.abort(id, { reason })` | Anywhere in the process that knows the ID | Ends `"cancelled"`; the call is marked interrupted | Yes |
-| `run.abort(reason)` | Code that holds the `stream()` handle | Ends with `stream.error` `RecoveryRequired` | No |
-| `signal` option | Whatever owns the `AbortController`, such as a request | Ends with `stream.error` `RecoveryRequired` | No |
+| `run.abort(reason)` | Code that holds the `stream()` handle | Ends `"cancelled"`; the call is marked interrupted | Yes |
+| `signal` option | Whatever owns the `AbortController`, such as a request | Ends `"cancelled"`; the call is marked interrupted | Yes, when the reason is a string |
 | `session.abort()` | The Session, for executions it started | See the [Session reference](../reference/session.md#abort) | |
 | Leaving the `for await` loop | Nothing; the execution keeps running | | |
 

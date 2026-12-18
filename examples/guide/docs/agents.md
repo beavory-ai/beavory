@@ -79,7 +79,7 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 | `"cancelled"` | Someone [cancelled](executions.md#cancel-an-execution) the execution | The work done before the cancel |
 | `"failed"` | A plugin failed, or the model sent an invalid response | `result.error` describes it |
 
-`generate()` returns in all of these cases, so check `result.status`. It throws instead when the model provider fails (you get the provider's own error, such as a rate-limit error), when Tessar can't start or record the execution (for example `StorageUnavailable`, or `RecoveryRequired` after an `AbortSignal` cancels a running tool), and when an option is invalid. [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
+`generate()` returns in all of these cases, so check `result.status`. It throws instead when the model provider fails (you get the provider's own error, such as a rate-limit error), when Tessar can't start or record the execution (for example `StorageUnavailable`), and when an option is invalid. [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
 
 A tool that throws does not fail the execution. The model receives the error message as the tool's result and can try something else or explain the problem to the user; see [Tools: handle errors](tools.md#handle-errors).
 

@@ -19,6 +19,7 @@ import type {
   SessionHookContext,
   ThreadHookContext,
 } from "../plugins/context.js";
+import type { DiscardCause, ResumeReason } from "./payload-values.js";
 import type { ForkOptions } from "../state/fork.js";
 import type { RuntimeState } from "../runtime-state.js";
 export type OperationDecision = { decision: "allow" | "deny"; reason?: string };
@@ -77,16 +78,6 @@ export interface ToolPreparation {
   toolExecutionId: string;
   arguments: JsonObject;
 }
-export const RESUME_REASON = { RESPONSE: "response", RECOVERY: "recovery" } as const;
-export type ResumeReason = (typeof RESUME_REASON)[keyof typeof RESUME_REASON];
-export const DISCARD_CAUSE = {
-  CLOSED: "closed",
-  CANCELLED: "cancelled",
-  FAILED: "failed",
-  STOPPED: "stopped",
-  INTERRUPTED: "interrupted",
-} as const;
-export type DiscardCause = (typeof DISCARD_CAUSE)[keyof typeof DISCARD_CAUSE];
 export interface StreamOutcome {
   /** Logical Stream lifetime; suspension does not finish it. */
   startedAt?: string;

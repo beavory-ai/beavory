@@ -16,9 +16,8 @@ import {
   type StreamEvent,
   type EventContext,
 } from "./events/definition.js";
+import { DISCARD_CAUSE, type DiscardCause } from "./events/payload-values.js";
 import {
-  DISCARD_CAUSE,
-  type DiscardCause,
   type ExecutionReceipt,
   type QueuedInputReceipt,
 } from "./events/type.js";

@@ -5,7 +5,7 @@ import {
   stream as streamHooks,
   stateChanged,
 } from "./events/type.js";
-import { StateView, stateTool, type RuntimeState, type StateTool } from "./runtime-state.js";
+import { StateView, stateTool, statusAfterError, type RuntimeState, type StateTool } from "./runtime-state.js";
 import type { Controller } from "./controller.js";
 import { Thread, type ThreadStreamOptions } from "./thread.js";
 
@@ -815,7 +815,7 @@ export class Session {
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
               if (event.type === streamHooks.error)
-                foreground.status = event.payload.persistedStatus ?? "failed";
+                foreground.status = statusAfterError(event.payload.persistedStatus);
               this.emit(event);
             },
             closed,

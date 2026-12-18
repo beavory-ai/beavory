@@ -111,7 +111,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 
 | `RuntimeState` field | Type | Description |
 | --- | --- | --- |
-| `status` | `StreamStatus \| "idle" \| "closed"` | Status of the current execution. |
+| `status` | `StreamStatus \| "idle" \| "closed"` | Status of the current execution. After a storage or ownership failure (`StorageUnavailable`, `CommitConflict`, `OwnershipLost`) it shows what storage holds; work that storage still records as running reads `"interrupted"`, so recover or abort it. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
 | `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `name`, `status`, `progress`, `result`, `error`. |

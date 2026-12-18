@@ -52,6 +52,16 @@ export interface RuntimeState {
 }
 
 /** @internal Restore renderable tool fields from committed records. */
+/**
+ * Status to show after `stream.error`. A stream left `pending` or `running` in storage stopped
+ * here with an unknown outcome, so it reads `interrupted` (recover or abort it), not running.
+ */
+export function statusAfterError(persisted: string | null): StreamStatus {
+  if (persisted === null) return "failed";
+  return persisted === "pending" || persisted === "running"
+    ? "interrupted"
+    : (persisted as StreamStatus);
+}
 export function stateTool(record: ToolExecutionRecord): StateTool {
   return {
     id: record.id,
@@ -294,8 +304,7 @@ export class StateView {
       }
       case streamEvents.error:
         return this.update({
-          status:
-            (event.payload.persistedStatus as StreamStatus | null) ?? "failed",
+          status: statusAfterError(event.payload.persistedStatus),
           error: event.payload.error,
         });
       default:

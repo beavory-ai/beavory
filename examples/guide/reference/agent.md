@@ -109,7 +109,7 @@ Answers a pending interrupt, such as a suspended tool, and continues the same ex
 | `scope` | `Scope` | | Only resume if the Thread matches this scope. |
 | `signal` | `AbortSignal` | | Aborts the continuation. |
 
-Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. On a Session Thread, prefer [`session.resume()`](session.md#resume).
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound`, like `abort()`: resume it with [`session.resume()`](session.md#resume) so the Session's state and queue stay current.
 
 ### abort()
 

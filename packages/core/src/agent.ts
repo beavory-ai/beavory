@@ -255,6 +255,9 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   }
   resume(options: AgentResumeOptions): Stream {
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
+    // Same rule as abort(): Session-owned work is continued through its Session.
+    if (findSignalTarget(this, { threadId: options.threadId })?.sessionOwned)
+      fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     return resumeAgent(this, options, this.controller);
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {

@@ -412,3 +412,33 @@ it.each([
     }
   },
 );
+
+it("refuses agent.resume for a waiting execution that a Session owns, like agent.abort", async () => {
+  const { agent } = fixture();
+  const controller = new Controller({ id: randomUUID(), agent });
+  try {
+    await controller.initialize();
+    const session = await controller.createSession();
+    await session.thread.create();
+    const suspended = new Promise<any>((resolve) => {
+      const off = session.subscribe((event) => {
+        if (event.type === events.suspended) { off(); resolve(event); }
+      });
+    });
+    await session.followUp("ask");
+    const event = await suspended;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const answer = { threadId: event.threadId!, interruptId: event.payload.interrupt.id, value: "chosen" };
+    await expect(agent.abort(event.streamId!)).rejects.toMatchObject({ code: "StreamNotFound" });
+    expect(() => agent.resume(answer)).toThrow(expect.objectContaining({ code: "StreamNotFound" }));
+    const ended = new Promise<any>((resolve) => {
+      const off = session.subscribe((next) => {
+        if (next.type === events.end) { off(); resolve(next); }
+      });
+    });
+    await session.resume(answer);
+    expect((await ended).payload.status).toBe("completed");
+  } finally {
+    await controller.dispose();
+  }
+});

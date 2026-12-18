@@ -71,7 +71,7 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 generate(input: AgentInput, options?: AgentExecutionOptions): Promise<GenerateOutcome>
 ```
 
-Runs one execution until it completes, stops or suspends, and returns the outcome. Throws if the execution fails: either when it ends with status `"failed"` or when a `stream.error` event reports a failure. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
+Runs one execution until it completes, stops or suspends, and returns the outcome. Throws the provider's own error when a model request fails, throws when a `stream.error` event reports a failure (for example `StorageUnavailable` or `RecoveryRequired`), and throws for invalid options. Other failures resolve with `status: "failed"` and `error` set, so check `status` as well as catching. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
 
 Each call starts a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 
@@ -242,6 +242,17 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `knownAttempts` | `number` | Attempts that reported it. |
 | `totalAttempts` | `number` | All model attempts in the execution. |
 | `coverage` | `"complete" \| "partial" \| "unavailable"` | Whether all, some or none of the attempts reported it. |
+
+The same summary arrives on `stream.end` when you stream:
+
+```ts
+for await (const event of agent.stream("Summarize the plot of Hamlet.")) {
+  if (event.type === stream.end) {
+    const { inputTokens, outputTokens } = event.payload.usage.metrics;
+    console.log(inputTokens.knownTotal, outputTokens.knownTotal);
+  }
+}
+```
 
 ## Related
 

@@ -86,9 +86,40 @@ What the model receives for each kind of failure:
 | The result fails `outputSchema` | `Tool failed: <InvalidToolResult message>` | Continues |
 | A `TessarError` with `source` `provider`, `plugin` or `storage`, or the code `StorageUnavailable`, `CommitConflict`, `OwnershipLost`, `PluginError` or `RecoveryRequired` | Nothing | Fails; `generate()` throws |
 
-A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`.
+A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
 
-With `retry`, a thrown error is retried only when it, or an error in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried.
+```ts
+const fetchPrice = createTool({
+  name: "fetch_price",
+  description: "Fetch the latest price for a product.",
+  inputSchema: z.object({ sku: z.string() }),
+  retry: { maxRetries: 2, delayMs: 300 }, // up to three runs in total
+  execute: ({ sku }, { signal }) => prices.get(sku, { signal }), // prices is your client
+});
+```
+
+With `retry`, a thrown error is retried only when it, or an error in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried. Other errors, including HTTP error responses your code turns into exceptions, go to the model without a retry.
+
+## Concurrency and side effects
+
+When the model asks for several tools in one turn, up to three run at the same time. Change that for the whole Agent with the reserved key `concurrency` in `tools`, for example `tools: { concurrency: 1, ... }`; see [AgentOptions](agent.md#agentoptions).
+
+Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or runs commands. Calls before it finish first, it runs alone, and later calls wait until it is done.
+
+```ts
+const writeNote = createTool({
+  name: "write_note",
+  description: "Save a note to disk.",
+  inputSchema: z.object({ path: z.string(), content: z.string() }),
+  exclusive: true,
+  execute: async ({ path, content }) => {
+    await writeFile(path, content); // from node:fs/promises
+    return { written: path };
+  },
+});
+```
+
+Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops while a tool is writing to another system, the outcome is unknown. Make such tools idempotent, and add [`recovery`](#recovery) so Tessar can check what happened.
 
 ## Output schema
 

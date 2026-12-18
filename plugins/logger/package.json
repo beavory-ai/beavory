@@ -1,6 +1,6 @@
 {
   "name": "@tessar/logger",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "Apache-2.0",
   "description": "Structured logging plugin with console and file transports for Tessar.",
   "keywords": ["tessar","ai-agent","typescript","plugin","logging"],

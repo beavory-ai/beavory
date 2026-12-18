@@ -84,7 +84,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | `sendSignal(input: SignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
 | `abort(streamId: string, options?: AbortOptions)` | `Promise<void>` | `POST /streams/:streamId/abort` |
 
-`generate()` resolves when the run ends; a failed run still resolves, with `status` and `error` set. `stream()` and `resume()` resolve once the SSE response opens. `generate()` and `stream()` start a new Thread on each call; `resume()` continues the Thread it names. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`generate()` resolves when the run ends. A model provider failure makes it throw (the server answers 502); other failed runs resolve with `status: "failed"` and `error` set. `stream()` and `resume()` resolve once the SSE response opens. `generate()` and `stream()` start a new Thread on each call; `resume()` continues the Thread it names. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 `ExecutionOptions` extends `RequestOptions`:
 
@@ -263,7 +263,7 @@ class TessarClientError extends Error
 | `InvalidResponse` | A success body that is not a JSON object or array, or an invalid SSE response or event. |
 | `ConsumerAlreadyAttached` | A stream is iterated twice. |
 
-Network and abort failures come from `fetch` unchanged. A successful request can still report a failed run: check `status` and `error` in the result or state.
+Network and abort failures come from `fetch` unchanged. A successful request can still report a failed run (except a provider failure in `generate()`, which throws): check `status` and `error` in the result or state.
 
 ```ts
 try {

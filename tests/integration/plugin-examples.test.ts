@@ -25,6 +25,7 @@ test("environment context preserves instructions and refreshes time for each pre
     expect(environment).toContain(process.version);
     expect(environment).toContain(process.cwd());
     expect(environment).toMatch(/Time zone: \S+/);
+    expect(environment).toMatch(/^<environment-context>\n[\s\S]*\n<\/environment-context>$/);
     vi.setSystemTime(new Date("2026-11-10T01:00:00Z"));
     await h.agent.generate("What time is it now?");
     const refreshed = h.provider.calls[1]!.instructions.sections.filter(section => section.id === "environment-context");

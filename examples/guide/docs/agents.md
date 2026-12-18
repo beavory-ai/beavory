@@ -1,148 +1,250 @@
 ---
 title: Agents
-description: Create an Agent, choose between an Agent, a Controller with Sessions, or a Graph, and configure instructions, limits, models and running executions.
+description: What an Agent is, a complete agent with a tool, when to use an Agent instead of a Session or a Graph, how an execution runs and ends, generate() versus stream(), reading the output, and using an Agent from scripts and request handlers.
 ---
 
 # Agents
 
-An `Agent` is the smallest runnable unit in Tessar. It holds a model, instructions and tools, and runs the agent loop: call the model, run the tools it asks for, send the results back, and repeat until the model answers. Each run of that loop is called an **execution**. An Agent runs on its own; it does not need a Controller or Session.
+An Agent uses a model and your tools to finish an open-ended task. You give it a goal; it decides which tools to call, reads their results, and keeps going until the model gives a final answer or a limit stops it. Each of these runs is an **execution**.
+
+An Agent runs on its own. It needs no server, database or setup step, so you can call it from a script, a CLI command or a request handler. When you need conversations that last, storage or plugins, you add them around the same Agent.
 
 ## Quickstart
 
-```ts
-import { Agent } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+A tool is a typed function the model can call. This agent answers with a tool that looks up an order:
 
-const agent = new Agent({
-  id: "assistant",
-  model: new OpenAIChat({
-    apiKey: process.env.OPENAI_API_KEY!,
-    model: process.env.OPENAI_MODEL!,
-  }),
-  instructions: "You are a concise assistant.",
+```ts
+// agent.ts
+import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { OpenAIChat } from "@tessar/openai";
+import { z } from "zod";
+
+const getOrder = createTool({
+  name: "get_order",
+  description: "Look up an order by its number.",
+  inputSchema: z.object({ orderId: z.string() }),
+  execute: ({ orderId }) => ({ orderId, status: "shipped", eta: "Friday" }),
 });
 
-const result = await agent.generate("Explain what an agent loop does.");
+export const support = new Agent({
+  id: "support",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You answer questions about orders. Use get_order to check an order.",
+  tools: { get_order: getOrder },
+});
+
+const result = await support.generate("Where is order 42?");
 console.log(result.status); // "completed"
+for (const message of result.output)
+  for (const part of message.content)
+    if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
 ```
 
-Save it as `agent.ts` in a project from the [installation](installation.md) page and run `node --env-file=.env agent.ts`.
+Run it with `node --env-file=.env agent.ts` in a project set up as in [Installation](installation.md).
 
-- `id` and `model` are required. Only one Agent per `id` can exist in a process at a time; `await agent.shutdown()` releases the ID.
-- `generate()` returns when the execution completes, stops or waits for input, and throws if it fails. [`stream()`](streaming.md) runs the same execution and yields events as they happen.
-- Add tools with the `tools` option; see [Tools](tools.md).
+When `generate()` runs, Tessar sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Tessar checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
 
-## Choose Agent, Controller and Session, or Graph
+- `result.output` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
+- `result.status` says how the execution ended: `"completed"` here. See [How an execution runs](#how-an-execution-runs) for the others.
+- The model sees each tool under its key in `tools` (here `get_order`), with its `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
-Start with the simplest option that does the job.
+## When to use an Agent
 
-**Use an Agent directly** for a script, a CLI command or one request in a server handler: a question goes in, an answer comes out. Each call starts with no memory of earlier calls, and nothing is stored after the process exits.
+Use an Agent when the steps aren't known in advance: the model decides what to call and when it is done.
 
-**Add a Controller and Session** when you need any of these:
+| You need | Use |
+| --- | --- |
+| One question in, one answer out: a script, a CLI command, one request in your handler | The Agent directly, as above |
+| A conversation that remembers earlier messages, storage that survives a restart, plugins | The same Agent inside a [Controller with Sessions](controller.md) |
+| Fixed steps you decide in code, such as research, then summarize, then wait for approval | A [Graph](graph.md) whose steps call Agents |
+| One typed decision, such as a category or a yes/no | [TypeSafe](typesafe.md) |
 
-- a conversation that remembers earlier messages, stored in a Thread
-- plugins, such as logging, workspace tools or approval hooks
-- storage in a database, so conversations and paused runs survive a restart
-- a queue for messages that arrive while the agent is still working
+## How an execution runs
 
-A Controller wraps one Agent and owns its plugins and storage. A Session, created from the Controller, is one conversation. See [Controller](controller.md) and [Sessions and threads](sessions-and-threads.md).
+An execution is a loop of **turns**. In each turn, Tessar sends the model a request with the instructions, the conversation so far and the descriptions of all tools, and the model responds. If the response asks for tools, Tessar runs them, adds their results to the conversation and starts the next turn. If it asks for none, the execution is complete.
 
-**Use a Graph** when the work has fixed steps you decide in code: research, then summarize, then wait for a person to approve. Steps can call Agents or run plain TypeScript, and the graph keeps typed state between them. Inside one step the model decides what to do; the graph decides which step runs next. See [Graphs](graph.md).
+```text
+input -> turn 1: model asks for get_order -> run get_order
+      -> turn 2: model answers in text    -> completed
+```
+
+The model decides how many turns it needs. A simple question takes one turn; a research task can take dozens. An execution ends in one of these ways:
+
+| `status` | When | What you have |
+| --- | --- | --- |
+| `"completed"` | The model answered without asking for more tools | The answer is the last message in `output` |
+| `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, by default 32 turns, 64 model requests or 128 tool calls, or a plugin stopped it | The work so far; `output` may end without an answer |
+| `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.resume()` |
+| `"cancelled"` | Someone [cancelled](executions.md#cancel-an-execution) the execution | The work done before the cancel |
+| `"failed"` | A plugin failed, or the model sent an invalid response | `result.error` describes it |
+
+`generate()` returns in all of these cases, so check `result.status`. It throws instead when the model provider fails (you get the provider's own error, such as a rate-limit error), when Tessar can't start or record the execution (for example `StorageUnavailable`), and when an option is invalid. [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
+
+A tool that throws does not fail the execution. The model receives the error message as the tool's result and can try something else or explain the problem to the user; see [Tools: handle errors](tools.md#handle-errors).
+
+Each `generate()` or `stream()` call starts a new conversation. The model doesn't see earlier calls unless you pass their messages in, or use a [Session](sessions-and-threads.md), which keeps the history for you. See [Continue a conversation](executions.md#continue-a-conversation).
 
 ## Write instructions
 
-For a short prompt, pass a string. When different parts of your code, or plugins, add instructions, build named sections instead:
+`instructions` is the system prompt: what the model reads before every request in every execution. Use it to say who the Agent is, what it should and shouldn't do, and how to use its tools:
 
 ```ts
-import { Agent, buildInstruction } from "@tessar/core";
-
-const agent = new Agent({
+const support = new Agent({
   id: "support",
   model,
-  instructions: buildInstruction([
-    { id: "role", order: 0, content: "You answer billing questions." },
-    { id: "style", order: 10, content: "Explain unfamiliar terms simply." },
-  ]),
+  instructions: [
+    "You answer customer questions about orders for an online bookshop.",
+    "Always check an order with get_order before you say anything about its status.",
+    "If get_order finds no order, ask the customer to check the number. Never guess.",
+    "You can't issue refunds. Offer to open a ticket instead.",
+    "Answer in two or three sentences.",
+  ].join("\n"),
+  tools: { get_order: getOrder },
 });
 ```
 
-Sections with a lower `order` come first; an omitted `order` counts as 0, and IDs break ties. Section IDs must be unique. A plugin can add a section at any position without editing yours. Put sections that rarely change first, so providers that cache the start of a prompt can reuse it.
+Instructions and tool descriptions work together. The tool's `description` says what one tool does and what it returns; the instructions say when to prefer one tool over another and what to do with the results. Keep facts that change per request, such as the user's name or today's date, out of the Agent's `instructions`: put them in the message, or add them per request from a plugin.
 
-## Continue a conversation
+When several parts of your code, or plugins, contribute to the prompt, build it from ordered sections with `buildInstruction()`. Putting stable sections first also lets providers cache the start of the prompt. See [Control executions: build instructions from sections](executions.md#build-instructions-from-sections).
 
-Every `generate()` and `stream()` call starts fresh. To continue, pass the earlier messages with the new one:
+## Get the answer: generate or stream
+
+`generate()` waits for the execution to end and returns the result. `stream()` runs the same execution and gives you its events while it happens:
 
 ```ts
-import { HumanMessage } from "@tessar/core";
+import { text } from "@tessar/core";
 
-const question = new HumanMessage("Name one planet.");
-const first = await agent.generate(question);
-const next = await agent.generate([
-  question,
-  ...first.output,
-  new HumanMessage("How far is it from the Sun?"),
-]);
+// Wait for the result:
+const result = await support.generate("Where is order 42?");
+
+// Or show the answer as it is written:
+for await (const event of support.stream("Where is order 42?")) {
+  if (event.type === text.delta) process.stdout.write(event.payload.delta);
+}
 ```
 
-`first.output` holds only the messages the execution produced, not its input, so include the question yourself. If you are doing this for every call, switch to a [Session](sessions-and-threads.md), which stores the history for you. Message classes and content parts are in the [Messages reference](../reference/messages.md).
+| | `generate()` | `stream()` |
+| --- | --- | --- |
+| Returns | A promise of the result | An async iterable of events, right away |
+| You see | The end result: `status`, `output`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
+| Use it for | Scripts, jobs, API handlers that answer once | Terminals and UIs where a person watches, or code that reacts to a step |
 
-## Limit how long a run can go
+Both start the execution immediately and accept the same options. `generate()` is a stream that Tessar reads for you. See [Streaming](streaming.md) for the events and their order.
 
-Limits stop a confused model from looping forever. The defaults are 32 turns, 64 model attempts and 128 tool calls per execution. A **turn** is one model response plus the tools it asked for.
+## Read the output
+
+`result.output` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
 
 ```ts
-const agent = new Agent({
-  id: "researcher",
-  model,
-  limits: { maxTurns: 8, maxToolCalls: 20 },
+// [
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "call_1", name: "get_order", arguments: { orderId: "42" } }] },
+//   { role: "tool", toolCallId: "call_1", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },
+//   { role: "assistant", content: [{ type: "text", text: "Order 42 has shipped and should arrive on Friday." }] },
+// ]
+```
+
+There is no single `text` field, because an execution can produce text in several messages: a short note before a tool call, then the answer. To get the answer, read the text parts of the last assistant message:
+
+```ts
+import type { GenerateOutcome } from "@tessar/core";
+
+function answerText(result: GenerateOutcome): string {
+  const last = result.output.at(-1);
+  if (last?.role !== "assistant") return "";
+  return last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
+}
+```
+
+This helper reads only the last message, which holds the answer of a completed execution. It returns an empty string when the execution stopped or paused after a tool call, because then the last message is a tool result or a tool call, not an answer.
+
+The other fields of the result:
+
+- `output` doesn't include your input. Keep it if you want to [continue the conversation](executions.md#continue-a-conversation).
+- `usage.metrics` has token counts summed over all model requests, such as `usage.metrics.outputTokens.knownTotal`. A count is `null` when the provider didn't report it; see [Streaming: read token usage](streaming.md#read-token-usage).
+- `threadId` and `streamId` identify the conversation and the execution, for example to resume a paused one.
+- `interrupt` is the pending question when `status` is `"suspended"`, and `error` describes a failure.
+
+Messages can also hold `reasoning` parts from reasoning models, and `image`, `audio` or `file` parts. The [Messages reference](../reference/messages.md) lists them.
+
+## Use an Agent in scripts and request handlers
+
+Create an Agent once, when your module loads, and reuse it for every call. Calls are independent, so one Agent can serve many requests at the same time:
+
+```ts
+// ask-handler.ts
+import { Agent } from "@tessar/core";
+import { OpenAIChat } from "@tessar/openai";
+
+const HTTP_BAD_GATEWAY = 502;
+
+const support = new Agent({
+  id: "support",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You answer questions about orders. Use get_order to check an order.",
+  tools: { get_order: getOrder },
+  limits: { maxTurns: 6 },
 });
 
-// Tighter limits for one call only:
-await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
+export async function handleAsk(request: Request): Promise<Response> {
+  const { question } = (await request.json()) as { question: string };
+  try {
+    const result = await support.generate(question);
+    if (result.status !== "completed")
+      return Response.json({ error: `The agent ${result.status}.` }, { status: HTTP_BAD_GATEWAY });
+    return Response.json({ answer: answerText(result) });
+  } catch (error) {
+    console.error(error); // provider failures arrive here; keep details out of the response
+    return Response.json({ error: "The model is unavailable." }, { status: HTTP_BAD_GATEWAY });
+  }
+}
 ```
 
-When an execution reaches a limit, it ends with status `"stopped"` instead of `"completed"`, and `generate()` returns normally. Check `result.status` before you trust the answer.
+- **One Agent per ID.** Only one live Agent with a given `id` can exist in a process; creating a second one throws `RegistrationConflict`. Creating the Agent inside the handler would fail on the second request.
+- **Shut down with your server.** A script can end without it. A long-running server should call `await agent.shutdown()` when it stops: it cancels running executions and releases the ID.
+- **Nothing is kept between calls.** Each call starts a new conversation, and a standalone Agent keeps nothing after the execution ends, except an execution that is waiting for a person, which stays in memory until you answer or cancel it. To remember conversations, or to keep paused executions across a restart, use a [Controller with Sessions and storage](controller.md).
+- **Limit each request.** A confused model can take many turns, as the `limits` above guard against. To stop work when the client gives up, [cancel the execution](executions.md#cancel-an-execution).
 
-## Change the model for one call
+To serve the Agent over HTTP without writing handlers, with streaming, Sessions and a typed client, use the [Server](server/index.md).
 
-The second argument of `generate()` and `stream()` applies to that execution only:
+## Choose a model
+
+`model` is an instance of a model adapter. `@tessar/openai` provides `OpenAIChat`, which uses the OpenAI Responses API by default:
 
 ```ts
-await agent.generate("Summarize this report.", {
-  model: "another-model-id",
-  modelOptions: { max_output_tokens: 1024 },
+import { OpenAIChat } from "@tessar/openai";
+
+const model = new OpenAIChat({
+  apiKey: process.env.OPENAI_API_KEY!,
+  model: process.env.OPENAI_MODEL!,
+  max_output_tokens: 2048,
 });
 ```
 
-A string `model` is a model ID on the same connection and credentials. Pass a model instance, such as another `OpenAIChat`, to use a different connection. `modelOptions` replaces top-level provider options; nested objects are replaced, not merged.
+- **Other providers with an OpenAI-compatible API**, such as gateways or local servers, use `api: "chat-completions"` with their `baseURL`. Provider options such as `max_output_tokens` or `reasoning` go in the constructor; Tessar adds none of its own. See the [OpenAI integration](../integrations/openai.md).
+- **A different model for one call**, such as a cheaper one for short questions, is an option of `generate()` and `stream()`; see [Change the model for one call](executions.md#change-the-model-for-one-call).
+- **Model references.** In a [Controller](controller.md), `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }`, resolved by a provider plugin. A standalone Agent needs an instance; a reference without a Controller fails with `MissingProvider`.
+- **Tests.** `ScriptedProvider` from `@tessar/core/testing` replays responses you write, so tests need no API key; see [Reference: Testing](../reference/testing.md).
 
-## Cancel or update a running execution
+Choose a model that is good at tool calling. A model that writes poor tool arguments wastes turns on validation errors.
 
-Give the execution an ID so other code can reach it:
-
-```ts
-const run = agent.stream("Review this repository.", { id: "review-42" });
-
-// From a webhook handler: add information before the next model request.
-await agent.sendSignal({
-  streamId: "review-42",
-  content: "The CI checks have passed.",
-});
-
-// From a cancel button:
-await agent.abort("review-42", { reason: "user cancelled" });
-```
-
-Without `id`, Tessar generates one, available as `run.id` once the execution has started. Code that holds the handle can also cancel with `run.abort()`. A signal becomes a user message that the model sees before its next request. The `await` confirms Tessar received it, not that the model has answered. Executions that a Session started are cancelled with `session.abort()` instead.
-
-## Next
+## Expand your Agent
 
 | Goal | Start here |
 | --- | --- |
 | Give the Agent functions to call | [Tools](tools.md) |
-| Show progress and text as it arrives | [Streaming](streaming.md) |
-| Add plugins and storage | [Controller](controller.md) |
-| Hold a conversation | [Sessions and threads](sessions-and-threads.md) |
-| Build a multi-step workflow | [Graphs](graph.md) |
+| Show text and tool progress as they happen | [Streaming](streaming.md) |
+| Keep a conversation across messages and restarts | [Sessions and threads](sessions-and-threads.md) |
+| Pause for a person's approval, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
+| Build instructions from sections, set limits, cancel a run or send it new information | [Control executions](executions.md) |
+| Validate what a tool returns | [Tools: check results with an output schema](tools.md#check-results-with-an-output-schema) |
+| Give the Agent many tools without filling its context | [Code Mode](../plugins/code-mode.md) |
+| Let the Agent read and edit files or run commands | [Workspace tools](../plugins/workspace-tools.md) and [Sandbox](../plugins/sandbox.md) |
+| Log, trace, approve or block actions with hooks | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
+| Search your documents | [RAG](rag.md) |
+| Get a typed decision back, such as a category or a route | [TypeSafe](typesafe.md) |
+| Run several steps and Agents in a fixed order | [Graphs](graph.md) |
+| Serve the Agent over HTTP | [Server](server/index.md) |
 | Test an Agent without a real model | [Reference: Testing](../reference/testing.md) |
-| See every option and method | [Reference: Agent](../reference/agent.md) |
+
+Every option and method is in the [Agent reference](../reference/agent.md).

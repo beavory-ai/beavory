@@ -15,7 +15,7 @@ export class EnvironmentContextPlugin implements Plugin {
           id: this.id,
           order: ENVIRONMENT_ORDER,
           content: [
-            '<environment-context/>',
+            '<environment-context>',
             `Current time (UTC): ${new Date().toISOString()}`,
             `Time zone: ${Intl.DateTimeFormat().resolvedOptions().timeZone}`,
             `Operating system: ${platform()} ${release()}`,

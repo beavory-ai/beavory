@@ -2,6 +2,7 @@ import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { SessionHookHandle } from "@tessar/core";
 import { createTool } from "@tessar/core/tool";
 import type { SandboxProcess } from "@tessar/sandbox";
@@ -21,6 +22,9 @@ const TRUNCATED_NOTE = "\n[output truncated]\n";
 const BACKGROUND_UNAVAILABLE = "BackgroundUnavailable";
 const TOO_MANY_BACKGROUND_COMMANDS = "TooManyBackgroundCommands";
 const UNKNOWN_BACKGROUND_COMMAND = "UnknownBackgroundCommand";
+// How long stopping a job waits for the kill and its output to end; a process that left the command's group, or outlived
+// a Windows shell, can hold the output open forever.
+const STOP_TIMEOUT_MS = 2_000;
 
 export interface BackgroundOptions {
   /** Background commands one Session may run at once. */
@@ -95,6 +99,7 @@ export class BackgroundCommands {
     const child = await launch();
     const file = createWriteStream(outputPath);
     const output = new CommandOutput(this.#maxOutputBytes);
+    const reading = new AbortController();
     let written = 0;
     const write = (chunk: Buffer) => {
       output.add("stdout", chunk);
@@ -106,8 +111,8 @@ export class BackgroundCommands {
     };
     const exited = Promise.all([
       child.exited.catch(() => ({ exitCode: null })),
-      readOutput(child.stdout, write).catch(() => {}),
-      readOutput(child.stderr, write).catch(() => {}),
+      readOutput(child.stdout, write, reading.signal).catch(() => {}),
+      readOutput(child.stderr, write, reading.signal).catch(() => {}),
     ]).then(([{ exitCode }]) => new Promise<void>((resolve) => {
       job.running = false;
       job.exitCode = exitCode;
@@ -124,7 +129,8 @@ export class BackgroundCommands {
       output,
       stop: async () => {
         job.stopped = true;
-        await child.kill().catch(() => {});
+        await Promise.race([child.kill().catch(() => {}).then(() => exited), delay(STOP_TIMEOUT_MS, undefined, { ref: false })]);
+        reading.abort();
         await exited;
       },
     };

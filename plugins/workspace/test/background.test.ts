@@ -2,9 +2,11 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, type JsonObject, type MessageData } from "@tessar/core";
+import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@tessar/core";
 import { AgentHarness, type ModelScript } from "@tessar/core/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { SandboxProcess } from "@tessar/sandbox";
+import { BackgroundCommands } from "../src/background.js";
 import { WorkspacePlugin } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
@@ -175,3 +177,35 @@ it("rejects a background command outside a Session", async () => {
     expect(JSON.stringify(result.output.find(({ role }) => role === "tool")?.content)).toContain("need a Session");
   } finally { await harness.dispose(); }
 });
+
+// A command whose own process ends when killed while a process it started, outside its reach, keeps the output open.
+function heldOpen(): SandboxProcess {
+  let exit!: () => void;
+  return {
+    stdin: new WritableStream(),
+    stdout: new ReadableStream(),
+    stderr: new ReadableStream(),
+    exited: new Promise((resolve) => exit = () => resolve({ exitCode: 137, signal: null })),
+    kill: async () => exit(),
+  };
+}
+const fakeSession = (id: string) => ({ id, isDisposed: () => false, followUp: async () => {} }) as unknown as SessionHookHandle;
+const STOP_DEADLINE_MS = 5_000;
+
+it("stops a job, closes its Session and disposes without waiting forever for output a leftover process holds open", async () => {
+  const commands = new BackgroundCommands();
+  const session = fakeSession("held-open");
+  for (const id of ["one", "two", "three"]) {
+    commands.claim(id, session);
+    await commands.start(id, async () => heldOpen());
+  }
+  const started = Date.now();
+  commands.claim("stop", session);
+  await commands.stop("stop", "job-1");
+  await commands.close(session.id);
+  expect(Date.now() - started).toBeLessThan(STOP_DEADLINE_MS);
+  commands.claim("four", fakeSession("disposed"));
+  await commands.start("four", async () => heldOpen());
+  await commands.dispose();
+  expect(Date.now() - started).toBeLessThan(2 * STOP_DEADLINE_MS);
+}, 4 * STOP_DEADLINE_MS);

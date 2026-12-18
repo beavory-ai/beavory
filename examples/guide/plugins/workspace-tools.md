@@ -273,7 +273,7 @@ A dev server or a file watcher never exits, so waiting for it would hit the time
 1. The call returns at once with `{ jobId }`, such as `{ "jobId": "job-1" }`.
 2. The model reads the end of the output, stdout and stderr together, with `command_output({ jobId })`. It returns `{ output, truncated, running, exitCode }`, with the same limits as `exec_command`.
 3. When the command exits on its own, the plugin sends the Session a message: `Background command job-1 exited with code 0. Read its output with command_output.` If the agent is idle, that message starts a new turn, so the agent can react to a crashed server without being asked.
-4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message.
+4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message. Stopping, closing the Session and disposing the Controller wait at most 2 seconds for the command's output to end, so a process that left the command's process group (or, on Windows, outlived its shell) cannot hold them up; such a process may keep running.
 
 Background commands belong to a [Session](../docs/sessions-and-threads.md):
 

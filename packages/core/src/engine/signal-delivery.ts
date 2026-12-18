@@ -10,6 +10,7 @@ import type {
 import type { ExecutionRuntime } from "./runtime.js";
 import { CommitCoordinator } from "../state/commit.js";
 import type { Scope } from "../state/schema.js";
+import type { StreamStatus } from "../trace/records.js";
 import { normalizeScope } from "../state/scope.js";
 import { InputCapacity } from "../helpers/input-capacity.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
@@ -126,7 +127,7 @@ export function bindSignals(
 export function releaseSignals(
   agent: Agent,
   id: string,
-  outcome?: { status: string },
+  outcome?: { status: StreamStatus },
   error?: unknown,
 ): void {
   const box = mailboxes.get(agent)?.get(id);

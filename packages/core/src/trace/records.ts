@@ -40,15 +40,55 @@ export function createModelAttempt(
     usage: normalizeUsage({}),
   };
 }
-export type StreamStatus =
-  | "pending"
-  | "running"
-  | "suspended"
-  | "interrupted"
-  | "completed"
-  | "stopped"
-  | "failed"
-  | "cancelled";
+export const STREAM_STATUS = {
+  PENDING: "pending",
+  RUNNING: "running",
+  SUSPENDED: "suspended",
+  INTERRUPTED: "interrupted",
+  COMPLETED: "completed",
+  STOPPED: "stopped",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const;
+export type StreamStatus = (typeof STREAM_STATUS)[keyof typeof STREAM_STATUS];
+/** Statuses a Stream outcome reports; a suspended or interrupted Stream may resume. */
+export const STREAM_OUTCOME_STATUS = {
+  COMPLETED: "completed",
+  STOPPED: "stopped",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  SUSPENDED: "suspended",
+  INTERRUPTED: "interrupted",
+} as const;
+export type StreamOutcomeStatus = (typeof STREAM_OUTCOME_STATUS)[keyof typeof STREAM_OUTCOME_STATUS];
+export const TURN_STATUS = {
+  RUNNING: "running",
+  COMPLETED: "completed",
+  STOPPED: "stopped",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const;
+export type TurnStatus = (typeof TURN_STATUS)[keyof typeof TURN_STATUS];
+export const MODEL_ATTEMPT_STATUS = {
+  RUNNING: "running",
+  SUCCEEDED: "succeeded",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+  INTERRUPTED: "interrupted",
+} as const;
+export type ModelAttemptStatus = (typeof MODEL_ATTEMPT_STATUS)[keyof typeof MODEL_ATTEMPT_STATUS];
+export const TOOL_EXECUTION_STATUS = {
+  PENDING: "pending",
+  SUSPENDED: "suspended",
+  RESUMING: "resuming",
+  RUNNING: "running",
+  SUCCEEDED: "succeeded",
+  FAILED: "failed",
+  DENIED: "denied",
+  CANCELLED: "cancelled",
+  INTERRUPTED: "interrupted",
+} as const;
+export type ToolExecutionStatus = (typeof TOOL_EXECUTION_STATUS)[keyof typeof TOOL_EXECUTION_STATUS];
 export interface StreamRecord {
   outputMessageIds: readonly string[];
   id: string;
@@ -70,7 +110,7 @@ export interface TurnRecord {
   index: number;
   contextRevision: number;
   assistantMessageId: string | null;
-  status: string;
+  status: TurnStatus;
   stopReason: string | null;
   startedAt: string;
   endedAt: string | null;
@@ -97,7 +137,7 @@ export interface ModelAttemptRecord {
   endedAt: string | null;
   durationMs: number | null;
   timeToFirstOutputMs: number | null;
-  status: string;
+  status: ModelAttemptStatus;
   finishReason: string | null;
   error: ErrorInfo | null;
   usage: ModelUsage;
@@ -113,16 +153,7 @@ export interface ToolExecutionRecord {
   toolName: string;
   arguments: JsonObject;
   policyDecision: { decision: "allowed" | "denied"; reason?: string } | null;
-  status:
-    | "pending"
-    | "suspended"
-    | "resuming"
-    | "running"
-    | "succeeded"
-    | "failed"
-    | "denied"
-    | "cancelled"
-    | "interrupted";
+  status: ToolExecutionStatus;
   startedAt: string | null;
   endedAt: string | null;
   durationMs: number | null;

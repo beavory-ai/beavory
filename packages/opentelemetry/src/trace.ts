@@ -12,7 +12,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import type { EventContext, MessageData } from "@tessar/core";
+import type { EventContext, MessageData, StreamOutcomeStatus } from "@tessar/core";
 import type {
   OpenTelemetryOptions,
   ObservationType,
@@ -244,7 +244,7 @@ export function createTracing(
   };
   const finish = (
     event: EventContext,
-    status: string,
+    status: StreamOutcomeStatus,
     error?: { message: string } | null,
     output?: readonly MessageData[],
     endedAt?: string | null,

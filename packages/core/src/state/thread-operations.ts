@@ -97,7 +97,7 @@ export async function deleteThread(
   };
   await controller.hooks.authorize(
     threadHooks.beforeDelete,
-    immutable({ threadId: id }),
+    immutable({ threadId: id, permanent: false }),
     context,
   );
   controller.requireReady();
@@ -105,7 +105,7 @@ export async function deleteThread(
   if (!session)
     await controller.hooks.dispatch(
       threadHooks.deleted,
-      { threadId: id },
+      { threadId: id, permanent: false },
       context,
     );
 }

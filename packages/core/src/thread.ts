@@ -13,6 +13,8 @@ import type {
   RecordKind,
 } from "./state/schema.js";
 import type { HistoryOptions } from "./state/queries.js";
+import type { InterruptStatus } from "./state/schema.js";
+import type { ModelAttemptStatus, StreamStatus, ToolExecutionStatus, TurnStatus } from "./trace/records.js";
 
 import type { DeliveryTarget, Stream } from "./engine/delivery.js";
 import { aggregateUsage } from "./trace/usage.js";
@@ -20,8 +22,8 @@ import type { SessionHookHandle } from "./plugins/context.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const THREAD_NOT_FOUND = "ThreadNotFound";
-export interface ExecutionListOptions extends PageOptions {
-  status?: string;
+export interface ExecutionListOptions<S extends string = string> extends PageOptions {
+  status?: S;
 }
 /** @internal */
 export type ThreadStreamOptions = {
@@ -115,16 +117,16 @@ export class Thread {
   getStream(id: string) {
     return this.query.getRecord("streams", this.id, id, this.filter);
   }
-  listStreams(options: ExecutionListOptions = {}) {
+  listStreams(options: ExecutionListOptions<StreamStatus> = {}) {
     return this.listExecutions("streams", options);
   }
-  listTurns(options: ExecutionListOptions = {}) {
+  listTurns(options: ExecutionListOptions<TurnStatus> = {}) {
     return this.listExecutions("turns", options);
   }
-  listModelAttempts(options: ExecutionListOptions = {}) {
+  listModelAttempts(options: ExecutionListOptions<ModelAttemptStatus> = {}) {
     return this.listExecutions("model_attempts", options);
   }
-  listToolExecutions(options: ExecutionListOptions = {}) {
+  listToolExecutions(options: ExecutionListOptions<ToolExecutionStatus> = {}) {
     return this.listExecutions("tool_executions", options);
   }
   private listExecutions<K extends RecordKind>(kind: K, options: ExecutionListOptions) {
@@ -139,11 +141,7 @@ export class Thread {
   getInterrupt(id: string) {
     return this.query.getRecord("interrupts", this.id, id, this.filter);
   }
-  listInterrupts(
-    options: PageOptions & {
-      status?: "pending" | "resolved" | "cancelled";
-    } = {},
-  ) {
+  listInterrupts(options: ExecutionListOptions<InterruptStatus> = {}) {
     return this.query.listRecords("interrupts", this.id, options, this.filter);
   }
   /** @internal */ stream(options: ThreadStreamOptions): Stream {

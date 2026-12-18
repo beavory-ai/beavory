@@ -66,6 +66,10 @@ export interface RuntimeState {
 }
 
 export type StreamStatus = "pending" | "running" | "suspended" | "interrupted" | "completed" | "stopped" | "failed" | "cancelled";
+export type TurnStatus = "running" | "completed" | "stopped" | "failed" | "cancelled";
+export type ModelAttemptStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type ToolExecutionStatus = "pending" | "suspended" | "resuming" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "interrupted";
+export type InterruptStatus = "pending" | "resolved" | "cancelled";
 
 export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
@@ -95,7 +99,7 @@ export interface StateTool {
   readonly id: string;
   readonly toolCallId: string;
   readonly name: string;
-  readonly status: string;
+  readonly status: ToolExecutionStatus;
   readonly progress: JsonValue | null;
   readonly result: MessageData | null;
   readonly error: ErrorInfo | null;
@@ -131,7 +135,7 @@ export interface InterruptRecord {
   payload: JsonValue;
   responseSchema: JsonObject;
   actionRef: JsonObject | null;
-  status: "pending" | "resolved" | "cancelled";
+  status: InterruptStatus;
   response: JsonValue | null;
   resolvedDecision: JsonValue | null;
   createdAt: string;
@@ -377,7 +381,7 @@ export interface CheckpointInfo {
   threadId: string;
   revision: number;
   createdAt: string;
-  cause: string;
+  cause: CheckpointCause;
   forkable: boolean;
   unsafeReason: string | null;
 }
@@ -399,7 +403,7 @@ export interface TurnRecord {
   index: number;
   contextRevision: number;
   assistantMessageId: string | null;
-  status: string;
+  status: TurnStatus;
   stopReason: string | null;
   startedAt: string;
   endedAt: string | null;
@@ -427,7 +431,7 @@ export interface ModelAttemptRecord {
   endedAt: string | null;
   durationMs: number | null;
   timeToFirstOutputMs: number | null;
-  status: string;
+  status: ModelAttemptStatus;
   finishReason: string | null;
   error: ErrorInfo | null;
   usage: ModelUsage;
@@ -459,7 +463,7 @@ export interface ToolExecutionRecord {
     decision: "allowed" | "denied";
     reason?: string;
   } | null;
-  status: "pending" | "suspended" | "resuming" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "interrupted";
+  status: ToolExecutionStatus;
   startedAt: string | null;
   endedAt: string | null;
   durationMs: number | null;

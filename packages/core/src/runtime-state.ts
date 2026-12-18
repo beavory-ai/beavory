@@ -26,14 +26,14 @@ export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
 };
 import type { InterruptRecord } from "./state/schema.js";
-import type { StreamStatus, ToolExecutionRecord } from "./trace/records.js";
+import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
 
 export interface StateTool {
   readonly id: string;
   readonly toolCallId: string;
   readonly name: string;
-  readonly status: string;
+  readonly status: ToolExecutionStatus;
   readonly progress: JsonValue | null;
   readonly result: MessageData | null;
   readonly error: ErrorInfo | null;
@@ -56,11 +56,11 @@ export interface RuntimeState {
  * Status to show after `stream.error`. A stream left `pending` or `running` in storage stopped
  * here with an unknown outcome, so it reads `interrupted` (recover or abort it), not running.
  */
-export function statusAfterError(persisted: string | null): StreamStatus {
+export function statusAfterError(persisted: StreamStatus | null): StreamStatus {
   if (persisted === null) return "failed";
   return persisted === "pending" || persisted === "running"
     ? "interrupted"
-    : (persisted as StreamStatus);
+    : persisted;
 }
 export function stateTool(record: ToolExecutionRecord): StateTool {
   return {
@@ -296,7 +296,7 @@ export class StateView {
           if (!messages.some((value) => value.id === message.id))
             messages = [...messages, message];
         return this.update({
-          status: event.payload.status as StreamStatus,
+          status: event.payload.status,
           messages,
           interrupt: event.payload.interrupt,
           error: event.payload.error,

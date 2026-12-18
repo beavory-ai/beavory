@@ -87,7 +87,7 @@ Checkpoint summaries, oldest first. To fork from the latest checkpoint, take the
 | `id`, `threadId` | `string` | |
 | `revision` | `number` | Thread revision at this checkpoint. |
 | `createdAt` | `string` | ISO time. |
-| `cause` | `string` | Why it was written, such as `InputCommitted` or `Suspended`. |
+| `cause` | `CheckpointCause` | Why it was written, such as `InputCommitted` or `Suspended`. |
 | `forkable` | `boolean` | Whether `session.thread.fork({ atCheckpointId })` can start here. |
 | `unsafeReason` | `string \| null` | Why it is not forkable, such as `UnresolvedToolCalls`. |
 
@@ -114,13 +114,13 @@ Execution records of this Thread, one list per record type.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `status` | `string` | | Only records with this status. |
+| `status` | `StreamStatus`, `TurnStatus`, `ModelAttemptStatus`, `ToolExecutionStatus` or `InterruptStatus`, matching the list | | Only records with this status. |
 | `limit` | `number` | `50` | Page size, 1 to 200. |
 | `cursor` | `string` | | `nextCursor` from the previous page. |
 
 Any other key throws `InvalidConfiguration`.
 
-A `StreamRecord` has `id`, `threadId`, `status`, `stopReason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`.
+A `StreamRecord` has `id`, `threadId`, `status`, `stopReason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`. `TurnStatus` is `running`, `completed`, `stopped`, `failed` or `cancelled`; `ModelAttemptStatus` is `running`, `succeeded`, `failed`, `cancelled` or `interrupted`; `ToolExecutionStatus` is `pending`, `suspended`, `resuming`, `running`, `succeeded`, `failed`, `denied`, `cancelled` or `interrupted`. Each has an `as const` object of the same values (`STREAM_STATUS`, `TURN_STATUS`, `MODEL_ATTEMPT_STATUS`, `TOOL_EXECUTION_STATUS`).
 
 ### getInterrupt()
 
@@ -133,10 +133,10 @@ One interrupt, such as a suspended tool's request.
 ### listInterrupts()
 
 ```ts
-listInterrupts(options?: PageOptions & { status?: "pending" | "resolved" | "cancelled" }): Promise<Page<InterruptRecord>>
+listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptRecord>>
 ```
 
-Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others.
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
 
 ### dispose()
 

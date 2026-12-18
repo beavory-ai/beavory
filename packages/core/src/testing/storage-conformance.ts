@@ -95,7 +95,7 @@ export function storageConformance(
                 attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
                 providerId: "scripted", modelId: "test", providerRequestId: null,
                 responseMessageId: null, contextRevision: 1, firstOutputAt: null,
-                timeToFirstOutputMs: null, status, finishReason: null, usage: normalizeUsage({}),
+                timeToFirstOutputMs: null, status: index === 0 ? "failed" : "succeeded", finishReason: null, usage: normalizeUsage({}),
               } },
               { kind: "tool_executions", id: `${threadId}-tool-${index}`, threadId, data: {
                 ...timing, id: `${threadId}-tool-${index}`, streamId, turnId,
@@ -123,7 +123,8 @@ export function storageConformance(
           expect(new Set(all.items.map((record) => "streamId" in record ? record.streamId : record.id)).size).toBe(3);
           if (method === "listModelAttempts" || method === "listToolExecutions")
             expect(new Set(all.items.map((record) => "turnId" in record ? record.turnId : null)).size).toBe(3);
-          const status = method === "listToolExecutions" ? "succeeded" : "completed";
+          // The method union intersects every status type; each kind filters by its own value.
+          const status = (method === "listStreams" || method === "listTurns" ? "completed" : "succeeded") as never;
           const first = await thread[method]({ status, limit: 1 });
           expect(first.items).toEqual([all.items[1]]);
           expect(first.nextCursor).not.toBeNull();

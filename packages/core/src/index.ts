@@ -43,14 +43,29 @@ export {
   type InputPreparation,
   type ToolPreparation,
   type StreamOutcome,
+  RESUME_REASON,
+  DISCARD_CAUSE,
+  type ResumeReason,
+  type DiscardCause,
 } from "./events/type.js";
 export * from "./plugins/context.js";
 export * from "./models/contract.js";
 export * from "./models/profile.js";
 export * from "./tools/index.js";
 export * from "./trace/usage.js";
+export {
+  STREAM_STATUS,
+  STREAM_OUTCOME_STATUS,
+  TURN_STATUS,
+  MODEL_ATTEMPT_STATUS,
+  TOOL_EXECUTION_STATUS,
+} from "./trace/records.js";
 export type {
   StreamStatus,
+  StreamOutcomeStatus,
+  TurnStatus,
+  ModelAttemptStatus,
+  ToolExecutionStatus,
   StreamRecord,
   TurnRecord,
   ModelAttemptRecord,

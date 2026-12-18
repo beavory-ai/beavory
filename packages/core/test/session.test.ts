@@ -416,6 +416,42 @@ it("discards queued input on cancellation and preserves selection when switching
     await controller.dispose();
   }
 });
+it("discards queued inputs with lower-case causes", async () => {
+  const discardCause = async (
+    scripts: Parameters<typeof fixture>[0],
+    leave: (session: Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["controller"]["createSession"]>>) => Promise<unknown>,
+  ) => {
+    const { controller } = await fixture(scripts);
+    try {
+      const session = await controller.createSession({ scope: { user: "a" } });
+      await session.thread.create();
+      const started = boundary(session, modelHooks.start);
+      await session.followUp(new HumanMessage("first"));
+      await started;
+      await session.followUp(new HumanMessage("queued"));
+      const discarded = boundary(session, sessionHooks.input.discarded);
+      await leave(session);
+      return (await discarded).payload.cause;
+    } finally {
+      await controller.dispose();
+    }
+  };
+  const gate = Promise.withResolvers<void>();
+  const failing = [{ gate: gate.promise, error: new Error("provider failed") }];
+  expect(await discardCause(failing, async () => gate.resolve())).toBe("failed");
+  const held = Promise.withResolvers<void>();
+  const waiting = [{ gate: held.promise, text: "never" }];
+  expect(await discardCause(waiting, (session) => session.abort())).toBe("cancelled");
+  const closing = Promise.withResolvers<void>();
+  const closeScripts = [{ gate: closing.promise, text: "first answer" }];
+  // dispose() refuses active work, so close like Controller shutdown does: the queue is dropped once the answer ends.
+  expect(await discardCause(closeScripts, async (session) => {
+    const closed = session.close();
+    closing.resolve();
+    await closed;
+  })).toBe("closed");
+  held.resolve();
+});
 it("ends an in-flight tool call on explicit abort and keeps the same thread available", async () => {
   const running = Promise.withResolvers<string>();
   const toolReturn = Promise.withResolvers<string>();

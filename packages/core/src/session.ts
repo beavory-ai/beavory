@@ -17,9 +17,12 @@ import {
   type EventContext,
 } from "./events/definition.js";
 import {
+  DISCARD_CAUSE,
+  type DiscardCause,
   type ExecutionReceipt,
   type QueuedInputReceipt,
 } from "./events/type.js";
+import type { StreamStatus } from "./trace/records.js";
 import {
   errorInfo,
   errorFromInfo,
@@ -72,6 +75,11 @@ const RECORD_KIND = {
   INTERRUPTS: "interrupts",
 } as const;
 const HYDRATION_PAGE_SIZE = 200;
+const DISCARD_CAUSES: readonly string[] = Object.values(DISCARD_CAUSE);
+/** A discard cause is the status the foreground Stream ended with; anything else reads as failed. */
+function discardCause(status: StreamStatus): DiscardCause {
+  return DISCARD_CAUSES.includes(status) ? (status as DiscardCause) : DISCARD_CAUSE.FAILED;
+}
 export interface SessionOptions {
   id?: string;
   scope?: Scope;
@@ -103,7 +111,7 @@ interface QueuedInput {
 interface Foreground {
   thread: Thread;
   stream?: Stream;
-  status: string;
+  status: StreamStatus;
   done: Promise<void>;
   close: () => void;
   admitted: boolean;
@@ -721,7 +729,7 @@ export class Session {
       isEmpty: (): boolean => this.queue.length === 0,
     },
   );
-  private discard(cause: string): void {
+  private discard(cause: DiscardCause): void {
     for (const entry of this.queue.splice(0)) {
       entry.release();
       this.notify(sessionHooks.input.discarded, {
@@ -791,7 +799,7 @@ export class Session {
           else {
             this.foreground = undefined;
             if (foreground.status !== "completed" && discardQueued)
-              this.discard(foreground.status);
+              this.discard(discardCause(foreground.status));
           }
         }
         queueMicrotask(() => this.pump());
@@ -887,7 +895,7 @@ export class Session {
     );
     this.blocked.delete(thread.id);
     this.foreground = undefined;
-    this.discard("cancelled");
+    this.discard(DISCARD_CAUSE.CANCELLED);
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
@@ -908,7 +916,7 @@ export class Session {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
-        this.discard("Closed");
+        this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;
         this.publishState({ status: "closed" });
         this.controller.forgetSession(this);

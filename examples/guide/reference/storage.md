@@ -98,7 +98,7 @@ page<K extends RecordKind>(kind: K, threadId: string, query: RecordQuery): Promi
 listRecords<K extends RecordKind>(kind: K, threadId: string, options?: { atCheckpointId?: string }): Promise<readonly RecordTypes[K][]>
 ```
 
-Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `RecordQuery` filters by `streamId`, `turnId` and `status`, and adds `atCheckpointId` and paging.
+Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `RecordQuery` filters by `streamId`, `turnId` and `status` (a plain string; `Thread.list*()` narrows it to the record kind's status union), and adds `atCheckpointId` and paging.
 
 ### CommitPort
 

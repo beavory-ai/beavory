@@ -114,7 +114,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `status` | `StreamStatus \| "idle" \| "closed"` | Status of the current execution. After a storage or ownership failure (`StorageUnavailable`, `CommitConflict`, `OwnershipLost`) it shows what storage holds; work that storage still records as running reads `"interrupted"`, so recover or abort it. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
-| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `name`, `status`, `progress`, `result`, `error`. |
+| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `name`, `status` (`ToolExecutionStatus`), `progress`, `result`, `error`. |
 | `interrupt` | `InterruptRecord \| null` | The pending interrupt while suspended. |
 | `queuedInputs` | `number` | Inputs waiting in the queue. |
 | `error` | `ErrorInfo \| null` | The last execution error. |

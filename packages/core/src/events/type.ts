@@ -10,6 +10,7 @@ import type {
 } from "../models/contract.js";
 import type { ErrorInfo } from "../errors.js";
 import type { ModelUsage, UsageSummary } from "../trace/usage.js";
+import type { StreamOutcomeStatus, StreamStatus, ToolExecutionStatus } from "../trace/records.js";
 import type { InterruptRecord, ThreadInfo } from "../state/schema.js";
 import type { CreateThreadOptions } from "../state/threads.js";
 import type { DecisionHookContext } from "../engine/interrupt.js";
@@ -76,11 +77,21 @@ export interface ToolPreparation {
   toolExecutionId: string;
   arguments: JsonObject;
 }
+export const RESUME_REASON = { RESPONSE: "response", RECOVERY: "recovery" } as const;
+export type ResumeReason = (typeof RESUME_REASON)[keyof typeof RESUME_REASON];
+export const DISCARD_CAUSE = {
+  CLOSED: "closed",
+  CANCELLED: "cancelled",
+  FAILED: "failed",
+  STOPPED: "stopped",
+  INTERRUPTED: "interrupted",
+} as const;
+export type DiscardCause = (typeof DISCARD_CAUSE)[keyof typeof DISCARD_CAUSE];
 export interface StreamOutcome {
   /** Logical Stream lifetime; suspension does not finish it. */
   startedAt?: string;
   endedAt?: string | null;
-  status: string;
+  status: StreamOutcomeStatus;
   reason: string | null;
   output: readonly MessageData[];
   usage: UsageSummary;
@@ -216,7 +227,7 @@ declare module "./definition.js" {
       ThreadHookContext
     >;
     "thread.before-delete": HookSpec<
-      { threadId: string; permanent?: boolean },
+      { threadId: string; permanent: boolean },
       OperationDecision,
       ThreadHookContext
     >;
@@ -231,7 +242,7 @@ declare module "./definition.js" {
       ThreadHookContext
     >;
     "thread.deleted": HookSpec<
-      { threadId: string; permanent?: boolean },
+      { threadId: string; permanent: boolean },
       void,
       ThreadHookContext
     >;
@@ -263,7 +274,7 @@ declare module "./definition.js" {
     "session.input.discarded": HookSpec<
       {
         receipt: QueuedInputReceipt;
-        cause: string;
+        cause: DiscardCause;
       },
       void,
       SessionHookContext
@@ -291,7 +302,7 @@ declare module "./definition.js" {
       target?: "execution" | "consumer";
       error: ErrorInfo;
       lastKnownCheckpointId: string | null;
-      persistedStatus: string | null;
+      persistedStatus: StreamStatus | null;
       startedAt?: string;
       endedAt?: string | null;
     }>;
@@ -302,7 +313,7 @@ declare module "./definition.js" {
     "stream.resumed": HookSpec<{
       checkpointId: string;
       interruptId: string | null;
-      reason: string;
+      reason: ResumeReason;
     }>;
     "turn.start": HookSpec<
       {
@@ -379,7 +390,7 @@ declare module "./definition.js" {
       toolExecutionId: string;
       toolCallId: string;
       result: MessageData;
-      status: string;
+      status: ToolExecutionStatus;
       /** Failure details when the tool failed; the model receives `result`. */
       error: ErrorInfo | null;
       /** Execution times; notification may follow ordered result publication. */

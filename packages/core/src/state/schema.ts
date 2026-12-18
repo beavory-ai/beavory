@@ -86,6 +86,12 @@ export interface ExecutionPosition {
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
 }
+export const INTERRUPT_STATUS = {
+  PENDING: "pending",
+  RESOLVED: "resolved",
+  CANCELLED: "cancelled",
+} as const;
+export type InterruptStatus = (typeof INTERRUPT_STATUS)[keyof typeof INTERRUPT_STATUS];
 export type CheckpointCause =
   | "ThreadCreated"
   | "InputCommitted"
@@ -132,7 +138,7 @@ export interface InterruptRecord {
   payload: JsonValue;
   responseSchema: JsonObject;
   actionRef: JsonObject | null;
-  status: "pending" | "resolved" | "cancelled";
+  status: InterruptStatus;
   response: JsonValue | null;
   resolvedDecision: JsonValue | null;
   createdAt: string;
@@ -179,7 +185,7 @@ export interface CheckpointInfo {
   threadId: string;
   revision: number;
   createdAt: string;
-  cause: string;
+  cause: CheckpointCause;
   forkable: boolean;
   unsafeReason: string | null;
 }

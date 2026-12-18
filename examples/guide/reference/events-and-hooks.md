@@ -54,7 +54,7 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `session.thread.before-switch` | D | `{ previousThreadId: string \| null, threadId }` |
 | `session.thread.switched` | N | `{ previousThreadId: string \| null, threadId }` |
 | `session.input.queued` | N | `{ receipt: { id, threadId } }` |
-| `session.input.discarded` | N | `{ receipt: { id, threadId }, cause }` |
+| `session.input.discarded` | N | `{ receipt: { id, threadId }, cause }`; `cause` is `DiscardCause`: `closed`, `cancelled`, `failed`, `stopped` or `interrupted` (`DISCARD_CAUSE`) |
 
 ## Thread
 
@@ -66,8 +66,8 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `thread.forked` | N | `{ threadId, forkedThreadId }` |
 | `thread.before-rename` | D | `{ threadId, title }` |
 | `thread.renamed` | N | `{ threadId, title }` |
-| `thread.before-delete` | D | `{ threadId, permanent? }` |
-| `thread.deleted` | N | `{ threadId, permanent? }` |
+| `thread.before-delete` | D | `{ threadId, permanent }` |
+| `thread.deleted` | N | `{ threadId, permanent }` |
 
 ## Input and stream
 
@@ -77,10 +77,10 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `input.received` | N | `{ messages }` |
 | `stream.before` | D | `{ input }` |
 | `stream.started` | N | `{ modelRef, checkpointId, startedAt? }` |
-| `stream.end` | N | `{ status, reason, output, usage, error, interrupt, startedAt?, endedAt? }` |
-| `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus, startedAt?, endedAt? }` |
+| `stream.end` | N | `{ status: StreamOutcomeStatus, reason, output, usage, error, interrupt, startedAt?, endedAt? }` |
+| `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt?, endedAt? }` |
 | `stream.suspended` | N | `{ checkpointId, interrupt }` |
-| `stream.resumed` | N | `{ checkpointId, interruptId, reason }` |
+| `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`) |
 | `stream.cancel` | N | `{ reason }` |
 
 An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidResumeResponse`).
@@ -138,7 +138,7 @@ Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId`
 | `tool.start` | N | `{ toolExecutionId, toolCallId, turnId?, name?, arguments?, startedAt? }` |
 | `tool.update` | N | `{ toolExecutionId, progress }` |
 | `tool.result` | T | `MessageData` |
-| `tool.end` | N | `{ toolExecutionId, toolCallId, result, status, error: ErrorInfo \| null, startedAt?, endedAt? }` |
+| `tool.end` | N | `{ toolExecutionId, toolCallId, result, status: ToolExecutionStatus, error: ErrorInfo \| null, startedAt?, endedAt? }` |
 | `checkpoint.committed` | N | `{ checkpointId, revision }` |
 
 `tool.end` carries `error` when the tool failed; the model still receives `result`. There is no separate `tool.error` event.

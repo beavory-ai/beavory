@@ -52,9 +52,9 @@ function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `description` (required) | `string` | | Shown to the model. |
 | `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider. |
 | `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
-| `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. |
+| `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. |
-| `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. |
+| `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
 | `recovery` | `ToolRecovery<I>` | | Reconciles a call whose outcome is unknown after a crash. See [recovery](#recovery). |
@@ -94,6 +94,10 @@ Tool weather returned a result that does not match its outputSchema: celsius: ex
 ```
 
 The message lists field paths and expected types, never the received values. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
+
+The parsed output must be JSON: a schema whose output is not JSON, such as `z.date()` or `z.bigint()`, fails with `InvalidData`.
+
+A `recovery.reconcile` result marked `completed` is not checked against `outputSchema`.
 
 `tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required; a transformed field has no type, `{}`); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
 

@@ -125,13 +125,14 @@ A stream sends part chunks while the answer arrives, then one `response` chunk w
 | `text.start`, `reasoning.start` | `startedAt`, `boundary` |
 | `text.delta`, `reasoning.delta` | `delta` |
 | `text.end`, `reasoning.end` | `startedAt`, `endedAt`, `boundary`, `status`, `text` |
-| `tool.call.start` | `startedAt`, `boundary`, `toolCallId?`, `name?` |
-| `tool.call.end` | `startedAt`, `endedAt`, `boundary`, `status`, and `toolCallId`, `name`, `arguments` when `status` is `"completed"` |
+| `tool.call.start` | `startedAt`, `boundary`, `toolCallId`, `toolName` |
+| `tool.call.end` | `startedAt`, `endedAt`, `boundary`, `status`, `toolCallId`, `toolName`, and `arguments` when `status` is `"completed"` |
 
 Rules, checked for every adapter; a violation throws `InvalidModelStream`:
 
 - Every chunk of one call uses the same `messageId`, equal to `response.message.id`.
 - Parts start in order: `partIndex` is 0 for the first part, 1 for the next, and so on. Each `partId` is used by one part only.
+- A `tool.call.start` carries both `toolCallId` and `toolName` (emit it once the adapter knows both), and `tool.call.end` repeats them.
 - A part's `end` repeats its `startedAt`. `boundary` is `"provider"` when the API reported the boundary and `"observed"` otherwise. `status` is `"completed"` or `"interrupted"`.
 - Every part ends before `response`. Nothing may follow `response`.
 

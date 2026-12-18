@@ -86,6 +86,9 @@ export class ScriptedProvider implements ModelAdapter {
           ...identity,
           startedAt,
           boundary: "observed",
+          ...(part.type === "tool-call"
+            ? { toolCallId: part.toolCallId, toolName: part.name }
+            : {}),
         } as ModelChunk;
         if (script.text && part.type === "text")
           yield { type: "text.delta", ...identity, delta: part.text };
@@ -99,7 +102,7 @@ export class ScriptedProvider implements ModelAdapter {
           ...(part.type === "tool-call"
             ? {
                 toolCallId: part.toolCallId,
-                name: part.name,
+                toolName: part.name,
                 arguments: part.arguments,
               }
             : { text: part.text }),

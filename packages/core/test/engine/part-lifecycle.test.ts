@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { AgentHarness } from "../../src/testing/harness.js";
 import { buildInstruction } from "../../src/instructions/instruction.js";
+import { AssistantMessage } from "../../src/messages/message.js";
 import { start, delta } from "../part-fixture.js";
 
 it("publishes interrupted helper parts on early return while keeping auxiliary drafts out of UI", async () => {
@@ -103,6 +104,27 @@ it("cancels at the shared chunk boundary even when an adapter does not inspect t
     expect(
       events.find((event) => event.type === "text.end")!.payload,
     ).toMatchObject({ status: "interrupted" });
+  } finally {
+    await h.dispose();
+  }
+});
+it("rejects a tool call start without its tool name", async () => {
+  const time = "2026-10-26T00:00:00.000Z";
+  const identity = { messageId: "bad", partId: "call", partIndex: 0 };
+  // Interrupted with the same missing name: only the start rule can reject this stream.
+  const chunks = [
+    { type: "tool.call.start", ...identity, startedAt: time, boundary: "observed", toolCallId: "call-1" },
+    { type: "tool.call.end", ...identity, startedAt: time, endedAt: time, boundary: "observed", status: "interrupted", toolCallId: "call-1" },
+  ] as unknown as import("../../src/models/contract.js").ModelChunk[];
+  const h = await AgentHarness.create({ modelScripts: [
+      { chunks, response: { message: new AssistantMessage("done", { id: "bad" }) } },
+    ],
+  });
+  try {
+    const events = await h.collect(h.agent.stream("go"));
+    expect(
+      events.find((event) => event.type === "model.error")!.payload.error,
+    ).toMatchObject({ code: "InvalidModelStream" });
   } finally {
     await h.dispose();
   }

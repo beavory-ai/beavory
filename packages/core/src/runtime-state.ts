@@ -14,8 +14,8 @@ export type RuntimePart = {
     }["text" | "reasoning"]
     | {
       readonly type: "tool-call";
-      readonly toolCallId?: string;
-      readonly name?: string;
+      readonly toolCallId: string;
+      readonly toolName: string;
       readonly arguments?: import("./helpers/json.js").JsonObject;
     }
   );
@@ -169,10 +169,8 @@ export class StateView {
             ...identity,
             type: "tool-call",
             status: "streaming",
-            ...(event.payload.toolCallId
-              ? { toolCallId: event.payload.toolCallId }
-              : {}),
-            ...(event.payload.name ? { name: event.payload.name } : {}),
+            toolCallId: event.payload.toolCallId,
+            toolName: event.payload.toolName,
           };
         } else if (event.type === toolEvents.call.end) {
           const value = event.payload;
@@ -180,8 +178,8 @@ export class StateView {
             ...identity,
             type: "tool-call",
             status: value.status,
-            ...(value.toolCallId ? { toolCallId: value.toolCallId } : {}),
-            ...(value.name ? { name: value.name } : {}),
+            toolCallId: value.toolCallId,
+            toolName: value.toolName,
             ...(value.status === "completed"
               ? { arguments: value.arguments }
               : {}),

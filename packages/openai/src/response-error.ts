@@ -32,8 +32,8 @@ export function functionIdentity(
   ref: ModelRef,
   id: unknown,
   name: unknown,
-): { toolCallId: string; name: string } {
+): { toolCallId: string; toolName: string } {
   if (typeof id !== "string" || !id || typeof name !== "string" || !name)
     throw responseError(ref, "Missing function identity");
-  return { toolCallId: id, name };
+  return { toolCallId: id, toolName: name };
 }

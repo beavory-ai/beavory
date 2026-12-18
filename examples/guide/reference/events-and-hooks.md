@@ -124,8 +124,8 @@ A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer
 | `text.start`, `reasoning.start` | N | part identity and `startedAt` |
 | `text.delta`, `reasoning.delta` | N | part identity and `delta` |
 | `text.end`, `reasoning.end` | N | part identity, `endedAt`, `status` (`completed` or `interrupted`), `text` |
-| `tool.call.start` | N | part identity, `toolCallId?`, `name?`. The model is writing a tool call; nothing has run yet. |
-| `tool.call.end` | N | part identity, `endedAt`, `status`; when completed also `toolCallId`, `name`, `arguments` |
+| `tool.call.start` | N | part identity, `toolCallId`, `toolName`. The model is writing a tool call; nothing has run yet. An adapter emits it once it knows both. |
+| `tool.call.end` | N | part identity, `endedAt`, `status`, `toolCallId`, `toolName`; when completed also `arguments` |
 
 Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`). Reasoning events contain whatever reasoning the provider exposes, which may be none.
 

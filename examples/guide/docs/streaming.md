@@ -139,7 +139,7 @@ import { tool } from "@tessar/core";
 
 for await (const event of helper.stream("When do data exports run?")) {
   if (event.type === tool.call.end && event.payload.status === "completed")
-    console.log("requested", event.payload.name, event.payload.arguments);
+    console.log("requested", event.payload.toolName, event.payload.arguments);
   if (event.type === tool.start) console.log("running", event.payload.toolName);
   if (event.type === tool.progress) console.log("progress", event.payload.progress);
   if (event.type === tool.end) console.log("finished", event.payload.status, event.payload.error?.message ?? "");

@@ -59,6 +59,10 @@ it("keeps interleaved Responses parts under one message and preserves explicit b
           part: { type: "output_text", text: "reply" },
         },
         {
+          type: "response.output_item.added",
+          item: { type: "function_call", id: "call", call_id: "tool", name: "work" },
+        },
+        {
           type: "response.completed",
           response: {
             id: "response",
@@ -104,6 +108,10 @@ it("keeps interleaved Responses parts under one message and preserves explicit b
       )
       .every((part) => part.boundary === "provider"),
   ).toBe(true);
+  expect(parts.find((part) => part.type === "tool.call.start")).toMatchObject({
+    toolCallId: "tool",
+    toolName: "work",
+  });
   expect(parts.find((part) => part.type === "tool.call.end")).toMatchObject({
     arguments: {},
     partIndex: 2,
@@ -153,10 +161,10 @@ it("buffers fragmented Chat arguments; text does not complete reasoning", async 
     chunks.push(item);
   expect(
     chunks.find((item) => item.type === "tool.call.start"),
-  ).not.toHaveProperty("name");
+  ).toMatchObject({ toolCallId: "tool", toolName: "work" });
   expect(chunks.find((item) => item.type === "tool.call.end")).toMatchObject({
     toolCallId: "tool",
-    name: "work",
+    toolName: "work",
     arguments: { a: 1 },
     boundary: "observed",
   });
@@ -165,4 +173,49 @@ it("buffers fragmented Chat arguments; text does not complete reasoning", async 
   ).toBeGreaterThan(
     chunks.findIndex((item) => item.type === "tool.call.start"),
   );
+});
+it("starts a Chat tool call once its id and name are known", async () => {
+  const chunk = (call: object, finish_reason: string | null = null) => ({
+    id: "chat",
+    choices: [
+      { index: 0, delta: { tool_calls: [{ index: 0, ...call }] }, finish_reason },
+    ],
+  });
+  const source = [
+    chunk({ function: { arguments: "{" } }),
+    chunk({ id: "call_1" }),
+    chunk({ function: { name: "lookup", arguments: "}" } }, "tool_calls"),
+  ];
+  let consumed = 0;
+  const endpoint = {
+    create: async () =>
+      (async function* () {
+        for (const item of source) {
+          consumed += 1;
+          yield item;
+        }
+      })(),
+  };
+  const adapter = new OpenAIChatAdapter(
+    { apiKey: "fixture" },
+    ref,
+    { chat: { completions: endpoint } } as unknown as OpenAI,
+  );
+  const chunks: ModelChunk[] = [];
+  const consumedAtStart: number[] = [];
+  for await (const item of streamModel(adapter, request, {
+    signal: new AbortController().signal,
+  })) {
+    if (item.type === "tool.call.start") consumedAtStart.push(consumed);
+    chunks.push(item);
+  }
+  expect(consumedAtStart).toEqual([3]);
+  expect(chunks.find((item) => item.type === "tool.call.start")).toMatchObject({
+    toolCallId: "call_1",
+    toolName: "lookup",
+  });
+  expect(chunks.find((item) => item.type === "tool.call.end")).toMatchObject({
+    toolCallId: "call_1",
+    toolName: "lookup",
+  });
 });

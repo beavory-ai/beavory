@@ -72,18 +72,18 @@ export type ModelPartChunk =
   | (PartIdentity &
       PartTiming & {
         type: "tool.call.start";
-        toolCallId?: string;
-        name?: string;
+        toolCallId: string;
+        toolName: string;
       })
   | (PartIdentity &
       PartTiming & { type: "tool.call.end"; endedAt: string } & (
         | {
             status: "completed";
             toolCallId: string;
-            name: string;
+            toolName: string;
             arguments: JsonObject;
           }
-        | { status: "interrupted"; toolCallId?: string; name?: string }
+        | { status: "interrupted"; toolCallId: string; toolName: string }
       ));
 type PartPayload<C> = C extends ModelPartChunk ? Omit<C, "type"> : never;
 export type PartEvent<N extends ModelPartChunk["type"]> = PartPayload<

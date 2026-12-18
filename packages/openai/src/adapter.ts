@@ -274,11 +274,11 @@ export class OpenAIAdapter implements ModelAdapter {
             break;
           case "response.output_item.added":
             if (event.item.type === "function_call") {
-              functionIdentity(this.ref, event.item.call_id, event.item.name);
               yield* parts.start(
                 "tool.call",
                 event.item.id ?? event.item.call_id,
                 "provider",
+                functionIdentity(this.ref, event.item.call_id, event.item.name),
               );
             }
             break;

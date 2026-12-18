@@ -86,8 +86,8 @@ export type RuntimePart = {
   };
 }["text" | "reasoning"] | {
   readonly type: "tool-call";
-  readonly toolCallId?: string;
-  readonly name?: string;
+  readonly toolCallId: string;
+  readonly toolName: string;
   readonly arguments?: JsonObject;
 });
 

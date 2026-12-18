@@ -162,7 +162,8 @@ export function decodeOutput(
         const args = functionArguments(item.arguments, ref);
         parts.push({
           type: "tool-call",
-          ...identity,
+          toolCallId: identity.toolCallId,
+          name: identity.toolName,
           arguments: args,
         });
         break;

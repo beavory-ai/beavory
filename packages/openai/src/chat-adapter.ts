@@ -136,7 +136,6 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
               (call.type && call.type !== "function")
             )
               throw responseError(this.ref, "Invalid Chat function-call chunk");
-            yield* parts.start("tool.call", "call-" + call.index);
             const saved = calls.get(call.index) ?? {
               id: "",
               type: "function",
@@ -147,6 +146,14 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
             if (call.function?.name) saved.function.name = call.function.name;
             saved.function.arguments += call.function?.arguments ?? "";
             calls.set(call.index, saved);
+            // Chat may deliver id and name in separate chunks: start once both are known.
+            if (saved.id && saved.function.name)
+              yield* parts.start(
+                "tool.call",
+                "call-" + call.index,
+                "observed",
+                { toolCallId: saved.id, toolName: saved.function.name },
+              );
           }
           if (choice.finish_reason) finishReason = choice.finish_reason;
         }
@@ -189,7 +196,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
           "call-" + index,
           {
             toolCallId: call.id,
-            name: call.function.name,
+            toolName: call.function.name,
             arguments: functionArguments(call.function.arguments, this.ref),
           },
           "observed",

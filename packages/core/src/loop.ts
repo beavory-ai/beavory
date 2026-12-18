@@ -29,7 +29,7 @@ import {
   bindExecutionModel,
   streamModel,
 } from "./models/stream.js";
-import { snapshotModelOptions } from "./models/options.js";
+import { mergeModelOptions } from "./models/options.js";
 import { providerRequest } from "./engine/provider-request.js";
 import { observeParts } from "./engine/model-parts.js";
 import type { TrackedServices } from "./engine/tracked-effects.js";
@@ -202,11 +202,8 @@ async function callModel(
     frame.request.adapter,
     selection?.decision === "select" ? selection.model : undefined,
   );
-  if (adapter.options || position.modelOptions)
-    position.modelOptions = snapshotModelOptions({
-      ...adapter.options,
-      ...position.modelOptions,
-    });
+  const modelOptions = mergeModelOptions(adapter.options, position.modelOptions);
+  if (modelOptions) position.modelOptions = modelOptions;
   const tools = frame.registry.list<Tool>("tool"),
     descriptions: ToolDescription[] = tools.map((t) => ({
       name: t.name,

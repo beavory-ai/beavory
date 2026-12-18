@@ -217,7 +217,7 @@ The second argument of a hook handler. Which one an event gets is part of its co
 | `session` | `SessionHookHandle` | `id`, `scope`, `model`, `thread`, `followUp`, `state`, `isIdle` and `isDisposed` of the Session. Present when the work started through a Session. |
 | `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
 | `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |
-| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. |
+| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
 | `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key. See [effects](#effects). |
 | `events.emit(name, payload)` | `Promise<void>` | Emits a notification event inside the execution. Other kinds throw `InvalidEvent`. |
 | `suspend(definition, payload)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. |

@@ -36,3 +36,18 @@ export function snapshotModelOptions(value: object): JsonObject {
   });
   return immutable(JSON.parse(json)) as JsonObject;
 }
+
+/** Overlay validated request options on adapter defaults; an undefined option keeps its default. */
+export function mergeModelOptions(
+  defaults: object | undefined,
+  options: object | undefined,
+): JsonObject | undefined {
+  validateModelOptions(options);
+  if (!defaults && !options) return undefined;
+  return snapshotModelOptions({
+    ...defaults,
+    ...Object.fromEntries(
+      Object.entries(options ?? {}).filter(([, value]) => value !== undefined),
+    ),
+  });
+}

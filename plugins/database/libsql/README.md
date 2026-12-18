@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#5-store-runs).
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

@@ -152,7 +152,7 @@ Install the packages your application uses:
 | [`@tessar/cli`](packages/cli/README.md)              | Project and file scaffolding with `tessar new` and `tessar generate`, and running graphs with `tessar graph` |
 | [`@tessar/openai`](packages/openai/README.md)         | OpenAI Responses, Chat Completions and embedding adapters                       |
 | [`@tessar/typesafe`](packages/typesafe/README.md)     | Typed TypeSafe calls for classification, routing and application decisions, with optional persistence |
-| [`@tessar/core/plugin`](examples/guide/plugins/plugins-and-hooks.md) | Optional Node entry for plugin discovery, loading and npm management |
+| [`@tessar/core/plugin`](examples/guide/plugins/authoring.md) | Optional Node entry for plugin discovery, loading and npm management |
 | [`@tessar/logger`](plugins/logger/README.md) | Standalone structured logging plugin with console and file transports |
 | [`@tessar/workspace`](plugins/workspace/README.md)   | Local workspace tools for reading, editing, applying patches and running shell commands |
 | [`@tessar/sandbox`](packages/sandbox/README.md)       | The `Sandbox` interface, `LocalSandbox`, `DockerSandbox` and a conformance suite for Workspace and Code Mode commands |

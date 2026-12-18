@@ -1,90 +1,99 @@
 ---
 title: RAG
-description: Read documents, split them into chunks, embed and store them in libSQL, then search and rerank with @tessar/rag.
+description: Turn documents into searchable chunks with @tessar/rag, store and search them in libSQL, and let an agent search them with a tool.
 ---
 
 # RAG
 
-Goal: turn documents into searchable chunks you can hand to an agent.
+Retrieval-augmented generation (RAG) means: find the passages of your own documents that match a question, and give them to the model so it answers from them. `@tessar/rag` reads documents and splits them into chunks. A vector store embeds the chunks (turns each into a list of numbers that captures its meaning), saves them, and finds the closest ones for a question.
 
-Prerequisites: Node.js 24.22.1 or newer and an embeddings endpoint. Nothing here needs an Agent, Controller or Session. Applications decide how retrieved chunks reach a model, usually through a [tool](tools.md) or a `context.prepare` hook (see [Plugins and hooks](../plugins/plugins-and-hooks.md)).
+Nothing here needs an Agent, Controller or Session. You decide how the results reach a model, usually through a [tool](tools.md).
 
-## 1. Install
+## Quickstart
+
+Install the packages:
 
 ```sh
 npm install @tessar/core @tessar/rag @tessar/openai @tessar/libsql libsql@0.5.29
 ```
 
-## 2. Read content
-
-`DocumentReader` loads a source and extracts text. Save as `ingest.ts`:
+Save this as `ingest.ts`:
 
 ```ts
-import { DocumentReader } from "@tessar/rag";
-
-const reader = new DocumentReader();
-const contents = await reader
-  .load(
-    { id: "read-notes", source: { text: "# Setup\n\nRun the application locally.", mimeType: "text/markdown" } },
-    { metadata: { project: "handbook", revision: 1 } },
-  )
-  .result();
-
-for (const content of contents) console.log(content.format, content.text, content.source);
-```
-
-`load()` starts the read and `result()` returns an array, even for one item. Other sources:
-
-```ts
-await reader.load({ source: { path: "./manual.pdf" } }).result();
-await reader.load({ source: { url: "https://example.com/handbook.md" } }).result();
-await reader.load({ source: { data: new TextEncoder().encode("plain text"), mimeType: "text/plain" } }).result();
-```
-
-Supported formats are plain text, Markdown, HTML, JSON, CSV, PDF text, DOCX and XLSX. Byte input needs a MIME type. Pass `{ maxBytes: 10 * 1024 * 1024 }` as the second argument to cap source size; without it, URL responses are capped at 100 MiB. A PDF with no extractable text rejects with `ExtractionUnavailable`; there is no OCR.
-
-## 3. Split into chunks
-
-```ts
-import { DocumentSplitter } from "@tessar/rag";
-
-const splitter = new DocumentSplitter({ strategy: "recursive", maxSize: 1000, overlap: 100 });
-const chunks = splitter.chunk(contents);
-```
-
-`strategy` and `maxSize` are required. The strategies are `character`, `recursive`, `sentence` and `markdown`. `overlap` defaults to 0 and `unit` to `characters`. For token budgets set `unit: "tokens"` and pass `tokenizer: { count }` from your model's tokenizer. Chunks keep their source, a copy of the metadata, and a `position` with offsets into the original text.
-
-## 4. Embed and store in libSQL
-
-```ts
-import Database from "libsql";
+import { DocumentReader, DocumentSplitter } from "@tessar/rag";
 import { OpenAIEmbedding } from "@tessar/openai";
 import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import Database from "libsql";
 
+// 1. Read a document and split it into chunks.
+const contents = await new DocumentReader()
+  .load(
+    { source: { text: "# Setup\n\nRun `pnpm dev` to start the app on port 3000.", mimeType: "text/markdown" } },
+    { metadata: { project: "handbook" } },
+  )
+  .result();
+const chunks = new DocumentSplitter({ strategy: "markdown", maxSize: 1000 }).chunk(contents);
+
+// 2. Embed and store the chunks, then search them.
 const embedding = new OpenAIEmbedding({
   apiKey: process.env.OPENAI_API_KEY,
   model: "text-embedding-3-small",
 });
-
 const database = new Database("./vectors.db");
+const store = new LibsqlVectorStore({ database, collection: "handbook", embedding });
 try {
-  const store = new LibsqlVectorStore({ database, collection: "handbook", embedding });
-  try {
-    await store.insert(chunks);
-    console.log(await store.info()); // { collection, model, dimensions }
-  } finally {
-    await store.close();
-  }
+  await store.insert(chunks);
+  const results = await store.search("How do I run the app locally?", { topK: 3 });
+  for (const result of results) console.log(result.score.toFixed(2), result.content.text);
 } finally {
+  await store.close();
   database.close();
 }
 ```
 
-The store embeds on insert and persists the chunk content with its vector. Each insert is atomic, and repeated inserts add new records. A collection remembers its embedding model, so reopening it with a different model or endpoint is rejected. Vector dimensions come from the first insert. Use `list`, `get` and `delete` (by IDs or filter) to manage records. `store.close()` does not close the database; you do.
+Run it with `node --env-file=.env ingest.ts`. It prints the setup chunk with its score, a cosine similarity where higher means closer.
 
-## 5. Search
+Each run inserts the chunks again, so a second run finds duplicates. In a real app, ingest once and search many times, or delete old records first.
 
-With the store open:
+## When to use it
+
+- Use RAG when answers depend on your own documents: handbooks, product docs, tickets. It keeps the prompt small because only the matching passages go to the model.
+- Use plain instructions instead when the material is short enough to fit in every prompt.
+- Use keyword search (`searchBM25()`) next to vector search when exact terms matter, such as error codes or product names.
+
+## Read documents
+
+`DocumentReader` loads a source and extracts text. `load()` starts the read and `result()` returns an array of contents, even for one document.
+
+```ts
+const reader = new DocumentReader();
+const manual = await reader.load({ source: { path: "./manual.pdf" } }).result(); // one item per page
+const page = await reader.load({ source: { url: "https://example.com/handbook.md" } }).result();
+const bytes = await reader
+  .load({ source: { data: new TextEncoder().encode("plain text"), mimeType: "text/plain" } })
+  .result();
+```
+
+- It reads text, Markdown, HTML, JSON, CSV, PDF, DOCX and XLSX. Byte input needs a `mimeType`.
+- A PDF with no text layer rejects with `ExtractionUnavailable`. There is no OCR.
+- Pass `{ maxBytes }` as the second argument to cap a source's size. URL responses are capped at 100 MiB by default.
+
+Metadata you pass to `load()` is copied onto every chunk, so you can filter searches by it later.
+
+## Split into chunks
+
+```ts
+const splitter = new DocumentSplitter({ strategy: "recursive", maxSize: 1000, overlap: 100 });
+const chunks = splitter.chunk(contents);
+```
+
+`recursive` tries paragraph, line and word breaks before it cuts inside a word. Use `markdown` for Markdown and HTML, which keeps headings, lists and code blocks together, and `sentence` for prose. `maxSize` counts characters by default. To count tokens instead, set `unit: "tokens"` and pass `tokenizer: { count }` from your embedding model's tokenizer.
+
+Each chunk keeps its source, its metadata and its position in the original text.
+
+## Store and search
+
+`LibsqlVectorStore` embeds chunks when you insert them and embeds the question when you search:
 
 ```ts
 const results = await store.search("What does the handbook say about configuration?", {
@@ -92,12 +101,54 @@ const results = await store.search("What does the handbook say about configurati
   score_threshold: 0.7,
   filter: { metadata: { project: "handbook" } },
 });
-for (const result of results) console.log(result.score, result.content.text);
+
+const keywordMatches = await store.searchBM25("configuration", { topK: 5 });
 ```
 
-`topK` defaults to 5. `score_threshold` is optional and ranges from -1 to 1. `filter` matches source URI, page and top-level scalar metadata with AND, before `topK`. For keyword search use `store.searchBM25(query, { topK, filter })`. Scores from the two methods are on different scales, so do not add them; fusion is yours to implement.
+- `topK` defaults to 5. `filter` matches source and top-level metadata values, before `topK`.
+- A collection remembers its embedding model. Opening it later with another model is rejected, so you never mix vectors from two models.
+- Vector and keyword scores are on different scales. Do not add them; combine the two result lists yourself if you need both.
+- `store.close()` does not close the database. You own the connection.
 
-## 6. Rerank (optional)
+Manage records with `list()`, `get()` and `delete({ ids })` or `delete({ filter })`.
+
+### Other databases
+
+PostgreSQL (`PostgresqlVectorStore` from `@tessar/postgresql/vector`) needs the pgvector extension, installed by an administrator. MongoDB (`MongoDBVectorStore` from `@tessar/mongodb/vector`) needs a replica set, and a Search deployment for vector and BM25 search. Both take a connection pool or database you own and the same `embedding`. See the [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs.
+
+## Let an agent search
+
+Wrap the search in a tool. The model decides when to search and what to ask:
+
+```ts
+import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { OpenAIChat } from "@tessar/openai";
+import { z } from "zod";
+
+const searchHandbook = createTool({
+  name: "search_handbook",
+  description: "Search the team handbook. Returns the most relevant passages.",
+  inputSchema: z.object({ query: z.string() }),
+  execute: async ({ query }) => {
+    const results = await store.search(query, { topK: 5 });
+    return results.map(result => ({ text: result.content.text, source: result.content.source?.uri ?? null }));
+  },
+});
+
+const agent = new Agent({
+  id: "handbook-assistant",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "Answer from the handbook. Search it before you answer.",
+  tools: { search_handbook: searchHandbook },
+});
+```
+
+Keep the store open for as long as the agent runs. To add passages to every request without a tool call, a plugin can do it in a `context.prepare` hook; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
+
+## Rerank the results (optional)
+
+A reranker reorders candidates with a model that reads the question and each passage together. Fetch more candidates than you need, then keep the best:
 
 ```ts
 import { OpenAIReranker } from "@tessar/openai";
@@ -109,19 +160,18 @@ const reranker = new OpenAIReranker({
 });
 const candidates = await store.search("How do I run locally?", { topK: 20 });
 const ranked = await reranker.rerank("How do I run locally?", candidates, { topK: 5 });
+console.log(ranked.map(item => item.document.content.text));
 ```
 
-The endpoint must implement the `model`, `query`, `documents`, `top_n` rerank protocol. Each result has the original candidate as `document` and the provider's `score`.
+The endpoint must accept the common rerank request with `model`, `query`, `documents` and `top_n`.
 
-## Check it works
+## Next
 
-Run `node --env-file=.env ingest.ts`. `store.info()` prints your collection and embedding dimensions, and the search prints the chunk you inserted with a score near 1 for a close match.
+| Goal | Start here |
+| --- | --- |
+| Write the tool that searches | [Tools](tools.md) |
+| Keep conversations in the same libSQL database | [Storage](../integrations/storage.md) |
+| Use your own embedding model or vector database | [RAG reference](../reference/rag.md#embeddingmodel) |
+| Configure the OpenAI embedding and reranker | [`@tessar/openai` README](../../../packages/openai/README.md#embeddings) |
 
-## Other databases
-
-PostgreSQL (`@tessar/postgresql/vector`, `PostgresqlVectorStore`) needs the pgvector extension installed by an administrator. MongoDB (`@tessar/mongodb/vector`, `MongoDBVectorStore`) needs a replica set, and its vector and BM25 search need a Search deployment. Both take an application-owned pool or database and the same `embedding`. See their READMEs for [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage).
-
-## Next steps
-
-- [Persist conversations](../integrations/storage.md) with the same libSQL backend.
-- The [RAG package README](../../../packages/rag/README.md) covers validation, errors and cancelling a read with `pending.cancel()`.
+For every option, default and error, see the [RAG reference](../reference/rag.md).

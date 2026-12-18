@@ -489,6 +489,24 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance("memory store", async () => new MemoryGraphStore());
 ```
 
+## CLI
+
+`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run and resume goes through [`runGraph`](#rungraph) and [`resumeGraph`](#resumegraph) with the graph's registered store.
+
+| Command | Description |
+| --- | --- |
+| `tessar graph list` | Prints each registered graph ID and its node names. |
+| `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
+| `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
+| `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
+| `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
+
+- **Output.** `run` and `resume` print the `runId`, each step with its nodes, each `ctx.emit()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it.
+- **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
+- **Stores.** `resume` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
+- **Exit code.** A failed run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
+- **Cleanup.** After the command, the CLI calls `tessar.shutdown()` and exits, even if a store connection is still open.
+
 ## Errors
 
 Errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes carry `{ step, state, steps }` in `details`, with `node` when a node caused them. Empty IDs and schemas JSON Schema cannot represent use core's `InvalidConfiguration`.

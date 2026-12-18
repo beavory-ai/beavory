@@ -189,9 +189,15 @@ const tools = { exec_command: createExecCommand({ sandbox, timeoutMs: 60_000 }) 
 model requests several calls in one turn, each of them runs alone, so a command
 never observes a half-written file. `read_file` calls can run together.
 Without a sandbox, commands run with the host application's operating-system
-permissions and inherit only basic host variables such as `PATH`, `HOME` (or
-`USERPROFILE`), the locale and the temporary directory. In a sandbox they get
-the sandbox's own environment. Pass `env` to add variables, for example
+permissions and inherit only these host variables, so host secrets do not leak
+by default:
+
+- Linux and macOS: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`,
+  `LC_ALL`, `TERM`, `TMPDIR`.
+- Windows: `PATH`, `PATHEXT`, `SystemRoot`, `SystemDrive`, `windir`, `ComSpec`,
+  `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE`, `HOMEPATH`.
+
+In a sandbox they get the sandbox's own environment. Pass `env` to add variables, for example
 `env: { NODE_ENV: "test" }`. Use `tool.before` for policy and approval.
 
 ### Background commands

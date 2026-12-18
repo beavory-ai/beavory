@@ -1,0 +1,189 @@
+---
+title: RAG
+description: DocumentReader, DocumentSplitter, the EmbeddingModel and VectorStore contracts, the built-in vector stores, the reranker and RAG errors.
+---
+
+# RAG
+
+`@tessar/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines two contracts that other packages implement: `EmbeddingModel` turns text into vectors, and `VectorStore` saves chunks with their vectors and searches them. Tessar provides `OpenAIEmbedding` in `@tessar/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API or database, implement the contract yourself.
+
+None of it needs an Agent, Controller or Session, and nothing is sent to a model automatically. The [RAG guide](../docs/rag.md) shows the full pipeline.
+
+## Usage example
+
+```ts
+import { DocumentReader, DocumentSplitter } from "@tessar/rag";
+import { OpenAIEmbedding } from "@tessar/openai";
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import Database from "libsql";
+
+const contents = await new DocumentReader().load({ source: { path: "./manual.pdf" } }).result();
+const chunks = new DocumentSplitter({ strategy: "recursive", maxSize: 1000, overlap: 100 }).chunk(contents);
+
+const database = new Database("./vectors.db");
+const store = new LibsqlVectorStore({
+  database,
+  embedding: new OpenAIEmbedding({ apiKey: process.env.OPENAI_API_KEY, model: "text-embedding-3-small" }),
+});
+try {
+  await store.insert(chunks);
+  console.log(await store.search("How do I reset the device?", { topK: 5 }));
+} finally {
+  await store.close();
+  database.close();
+}
+```
+
+## DocumentReader
+
+```ts
+new DocumentReader()
+load(input: ReadInput, options?: ReadOptions): ReadTask
+```
+
+`load()` validates the input, starts the read and returns a task at once. Invalid input throws synchronously.
+
+| `ReadInput` field | Type | Description |
+| --- | --- | --- |
+| `id` | `string` | Task ID. Default: a generated UUID. Two active reads on one reader cannot share an ID (`RegistrationConflict`). |
+| `source` (required) | `ReadSource` | Exactly one of the forms below. |
+
+| `ReadSource` form | Behavior |
+| --- | --- |
+| `{ path }` | Reads a local file. The format comes from the extension. |
+| `{ url }` | Fetches an HTTP(S) URL. The format comes from `Content-Type`, or from the URL extension when the type is missing or `application/octet-stream`. URLs with credentials are rejected. |
+| `{ text, mimeType? }` | Reads inline text. `mimeType` defaults to `text/plain`. |
+| `{ data, mimeType }` | Reads a `Uint8Array`. `mimeType` is required. |
+
+| `ReadOptions` field | Type | Description |
+| --- | --- | --- |
+| `metadata` | `JsonObject` | Copied onto every result. Default `{}`. |
+| `maxBytes` | `number` | Positive integer. A larger source rejects with `SourceTooLarge`. Without it, URL responses are capped at 100 MiB and other sources are not capped. It does not cap the extracted text. |
+
+`ReadTask` has `id`, `result(): Promise<Content[]>` (the same promise on every call) and `cancel(reason?)`, which rejects the pending result with `Cancelled`. Cancelling after completion does nothing.
+
+### Formats
+
+| Input | Extensions | MIME types | Result `format` |
+| --- | --- | --- | --- |
+| Plain text | `.txt` | `text/plain` | `text` |
+| Markdown | `.md`, `.markdown` | `text/markdown`, `text/x-markdown` | `markdown` |
+| HTML | `.html`, `.htm` | `text/html`, `application/xhtml+xml` | `markdown` (converted) |
+| JSON | `.json` | `application/json`, `text/json` | `text` (validated, returned unchanged) |
+| CSV | `.csv` | `text/csv`, `application/csv` | `markdown` (a table; the first row is the header) |
+| PDF | `.pdf` | `application/pdf` | `text`, one result per page |
+| DOCX | `.docx` | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `text` |
+| XLSX | `.xlsx` | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | `text`, one result per sheet |
+
+Text is decoded as UTF-8; invalid bytes reject. A PDF without a text layer rejects with `ExtractionUnavailable`: there is no OCR. Binary formats need `path`, `url` or `data` input.
+
+### Content
+
+```ts
+interface Content {
+  text: string;
+  format: "text" | "markdown";
+  source?: { uri?: string; page?: number };
+  metadata: JsonObject;
+}
+```
+
+`source.uri` is an absolute `file:` URL for paths and the final response URL, without credentials, query or fragment, for HTTP sources. Inline sources have no URI. `source.page` is the one-based page number, set for PDF results only.
+
+## DocumentSplitter
+
+```ts
+new DocumentSplitter(options: SplitOptions)
+chunk(input: Content | readonly Content[]): Chunk[]
+```
+
+`chunk()` is synchronous and handles each `Content` on its own, in order. Empty input returns `[]`.
+
+| `SplitOptions` field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `strategy` (required) | `SplitStrategy` | | `character` (fixed windows), `recursive` (paragraphs, then lines, then words), `sentence` (whole sentences) or `markdown` (headings, lists, code blocks and tables). |
+| `maxSize` (required) | `number` | | Largest chunk, in `unit`. Positive integer. |
+| `overlap` | `number` | `0` | Most text repeated from the previous chunk. Less than `maxSize`. It may be smaller to keep a boundary. |
+| `unit` | `"characters" \| "tokens"` | `"characters"` | Characters count Unicode code points. |
+| `tokenizer` | `{ count(text): number }` | | Required for `tokens`. Use the tokenizer of the model the chunks go to. |
+
+```ts
+interface Chunk extends Content {
+  position: { contentIndex: number; start: number; end: number };
+}
+```
+
+`contentIndex` is the index of the source `Content`. `start` and `end` (exclusive) are UTF-16 offsets, so `contents[contentIndex].text.slice(start, end)` is the chunk's text. Chunks keep the original text and copy the source and metadata. They have no ID. Invalid options or a single character larger than a token budget throw `TessarRagError`.
+
+## EmbeddingModel
+
+```ts
+interface EmbeddingModel {
+  readonly ref: Readonly<ModelRef>;
+  embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]>;
+  embedQuery(input: string): Promise<number[]>;
+}
+```
+
+Implement this interface to use another embedding API; no base class is needed. `embedDocuments` returns one vector per input, in order; `Content` and `Chunk` objects are accepted for their `text`. `embedQuery` returns one vector. `ref` identifies the model; vector stores save it per collection.
+
+`OpenAIEmbedding` from `@tessar/openai` implements it for the OpenAI embeddings protocol. See its [README](../../../packages/openai/README.md#embeddings) for batching and request options.
+
+## VectorStore
+
+Implement this interface to store vectors in another database. The built-in stores implement it.
+
+| Method | Returns | Description |
+| --- | --- | --- |
+| `insert(contents)` | `Promise<string[]>` | Embeds and saves `Content` or `Chunk` objects in one atomic step. Returns the new IDs. Inserting the same content again adds new records. An empty list makes no model call. |
+| `info()` | `Promise<VectorCollectionInfo>` | `{ collection, model, dimensions }`. `dimensions` is `null` until the first insert. |
+| `get(id)` | `Promise<VectorRecord \| null>` | One record: `{ id, createdAt, content, vector }`. |
+| `list(options?)` | `Promise<VectorRecord[]>` | Records matching `filter`, paged with `limit` and `offset`. |
+| `search(query, options?)` | `Promise<VectorSearchResult[]>` | Embeds `query` and returns the nearest records. |
+| `searchBM25(query, options?)` | `Promise<TextSearchResult[]>` | Keyword search. Makes no model call. |
+| `delete(selector)` | `Promise<number>` | Deletes by `{ ids }` or by `{ filter }`. Returns the count. |
+| `close()` | `Promise<void>` | Closes the store. It never closes the database connection you passed in. |
+
+| `VectorSearchOptions` field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `topK` | `number` | `5` | Most results to return. |
+| `score_threshold` | `number` | none | Lowest cosine similarity to keep, from -1 to 1. |
+| `filter` | `VectorFilter` | | Applied before `topK`. |
+
+`VectorSearchResult` has `id`, `createdAt`, `content` and `score`: the cosine similarity (1 minus the cosine distance), where higher is closer. It is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; a `TextSearchResult` `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
+
+`VectorFilter` is `{ source?: { uri?, page? }; metadata?: Record<string, string | number | boolean | null> }`. Every condition must match exactly; metadata conditions apply to top-level keys.
+
+A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
+
+### Built-in stores
+
+| Store | Import | Options | Needs |
+| --- | --- | --- | --- |
+| `LibsqlVectorStore` | `@tessar/libsql/vector` | `database`, `embedding`, `collection` (default `"default"`), `namespace` | `libsql`. BM25 uses SQLite FTS5. `list()` defaults to 100 records, up to 1000. |
+| `PostgresqlVectorStore` | `@tessar/postgresql/vector` | `pool`, `embedding`, `schema` (default `"tessar"`), `collection` (default `"default"`) | The pgvector extension; `pg_search` for BM25. Adds `searchNative()`. |
+| `MongoDBVectorStore` | `@tessar/mongodb/vector` | `database`, `embedding`, `namespace`, `collection` (default `"default"`) | A replica set or sharded cluster; a Search deployment for vector and BM25 search. Adds `searchNative()`. |
+
+Each needs `@tessar/rag` installed. Tessar never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
+
+## OpenAIReranker
+
+```ts
+import { OpenAIReranker } from "@tessar/openai";
+
+new OpenAIReranker(options: { endpoint: string; apiKey: string; model: string; fetch?: typeof fetch })
+rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; score_threshold?: number; signal?: AbortSignal }): Promise<{ document: T; score: number }[]>
+```
+
+Sends `{ model, query, documents, top_n }` to `endpoint` and returns the best candidates, each with the provider's `score`. Candidates can be strings, `{ text }` objects or search results (`{ content: { text } }`). `topK` defaults to 5. See the [README](../../../packages/openai/README.md#rerank-candidates).
+
+## Errors
+
+`TessarRagError` extends `TessarError`; check it with `TessarRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable` and `Cancelled`. File system, network and parser errors are thrown unchanged.
+
+## Related
+
+- [RAG guide](../docs/rag.md)
+- [RAG package README](../../../packages/rag/README.md)
+- [Model providers](model-provider.md): `ModelRef`
+- [Errors](errors.md)

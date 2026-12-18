@@ -176,7 +176,7 @@ Appending never updates a record, and a duplicate `(namespace, id)` throws `Regi
 
 ## Store graph runs
 
-Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](../docs/graph.md#6-store-runs).
+Graph runs have their own tables, separate from records. Each database package exports a graph store from its `./graph` entry: `createLibsqlGraphStore`, `createPostgresqlGraphStore` and `createMongoDBGraphStore`. See [Build workflows with graphs](../docs/graph.md#store-runs).
 
 ## Next steps
 

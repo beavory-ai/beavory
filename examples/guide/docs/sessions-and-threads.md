@@ -1,24 +1,17 @@
 ---
 title: Sessions and threads
-description: Sessions and Threads explained. Continue conversations, queue follow-ups, switch models and fork history.
+description: Hold a conversation with a Session. Queue messages, keep history in Threads, switch threads and models.
 ---
 
 # Sessions and threads
 
-A Session and its Threads turn a one-shot Agent into a continuing conversation.
+A `Session` is one conversation: you send it messages and it streams the answers back. Its history lives in a `Thread`, so the agent remembers what was said earlier. Both come from a [Controller](controller.md), which you set up once per Agent.
 
-| Object | Owns |
-| --- | --- |
-| `Session` | The selected Thread and model, the follow-up queue and event subscriptions. |
-| `Thread` | Message history, checkpoints, forks and execution records. |
+A direct `agent.generate()` call forgets everything when it returns. A Session keeps the history for you, queues messages that arrive while the model is still answering, and remembers which model to use.
 
-Both live inside a [Controller](controller.md), which owns the Agent, plugins and storage. Set one up first.
+## Quickstart
 
-## Why they exist
-
-A direct `agent.generate()` call forgets everything afterward. A conversation needs history, a queue for messages that arrive while the model is busy, and a place to choose a model. A Session is one user's conversation handle: it queues input and picks the model. A Thread holds the history. One Session can switch among several Threads.
-
-## A two-message conversation
+Save this as `conversation.ts`:
 
 ```ts
 import { Agent, Controller, stream, text } from "@tessar/core";
@@ -47,7 +40,7 @@ try {
       if (event.type === stream.end && ++answers === 2) resolve();
       if (event.type === stream.error && event.payload.target !== "consumer") {
         console.error(event.payload.error.message);
-        resolve(); // queued input behind a failed execution is discarded
+        resolve(); // input queued behind a failed answer is discarded
       }
     });
   });
@@ -60,63 +53,84 @@ try {
 }
 ```
 
-`threadId` creates a Thread with that ID and selects it. Without it, call `session.thread.create()` before the first `followUp()`. With persistent storage the Thread survives a restart: restore the Session with `controller.getSession(id, { scope })`, or create a new Session and call `session.thread.switch("conversation-42")`.
+Run it with `node --env-file=.env conversation.ts`. The second answer uses your name, because both messages go to the same Thread.
 
-## The follow-up queue
+You send the second message before the first answer is finished. That is fine: it waits in the Session's queue and starts when the first answer ends.
 
-`followUp()` accepts a string, a message or an array of messages. It resolves with a receipt `{ id, threadId }` once the input is queued, not when the model finishes. You can call it while work is running: accepted input waits in the queue and starts afterward. Queued and discarded input emits `session.input.queued` and `session.input.discarded`.
+## When to use a Session
 
-- The queue holds at most 100 admissions and 4 MiB per Session. Beyond that, `followUp()` fails with `InputQueueFull`.
-- Inspect it with `session.followUp.count()` and `session.followUp.isEmpty()`.
-- `session.isIdle()` is true when nothing is running or queued, including while an execution is suspended and waits for `session.resume()`.
-- If an execution fails, stops or is cancelled, the input still queued behind it is discarded.
+- Use a Session for anything a person or job continues over time: a chat tab, a support ticket, a background task.
+- Use one Session per conversation. A Session runs one answer at a time, so concurrent conversations need separate Sessions. They can share one Controller.
+- Use several Threads in one Session for a "new chat" button: the Session stays, and you switch which history it continues.
+- Skip the Session for a one-off prompt, or when you already store the history yourself. Call the [Agent](agents.md) directly.
 
-One Session runs one foreground execution. Use separate Sessions for concurrent tabs or jobs.
+## Send messages
 
-## Thread operations
+`followUp()` takes a string, a message or an array of messages. It resolves with a receipt `{ id, threadId }` as soon as the input is queued, not when the model answers. Read the answer from events with `session.subscribe()`; [Streaming](streaming.md) lists them and shows how to render from `session.state.get()`.
+
+- Queued input runs in order, each with the model that was selected when you queued it.
+- If an answer fails, stops or is cancelled, input still waiting behind it is discarded. A `session.input.discarded` event tells you which.
+- `session.isIdle()` is `true` when nothing is running or queued.
+
+The queue has a size limit; past it, `followUp()` throws `InputQueueFull`. See the [Session reference](../reference/session.md#followup).
+
+## Start, switch and fork threads
 
 ```ts
-const thread = await session.thread.create({ title: "Billing question" });
-await session.thread.switch("conversation-42");
-const fork = await session.thread.fork({ id: "conversation-42-copy" });
-const page = await session.thread.getHistory({ limit: 20 }); // { items, nextCursor }
+await session.thread.create({ title: "Billing question" }); // creates and selects it
+await session.thread.switch("conversation-42");             // back to the earlier one
+
+const history = await session.thread.getHistory({ limit: 20 });
+console.log(history.items.length);
+
+const copy = await session.thread.fork({ id: "conversation-42-what-if" });
 ```
 
-Other operations are `thread.getId()`, `get(id)`, `list()`, `rename(title)`, `delete()` (a soft delete) and `purge()` (permanent). `fork()` can start from a checkpoint or message with `atCheckpointId` or `atMessageId`, and does not select the fork.
-
-- Creating or switching a Thread needs an idle Session and an empty queue.
-- Control operations (Thread create, switch, rename, fork, delete, purge, model switch, resume and recover) run one at a time. Await each one before calling `followUp()`; input sent during one is rejected with `SessionBusy`.
+- Create and switch need an idle Session. Wait for the current answer, or call `session.abort()`, first.
+- Thread operations run one at a time. Await each one before you call `followUp()`; input sent while one is pending throws `SessionBusy`.
+- `fork()` copies a Thread so you can try another direction without changing the original. It does not select the copy; call `switch()` for that. [State and checkpoints](state-and-checkpoints.md#fork-a-conversation) explains what a fork copies.
 - Every Thread a Session reads or creates is filtered by the Session's `scope`.
 
-A `Thread` handle reads history, checkpoints and execution records. See [Thread](../reference/thread.md) and [state and checkpoints](state-and-checkpoints.md).
+`session.thread` also lists, renames, soft-deletes and purges Threads. The returned `Thread` handle reads history, checkpoints and execution records; see the [Thread reference](../reference/thread.md).
 
-## Model selection
+## Switch models
 
-The Session holds the selected model for future input.
+The Session holds the model for future input:
 
 ```ts
-console.log(session.model.get());  // "openai/gpt-6.1-sol"
-console.log(session.model.name()); // "gpt-6.1-sol"
-console.log(session.model.list()); // [{ id, name, profile }, ...]
+console.log(session.model.get()); // for example "openai/gpt-4.1"
 
-await session.model.switch("gpt-6-astra", { reasoning: { effort: "high" } });
-await session.model.setEffort("low");
+await session.model.switch("gpt-4.1-mini");      // same provider and connection
+await session.model.switch("openai/gpt-4.1");    // a full providerId/modelId
+await session.model.setEffort("low");            // if the provider supports effort levels
 ```
 
-A bare ID keeps the current provider and connection. Use a full `providerId/modelId` from `list()` to change provider. Each switch applies the destination's defaults plus your options, replacing earlier overrides. Input already accepted keeps the model it was queued with.
+`session.model.list()` shows the models the Controller knows. A bare model ID keeps the current provider; use a full `providerId/modelId` to change provider. Input already queued keeps the model it was queued with.
 
-`session.model.changed` fires once per persisted change, and `session.thread.switched` when the selected Thread changes. Plugins can veto changes with the `session.model.before-change` and `session.thread.before-switch` gates; see [plugins and hooks](../plugins/plugins-and-hooks.md).
+Plugins can veto a model or Thread switch; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
 
-## Suspend, abort and close
+## Answer, stop and close
 
-- When a tool or hook suspends, the Session emits `stream.suspended`. Answer with `session.resume({ interruptId, value })`. Queued input waits until then.
-- `session.abort(reason)` cancels running or suspended work on the selected Thread and discards queued input.
-- `session.dispose()` closes one Session. It throws `SessionBusy` while work runs, so call `abort()` first. `controller.dispose()` closes every live Session for you.
-- A restored Session never resumes unfinished work by itself. Call `session.resume()` or `session.recover()`.
+```ts
+await session.resume({ interruptId, value: true }); // answer a paused tool
+await session.abort("user pressed stop");           // cancel the current answer
+await session.dispose();                            // close this Session
+```
+
+- When a tool or hook pauses to ask for input, the Session emits `stream.suspended`. Answer with `session.resume()`. Queued input waits until then. [Tools](tools.md) shows a tool that asks.
+- `abort()` cancels running or paused work on the selected Thread and discards queued input.
+- `dispose()` throws `SessionBusy` while an answer is running, so call `abort()` first. `controller.dispose()` closes every Session for you.
+
+After a restart, a restored Session does not continue unfinished work by itself. [State and checkpoints](state-and-checkpoints.md) shows how to resume or recover it.
 
 ## Next
 
-- [Streaming](streaming.md) covers the events and `session.state.get()` snapshots a Session emits.
-- [State and checkpoints](state-and-checkpoints.md) explain what a Thread persists.
-- [Storage](../integrations/storage.md) restores a Session after a restart.
-- The [Session reference](../reference/session.md) lists every method and error.
+| Goal | Start here |
+| --- | --- |
+| Render answers as they stream | [Streaming](streaming.md) |
+| Resume a paused or interrupted answer after a restart | [State and checkpoints](state-and-checkpoints.md) |
+| Keep Sessions in a database | [Storage](../integrations/storage.md) |
+| Serve Sessions over HTTP | [Serve agents over HTTP](server/index.md) |
+| Set up plugins and storage | [Controller](controller.md) |
+
+For every method and error, see the [Session reference](../reference/session.md) and the [Thread reference](../reference/thread.md).

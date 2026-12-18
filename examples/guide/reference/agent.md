@@ -45,6 +45,18 @@ new Agent(options: AgentOptions)
 
 The constructor throws `InvalidConfiguration` for invalid limits, tool values or concurrency, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
+### Limits
+
+`StreamLimits` counts per execution: `maxTurns` (model responses, each with the tool calls it requested), `maxModelAttempts` (model requests, including auxiliary calls made through `context.models`, for example from a tool) and `maxToolCalls`. Reaching a limit in the loop ends the execution with status `"stopped"`; the `stream.end` event's `reason` is `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. An auxiliary model call made after the attempt budget is spent throws `StreamLimit` instead.
+
+### buildInstruction()
+
+```ts
+buildInstruction(sections: readonly { id: string; content: string; order?: number }[]): Instruction
+```
+
+Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), with IDs breaking ties. Section IDs must be unique, `content` must be a string and `order` a finite number; otherwise it throws `InvalidConfiguration`. Plugins can add sections at any position without editing yours.
+
 ## Properties
 
 | Name | Type | Description |
@@ -59,7 +71,7 @@ The constructor throws `InvalidConfiguration` for invalid limits, tool values or
 generate(input: AgentInput, options?: AgentExecutionOptions): Promise<GenerateOutcome>
 ```
 
-Runs one execution until it completes, stops or suspends, and returns the outcome. Throws if the execution fails. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
+Runs one execution until it completes, stops or suspends, and returns the outcome. Throws if the execution fails: either when it ends with status `"failed"` or when a `stream.error` event reports a failure. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
 
 Each call starts a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 
@@ -216,9 +228,20 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `streamId` | `string` | Stream ID. |
 | `status` | `StreamStatus` | `"completed"`, `"stopped"`, `"suspended"`, `"cancelled"`, and so on. |
 | `output` | `readonly MessageData[]` | Messages produced by this execution. |
-| `usage` | `UsageSummary` | Token usage as `{ metrics }`. |
+| `usage` | `UsageSummary` | Token usage as `{ metrics }`. See [UsageSummary](#usagesummary). |
 | `interrupt` | `InterruptRecord \| null` | The pending request when `status` is `"suspended"`. |
 | `error` | `ErrorInfo \| null` | Failure data. See [errors](errors.md). |
+
+## UsageSummary
+
+`UsageSummary.metrics` has one entry per token metric: `inputTokens`, `uncachedInputTokens`, `outputTokens`, `reasoningOutputTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens` and `totalTokens`. Each entry has:
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `knownTotal` | `number \| null` | Sum over the model attempts that reported the metric; `null` when there were attempts and none reported it. |
+| `knownAttempts` | `number` | Attempts that reported it. |
+| `totalAttempts` | `number` | All model attempts in the execution. |
+| `coverage` | `"complete" \| "partial" \| "unavailable"` | Whether all, some or none of the attempts reported it. |
 
 ## Related
 

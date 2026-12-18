@@ -53,7 +53,7 @@ Graph events with missing or invalid required fields terminate iteration with `I
 
 Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
-HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. The current server may also return a provider failure from `generate` as an HTTP error. SSE EOF alone is not proof of execution success.
+HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` rejects a model provider failure as an HTTP error (502); other failed runs resolve with `status: "failed"`. SSE EOF alone is not proof of execution success.
 
 The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 Mi characters, including an incomplete line.
 

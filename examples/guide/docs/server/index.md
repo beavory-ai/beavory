@@ -236,7 +236,7 @@ For 4xx answers the message tells the caller what was wrong. For 5xx answers the
 
 When a run fails, how the caller learns of it depends on the route:
 
-- **`generate`** answers the run's error with its status. A model provider that fails gives 502 with the generic message above. A run that ends another way still answers 200, so check `status`: `stopped` when a limit or a hook ended it, `cancelled` when it was aborted, `suspended` when it waits for an answer.
+- **`generate`** answers the run's error with its status. A model provider that fails gives 502 with the generic message above. A run that ends another way still answers 200, so check `status`: `failed`, with `error`, when it failed for another reason (a plugin, a tool policy or Tessar itself), `stopped` when a limit or a hook ended it, `cancelled` when it was aborted, `suspended` when it waits for an answer.
 - **State streams** have already answered 200 when the run fails. The last snapshot carries `status: "failed"` and the safe `error`.
 - **Graph runs** answer 200 with `status: "failed"` and `error`: a failed run is stored like any other.
 

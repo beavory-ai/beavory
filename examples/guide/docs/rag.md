@@ -233,7 +233,7 @@ export async function replaceDocument(store: VectorStore, documentId: string, ch
 ```ts
 const results = await store.search("How do I run the app locally?", {
   topK: 5,
-  score_threshold: 0.3,
+  scoreThreshold: 0.3,
   filter: { metadata: { project: "handbook" } },
 });
 ```
@@ -250,21 +250,21 @@ const results = await store.search("How do I run the app locally?", {
 ```
 
 - **`topK`** is the most results to return, 5 by default. An empty collection returns `[]` without calling the model.
-- **`score_threshold`** drops results below that cosine similarity, from -1 to 1. Pick it by looking at the scores your embedding model gives for good and bad matches; there is no universal value.
+- **`scoreThreshold`** drops results below that cosine similarity, from -1 to 1. Pick it by looking at the scores your embedding model gives for good and bad matches; there is no universal value.
 - **`filter`** keeps only records whose `source` (`uri`, `page`) and top-level `metadata` values match exactly. Every condition must match, and the filter applies before `topK`, so you still get up to `topK` matching results. libSQL searches its vector index without a filter, and compares every matching record with one, which is slower on large collections.
 - Results carry the chunk's `content` but not its vector.
 
 ### Keyword search
 
-Vector search finds passages with the same meaning in other words, but it can miss exact terms such as `E1042`. `searchBM25()` ranks chunks by the words they contain, with the BM25 algorithm, and makes no model call:
+Vector search finds passages with the same meaning in other words, but it can miss exact terms such as `E1042`. `searchText()` ranks chunks by the words they contain, with the BM25 algorithm, and makes no model call:
 
 ```ts
-const matches = await store.searchBM25("E1042 refund", { topK: 5 });
+const matches = await store.searchText("E1042 refund", { topK: 5 });
 // → [{ id: "…", createdAt: "…", content: { text: "Error E1042 means the refund failed.", … }, score: 0.88 }]
 ```
 
 - Words in the query are matched as whole, case-insensitive words, any of them (OR). There is no stemming: `refund` does not match `Refunds`.
-- The score is a BM25 relevance: larger is better, but it is on another scale than cosine similarity, so there is no `score_threshold`.
+- The score is a BM25 relevance: larger is better, but it is on another scale than cosine similarity, so there is no `scoreThreshold`.
 - `topK` and `filter` work as in `search()`.
 
 To use both kinds of search, merge the two lists by rank, not by score. Reciprocal rank fusion gives each result a score from its position in each list:
@@ -278,7 +278,7 @@ const CANDIDATES = 20;
 export async function hybridSearch(store: VectorStore, query: string, topK = 5) {
   const lists = await Promise.all([
     store.search(query, { topK: CANDIDATES }),
-    store.searchBM25(query, { topK: CANDIDATES }),
+    store.searchText(query, { topK: CANDIDATES }),
   ]);
   const fused = new Map<string, { content: Content | Chunk; score: number }>();
   for (const list of lists)
@@ -402,14 +402,14 @@ const ranked = await reranker.rerank(question, candidates, { topK: KEEP });
 
 - Each result has the original candidate as `document` and the reranker's own `score`. The vector score stays inside `document`.
 - Candidates can be search results, chunks, `{ text }` objects or strings; only the text is sent.
-- `topK` defaults to 5. `score_threshold` drops results below a score on the provider's scale. Pass `signal` to cancel the request.
+- `topK` defaults to 5. `scoreThreshold` drops results below a score on the provider's scale. Pass `signal` to cancel the request.
 - The endpoint must accept `{ model, query, documents, top_n }` and answer `{ results: [{ index, relevance_score }] }`, as Cohere and OpenRouter do. An error status rejects with `RerankFailed`.
 
 ## Use another database
 
 All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own.
 
-PostgreSQL needs the pgvector extension, which an administrator installs. Keyword search also needs `pg_search`; without it only `searchBM25()` fails:
+PostgreSQL needs the pgvector extension, which an administrator installs. Keyword search also needs `pg_search`; without it only `searchText()` fails:
 
 ```ts
 import pg from "pg";

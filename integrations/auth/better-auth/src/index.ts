@@ -1,1 +1,1 @@
-export { BetterAuthProvider, type BetterAuthProviderOptions, type BetterAuthInstance } from "./provider.js";
+export { BetterAuth, type BetterAuthOptions, type BetterAuthInstance } from "./provider.js";

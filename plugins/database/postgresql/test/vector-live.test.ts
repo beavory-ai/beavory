@@ -106,7 +106,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect(results.map((result) => result.score)).toEqual([1, 0, -1]);
     expect(embedding.embedQuery).toHaveBeenCalledExactlyOnceWith("question");
     expect((await store.search("question", { topK: 1, filter: { metadata: { selected: true } } })).map((result) => result.id)).toEqual([ids[1]]);
-    expect((await store.search("question", { score_threshold: 0 })).map((result) => result.id)).toEqual(ids.slice(0, 2));
+    expect((await store.search("question", { scoreThreshold: 0 })).map((result) => result.id)).toEqual(ids.slice(0, 2));
   });
 
   it("runs native full-text with literal OR terms, filters and no model calls", async () => {
@@ -131,20 +131,20 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     const { store, connect } = fixture(embedding);
     const ids = await store.insert([content("alpha alpha", { keep: false }), content("alpha beta", { keep: true }), content("unrelated")]);
     if (!hasBM25) {
-      await expect(store.searchBM25("alpha")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+      await expect(store.searchText("alpha")).rejects.toMatchObject({ code: "InvalidConfiguration" });
       expect(await store.searchNative("alpha")).toHaveLength(2);
       expect(await store.list()).toHaveLength(3);
       return;
     }
-    const results = await store.searchBM25("alpha");
+    const results = await store.searchText("alpha");
     expect(new Set(results.map(row => row.id))).toEqual(new Set(ids.slice(0, 2)));
     expect(results.every(row => Number.isFinite(row.score) && !("vector" in row))).toBe(true);
     expect(results[0]!.score).toBeGreaterThanOrEqual(results[1]!.score);
-    expect((await store.searchBM25("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
+    expect((await store.searchText("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
     const [later] = await store.insert([content("alpha later")]);
-    expect((await connect().searchBM25("alpha later")).map(row => row.id)).toContain(later);
+    expect((await connect().searchText("alpha later")).map(row => row.id)).toContain(later);
     await store.delete({ ids: [ids[0]!] });
-    expect((await store.searchBM25("alpha")).map(row => row.id)).not.toContain(ids[0]);
+    expect((await store.searchText("alpha")).map(row => row.id)).not.toContain(ids[0]);
     expect(embedding.embedQuery).not.toHaveBeenCalled();
   });
 

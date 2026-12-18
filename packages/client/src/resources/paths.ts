@@ -18,7 +18,7 @@ export const RESOURCE = {
   RESUME: "resume",
   SIGNALS: "signals",
   ABORT: "abort",
-  CLOSE: "close",
+  DISPOSE: "dispose",
   FOLLOW_UP: "follow-up",
   RECOVER: "recover",
   QUEUE: "queue",

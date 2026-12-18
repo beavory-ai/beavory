@@ -9,7 +9,7 @@ export interface LangfuseOptions {
   publicKey?: string;
   secretKey?: string;
   /** Cloud region or self-hosted base URL. Defaults to LANGFUSE_BASE_URL or EU Cloud. */
-  baseUrl?: string;
+  baseURL?: string;
   prompt?: { name: string; version: number };
 }
 
@@ -53,7 +53,7 @@ export class LangfuseAdapter extends OTLPAdapter {
         "Langfuse requires publicKey and secretKey or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY",
       );
     const base = (
-      options.baseUrl ??
+      options.baseURL ??
       process.env.LANGFUSE_BASE_URL ??
       "https://cloud.langfuse.com"
     ).replace(/\/+$/, "");

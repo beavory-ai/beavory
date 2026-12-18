@@ -154,21 +154,21 @@ All search methods take required nonblank query text and optional `{ topK,
 filter }`; topK defaults to 5 and filters restrict matches before topK. Results
 contain `id`, `createdAt`, complete `content` and descending `score`, without vectors.
 
-- `search(query, { topK?, score_threshold?, filter? }?)` embeds the query and uses
+- `search(query, { topK?, scoreThreshold?, filter? }?)` embeds the query and uses
   native `$vectorSearch`. Unfiltered search is approximate (ANN) with
   `numCandidates` = min(10000, 20 × topK); topK is a maximum, not a guarantee of
   that many results. Filtered search, and topK above 10000, use `exact: true` and
   rank the matching subset exactly, which can cost more on large collections.
   MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
-  optional score_threshold is an inclusive minimum in [-1, 1].
-- `searchBM25(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
+  optional scoreThreshold is an inclusive minimum in [-1, 1].
+- `searchText(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
   explicit BM25 similarity mapping. Scores are BM25 values, not cosine similarities.
 - `searchNative(query, { topK?, filter? }?)` uses ordinary MongoDB `$text` and
   `textScore`, with language `none`. It requires no mongot or BM25 service and adds
   no stemming or language inference. Native textScore is not BM25 or cosine.
 
 Both keyword methods treat plain literal terms as OR alternatives without exposing
-query operators, make no embedding calls and accept no score_threshold. No matches
+query operators, make no embedding calls and accept no scoreThreshold. No matches
 return []. Only insertion and vector search call the embedding model.
 
 Vector Search and BM25 require a compatible Atlas deployment or a self-managed

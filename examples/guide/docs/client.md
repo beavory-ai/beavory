@@ -202,7 +202,7 @@ It prints `idle` for the current state, then `running` for each change of the tu
 - **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ id, threadId }`, not the answer. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
 - **The stream stays open between turns.** A `completed` status ends one turn, not the stream. Each `followUp()` starts a new turn, or waits in the queue if one is running; `state.queuedInputs` counts the waiting ones.
 - **Create a Thread before the first input.** A new Session has no Thread, and `followUp()` then fails with 409 `ThreadNotSelected`. `thread.create()` selects the new Thread for you. Pass `threadId` to `sessions.create()` to start on an existing one instead.
-- **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.close()` releases the server's handle; the Session stays stored and reopens on its next request.
+- **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.dispose()` releases the server's handle; the Session stays stored and reopens on its next request.
 
 `sessions.create()` also takes an `id`, `metadata` and a `model`, and `agent.sessions.list()` pages through the Sessions you may see.
 
@@ -234,7 +234,7 @@ async function watch(session: SessionClient, render: (state: State) => void, sig
 
 - **Nothing is replayed, and nothing needs to be.** The first snapshot after reconnecting shows the whole conversation, including a turn that finished while you were away.
 - **Reconnecting never sends input again.** Input you queued before the drop is already on the server. If a `followUp()` itself failed with a network error, read `session.state.get()` or the history before you send it again: the server may have received it.
-- **The stream also ends normally** when the server shuts down or a client closes the Session. The loop above reconnects in that case too; the next request reopens the Session from storage.
+- **The stream also ends normally** when the server shuts down or a client disposes the Session. The loop above reconnects in that case too; the next request reopens the Session from storage.
 - **Wait between attempts**, and back off longer after repeated failures, so a server that is down is not flooded with requests.
 
 **A direct run's stream**, from `agent.stream()`, cannot be reattached; the server has no route to watch a run that a Session does not own. The run itself goes on after the drop. If the conversation matters, run it in a Session. If you only need to stop it, call `agent.abort(streamId)`.

@@ -122,7 +122,7 @@ describe("MongoDBVectorStore", () => {
     const index = f.data().indexes[0]; expect(index.type).toBe("vectorSearch"); index.queryable = true;
     delete index.type;
     f.data().results = [{ _id: id, score: 0.75 }, { _id: "deleted", score: 1 }];
-    const result = await f.store.search("hello", { topK: 2, score_threshold: 0.5, filter: { metadata: { "a.$b": null } } });
+    const result = await f.store.search("hello", { topK: 2, scoreThreshold: 0.5, filter: { metadata: { "a.$b": null } } });
     expect(result).toEqual([expect.objectContaining({ id, score: 0.5, content: f.content })]);
     expect(f.data().pipeline[0]).toEqual({ $vectorSearch: expect.objectContaining({ exact: true, limit: 2, filter: { $and: [{ filterTokens: { $eq: '["metadata","a.$b",null]' } }] } }) });
     expect(f.data().pipeline[0].$vectorSearch).not.toHaveProperty("numCandidates");
@@ -149,9 +149,9 @@ describe("MongoDBVectorStore", () => {
 
   it("uses explicit BM25/token mapping and never embeds lexical searches", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().indexes[0]; expect(index.definition.mappings.fields.text.similarity).toEqual({ type: "bm25" }); index.queryable = true;
-    await f.store.searchBM25("hello -world", { filter: { source: { page: 1 } } });
+    await f.store.searchText("hello -world", { filter: { source: { page: 1 } } });
     expect(f.data().pipeline[0].$search.compound.filter).toEqual([{ equals: { path: "filterTokens", value: '["source","page",1]' } }]);
     await f.store.searchNative('hello -world "phrase"');
     expect(f.data().createIndex).toHaveBeenCalledWith({ text: "text" }, { name: "tessar_native", default_language: "none" });
@@ -161,20 +161,20 @@ describe("MongoDBVectorStore", () => {
 
   it("accepts MongoDB's explicit default string mapping and rejects changed scoring fields", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().indexes[0];
     index.latestDefinition = structuredClone(index.definition);
     Object.assign(index.latestDefinition.mappings.fields.text, { indexOptions: "offsets", store: true, norms: "include" });
     index.queryable = true;
-    await expect(f.store.searchBM25("hello")).resolves.toEqual([]);
+    await expect(f.store.searchText("hello")).resolves.toEqual([]);
     index.latestDefinition.mappings.fields.text.norms = "omit";
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   });
 
   it("rejects oversized tokens and invalid options before any provider I/O", async () => {
     const f = fixture();
     await expect(f.store.insert([{ ...f.content, metadata: { huge: "é".repeat(17000) } }])).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(f.store.search("x", { score_threshold: 2 })).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(f.store.search("x", { scoreThreshold: 2 })).rejects.toMatchObject({ code: "InvalidData" });
     await expect(f.store.list({ filter: { metadata: { bad: [] } } } as any)).rejects.toMatchObject({ code: "InvalidData" });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled(); expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   });

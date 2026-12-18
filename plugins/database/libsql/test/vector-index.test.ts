@@ -74,7 +74,7 @@ it("rolls back main records when a native index write fails late", async () => {
       .rejects.toThrow("index failure");
     expect(await store.list()).toEqual([]);
     expect(search(inspect, index!, [1, 2])).toEqual([]);
-    expect(await store.searchBM25("one two")).toEqual([]);
+    expect(await store.searchText("one two")).toEqual([]);
   } finally { inspect.close(); await store.close(); }
 });
 
@@ -96,7 +96,7 @@ it("builds a missing index over existing JSON records without changing their val
     expect(await store.get("old")).toMatchObject({ id: "old", createdAt: "2026-10-30T00:00:00.000Z", vector: [0.123456789012345, 2] });
     expect(indexes(inspect)).toHaveLength(1);
     expect(search(inspect, indexes(inspect)[0]!, [1, 2])).toEqual(["old"]);
-    expect((await store.searchBM25("old")).map(r => r.id)).toEqual(["old"]);
+    expect((await store.searchText("old")).map(r => r.id)).toEqual(["old"]);
   } finally { inspect.close(); await store.close(); }
 });
 
@@ -112,7 +112,7 @@ it("rolls back native index deletion if deleting the stored record fails", async
       await expect(store.delete(selector)).rejects.toThrow("delete failure");
       expect(await store.get(id!)).not.toBeNull();
       expect(search(inspect, index, [1, 2])).toEqual([id]);
-      expect((await store.searchBM25("keep")).map(r => r.id)).toEqual([id]);
+      expect((await store.searchText("keep")).map(r => r.id)).toEqual([id]);
     }
   } finally { inspect.close(); await store.close(); }
 });

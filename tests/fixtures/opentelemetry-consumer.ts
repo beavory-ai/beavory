@@ -55,7 +55,7 @@ try {
           new LangfuseAdapter({
             publicKey: "pk-test",
             secretKey: "sk-test",
-            baseUrl: `http://127.0.0.1:${address.port}`,
+            baseURL: `http://127.0.0.1:${address.port}`,
           }),
         ],
       }),

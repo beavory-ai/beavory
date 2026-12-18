@@ -136,7 +136,7 @@ it("exports one shared trace through all three adapters without mixing their map
               headers: { Authorization: "Bearer generic-key" },
             }),
             new LangfuseAdapter({
-              baseUrl: base,
+              baseURL: base,
               publicKey: "pk-test",
               secretKey: "sk-test",
               prompt: { name: "weather-system", version: 2 },

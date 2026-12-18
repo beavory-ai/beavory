@@ -52,7 +52,8 @@ test("Session and Thread routes retain SDK shapes and selection across HTTP requ
   expect((await request(s + "/threads/" + other.id)).status).toBe(404);
   expect((await request(s + "/threads")).data.items).toHaveLength(1);
   expect((await request(s + "/queue")).data).toEqual({ count: 0, isEmpty: true });
-  expect((await request(s + "/close", "POST", {})).status).toBe(204);
+  expect((await request(s + "/dispose", "POST", {})).status).toBe(204);
+  expect((await request(s + "/close", "POST", {})).status).toBe(404);
   expect((await request(s)).data.selectedThreadId).toBe(thread.data.id);
   expect((await request(s + "/threads?limit=oops")).status).toBe(400);
   expect((await request(s + "/threads?cursor=oops")).status).toBe(400);
@@ -126,7 +127,7 @@ test("invalidated and explicitly closed Session subscriptions end, and reconnect
   expect((await host.request(s)).data.selectedThreadId).toBe(replacement.id);
   const fresh = (await fetch(host.url + s + "/state/stream")).body!.getReader();
   expect(new TextDecoder().decode((await fresh.read()).value)).toContain(replacement.id);
-  await host.request(s + "/close", "POST", {});
+  await host.request(s + "/dispose", "POST", {});
   let next = await fresh.read();
   while (!next.done) next = await fresh.read();
   expect(next.done).toBe(true);
@@ -153,7 +154,7 @@ test("POST, PUT and PATCH routes reject unknown query parameters with 400 before
   expect((await request(c + "/sessions?limit=1")).data.items).toHaveLength(0);
   const s = c + "/sessions/" + (await request(c + "/sessions", "POST", {})).data.id;
   const t = s + "/threads/" + (await request(s + "/threads", "POST", {})).data.id;
-  for (const [path, method] of [[s + "/close", "POST"], [s + "/model", "PUT"], [t, "PATCH"]] as const)
+  for (const [path, method] of [[s + "/dispose", "POST"], [s + "/model", "PUT"], [t, "PATCH"]] as const)
     expect((await request(path + "?unknown=1", method, {})).status, path).toBe(400);
   expect((await request(s)).status).toBe(200);
 });

@@ -22,7 +22,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => agent.records.append({ namespace: "notes", data: { a: 1 } }), "POST", A + "/records/notes", { data: { a: 1 } }],
     [() => agent.records.get("notes", "r"), "GET", A + "/records/notes/r"],
     [() => agent.records.list({ namespace: "notes", limit: 2 }), "GET", A + "/records/notes?limit=2"],
-    [() => session.info(), "GET", S], [() => session.close(), "POST", S + "/close", {}],
+    [() => session.info(), "GET", S], [() => session.dispose(), "POST", S + "/dispose", {}],
     [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi" }],
     [() => session.resume({ interruptId: "i", value: true }), "POST", S + "/resume", { interruptId: "i", value: true }],
     [() => session.recover({ streamId: "run" }), "POST", S + "/recover", { streamId: "run" }],

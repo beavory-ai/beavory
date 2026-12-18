@@ -38,7 +38,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   /** For GET routes that take no query parameters. */
   const read = (c: EndpointRequest) => { query(c, []); return get(c); };
   app.get(SESSION_PATH, async c => json(sessionDescriptor(await read(c))));
-  app.post(SESSION_PATH + "/close", async c => { await sessions().close(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope); return noContent(); });
+  app.post(SESSION_PATH + "/dispose", async c => { await sessions().close(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope); return noContent(); });
   app.post(SESSION_PATH + "/follow-up", async c => {
     const value = await body(c, ["input"]);
     if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);

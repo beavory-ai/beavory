@@ -324,7 +324,7 @@ Candidates can be strings, Content/Chunk objects or search results containing
 `content.text`. Only text is sent. Results are `{ document: originalCandidate,
 score: providerRerankScore }[]`, sorted descending; original retrieval scores
 remain inside the candidate. `topK` defaults to 5, capped at candidate count;
-optional `score_threshold` uses the provider's native scale. Empty input skips
+optional `scoreThreshold` uses the provider's native scale. Empty input skips
 HTTP. Pass `signal` in the method options to cancel the request and response
 read, for example `{ signal: context.signal }` inside a Tessar tool.
 Constructor requires a complete endpoint, API key and model; optional

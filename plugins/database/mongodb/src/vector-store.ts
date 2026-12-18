@@ -4,7 +4,7 @@ import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/co
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
-  type VectorSearchOptions, type VectorSearchResult, type TextSearchOptions, type TextSearchResult,
+  type VectorSearchOptions, type TextSearchOptions, type SearchResult,
 } from "@tessar/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
@@ -28,14 +28,6 @@ export interface MongoDBVectorStoreOptions {
   embedding: EmbeddingModel;
   namespace?: string;
   collection?: string;
-}
-
-export interface NativeSearchResult {
-  id: string;
-  createdAt: string;
-  content: Content | Chunk;
-  /** MongoDB textScore relevance; larger is better, not BM25 or cosine similarity. */
-  score: number;
 }
 
 interface Metadata {
@@ -163,11 +155,11 @@ export class MongoDBVectorStore implements VectorStore {
     return (await this.#data.deleteMany(filter)).deletedCount;
   }
 
-  async search(query: string, options: VectorSearchOptions = {}): Promise<VectorSearchResult[]> {
-    this.#assertOpen(); nonempty(query, "search query"); object(options, "search options"); keys(options, ["topK", "score_threshold", "filter"]);
-    const topK = top(options.topK), threshold = options.score_threshold;
+  async search(query: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
+    this.#assertOpen(); nonempty(query, "search query"); object(options, "search options"); keys(options, ["topK", "scoreThreshold", "filter"]);
+    const topK = top(options.topK), threshold = options.scoreThreshold;
     if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
-      invalid("score_threshold must be a finite number between -1 and 1");
+      invalid("scoreThreshold must be a finite number between -1 and 1");
     const tokens = options.filter === undefined ? [] : predicate(options.filter);
     await this.#init();
     const { dimensions } = await this.#saved();
@@ -200,7 +192,7 @@ export class MongoDBVectorStore implements VectorStore {
       .filter(row => threshold === undefined || row.score >= threshold);
   }
 
-  async searchBM25(query: string, options: TextSearchOptions = {}): Promise<TextSearchResult[]> {
+  async searchText(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
     await this.#searchIndex(BM25_INDEX, "search", {
@@ -224,7 +216,7 @@ export class MongoDBVectorStore implements VectorStore {
     ]);
   }
 
-  async searchNative(query: string, options: TextSearchOptions = {}): Promise<NativeSearchResult[]> {
+  async searchNative(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
     if (!this.#nativeInitializing) this.#nativeInitializing = this.#data.createIndex({ text: "text" }, { name: "tessar_native", default_language: "none" })
@@ -296,7 +288,7 @@ export class MongoDBVectorStore implements VectorStore {
       invalid("MongoDB Search index is not yet ready; retry explicitly after it finishes building", "InvalidState");
   }
 
-  async #scored(pipeline: Document[]): Promise<NativeSearchResult[]> {
+  async #scored(pipeline: Document[]): Promise<SearchResult[]> {
     this.#assertOpen();
     const hits = await this.#data.aggregate<{ _id: string; score: number }>(pipeline).toArray();
     if (!hits.length) return [];

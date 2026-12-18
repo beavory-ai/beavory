@@ -130,7 +130,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | Method | Returns | Route |
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
-| `close(options?: RequestOptions)` | `Promise<void>` | `POST /close` |
+| `dispose(options?: RequestOptions)` | `Promise<void>` | `POST /dispose` |
 | `followUp(input: Input, options?: RequestOptions)` | `Promise<InputReceipt>` | `POST /follow-up` |
 | `resume(input: ResumeInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /resume` |
 | `recover(input: RecoverInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /recover` |

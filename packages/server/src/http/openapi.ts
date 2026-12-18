@@ -76,7 +76,7 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/(stream|resume)$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
-  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(close|abort|signals)$/.test(path)) return { status: 204 };
+  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals)$/.test(path)) return { status: 204 };
   if (method === "POST") return { status: /\/(follow-up|resume|recover)$/.test(path) ? 202 : /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
   if (path === "/api/agents" || path === "/api/graphs" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };

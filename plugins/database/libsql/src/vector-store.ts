@@ -6,8 +6,8 @@ import {
   TessarRagError,
   type VectorDelete, type VectorCollectionInfo, type VectorListOptions, type VectorRecord, type VectorStore,
   type EmbeddingModel, type Content, type Chunk,
-  type VectorSearchOptions, type VectorSearchResult,
-  type TextSearchOptions, type TextSearchResult,
+  type VectorSearchOptions,
+  type TextSearchOptions, type SearchResult,
 } from "@tessar/rag";
 import { contentsInput, vectorsInput, invalid, keys, nonempty, object, predicate } from "./vector-validation.js";
 
@@ -140,18 +140,18 @@ export class LibsqlVectorStore implements VectorStore {
       .all(this.#collection, ...where.values, limit, offset).map(row => record(row as Record<string, unknown>));
   }
 
-  async search(input: string, options: VectorSearchOptions = {}): Promise<VectorSearchResult[]> {
+  async search(input: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen();
     nonempty(input, "search query");
     object(options, "search options");
-    keys(options, ["topK", "score_threshold", "filter"]);
+    keys(options, ["topK", "scoreThreshold", "filter"]);
     const topK = options.topK === undefined ? 5 : options.topK;
     if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0)
       invalid("topK must be a positive safe integer");
-    const threshold = options.score_threshold;
+    const threshold = options.scoreThreshold;
     if (threshold !== undefined && (typeof threshold !== "number"
       || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
-      invalid("score_threshold must be a finite number between -1 and 1");
+      invalid("scoreThreshold must be a finite number between -1 and 1");
     const where = options.filter === undefined ? undefined : predicate(options.filter);
     const dimensions = this.#dimensions();
     if (dimensions === null || !this.#db.prepare(`SELECT 1 FROM ${this.#db.prefix}tessar_vectors WHERE collection=? LIMIT 1`).get(this.#collection)) return [];
@@ -181,7 +181,7 @@ export class LibsqlVectorStore implements VectorStore {
       }).filter(result => threshold === undefined || result.score >= threshold);
   }
 
-  async searchBM25(query: string, options: TextSearchOptions = {}): Promise<TextSearchResult[]> {
+  async searchText(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen();
     nonempty(query, "text query");
     if (query.includes("\u0000")) invalid("Text query must not contain NUL");

@@ -278,16 +278,16 @@ Vector search accepts question text and embeds it with the configured model:
 ```ts
 const results = await store.search("What does the handbook say?", {
   topK: 5,
-  score_threshold: 0.7,
+  scoreThreshold: 0.7,
   filter: { metadata: { project: "handbook" } },
 });
 ```
 
 The `VectorStore` contract exposes `search(query, options?: VectorSearchOptions)` returning
-`Promise<VectorSearchResult[]>`. Each result contains `id`, `createdAt`, `content`
+`Promise<SearchResult[]>`. Each result contains `id`, `createdAt`, `content`
 and cosine similarity `score` (`1 - cosine distance`, larger is nearer), without
 the stored vector. The score is not a relevance percentage. `topK`
-defaults to 5; an empty collection returns []. Optional `score_threshold` is an
+defaults to 5; an empty collection returns []. Optional `scoreThreshold` is an
 inclusive minimum cosine similarity (-1..1), omitted for no threshold. Optional
 `filter` supports source/metadata, like list/delete, and restricts records before
 topK. libSQL uses its native approximate float32 cosine index without filters;
@@ -309,16 +309,16 @@ vector insert/search overload. No automatic re-embedding or document lifecycle.
 For keyword retrieval over the same saved chunks in libSQL, use its native BM25:
 
 ```ts
-const matches = await store.searchBM25("configuration Tessar", {
+const matches = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
 ```
 
 `TextSearchOptions` contains optional `topK` (default 5) and source/metadata
-`filter`. `TextSearchResult` contains `id`, `createdAt`, `content` and `score`.
+`filter`. `SearchResult` contains `id`, `createdAt`, `content` and `score`.
 With libSQL, score is `-bm25()` (larger is better), not normalized cosine or a
-percentage, so there is no cosine `score_threshold`. Query is nonblank plain
+percentage, so there is no cosine `scoreThreshold`. Query is nonblank plain
 text; whitespace-separated literal segments are OR-matched through FTS5's
 default tokenizer, without exposing query operators. No embedding call is made.
 FTS indexes are collection-specific and kept atomic with insert/delete. See the
@@ -346,7 +346,7 @@ including after initialization failure. See the
 [guide](../../examples/guide/docs/rag.md)
 for setup and cleanup.
 
-The shared keyword method is `searchBM25(query, { topK?, filter? }?)`.
+The shared keyword method is `searchText(query, { topK?, filter? }?)`.
 PostgreSQL implements it with administrator-installed/enabled `pg_search`;
 libSQL uses FTS5 BM25. PostgreSQL creates/backfills its native BM25 index on
 the first BM25 call, then native indexing maintains subsequent writes. Missing
@@ -371,7 +371,7 @@ optional for root state-storage consumers. The application owns connecting and
 closing MongoClient; store close only invalidates its facade. A replica set or
 sharded deployment is required for atomic bulk insertion.
 
-The adapter provides the shared CRUD, info, vector search and `searchBM25`
+The adapter provides the shared CRUD, info, vector search and `searchText`
 operations plus MongoDB-specific `searchNative`. Vector search uses native exact
 `$vectorSearch`, converting MongoDB's [0, 1] cosine score to shared [-1, 1]
 similarity. BM25 uses MongoDB Search with explicit BM25 similarity; native keyword

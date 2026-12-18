@@ -149,7 +149,7 @@ and top-level scalar metadata equality, combined with AND; text filters are not
 supported. Filter deletion requires a nonempty filter.
 
 `search(query, options?)` requires nonblank question text. Options are `topK`
-(default 5), `score_threshold` (inclusive cosine minimum from -1 to 1) and `filter`.
+(default 5), `scoreThreshold` (inclusive cosine minimum from -1 to 1) and `filter`.
 Results contain `id`, `createdAt`, complete `content` and descending cosine `score`,
 without vectors. Empty collections return [] without an embedding call. Reads,
 listing, deletion and info do not call the model. Insert/search validate output
@@ -173,13 +173,13 @@ is claimed. Vector storage adds no agent context injection or document lifecycle
 
 ### Keyword search
 
-`searchBM25(query, { topK?, filter? }?)` searches saved content using the
+`searchText(query, { topK?, filter? }?)` searches saved content using the
 `pg_search` extension's BM25 ranking. An administrator must separately install
 the extension on the PostgreSQL server and enable it in the target database
 with `CREATE EXTENSION pg_search;`, following that extension's server setup
 requirements. Tessar never installs extensions or changes server configuration.
 This requirement is separate from pgvector: missing `pg_search` rejects only
-`searchBM25`; CRUD, vector search and native keyword search remain available.
+`searchText`; CRUD, vector search and native keyword search remain available.
 
 The first BM25 call creates its native index and backfills existing records.
 Subsequent inserts/deletes are maintained by the native index. Initial indexing
@@ -192,7 +192,7 @@ extension. A GIN index supports native text lookup. It does not provide BM25
 ranking, stemming or automatic language inference.
 
 ```ts
-const bm25 = await store.searchBM25("configuration Tessar", {
+const bm25 = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
@@ -206,4 +206,4 @@ search, applied before topK. No matches return []. Results contain `id`,
 `createdAt`, complete `content` and descending `score`, without vectors. BM25
 scores and native `ts_rank` scores are different ranking scales; neither is a
 cosine similarity or a relevance percentage. Neither method accepts
-`score_threshold`. Combining keyword and vector results remains application code.
+`scoreThreshold`. Combining keyword and vector results remains application code.

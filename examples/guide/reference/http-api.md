@@ -31,7 +31,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | POST | `/api/agents/:agentId/sessions` | 201 | Body `{ id?, scope?, metadata?, model?, threadId? }`. |
 | GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
 | GET | `.../sessions/:sessionId` | 200 | Session descriptor. |
-| POST | `.../sessions/:sessionId/close` | 204 | |
+| POST | `.../sessions/:sessionId/dispose` | 204 | |
 | POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input; 429 `InputQueueFull` when the queue is full. |
 | POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. |
 | POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. |

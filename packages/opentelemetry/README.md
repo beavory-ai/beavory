@@ -17,7 +17,7 @@ const tracing = new OpenTelemetryPlugin({
   adapters: [new LangfuseAdapter({
     publicKey: process.env.LANGFUSE_PUBLIC_KEY,
     secretKey: process.env.LANGFUSE_SECRET_KEY,
-    baseUrl: process.env.LANGFUSE_BASE_URL,
+    baseURL: process.env.LANGFUSE_BASE_URL,
   })],
 });
 // new Controller({ id, agent, plugins: [tracing] })
@@ -48,12 +48,12 @@ the default `BatchSpanProcessor` and its SDK batching configuration.
 All classes are named exports from `@tessar/opentelemetry`. Configuration options
 are optional unless a requirement is stated below. Explicit values override
 environment variables. `endpoint` always means a complete HTTP(S) trace URL,
-including `/v1/traces`; `baseUrl` means a platform base URL.
+including `/v1/traces`; `baseURL` means a platform base URL.
 
 | Class | Configuration | Default destination |
 | --- | --- | --- |
 | `OTLPAdapter` | `endpoint?`, `headers?` | Native SDK `OTEL_EXPORTER_OTLP_*` environment configuration, otherwise localhost:4318. |
-| `LangfuseAdapter` | `publicKey?`, `secretKey?`, `baseUrl?`, `prompt?: { name, version }` | Langfuse EU Cloud; supports another region or self-hosting. Both keys are required via options or `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`. `LANGFUSE_BASE_URL` selects deployment. |
+| `LangfuseAdapter` | `publicKey?`, `secretKey?`, `baseURL?`, `prompt?: { name, version }` | Langfuse EU Cloud; supports another region or self-hosting. Both keys are required via options or `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY`. `LANGFUSE_BASE_URL` selects deployment. |
 | `LaminarAdapter` | `apiKey?`, `endpoint?` | Laminar Cloud. Project key is required via options or `LMNR_PROJECT_API_KEY`. Default is `https://api.lmnr.ai/v1/traces`; `LMNR_BASE_URL` selects a different base URL, including a self-hosted deployment. |
 
 Langfuse maps ingestion-v4 observation attributes and exclusive token buckets.
@@ -156,7 +156,7 @@ Existing traces on other destinations are not moved or deleted.
 This package replaces `@tessar/langfuse` in this repository. Replace
 `new LangfusePlugin(options)` with
 `new OpenTelemetryPlugin({ adapters: [new LangfuseAdapter(platformOptions)], ...sharedOptions })`.
-Move `publicKey`, `secretKey`, `baseUrl` and `prompt` to the adapter; keep
+Move `publicKey`, `secretKey`, `baseURL` and `prompt` to the adapter; keep
 `traceName` and `tags` on the plugin. Existing `langfuse` checkpoint markers are
 not migrated to the new plugin identity; continuing such a Thread does not
 preserve its previous Turn counter. Use a new Thread when adopting this package.

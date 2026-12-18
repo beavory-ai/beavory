@@ -36,7 +36,7 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
     await response.body?.cancel();
   }
   expect((await request("alice", sessionPath)).status).toBe(200);
-  await request("alice", sessionPath + "/close", "POST", {});
+  await request("alice", sessionPath + "/dispose", "POST", {});
   expect((await request("bob", sessionPath)).status).toBe(404);
   expect((await request("alice", sessionPath)).status).toBe(200);
   expect((await request("alice", path + "/sessions", "POST", { scope: { userId: "bob" } })).status).toBe(403);

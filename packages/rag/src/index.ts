@@ -4,8 +4,8 @@ export { TessarRagError } from "./errors.js";
 export type { EmbeddingModel } from "./embedding/types.js";
 export type {
   VectorCollectionInfo, VectorRecord, VectorFilter, VectorListOptions, VectorDelete, VectorStore,
-  VectorSearchOptions, VectorSearchResult,
-  TextSearchOptions, TextSearchResult,
+  VectorSearchOptions,
+  TextSearchOptions, SearchResult,
 } from "./vector-store/types.js";
 export type {
   Content,

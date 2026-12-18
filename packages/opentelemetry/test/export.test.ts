@@ -61,7 +61,7 @@ it.each([
               new LangfuseAdapter({
                 publicKey: "pk-lf-test",
                 secretKey: "sk-lf-test",
-                baseUrl: `http://127.0.0.1:${address.port}`,
+                baseURL: `http://127.0.0.1:${address.port}`,
               }),
             ],
             traceName: "wire test",

@@ -27,7 +27,7 @@ it("bounds ordinary cosine rounding before applying the threshold", async () => 
     await insert(store, { contents: [{ ...content, metadata: { tag: "match" } }], vectors: [[1e-9, 0]] });
     for (const options of [{}, { filter: { metadata: { tag: "match" } } }]) {
       expect((await search(store, [1e-9, 0], options))[0]!.score).toBe(1);
-      const opposite = await search(store, [-1e-9, 0], { ...options, score_threshold: -1 });
+      const opposite = await search(store, [-1e-9, 0], { ...options, scoreThreshold: -1 });
       expect(opposite).toHaveLength(1);
       expect(opposite[0]!.score).toBe(-1);
     }

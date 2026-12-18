@@ -42,7 +42,7 @@ const controller = new Controller({
     adapters: [new LangfuseAdapter({
       publicKey: process.env.LANGFUSE_PUBLIC_KEY,
       secretKey: process.env.LANGFUSE_SECRET_KEY,
-      baseUrl: process.env.LANGFUSE_BASE_URL,
+      baseURL: process.env.LANGFUSE_BASE_URL,
     })],
   })],
 });
@@ -74,7 +74,7 @@ Put one or more adapters in `adapters`. Several adapters receive identical trace
 ```ts
 import { OTLPAdapter, LangfuseAdapter, LaminarAdapter } from "@tessar/opentelemetry";
 
-new LangfuseAdapter({ baseUrl: "https://cloud.langfuse.com" }); // LANGFUSE_* keys
+new LangfuseAdapter({ baseURL: "https://cloud.langfuse.com" }); // LANGFUSE_* keys
 new LaminarAdapter(); // reads LMNR_PROJECT_API_KEY
 new OTLPAdapter({
   endpoint: process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT!, // include /v1/traces

@@ -32,7 +32,7 @@ it("sends only text and attaches ranked scores to the original candidates", asyn
 
 it("accepts strings and contents, sorts and applies score threshold", async () => {
   const { reranker } = fixture([{ index: 0, relevance_score: -2 }, { index: 1, relevance_score: 3 }]);
-  expect(await reranker.rerank("q", ["one", { text: "two" }], { topK: 2, score_threshold: 0 })).toEqual([
+  expect(await reranker.rerank("q", ["one", { text: "two" }], { topK: 2, scoreThreshold: 0 })).toEqual([
     { document: { text: "two" }, score: 3 },
   ]);
 });
@@ -78,7 +78,7 @@ it.each([
 it("validates inputs before calling the provider", async () => {
   const { reranker, fetch } = fixture();
   await expect(reranker.rerank("q", ["one"], { topK: 0 })).rejects.toMatchObject({ code: "InvalidData" });
-  await expect(reranker.rerank("q", ["one"], { score_threshold: NaN })).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(reranker.rerank("q", ["one"], { scoreThreshold: NaN })).rejects.toMatchObject({ code: "InvalidData" });
   await expect(reranker.rerank("q", [{} as { text: string }])).rejects.toMatchObject({ code: "InvalidData" });
   expect(fetch).not.toHaveBeenCalled();
 });

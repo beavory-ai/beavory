@@ -8,7 +8,7 @@ import type { SessionInfo, Input, InputReceipt, ResumeInput, RecoverInput, Conti
 export class SessionClient {
   constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
   info(options?: RequestOptions): Promise<SessionInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
-  close(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.CLOSE, {}, options); }
+  dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
   followUp(input: Input, options?: RequestOptions): Promise<InputReceipt> { return this.post(RESOURCE.FOLLOW_UP, { input }, options); }
   resume(input: ResumeInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RESUME, input, options); }
   recover(input: RecoverInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RECOVER, input, options); }

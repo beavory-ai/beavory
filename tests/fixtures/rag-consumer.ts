@@ -80,11 +80,11 @@ try {
   assert.ok(Math.abs(matches[0]!.score - 1) < 1e-5);
   assert.ok(!("vector" in matches[0]!) && !("distance" in matches[0]!));
   const filtered = await vectorStore.search(chunks[0]!.text, {
-    topK: 1, score_threshold: 0.9, filter: { metadata: { project: "handbook" } },
+    topK: 1, scoreThreshold: 0.9, filter: { metadata: { project: "handbook" } },
   });
   assert.equal(filtered.length, 1);
   assert.ok(filtered[0]!.score >= 0.9);
-  const textMatches = await vectorStore.searchBM25("Setup Run", {
+  const textMatches = await vectorStore.searchText("Setup Run", {
     topK: 1, filter: { metadata: { project: "handbook" } },
   });
   assert.equal(textMatches.length, 1);
@@ -94,7 +94,7 @@ try {
   assert.equal(await vectorStore.delete({ ids }), ids.length);
   assert.deepEqual(await vectorStore.list(), []);
   assert.deepEqual(await vectorStore.search("question"), []);
-  assert.deepEqual(await vectorStore.searchBM25("Setup Run"), []);
+  assert.deepEqual(await vectorStore.searchText("Setup Run"), []);
 } finally {
   await vectorStore.close();
   database.close();

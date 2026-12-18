@@ -14,7 +14,7 @@ export interface OpenAIRerankerOptions {
 
 export interface RerankOptions {
   topK?: number;
-  score_threshold?: number;
+  scoreThreshold?: number;
   signal?: AbortSignal;
 }
 
@@ -54,11 +54,11 @@ export class OpenAIReranker {
       throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
     if (!options || typeof options !== "object" || Array.isArray(options))
       throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank options must be an object");
-    const { topK = 5, score_threshold, signal } = options;
+    const { topK = 5, scoreThreshold, signal } = options;
     if (!Number.isSafeInteger(topK) || topK < 1)
       throw new TessarError(ERROR_CODE.INVALID_DATA, "topK must be a positive safe integer");
-    if (score_threshold !== undefined && (typeof score_threshold !== "number" || !Number.isFinite(score_threshold)))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "score_threshold must be finite");
+    if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))
+      throw new TessarError(ERROR_CODE.INVALID_DATA, "scoreThreshold must be finite");
     const documents = Array.from(candidates);
     const texts = documents.map(document => {
       const text = typeof document === "string" ? document
@@ -99,7 +99,7 @@ export class OpenAIReranker {
         || typeof score !== "number" || !Number.isFinite(score)) invalidResponse();
       seen.add(index);
       return { document: documents[index]!, score };
-    }).filter(result => score_threshold === undefined || result.score >= score_threshold)
+    }).filter(result => scoreThreshold === undefined || result.score >= scoreThreshold)
       .sort((left, right) => right.score - left.score);
   }
 }

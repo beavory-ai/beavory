@@ -110,7 +110,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   expect((await fresh.info()).selectedThreadId).toBe(thread.id);
   expect(JSON.stringify(await completed(await fresh.state.stream({ signal: watch().signal })))).toContain("second");
   expect(model.calls).toHaveLength(2);
-  await session.close();
+  await session.dispose();
 });
 
 test("disconnect and cancellation before iteration do not abort execution; viewers and selections stay independent", async () => {

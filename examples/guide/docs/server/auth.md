@@ -92,12 +92,12 @@ Then the route runs. Some details matter when you write a provider or a policy:
 | `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWTs you issue | The token's claims |
 | `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID tokens for your OAuth client | The token's claims |
 | `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session tokens | The token's claims |
-| `@tessar/auth-better-auth` | `new BetterAuthProvider({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
+| `@tessar/auth-better-auth` | `new BetterAuth({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
 
 - **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be a non-empty string of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`.
 - **Use `JwtAuth`** when your application already issues tokens, or can.
 - **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
-- **Use `BetterAuthProvider`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
+- **Use `BetterAuth`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
 
 None of these adds login routes or issues tokens. Each has a page under Integrations, for example [JWT](../../integrations/auth-jwt.md). For any other credential, [write your own provider](#write-your-own-provider).
 

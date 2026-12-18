@@ -242,7 +242,7 @@ it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclu
       createTracing({
         publicKey: "pk-test",
         secretKey: "sk-test",
-        baseUrl: "http://localhost:3000",
+        baseURL: "http://localhost:3000",
         traceName: "tool conversation",
         tags: ["demo", "tools"],
         prompt: { name: "agent-system", version: 2 },

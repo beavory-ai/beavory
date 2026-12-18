@@ -139,18 +139,18 @@ Implement this interface to store vectors in another database. The built-in stor
 | `info()` | `Promise<VectorCollectionInfo>` | `{ collection, model, dimensions }`. `dimensions` is `null` until the first insert. |
 | `get(id)` | `Promise<VectorRecord \| null>` | One record: `{ id, createdAt, content, vector }`. |
 | `list(options?)` | `Promise<VectorRecord[]>` | Records matching `filter`, paged with `limit` and `offset`. |
-| `search(query, options?)` | `Promise<VectorSearchResult[]>` | Embeds `query` and returns the nearest records. |
-| `searchBM25(query, options?)` | `Promise<TextSearchResult[]>` | Keyword search. Makes no model call. |
+| `search(query, options?)` | `Promise<SearchResult[]>` | Embeds `query` and returns the nearest records. |
+| `searchText(query, options?)` | `Promise<SearchResult[]>` | Keyword search. Makes no model call. |
 | `delete(selector)` | `Promise<number>` | Deletes by `{ ids }` or by `{ filter }`. Returns the count. |
 | `close()` | `Promise<void>` | Closes the store. It never closes the database connection you passed in. |
 
 | `VectorSearchOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `topK` | `number` | `5` | Most results to return. |
-| `score_threshold` | `number` | none | Lowest cosine similarity to keep, from -1 to 1. |
+| `scoreThreshold` | `number` | none | Lowest cosine similarity to keep, from -1 to 1. |
 | `filter` | `VectorFilter` | | Applied before `topK`. |
 
-`VectorSearchResult` has `id`, `createdAt`, `content` and `score`: the cosine similarity (1 minus the cosine distance), where higher is closer. It is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; a `TextSearchResult` `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
+`SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchText()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
 
 `VectorFilter` is `{ source?: { uri?, page? }; metadata?: Record<string, string | number | boolean | null> }`. Every condition must match exactly; metadata conditions apply to top-level keys.
 
@@ -172,7 +172,7 @@ Each needs `@tessar/rag` installed. Tessar never installs database extensions. S
 import { OpenAIReranker } from "@tessar/openai";
 
 new OpenAIReranker(options: { endpoint: string; apiKey: string; model: string; fetch?: typeof fetch })
-rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; score_threshold?: number; signal?: AbortSignal }): Promise<{ document: T; score: number }[]>
+rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; scoreThreshold?: number; signal?: AbortSignal }): Promise<{ document: T; score: number }[]>
 ```
 
 Sends `{ model, query, documents, top_n }` to `endpoint` and returns the best candidates, each with the provider's `score`. Candidates can be strings, `{ text }` objects or search results (`{ content: { text } }`). `topK` defaults to 5. See the [README](../../../packages/openai/README.md#rerank-candidates).

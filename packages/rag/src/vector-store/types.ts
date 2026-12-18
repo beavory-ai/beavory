@@ -18,15 +18,15 @@ export interface VectorSearchOptions {
   /** Maximum candidates to return; defaults to 5. */
   topK?: number;
   /** Inclusive minimum cosine similarity, between -1 and 1; omitted means no threshold. */
-  score_threshold?: number;
+  scoreThreshold?: number;
   filter?: VectorFilter;
 }
 
-export interface VectorSearchResult {
+/** One match. `score` is cosine similarity (1 - cosine distance, larger is nearer) from `search`, BM25 relevance (larger is better, not on the cosine scale) from `searchText`, and the backend's native score from `searchNative`. */
+export interface SearchResult {
   id: string;
   createdAt: string;
   content: Content | Chunk;
-  /** Cosine similarity (1 - cosine distance); larger is nearer. */
   score: number;
 }
 
@@ -34,14 +34,6 @@ export interface TextSearchOptions {
   /** Maximum matches to return; defaults to 5. */
   topK?: number;
   filter?: VectorFilter;
-}
-
-export interface TextSearchResult {
-  id: string;
-  createdAt: string;
-  content: Content | Chunk;
-  /** BM25 relevance, larger is better; not normalized cosine similarity. */
-  score: number;
 }
 
 export interface VectorFilter {
@@ -65,8 +57,8 @@ export interface VectorStore {
   info(): Promise<VectorCollectionInfo>;
   get(id: string): Promise<VectorRecord | null>;
   list(options?: VectorListOptions): Promise<VectorRecord[]>;
-  search(query: string, options?: VectorSearchOptions): Promise<VectorSearchResult[]>;
-  searchBM25(query: string, options?: TextSearchOptions): Promise<TextSearchResult[]>;
+  search(query: string, options?: VectorSearchOptions): Promise<SearchResult[]>;
+  searchText(query: string, options?: TextSearchOptions): Promise<SearchResult[]>;
   delete(selector: VectorDelete): Promise<number>;
   close(): Promise<void>;
 }

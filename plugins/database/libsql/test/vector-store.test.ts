@@ -143,7 +143,7 @@ it("rolls back a late SQLite insert failure and retains the native error", async
     expect(error).toMatchObject({ code: "SQLITE_CONSTRAINT_TRIGGER", message: "late write failure" });
     expect(TessarRagError.isInstance(error)).toBe(false);
     expect(await store.list()).toEqual([]);
-    expect(await store.searchBM25("first reject")).toEqual([]);
+    expect(await store.searchText("first reject")).toEqual([]);
     expect(await insertVectors(store, { contents: [content("after")], vectors: [[1, 2]] })).toHaveLength(1);
   } finally { db.close(); }
 });

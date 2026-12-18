@@ -126,7 +126,7 @@ exact readback; the index stores a float32 representation. Insert/query validati
 rejects magnitudes that overflow or underflow the native cosine norm calculation
 with `InvalidData`; vectors are never automatically normalized or rewritten.
 This includes subnormal norm products, which have too little float32 precision.
-Finite cosine scores are bounded to [-1, 1] before applying score_threshold.
+Finite cosine scores are bounded to [-1, 1] before applying scoreThreshold.
 Search also rejects nonfinite similarity scores from damaged or legacy indexes.
 Index settings use engine defaults; building large or high-dimensional indexes
 can be expensive.
@@ -150,7 +150,7 @@ and searches the selected collection:
 ```ts
 const results = await store.search("How do I configure Tessar?", {
   topK: 5,
-  score_threshold: 0.7, // Optional inclusive minimum cosine similarity.
+  scoreThreshold: 0.7, // Optional inclusive minimum cosine similarity.
   filter: { metadata: { project: "handbook" } }, // Optional source/metadata.
 });
 // Or await store.search("How do I configure Tessar?"); options are optional.
@@ -174,7 +174,7 @@ can slightly exceed those bounds. Equal scores do not promise stable candidate
 selection. This method does not run keyword search, rerank or put content into
 agent context. Native engine errors propagate.
 
-`score_threshold` is optional, finite and between -1 and 1. It includes scores
+`scoreThreshold` is optional, finite and between -1 and 1. It includes scores
 equal to the threshold; omitted means no threshold (negative scores are retained).
 `filter` uses the same nonempty source/metadata equality conditions as list/delete,
 combined with AND. Text filtering is not supported. Filters restrict the records
@@ -190,20 +190,20 @@ the event loop longer. There is no implicit oversampling or new index tuning.
 Search the text of saved chunks without embedding the question:
 
 ```ts
-const results = await store.searchBM25("configuration Tessar", {
+const results = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
-// Or await store.searchBM25("configuration Tessar");
+// Or await store.searchText("configuration Tessar");
 for (const result of results) console.log(result.score, result.content);
 ```
 
 The query is required nonblank plain text without NUL characters. Options are optional; `topK` defaults
 to 5 and must be a positive safe integer. `filter` supports the same nonempty
 source/metadata equality conditions as list/delete (AND), applied before topK.
-There is no `score_threshold`: BM25 is not on the cosine similarity scale.
+There is no `scoreThreshold`: BM25 is not on the cosine similarity scale.
 
-`searchBM25` uses native FTS5 `bm25()`, not a Tessar ranking algorithm. Returns
+`searchText` uses native FTS5 `bm25()`, not a Tessar ranking algorithm. Returns
 `{ id, createdAt, content, score }[]` with original provenance, without vectors;
 score is `-bm25()` so larger means better. It is not normalized to 0..1 or a
 percentage and cannot be compared directly with vector scores. Results are

@@ -60,7 +60,7 @@ it("configures embedding once and learns dimensions from the first insert", asyn
     expect(await store.info()).toEqual({ collection: "default", model: embedding.ref, dimensions: null });
     expect(await store.insert([])).toEqual([]);
     expect(await store.search("manual")).toEqual([]);
-    expect(await store.searchBM25("manual")).toEqual([]);
+    expect(await store.searchText("manual")).toEqual([]);
     expect(embedding.embedDocuments).not.toHaveBeenCalled();
     expect(embedding.embedQuery).not.toHaveBeenCalled();
     const ids = await store.insert([content]);

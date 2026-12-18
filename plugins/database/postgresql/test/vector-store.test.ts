@@ -112,7 +112,7 @@ it("keeps native search and storage usable when pg_search is absent", async () =
     return query(sql, values);
   });
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
-  await expect(store.searchBM25("manual")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(store.searchText("manual")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(await store.searchNative("manual")).toEqual([]);
   expect(await store.list()).toEqual([]);
   expect(await store.info()).toMatchObject({ dimensions: null });
@@ -124,11 +124,11 @@ it("keeps native search and storage usable when pg_search is absent", async () =
 
 it("validates both lexical APIs before pool access", async () => {
   const f = fixture(), store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
-  for (const method of [store.searchBM25.bind(store), store.searchNative.bind(store)]) {
+  for (const method of [store.searchText.bind(store), store.searchNative.bind(store)]) {
     await expect(method(" ")).rejects.toMatchObject({ code: "InvalidData" });
     await expect(method("q", { topK: 0 })).rejects.toMatchObject({ code: "InvalidData" });
     await expect(method("q", { filter: {} })).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(method("q", { score_threshold: 0.5 } as never)).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(method("q", { scoreThreshold: 0.5 } as never)).rejects.toMatchObject({ code: "InvalidData" });
   }
   expect(f.connect).not.toHaveBeenCalled();
 });
@@ -144,8 +144,8 @@ it("returns BM25 matches without embedding and initializes its native index once
   });
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
   const expected = [{ id: match.id, createdAt: match.created_at, content, score: match.score }];
-  expect(await store.searchBM25("hello")).toEqual(expected);
-  expect(await store.searchBM25("hello", { topK: 1, filter: { metadata: { project: "handbook" } } })).toEqual(expected);
+  expect(await store.searchText("hello")).toEqual(expected);
+  expect(await store.searchText("hello", { topK: 1, filter: { metadata: { project: "handbook" } } })).toEqual(expected);
   expect(f.query.mock.calls.filter(([sql]) => sql.includes("USING bm25"))).toHaveLength(1);
   expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   expect(f.embedding.embedDocuments).not.toHaveBeenCalled();

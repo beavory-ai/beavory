@@ -5,9 +5,9 @@ Pass your configured Better Auth instance as auth. Delegates to auth.api.getSess
 Install this package alongside `@tessar/core`, `@tessar/server` and their required peers.
 
 ```ts
-import { BetterAuthProvider } from "@tessar/auth-better-auth";
+import { BetterAuth } from "@tessar/auth-better-auth";
 
-const provider = new BetterAuthProvider({ auth });
+const provider = new BetterAuth({ auth });
 // Configure: new Tessar({ server: { auth: { provider } } })
 ```
 

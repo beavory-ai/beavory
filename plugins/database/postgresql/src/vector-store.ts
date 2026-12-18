@@ -6,7 +6,7 @@ import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/co
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
-  type VectorSearchOptions, type VectorSearchResult, type TextSearchOptions, type TextSearchResult,
+  type VectorSearchOptions, type TextSearchOptions, type SearchResult,
 } from "@tessar/rag";
 import { contentsInput, vectorsInput, invalid, keys, nonempty, object, predicate } from "./vector-validation.js";
 
@@ -17,14 +17,6 @@ export interface PostgresqlVectorStoreOptions {
   embedding: EmbeddingModel;
   schema?: string;
   collection?: string;
-}
-
-export interface NativeSearchResult {
-  id: string;
-  createdAt: string;
-  content: Content | Chunk;
-  /** PostgreSQL ts_rank relevance; larger is better, not BM25 or cosine similarity. */
-  score: number;
 }
 
 export class PostgresqlVectorStore implements VectorStore {
@@ -127,14 +119,14 @@ export class PostgresqlVectorStore implements VectorStore {
       [...where.values, limit, offset])).rows.map(record));
   }
 
-  async search(query: string, options: VectorSearchOptions = {}): Promise<VectorSearchResult[]> {
+  async search(query: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen();
     nonempty(query, "search query");
     object(options, "search options");
-    keys(options, ["topK", "score_threshold", "filter"]);
-    const topK = top(options.topK), threshold = options.score_threshold;
+    keys(options, ["topK", "scoreThreshold", "filter"]);
+    const topK = top(options.topK), threshold = options.scoreThreshold;
     if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
-      invalid("score_threshold must be a finite number between -1 and 1");
+      invalid("scoreThreshold must be a finite number between -1 and 1");
     const where = options.filter === undefined ? undefined : predicate(options.filter, 2);
     await this.#init();
     const dimensions = await this.#transaction(async client => {
@@ -168,13 +160,13 @@ export class PostgresqlVectorStore implements VectorStore {
     });
   }
 
-  async searchBM25(query: string, options: TextSearchOptions = {}): Promise<TextSearchResult[]> {
+  async searchText(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
     if (!this.#bm25Initializing) this.#bm25Initializing = this.#transaction(async client => {
       const extension = await client.query("SELECT 1 FROM pg_extension WHERE extname='pg_search'");
-      if (!extension.rows.length) invalid("searchBM25 requires the pg_search extension", INVALID_CONFIGURATION);
+      if (!extension.rows.length) invalid("searchText requires the pg_search extension", INVALID_CONFIGURATION);
       const operator = await client.query(`SELECT n.nspname AS schema FROM pg_operator o
         JOIN pg_namespace n ON n.oid=o.oprnamespace
         JOIN pg_depend d ON d.classid='pg_operator'::regclass AND d.objid=o.oid AND d.deptype='e'
@@ -191,7 +183,7 @@ export class PostgresqlVectorStore implements VectorStore {
       ORDER BY score DESC,sequence LIMIT $${where.values.length + 2}`, [query, ...where.values, topK])).rows.map(scored));
   }
 
-  async searchNative(query: string, options: TextSearchOptions = {}): Promise<NativeSearchResult[]> {
+  async searchNative(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
@@ -278,7 +270,7 @@ function identity(ref: Readonly<ModelRef>): ModelRef {
 function record(row: Record<string, unknown>): VectorRecord {
   return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content | Chunk, vector: row.vector as number[] };
 }
-function scored(row: Record<string, unknown>): NativeSearchResult {
+function scored(row: Record<string, unknown>): SearchResult {
   return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content | Chunk, score: row.score as number };
 }
 function top(value: unknown): number {

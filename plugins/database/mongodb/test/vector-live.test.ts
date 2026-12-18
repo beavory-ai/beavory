@@ -189,7 +189,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
     expect(results.map(row => row.id)).toEqual(ids);
     results.forEach((row, index) => expect(row.score).toBeCloseTo([1, 0, -1][index]!, 6));
     expect((await store.search("question", { topK: 1, filter: { metadata: { selected: true, "x.$key": null } } })).map(row => row.id)).toEqual([ids[1]]);
-    expect((await store.search("question", { score_threshold: 0 })).map(row => row.id)).toEqual(ids.slice(0, 2));
+    expect((await store.search("question", { scoreThreshold: 0 })).map(row => row.id)).toEqual(ids.slice(0, 2));
     const calls = vi.mocked(embedding.embedQuery).mock.calls.length;
     await store.search("once");
     expect(embedding.embedQuery).toHaveBeenCalledTimes(calls + 1);
@@ -203,7 +203,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
     const embedding = model();
     const { store, database, connect } = await fixture(embedding, searchUri!);
     const ids = await store.insert([content("alpha alpha alpha", { keep: false }), content("alpha beta", { keep: true }), content("unrelated")]);
-    const results = await visible(() => store.searchBM25("alpha"), rows => rows.length === 2).catch(async error => {
+    const results = await visible(() => store.searchText("alpha"), rows => rows.length === 2).catch(async error => {
       const collections = await database.listCollections({}, { nameOnly: true }).toArray();
       for (const { name } of collections) {
         const indexes = await database.collection(name).aggregate<{ name: string; latestDefinition: unknown }>([{ $listSearchIndexes: {} }]).toArray();
@@ -213,7 +213,7 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
     });
     expect(new Set(results.map(row => row.id))).toEqual(new Set(ids.slice(0, 2)));
     expect(results.every(row => Number.isFinite(row.score) && !("vector" in row))).toBe(true);
-    expect((await store.searchBM25("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
+    expect((await store.searchText("alpha", { topK: 1, filter: { metadata: { keep: true } } })).map(row => row.id)).toEqual([ids[1]]);
     const definitions = async () => {
       const names = await database.listCollections({}, { nameOnly: true }).toArray();
       const indexes = await Promise.all(names.map(async row => ({ collection: row.name, indexes: (await database.collection(row.name).aggregate<{ name: string; latestDefinition: unknown }>([{ $listSearchIndexes: {} }]).toArray()).map(index => ({ name: index.name, definition: index.latestDefinition })) })));
@@ -222,10 +222,10 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
     const before = await definitions();
     const [later] = await store.insert([{ ...content("alpha later", { "new.$key": null, keep: true }), source: { uri: "urn:later", page: 9 } }]);
     const peer = connect();
-    await visible(() => peer.searchBM25("alpha", { topK: 1, filter: { metadata: { "new.$key": null, keep: true }, source: { uri: "urn:later", page: 9 } } }), rows => rows[0]?.id === later);
+    await visible(() => peer.searchText("alpha", { topK: 1, filter: { metadata: { "new.$key": null, keep: true }, source: { uri: "urn:later", page: 9 } } }), rows => rows[0]?.id === later);
     expect(await definitions()).toEqual(before);
     await store.delete({ ids: [ids[0]!] });
-    await visible(() => store.searchBM25("alpha"), rows => !rows.some(row => row.id === ids[0]) && rows.some(row => row.id === later));
+    await visible(() => store.searchText("alpha"), rows => !rows.some(row => row.id === ids[0]) && rows.some(row => row.id === later));
     expect(embedding.embedQuery).not.toHaveBeenCalled();
   }, 300000);
 });

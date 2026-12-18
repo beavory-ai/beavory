@@ -1,25 +1,21 @@
 ---
 title: Authentication
-description: Protect the built-in Tessar HTTP routes with an AuthProvider, authorize and scope callbacks, or your own middleware.
+description: Require credentials on the Tessar routes with an AuthProvider, decide who may do what with authorize, and keep each user's data apart with scope.
 ---
 
 # Authentication
 
-Goal: require credentials on a self-hosted Tessar server and tie data to the caller.
+Without authentication, every Tessar route is open to anyone who can reach the server. Set `server.auth` to require credentials: a provider checks each request, and two optional callbacks decide what the caller may do and which data they see. Tessar checks credentials; issuing tokens, login and refresh stay in your application.
 
-Prerequisites: a server from [Server](index.md).
+## Quickstart
 
-Authentication is optional. Without `server.auth` the built-in routes are open. Which callers may use which Agent is your policy: Tessar gives you hooks to express it, not a role system.
-
-## 1. Install a provider
+Install the JWT provider:
 
 ```sh
 npm install @tessar/auth-jwt
 ```
 
-## 2. Configure `server.auth`
-
-`assistant` is the Agent exported from `src/agents/assistant.ts`, as in [Serve agents over HTTP](index.md#export-a-runtime).
+Add it to the runtime in `src/index.ts`, from [Serve agents over HTTP](index.md#quickstart):
 
 ```ts
 import { Tessar } from "@tessar/server";
@@ -35,66 +31,102 @@ export default new Tessar({
         issuer: "my-application",
         audience: "tessar",
       }),
-      authorize: ({ user, request }) =>
-        request.method === "GET" || user.role === "editor",
-      scope: user => ({ userId: user.sub }),
     },
   },
 });
 ```
 
-Clients send `Authorization: Bearer <token>`. `JwtAuth` needs HS256, a secret of at least 32 UTF-8 bytes, and `sub` and `exp` claims. Issuer and audience are checked when set. You own token issuance, login and refresh.
-
-`authorize` and `scope` are optional:
-
-- `authorize` returns a boolean. A missing identity answers 401, a denied request 403. Provider failures, such as an unreachable JWKS endpoint for `GoogleAuth` or `ClerkAuth`, and invalid results fail closed with 500.
-- `scope` adds server-owned fields to runtime operations. Clients may narrow a scope but cannot override it. Lists filter before pagination, and another scope's resources answer 404. Without `scope`, authenticated users share the runtime's data.
-
-Authentication is checked when an SSE request opens. It does not revalidate the token while the stream stays open.
-
-## 3. Check it works
+Start the server and call it with and without a token:
 
 ```sh
 curl -i http://127.0.0.1:4117/api/agents
 curl -i http://127.0.0.1:4117/api/agents -H "Authorization: Bearer $TOKEN"
 ```
 
-The first call returns 401. The second returns the agent list.
+The first call answers 401. The second answers 200 with the Agent list.
 
-## Other providers
+- Clients send `Authorization: Bearer <token>`. With [`@tessar/client`](../client.md#authenticate-requests), pass it in `headers`.
+- `JwtAuth` accepts HS256 tokens with `sub` and `exp` claims. The secret must be at least 32 bytes. `issuer` and `audience` are checked when you set them.
+- `server.auth` works the same on the standalone host and in every adapter.
 
-| Package | Class and options | Credential |
+## Choose a provider
+
+| Package | Provider | Checks |
 | --- | --- | --- |
-| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity: { id: "service" } })` | Bearer API key using Fetch header characters without whitespace |
-| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWT |
-| `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID token |
-| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session token |
-| `@tessar/auth-better-auth` | `new BetterAuthProvider({ auth })` | Your Better Auth instance |
+| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity: { id: "service" } })` | One bearer API key, for service-to-service calls |
+| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWTs you issue |
+| `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID tokens |
+| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session tokens |
+| `@tessar/auth-better-auth` | `new BetterAuthProvider({ auth })` | Sessions of your Better Auth instance |
 
-These verify credentials only; none starts a login flow or registers login routes. For Better Auth, use `scope: session => ({ userId: session.user.id })`.
+These only verify credentials; none of them adds login routes. Each package has a README under `integrations/auth/`, for example [`@tessar/auth-jwt`](../../../../integrations/auth/jwt/README.md).
+
+## Decide who may do what
+
+`authorize` and `scope` take the user the provider returned:
+
+```ts
+const EDITOR_ROLE = "editor";
+
+export default new Tessar({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET! }),
+      authorize: ({ user, request }) => request.method === "GET" || user.role === EDITOR_ROLE,
+      scope: (user) => ({ userId: user.sub }),
+    },
+  },
+});
+```
+
+- **`authorize`** returns `true` or `false`. A request without valid credentials answers 401; a denied request answers 403. Which caller may use which Agent is your policy: write it here.
+- **`scope`** tags everything the user creates, such as Sessions, Threads and graph runs, with fields such as `userId`, and limits reads to matching data. Another user's data answers 404. A client may narrow the scope but not override it.
+- **Without `scope`**, every authenticated user shares the runtime's data.
+
+For Better Auth, use `scope: (session) => ({ userId: session.user.id })`.
 
 ## Write your own provider
 
-Return the user, or `null` for missing or invalid credentials:
+A provider is any object with `authenticate(request)`. Return the user, or `null` for missing or invalid credentials:
 
 ```ts
-import type { AuthProvider } from "@tessar/server";
+import { Tessar, type AuthProvider } from "@tessar/server";
+import { assistant } from "./agents/assistant.js";
 
 type User = { id: string; role: string };
-class ApplicationAuth implements AuthProvider<User> {
-  async authenticate(request: Request): Promise<User | null> {
-    return verifyApplicationCredential(request); // your implementation
+
+class CookieAuth implements AuthProvider<User> {
+  authenticate(request: Request): Promise<User | null> {
+    return verifySessionCookie(request.headers.get("cookie")); // your implementation
   }
 }
+
+export default new Tessar<User>({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new CookieAuth(),
+      scope: (user) => ({ userId: user.id }),
+    },
+  },
+});
 ```
 
-The user type flows into `authorize` and `scope`.
+The `User` type flows into `authorize` and `scope`. The request is a copy, so reading its body does not affect the route.
 
-## Custom routes and existing apps
+## What `server.auth` does not cover
 
-`server.auth` protects only the built-in runtime routes. Custom routes (even under `/api`) and the OpenAPI document stay yours. Add login or callback handlers with native Fastify routes inside `server.configure(app)`. There is no public-route list. When Tessar is mounted in an existing Fastify, Express or Hono app, `server.auth` still protects the mounted Tessar routes, and the application's own middleware runs before it.
+- **Your own routes and the OpenAPI document.** Protect them yourself; see [Protect your routes](extend-with-fastify.md#protect-your-routes). In an adapter, your app's middleware runs before Tessar's check.
+- **Open streams.** An SSE request is checked when it opens. The token is not checked again while the stream stays open.
+- **Provider failures fail closed.** If a provider throws, for example because a key endpoint is unreachable, or returns something invalid, the request answers 500.
 
 ## Next steps
 
-- Send tokens from [the client](../client.md) with `headers` or `credentials`.
-- Each integration has a README under `integrations/auth/`, for example [`@tessar/auth-jwt`](../../../../integrations/auth/jwt/README.md).
+| Goal | Start here |
+| --- | --- |
+| Send tokens or cookies from an app | [Client](../client.md#authenticate-requests) |
+| Add login or webhook routes | [Extend the server with Fastify](extend-with-fastify.md) |
+| Understand scopes in storage | [Sessions and threads](../sessions-and-threads.md) |
+
+See [Authentication](../../reference/server.md#authentication) in the Server API reference for each step the server takes and its error codes.

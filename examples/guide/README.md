@@ -28,12 +28,12 @@ Workflows
 
 Deploy
 
-- [Server](docs/server/index.md): [Standalone](docs/server/standalone.md), [Express](docs/server/express.md), [Fastify](docs/server/fastify.md), [Hono](docs/server/hono.md), [Custom adapter](docs/server/custom-adapter.md), [Authentication](docs/server/auth.md)
+- [Server](docs/server/index.md): [Standalone](docs/server/standalone.md), [Express](docs/server/express.md), [Fastify](docs/server/fastify.md), [Hono](docs/server/hono.md), [Extend with Fastify](docs/server/extend-with-fastify.md), [Custom adapter](docs/server/custom-adapter.md), [Authentication](docs/server/auth.md)
 - [Client](docs/client.md)
 
 ## Plugins
 
-- Build a plugin: [Plugins and hooks](plugins/plugins-and-hooks.md), [Writing a plugin](plugins/authoring.md)
+- Build a plugin: [Plugins and hooks](plugins/plugins-and-hooks.md), [Package and load plugins](plugins/authoring.md)
 - Official plugins: [Workspace tools](plugins/workspace-tools.md), [Logger](plugins/logger.md), [Code Mode](plugins/code-mode.md), [Sandbox](plugins/sandbox.md)
 - [Example plugins](plugins/examples.md)
 
@@ -49,7 +49,7 @@ Provider pages show the package README on the website.
 ## Reference
 
 - Core API: [Agent](reference/agent.md), [Controller](reference/controller.md), [Session](reference/session.md), [Thread](reference/thread.md), [createTool](reference/create-tool.md), [Messages](reference/messages.md), [Plugin](reference/plugin.md), [Storage](reference/storage.md), [Model provider](reference/model-provider.md), [Testing](reference/testing.md)
-- [Graph](reference/graph.md)
+- Workflows: [Graph](reference/graph.md), [RAG](reference/rag.md), [TypeSafe](reference/typesafe.md)
 - [Server](reference/server.md), [Client](reference/client.md)
 - [Events and hooks](reference/events-and-hooks.md)
 - [Decisions](reference/decisions.md)

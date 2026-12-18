@@ -55,7 +55,7 @@ function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `resumeSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
 | `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
-| `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. |
+| `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
 | `recovery` | `ToolRecovery<I>` | | Reconciles a call whose outcome is unknown after a crash. See [recovery](#recovery). |
 
@@ -71,7 +71,24 @@ function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `context.suspend(payload)` | Suspends the execution and waits for an answer. |
 | `undefined` | Error `InvalidToolResult`. |
 
-Most thrown errors become a failed tool result (`Tool failed: <message>`) that the model sees, and the execution continues.
+Most thrown errors become a failed tool result (`Tool failed: <message>`) that the model sees, and the execution continues. See [errors and retries](#errors-and-retries).
+
+## Errors and retries
+
+What the model receives for each kind of failure:
+
+| Failure | Model receives | Execution |
+| --- | --- | --- |
+| Arguments fail `inputSchema` | `Tool failed: ` and the Zod validation issues. `execute` does not run. | Continues |
+| The model calls a tool that is not registered | `Tool failed: No registered tool executor` | Continues |
+| A `tool.before` hook returns `deny` | The hook's `reason`, or `Tool denied`. The tool execution status is `denied`. | Continues |
+| `execute` or `resume` throws | `Tool failed: <message>` | Continues |
+| The result fails `outputSchema` | `Tool failed: <InvalidToolResult message>` | Continues |
+| A `TessarError` with `source` `provider`, `plugin` or `storage`, or the code `StorageUnavailable`, `CommitConflict`, `OwnershipLost`, `PluginError` or `RecoveryRequired` | Nothing | Fails; `generate()` throws |
+
+A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`.
+
+With `retry`, a thrown error is retried only when it, or an error in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried.
 
 ## Output schema
 

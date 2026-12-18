@@ -46,6 +46,8 @@ Request and response bodies are JSON. Sessions, threads and records exist only f
 
 Paths marked `...` start with `/api/agents/:agentId`.
 
+Open `state/stream` before sending input: `follow-up` answers with a receipt, and the answer arrives as state. Reconnecting the stream never resubmits input. Persisted unfinished work continues only through an explicit `resume` or `recover`.
+
 ## Threads
 
 All paths start with `/api/agents/:agentId/sessions/:sessionId`.

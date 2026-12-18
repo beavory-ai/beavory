@@ -76,7 +76,8 @@ followUp.isEmpty(): boolean
 
 Queues input on the selected Thread and resolves with `{ id, threadId }` once queued, not when the model answers. Queued input starts after the current execution and uses the model selected when it was queued. Emits `session.input.queued`.
 
-- While an execution is suspended, queued input waits for `resume()`.
+- While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
+- The queue lives in memory. Input that has not started is lost if the process stops.
 - If an execution fails, stops or is cancelled, queued input is discarded with `session.input.discarded`.
 - `count()` and `isEmpty()` read the queue length.
 
@@ -133,7 +134,16 @@ Answers a pending interrupt on the selected Thread and continues the execution. 
 recover(options: { streamId: string; model?: Model | ModelRef }): Promise<ExecutionReceipt>
 ```
 
-Continues an execution that was interrupted, for example by a process crash, from its last checkpoint. A restored Session never does this by itself.
+Continues an execution that was interrupted, for example by a process crash, from its last checkpoint. A restored Session never does this by itself. Find the Stream ID with `thread.snapshot()`, whose `activeStreamId` is set while the Thread has unfinished work. What happens depends on where the execution stopped:
+
+| Stopped | Result |
+| --- | --- |
+| Between steps | The execution continues. |
+| Waiting for a model response | The attempt is marked `interrupted` (`InterruptedModelCall`) and `model.recover` runs. Only a `retry` decision calls the model again; otherwise `recover()` rejects with `RecoveryRequired`. The handler must have been registered when the execution started. |
+| Running tools | Each unfinished tool with `recovery` runs `reconcile()`: `completed` saves the result, `safeToRetry` runs the tool again in the original call's budget slot. A tool without `recovery`, or an `unknown` result, ends the execution as `cancelled` with reason `ToolOutcomeUnknown`; queued input is kept. |
+| Suspended | `stream.suspended` is emitted again with the pending interrupt. Answer it with `resume()`. |
+
+The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that already ended, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered.
 
 ### abort()
 

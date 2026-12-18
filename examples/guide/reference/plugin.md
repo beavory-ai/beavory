@@ -179,6 +179,24 @@ emit<N extends AnyEvent>(name: N, payload: PayloadOf<N>): Promise<ResultOf<N>>
 
 Dispatches an event to every hook registered for it, outside any execution, and returns the combined result. Handlers receive a context with `registry` only. Inside an execution, emit with `context.events.emit()` instead.
 
+## Hook kinds
+
+Every event has one kind. The kind sets what a handler may return and how several handlers combine. Handlers run in registration order.
+
+| Kind | Handler returns | Several handlers | A thrown error |
+| --- | --- | --- | --- |
+| Notification | Nothing; the return value is ignored. | Every handler runs. | Reported as a diagnostic. The run continues. |
+| Transformation | A replacement payload, or nothing to keep it. | Each handler sees the previous handler's result. | Fails the operation. |
+| Decision | A decision object, or nothing to abstain. | Merged as described in [Decisions](decisions.md#merge-rule). | Fails the operation. |
+| Barrier | Nothing; the work is awaited. | Every handler runs, even when the execution is cancelled. | Not swallowed. |
+
+- Payloads are immutable. A transformation returns a new object.
+- A `diagnostic` handler that throws is isolated; it does not emit another diagnostic.
+- `context.prepare` and `provider.request` change what is sent to the model. They never rewrite stored history.
+- Instruction sections from `buildInstruction()` sort by ascending `order` (missing counts as 0), then by ID. Section IDs must be unique, content a string and `order` finite; otherwise `buildInstruction()` throws `InvalidConfiguration`. The final request is normalized after `context.prepare`, so section position does not depend on hook order.
+- The final assistant message returned by `message.prepare` decides which tool calls run. The prepared message and its tool records are committed together.
+- Recovery applies the initial `stream.before` decision before opening the first turn. If the decision chain has not saved a cursor yet, recovery supplies the initial messages from committed history.
+
 ## Hook contexts
 
 The second argument of a hook handler. Which one an event gets is part of its contract.
@@ -359,7 +377,13 @@ try {
 | `directory` (required) | `string` | | Root directory. Resolved to an absolute path, available as `manager.directory`. |
 | `hostUrl` | `string` | the `@tessar/core/plugin` module | Module URL from which plugin imports of `@tessar/*` resolve, so plugins share the host's SDK copy. |
 
-The directory holds `plugins/` (local plugin files or folders with an `index` file), `plugins.json` (`{ "packages": [...] }`) and `npm/` (the managed npm environment).
+The directory holds `plugins/` (local plugin files or folders with an `index` file), `plugins.json` (`{ "packages": [...] }`) and `npm/` (the managed npm environment: `npm/package.json`, its lockfile and `node_modules`). Neither the constructor nor `load()` creates this layout; `install()` creates `npm/` when needed.
+
+- Every top-level file in `plugins/` with a `.mjs`, `.js`, `.cjs`, `.mts`, `.ts` or `.cts` extension is an entry; declaration files (`.d.ts` and the like) are ignored. A folder is an entry through its `index` file with one of those extensions; a folder with more than one throws. Keep helper modules inside a folder plugin.
+- `load(sources)` with an explicit list resolves relative paths from `directory` and package names from `npm/`.
+- Plugin imports of `@tessar/*` resolve to the host's SDK through scoped module hooks, including lazy imports. Other imports resolve from the importing file; a bare package that is missing there also resolves from `npm/`.
+- Local TypeScript plugins run on Node's type stripping: erasable syntax only, with no enums, parameter properties, TSX or `tsconfig` path aliases. npm packages must publish JavaScript.
+- Published plugins should declare `@tessar/core` as an optional peer dependency (and a dev dependency to build), so npm does not install a second SDK copy. The loader does not adapt incompatible APIs.
 
 | Method | Returns | Description |
 | --- | --- | --- |
@@ -370,12 +394,18 @@ The directory holds `plugins/` (local plugin files or folders with an `index` fi
 | `remove(name)` | `Promise<void>` | Uninstalls a package and removes it from `plugins.json`. |
 | `dispose()` | `void` | Removes the import hooks. Call it after the Controller is disposed. Later calls throw. |
 
-Methods throw plain `Error`s. Loading runs plugin code, so load only trusted sources. Install, update and remove run one at a time. The [plugin authoring guide](../plugins/authoring.md) covers layout and packaging.
+- `install()` resolves a local path (absolute, `./…` or `file:…`) from `directory`. For a git, URL or tarball source, `name` is required. A given `name` must match the source's package name, or `install()` throws. npm runs with `--save-exact`; only the installed plugin is added to `plugins.json`, and other fields of `plugins.json` and `npm/package.json` are kept.
+- `update()` reinstalls packages saved with an exact registry version at `@latest` (saved exactly again) and runs `npm update` for other sources. A name that is not an installed plugin throws.
+- `remove()` uninstalls through npm, then drops the entry from `plugins.json`. It never deletes files in `plugins/`.
+- npm may run package lifecycle scripts, and a failed npm run is not rolled back. Use one mutating process per directory.
+- Node caches modules: restart the host after changing or updating a plugin on disk. Module side effects of a load are not rolled back.
+
+Methods throw plain `Error`s. Loading runs plugin code, so load only trusted sources. Install, update and remove run one at a time. [Package and load plugins](../plugins/authoring.md) covers layout and packaging.
 
 ## Related
 
 - [Plugins and hooks guide](../plugins/plugins-and-hooks.md)
-- [Writing a plugin](../plugins/authoring.md)
+- [Package and load plugins](../plugins/authoring.md)
 - [Events and hooks](events-and-hooks.md)
 - [Decisions](decisions.md)
 - [State and checkpoints guide](../docs/state-and-checkpoints.md)

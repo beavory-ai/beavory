@@ -1,66 +1,72 @@
 ---
 title: CLI
-description: Create a Tessar project and generate agents, tools, controllers, sessions and plugins with @tessar/cli.
+description: Generate a runnable Tessar project with @tessar/cli, add agents, tools, plugins and graphs to it, and run registered graphs.
 ---
 
 # CLI
 
-Goal: generate a runnable project, then add files to it.
+`@tessar/cli` writes Tessar code for you. `tessar new` creates a project that already runs, and `tessar generate` adds files such as agents, tools and plugins to it. The CLI only writes files: it never runs or serves your project, and it never installs packages.
 
-Prerequisites: Node.js 24.22.1 or newer. The generated code follows the concepts in [Agents](agents.md) and [Tools](tools.md).
-
-## 1. Create a project
+## Quickstart
 
 ```sh
 npx @tessar/cli new my-agent
-```
-
-Or install it globally and run `tessar new my-agent`. The wizard asks whether to include a Controller. With a Controller, it asks about a Session and a storage backend: memory, libSQL, PostgreSQL or MongoDB. Confirm the summary before files are written. Type `cancel`, press Ctrl+C or decline to stop without creating anything.
-
-## 2. Install and configure
-
-```sh
 cd my-agent
 npm install
+cp .env.example .env   # then set OPENAI_API_KEY and OPENAI_MODEL
+npm start -- "Hello!"
 ```
 
-Copy `.env.example` to `.env`, then set your API key and model. Backend projects list extra connection variables there. Creating a project does not install dependencies or connect to a database.
+The wizard asks whether to include a [Controller](controller.md). If you say yes, it also asks about a [Session](sessions-and-threads.md) and a storage backend (memory, libSQL, PostgreSQL or MongoDB). It shows a summary and writes nothing until you confirm; type `cancel` or press Ctrl+C to stop.
 
-## 3. Check it works
+`npm start` compiles the project and sends your prompt to the model once. `npm run typecheck` checks types.
 
-```sh
-npm start -- "Your prompt"
-npm run typecheck
-```
+To skip `npx`, install the CLI globally with `npm install -g @tessar/cli` and run `tessar new my-agent`.
 
-`npm start` makes one model request through your selected setup.
+## When to use it
 
-## 4. Generate files
+Use the CLI when you start a new project or want a file that follows the usual layout. If you already have an application, or want to see every line, follow the [quick start](quick-start.md) instead: the generated code uses the same public API.
 
-Run from the project root:
+## Pick a storage backend
+
+If you chose libSQL, PostgreSQL or MongoDB, `.env.example` lists the extra connection variables. Set them in `.env` before `npm start`. The generated code opens the connection and closes it after the Controller shuts down. MongoDB must support transactions (a replica set or sharded cluster). See [Storage](../integrations/storage.md).
+
+## Add files to a project
+
+Run generators from the project root. `g` is short for `generate`:
 
 ```sh
 tessar g agent researcher
 tessar g tool search
-tessar g controller main
-tessar g session chat
 tessar g plugin guard --type hook --event tool.before
-tessar g graph review
 ```
 
-`g` is short for `generate`. Files go to `src/agents`, `src/tools`, `src/controllers`, `src/sessions`, `src/plugins` and `src/graphs`. Import them yourself: generators neither register files, nor edit existing ones, nor install packages. `g graph` prints the `@tessar/graph` install command and the line that registers the graph.
+Each command writes one file under `src/`, for example `src/tools/search.ts`. Generators never overwrite a file, never edit existing files and never register what they create: import the new export and pass it to your Agent or Controller yourself. Names use lowercase kebab-case.
 
-A generated Session factory receives an initialized Controller and optional `SessionOptions`, and creates the Session with `controller.createSession()`. Create or select a thread before submitting follow-ups.
+The other kinds are `controller`, `session` and `graph`. `tessar g graph review` also prints the command to install `@tessar/graph` and the line that registers the graph in `src/index.ts`. The [CLI README](../../../packages/cli/README.md) lists every kind, plugin template type and generated factory signature.
 
-## 5. Serve over HTTP
+## Run graphs
 
-The CLI does not run or serve your project. To serve it over HTTP/SSE, install `@tessar/server` and start it from your own code. See [Serve agents over HTTP](server/index.md).
+`tessar graph` lists, runs, resumes and draws the graphs registered in `src/index.ts`:
 
-## 6. Run graphs
+```sh
+tessar graph list
+tessar graph run review --input '{"topic":"pricing"}'
+```
 
-`tessar graph` lists, runs, resumes and draws the graphs registered in `src/index.ts`. See [Run graphs from the CLI](graph.md#8-run-graphs-from-the-cli).
+Graphs run in your project's process, so Agent steps make real model calls. See [Graphs](graph.md) to build one and the [graph reference](../reference/graph.md#cli) for every command and flag.
 
-## Next steps
+## Serve over HTTP
 
-- The [CLI README](../../../packages/cli/README.md) documents plugin templates and lifecycle responsibilities.
-- Add [persistent storage](../integrations/storage.md) to a generated Controller.
+The CLI does not start a server. To serve agents over HTTP and SSE, install `@tessar/server` and start it from your own code. See [Server](server/index.md).
+
+## Next
+
+| Goal | Start here |
+| --- | --- |
+| Understand the generated Agent | [Agents](agents.md) |
+| Fill in a generated tool | [Tools](tools.md) |
+| Fill in a generated plugin | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
+| Use the generated Session | [Sessions and threads](sessions-and-threads.md) |
+| Store data in a database | [Storage](../integrations/storage.md) |
+| See every command and template | [CLI README](../../../packages/cli/README.md) |

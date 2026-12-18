@@ -84,6 +84,8 @@ You must register at least one Agent, Controller or graph. An Agent ID must be u
 
 `prefix` and `openapiPath` must start with `/` and have no trailing slash, query, fragment, `.` or `..` segment. Adapters read `auth`, `prefix` and `openapiPath`, and ignore `fastifyOptions` and `configure`.
 
+`configure` receives an encapsulated Fastify scope registered under `prefix`; the Tessar routes are registered in a child scope of it, after `configure` resolves. So hooks added to that scope, and plugins wrapped with `fastify-plugin`, also run for the Tessar routes, and they run before Tessar authenticates. The Tessar scope sets its own error handler and replaces the content-type parsers with a JSON-only parser, so the error handler and parsers you add apply to your routes only. A not-found handler set in `configure` answers unknown paths under `prefix`, including unknown paths under `/api`. A route that duplicates a Tessar route or `openapiPath` makes `listen()` reject with Fastify's duplicate route error. See [Extend the server with Fastify](../docs/server/extend-with-fastify.md).
+
 The constructor starts initializing every registered Controller in the background, as if you called `controller.initialize()`. It then attaches a server plugin to each Controller, which records live state for the state routes. `listen()` and adapter `init()` wait for this and reject with the initialization error if a Controller fails. Registering an Agent never creates a Controller or Session.
 
 ### Properties
@@ -151,6 +153,8 @@ shutdown(): Promise<void>
 
 Disposes the runtime. It cancels running graph runs and waits until each is stored as cancelled, ends state streams, disposes every registered Controller and calls `shutdown()` on every independent Agent. Repeated calls share one promise. If disposal fails, it rejects with an `AggregateError`. Shut down hosts and adapters first. Graph stores and database clients stay yours: close them after this resolves.
 
+Session handles and their live state are held in the process that serves them. With several processes or replicas, route every request for one Session, including `/state/stream`, to the same process (sticky routing by Session ID). Processes share only what is persisted in storage.
+
 There is no public request-handler method on `Tessar`. To serve it from another framework, extend [`TessarServerAdapter`](#tessarserveradapter), which receives the handler.
 
 ## Framework adapters
@@ -201,7 +205,7 @@ Waits for the runtime's Controllers to initialize, then registers the routes. Ca
 shutdown(): Promise<void>
 ```
 
-Ends Tessar SSE streams. Later requests to Tessar paths answer 503 `Disposed`. It does not remove middleware, close your listener or dispose the runtime, and the adapter cannot be initialized again. Shutdown order for an app: `server.shutdown()`, close your listener, `tessar.shutdown()`, then close your own database clients. See [Adapter options and lifecycle](../docs/server/custom-adapter.md#options-and-lifecycle).
+Ends Tessar SSE streams. Later requests to Tessar paths answer 503 `Disposed`. It does not remove middleware, close your listener or dispose the runtime, and the adapter cannot be initialized again. Shutdown order for an app: `server.shutdown()`, close your listener, `tessar.shutdown()`, then close your own database clients. See [Initialize and shut down](../docs/server/custom-adapter.md#initialize-and-shut-down).
 
 ## TessarServerAdapter
 
@@ -352,11 +356,11 @@ interface GraphRegistration {
 | `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputSchema: Record<string, unknown> \| null; interruptions: { id; version; responseSchema }[] }`. Served by `GET /api/graphs`. |
 | `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
 
-Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph.md#7-serve-graphs-over-http) and the [graph routes](http-api.md#graphs).
+Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph.md#serve-graphs-over-http) and the [graph routes](http-api.md#graphs).
 
 ## Related
 
 - [HTTP API](http-api.md): every route, status and convention.
 - [Client API](client.md): the typed client for these routes.
-- [Server](../docs/server/index.md), [Standalone](../docs/server/standalone.md), [Custom adapter](../docs/server/custom-adapter.md) and [Authentication](../docs/server/auth.md) guides.
+- [Server](../docs/server/index.md), [Standalone](../docs/server/standalone.md), [Extend the server with Fastify](../docs/server/extend-with-fastify.md), [Custom adapter](../docs/server/custom-adapter.md) and [Authentication](../docs/server/auth.md) guides.
 - [Errors](errors.md), [Controller](controller.md), [Agent](agent.md).

@@ -270,7 +270,7 @@ are stored persistently, so list/get can rediscover them without retaining the
 insert result. `get(id)` returns a record or null; `delete({ids})` or
 `delete({filter})` returns the deleted count. List is paginated by limit/offset;
 filters inspect stored source/scalar metadata, not text or embedding similarity.
-See [libSQL storage](../libsql/README.md#independent-vector-storage) for exact
+See [libSQL storage](../../plugins/database/libsql/README.md#independent-vector-storage) for exact
 parameters, filter/transaction rules and errors. The implementation automatically
 maintains a native cosine vector index; original JSON vectors remain unchanged.
 Vector search accepts question text and embeds it with the configured model:
@@ -322,7 +322,7 @@ percentage, so there is no cosine `score_threshold`. Query is nonblank plain
 text; whitespace-separated literal segments are OR-matched through FTS5's
 default tokenizer, without exposing query operators. No embedding call is made.
 FTS indexes are collection-specific and kept atomic with insert/delete. See the
-[BM25 guide](../libsql/README.md#bm25-text-search) for query/ranking semantics.
+[BM25 guide](../../plugins/database/libsql/README.md#bm25-text-search) for query/ranking semantics.
 
 ### PostgreSQL vector storage
 
@@ -342,7 +342,7 @@ or dimension reduction. Unfiltered search is approximate; source/metadata filter
 rank the matched subset exactly before topK. Model identity and inferred dimensions
 are persisted per collection. `close()` leaves the application-owned pool open,
 including after initialization failure. See the
-[PostgreSQL adapter](../postgresql/README.md#independent-vector-storage) and
+[PostgreSQL adapter](../../plugins/database/postgresql/README.md#independent-vector-storage) and
 [guide](../../examples/guide/docs/rag.md)
 for setup and cleanup.
 
@@ -360,7 +360,7 @@ Both PostgreSQL keyword methods accept plain literal OR terms, default topK to
 5, apply source/metadata AND filters before topK and call no embedding model.
 Results preserve id/date/content and contain a descending score without vectors.
 Native rank, BM25 and cosine scores have different scales; keyword methods have
-no cosine threshold. See the [keyword API](../postgresql/README.md#keyword-search).
+no cosine threshold. See the [keyword API](../../plugins/database/postgresql/README.md#keyword-search).
 
 ### MongoDB vector storage
 
@@ -388,7 +388,7 @@ I/O. Indexes are created on the corresponding first search; building search
 indexes reject with InvalidState and incompatible definitions with
 InvalidConfiguration, without hidden polling or automatic updates. Search-index
 visibility is eventual, so immediate get/list visibility does not promise
-search-after-insert visibility. See the [MongoDB adapter](../mongodb/README.md#independent-vector-storage)
+search-after-insert visibility. See the [MongoDB adapter](../../plugins/database/mongodb/README.md#independent-vector-storage)
 and [guide](../../examples/guide/docs/rag.md).
 
 ## Task identity and cancellation

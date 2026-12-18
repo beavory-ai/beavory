@@ -6,7 +6,7 @@ import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { DEFAULT_DENY_READ, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { DEFAULT_DENY_READ, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -84,6 +84,7 @@ const PERMISSION_ERRORS = ["EACCES", "EPERM"];
 const UNLOCK_ARGS = ["-R", "u+rwX", "--"];
 const UNLOCK_TIMEOUT_MS = 30_000;
 const NO_SUCH_PROCESS = "ESRCH";
+const GIT_PARAMETER = "GIT";
 
 // Runs inside the Linux sandbox, which has only loopback: it relays a local port to the host proxy's
 // Unix socket, then runs the command with that port as its proxy.
@@ -125,6 +126,24 @@ export function findExecutable(name: string, excluded: readonly string[]): strin
     }
   }
   return undefined;
+}
+
+/** The bubblewrap options that pin root's `.git` directory in place (a mount point cannot be renamed or removed) and keep its hooks, config and info, or a `.git` file, read-only. */
+export function gitOptions(root: string): string[] {
+  const { pinned, readOnly } = gitMetadata(root);
+  return [...pinned.flatMap((path) => ["--bind", path, path]), ...readOnly.flatMap(({ path }) => ["--ro-bind", path, path])];
+}
+
+/** The macOS profile rules, and their parameters, that keep the same git metadata as `gitOptions` from being written, renamed or removed. */
+export function gitProfile(root: string): { parameters: Record<string, string>; rules: string[] } {
+  const { pinned, readOnly } = gitMetadata(root);
+  const paths = [...pinned.map((path) => ({ path, directory: false })), ...readOnly];
+  if (!paths.length) return { parameters: {}, rules: [] };
+  const filters = paths.map(({ directory }, index) => `(${directory ? "subpath" : "literal"} (param "${GIT_PARAMETER}${index}"))`);
+  return {
+    parameters: Object.fromEntries(paths.map(({ path }, index) => [`${GIT_PARAMETER}${index}`, path])),
+    rules: [`(deny file-write* ${filters.join(" ")})`],
+  };
 }
 
 /** The bubblewrap options that put `path` back as it is on the host: a link as the same link, a file or a socket-free directory read-only. */
@@ -385,6 +404,7 @@ export class LocalSandbox implements Sandbox {
         ...[...temporaryPaths].flatMap((path) => ["--bind", temporary, path]),
         "--bind", this.root, this.root,
         ...caches.flatMap(({ path }) => ["--bind", path, path]),
+        ...gitOptions(this.root),
         ...(proxy?.directory === undefined ? [] : ["--ro-bind", proxy.directory, proxy.directory]),
         ...hidden.flatMap(hide),
         ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
@@ -394,8 +414,9 @@ export class LocalSandbox implements Sandbox {
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
     // shortcut: macOS profile (and the cache variables there) is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
+    const git = gitProfile(this.root);
     const parameters = {
-      ROOT: this.root, TMP: temporary,
+      ROOT: this.root, TMP: temporary, ...git.parameters,
       ...Object.fromEntries(caches.map(({ path }, index) => [`CACHE${index}`, path])),
       ...Object.fromEntries(hidden.map(({ path }, index) => [`DENY${index}`, path])),
     };
@@ -405,6 +426,7 @@ export class LocalSandbox implements Sandbox {
       "(deny file-write*)",
       '(allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
       ...caches.map((_, index) => `(allow file-write* (subpath (param "CACHE${index}")))`),
+      ...git.rules,
       // Last, so denied paths inside root or a cache win.
       ...hidden.map((_, index) => `(deny file-read* file-write* (subpath (param "DENY${index}")))`),
       "(deny network*)",

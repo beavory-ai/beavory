@@ -8,7 +8,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { LocalSandbox, type SandboxProcess } from "../src/index.js";
-import { findExecutable } from "../src/local.js";
+import { findExecutable, gitOptions, gitProfile } from "../src/local.js";
 
 const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
@@ -368,4 +368,26 @@ it.runIf(SUPPORTED)("adds at most one exit listener however many sandboxes are o
     process.off("warning", onWarning);
     await Promise.all(sandboxes.map((each) => each.close()));
   }
+});
+
+it("pins .git and keeps its hooks, config and info read-only in the bubblewrap options and the macOS profile", async () => {
+  await mkdir(join(root, ".git", "hooks"), { recursive: true });
+  await mkdir(join(root, ".git", "info"));
+  await writeFile(join(root, ".git", "config"), "");
+  const git = join(realpathSync(root), ".git");
+  const [hooks, config, info] = ["hooks", "config", "info"].map((name) => join(git, name));
+  expect(gitOptions(realpathSync(root))).toEqual(["--bind", git, git, "--ro-bind", hooks, hooks, "--ro-bind", config, config, "--ro-bind", info, info]);
+  expect(gitProfile(realpathSync(root))).toEqual({
+    parameters: { GIT0: git, GIT1: hooks, GIT2: config, GIT3: info },
+    rules: ['(deny file-write* (literal (param "GIT0")) (subpath (param "GIT1")) (literal (param "GIT2")) (subpath (param "GIT3")))'],
+  });
+});
+
+it("keeps a .git file, which names the git directory, read-only, and adds nothing without .git", async () => {
+  expect(gitOptions(realpathSync(root))).toEqual([]);
+  expect(gitProfile(realpathSync(root))).toEqual({ parameters: {}, rules: [] });
+  await writeFile(join(root, ".git"), "gitdir: /elsewhere\n");
+  const git = join(realpathSync(root), ".git");
+  expect(gitOptions(realpathSync(root))).toEqual(["--ro-bind", git, git]);
+  expect(gitProfile(realpathSync(root)).rules).toEqual(['(deny file-write* (literal (param "GIT0")))']);
 });

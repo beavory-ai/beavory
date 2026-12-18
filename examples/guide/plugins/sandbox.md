@@ -223,6 +223,20 @@ Things that are easy to miss:
 - **`DockerSandbox` hides paths when it creates the container.** Mounts cannot change afterwards. If a denied path appears later, or a hidden file is replaced, every later `spawn()` rejects with `SandboxRestartRequired`. The model can cause this itself: `cp .env.example .env`, or `edit_file` rewriting `.env.example`. Because plugins hold the sandbox and `close()` is final, recovering means a new sandbox, new plugins and a new Controller. Create the `.env*` files your project needs before you start, or use `LocalSandbox`.
 - **`DockerSandbox` mounts only the project**, so `denyRead` entries outside it have nothing to hide and are ignored.
 
+## Keep git metadata out of reach
+
+The project's git metadata names programs your own git runs later, outside the sandbox: hooks in `.git/hooks`, and `core.fsmonitor`, `core.hooksPath` or filters in `.git/config`. If a command could write them, your next `git status` would run its code on the host. So every sandbox keeps them as they are:
+
+- When `<root>/.git` is a directory, `.git/hooks`, `.git/config` and `.git/info` are read-only, and `.git` itself is mounted in place so a command cannot rename or remove it and put its own in its place. The rest of `.git` stays writable, so `git add` and `git commit` work inside the sandbox. A command that tries `git config` or `git remote add` fails.
+- When `<root>/.git` is a file (a git worktree or submodule), that file is read-only, so a command cannot point it at a git directory of its own.
+
+Its limits:
+
+- **What exists when protection is set up.** `LocalSandbox` checks before every command; `DockerSandbox` only when it creates the container. A repository a command creates (`git init`) is unprotected until the next command for `LocalSandbox`, and for the life of a `DockerSandbox`.
+- **Only the top-level `.git`.** Nested repositories and submodule metadata in `.git/modules` are not covered.
+- **Links.** If `hooks`, `config` or `info` is a link, its target is protected, but a command can replace the link itself.
+- **A git directory outside the project** (a worktree's) is covered only by the usual rules: read-only for `LocalSandbox`, not mounted at all for `DockerSandbox`.
+
 ## Handle sandbox failures
 
 Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
@@ -281,7 +295,7 @@ import { MySandbox } from "./my-sandbox.js";
 sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
 ```
 
-The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
+The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
 
 ## Choosing a sandbox
 

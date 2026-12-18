@@ -108,6 +108,21 @@ the sandbox.
 - A process killed by a signal reports `exitCode` 128 + the signal number and
   `signal: null`, as shells do (`kill()` gives 137).
 - `kill()` stops the process and everything it started, then resolves.
+- Git metadata the host runs code from stays as it is: when `root/.git` is a
+  directory, its `hooks`, `config` and `info` are read-only and `.git` itself
+  cannot be renamed or removed (the rest of `.git` stays writable, so `git
+  commit` works); when `root/.git` is a file (a worktree or submodule), that
+  file is read-only. Otherwise a command could plant a hook or a
+  `core.fsmonitor` command that your own git runs later, outside the sandbox.
+  Limits: `LocalSandbox` protects what exists when each command starts,
+  `DockerSandbox` what exists when the container is created, so a repository
+  a command creates (`git init`) is unprotected until the next command, or
+  for `DockerSandbox` until you create a new sandbox. Only `.git` at the top of
+  `root` is covered, not nested repositories or `.git/modules`; a `hooks`,
+  `config` or `info` that is a link is protected at its target, but the link
+  itself can be replaced; and a git directory outside `root` is protected
+  only by the sandbox's usual rules (read-only for `LocalSandbox`, not mounted
+  for `DockerSandbox`).
 
 `denyRead` applies to commands. Workspace's file tools run on the host and are
 bounded by their `confine` option (the root), not by `denyRead`; see
@@ -334,6 +349,8 @@ that a command:
 - leaves nothing running in the background once it has exited and `kill()`
   returned;
 - killed by `SIGTERM` reports 143;
+- cannot write `.git/hooks`, `.git/config` or `.git/info`, remove them or
+  rename `.git`, but can write elsewhere in `.git`;
 - and that concurrent `start()` calls share one start.
 
 The probes need `sh` and, for the network checks, one of `node`, `bash`, `curl`,

@@ -32,6 +32,10 @@ const SIGKILL_EXIT = 137;
 const SIGTERM_EXIT = 143;
 const RESTART_REQUIRED = "SandboxRestartRequired";
 const NOT_FOUND = "ENOENT";
+const GIT_HOOKS = ".git/hooks";
+const GIT_INFO = ".git/info";
+const GIT_CONFIG = ".git/config";
+const GIT_CONFIG_TEXT = "[core]\n\tbare = false\n";
 
 async function output(child: SandboxProcess) {
   await child.stdin.close().catch(() => undefined);
@@ -219,6 +223,22 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       const late = await shell(current, "cat .env.local").then(output, (error: unknown) => ({ error }));
       if ("error" in late) expect(late.error).toMatchObject({ code: RESTART_REQUIRED });
       else expect(late.stdout).not.toContain(SECRET);
+    }, CASE_TIMEOUT_MS);
+
+    it("keeps git hooks, config and info read-only and .git in place, but the rest of .git writable", async () => {
+      for (const directory of [GIT_HOOKS, GIT_INFO]) await mkdir(join(root, directory), { recursive: true });
+      await writeFile(join(root, GIT_CONFIG), GIT_CONFIG_TEXT);
+      const current = await open();
+      await output(await shell(current, [
+        `echo planted > ${GIT_HOOKS}/post-checkout`, `echo planted >> ${GIT_CONFIG}`, `echo planted > ${GIT_INFO}/attributes`,
+        `rm -rf ${GIT_HOOKS} ${GIT_CONFIG}`, "mv .git .git-moved",
+      ].join("; ")));
+      expect(await readBack(current, `${GIT_HOOKS}/post-checkout`)).toBeUndefined();
+      expect(await readBack(current, `${GIT_INFO}/attributes`)).toBeUndefined();
+      expect(await readBack(current, GIT_CONFIG)).toBe(GIT_CONFIG_TEXT);
+      expect(await readBack(current, ".git-moved/config")).toBeUndefined();
+      expect((await output(await shell(current, "echo ref > .git/HEAD"))).exit.exitCode).toBe(0);
+      expect(await readBack(current, ".git/HEAD")).toBe("ref\n");
     }, CASE_TIMEOUT_MS);
 
     it("kills the whole process tree", async () => {

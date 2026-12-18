@@ -1,6 +1,6 @@
 import fastify, { type FastifyHttpOptions, type FastifyInstance } from "fastify";
-import { maxHeaderSize, type Server as HttpServer } from "node:http";
-import { FASTIFY_PRE_CLOSE_HOOK, registerFastifyApi } from "../http/fastify.js";
+import type { Server as HttpServer } from "node:http";
+import { FASTIFY_PRE_CLOSE_HOOK, MAX_PARAM_LENGTH, registerFastifyApi } from "../http/fastify.js";
 import { DEFAULT_OPENAPI_PATH, validateServerPaths } from "../http/paths.js";
 import { MAX_REQUEST_BODY_BYTES } from "../http/protocol.js";
 import { SseTransport } from "../http/sse.js";
@@ -29,7 +29,7 @@ export async function startSelfHost(tessar: Tessar<any>, port: number, hostname:
     await runtimeFor(tessar).ready();
     // The host uses the same instance methods across Fastify's HTTP, HTTPS and HTTP/2 overloads.
     const options = fastifyOptions as FastifyHttpOptions<HttpServer> | undefined;
-    app = fastify({ ...options, routerOptions: { maxParamLength: maxHeaderSize, ...options?.routerOptions } });
+    app = fastify({ ...options, routerOptions: { maxParamLength: MAX_PARAM_LENGTH, ...options?.routerOptions } });
     app.addHook(FASTIFY_PRE_CLOSE_HOOK, async () => { transport.close(); });
     const bodyLimit = fastifyOptions?.bodyLimit ?? MAX_REQUEST_BODY_BYTES;
     app.register(async scope => {

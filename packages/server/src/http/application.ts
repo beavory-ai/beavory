@@ -6,7 +6,7 @@ import { authenticate } from "./access.js";
 import { endpoints, handleEndpoint } from "./endpoints.js";
 import { openapiDocument } from "./openapi.js";
 import { DEFAULT_OPENAPI_PATH } from "./paths.js";
-import { bad, describeHttpError, limitBody, requireJsonContent, CONTENT_TYPE_HEADER, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
+import { describeHttpError, limitBody, requireJsonContent, routeParam, CONTENT_TYPE_HEADER, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
 import { SSE_HEADERS, SseTransport } from "./sse.js";
 
 const METHOD = { GET: "GET", HEAD: "HEAD" } as const;
@@ -42,11 +42,7 @@ export class ServerApplication {
           const result = await handleEndpoint(this.runtime, endpoint, {
             scope,
             prefix: this.config.prefix ?? "",
-            param: name => {
-              const value = match.pathname.groups[name];
-              if (value === undefined) return;
-              try { return decodeURIComponent(value); } catch { return bad("Invalid route parameter"); }
-            },
+            param: name => routeParam(match.pathname.groups[name]),
             queries: () => {
               const values: Record<string, string[]> = Object.create(null);
               for (const [key, value] of url.searchParams) (values[key] ??= []).push(value);

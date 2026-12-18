@@ -109,6 +109,11 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
 ]);
 
 export function bad(message: string): never { throw new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, message); }
+/** Decodes a path parameter taken from a raw URL. */
+export function routeParam(value: string | undefined): string | undefined {
+  if (value === undefined) return;
+  try { return decodeURIComponent(value); } catch { return bad("Invalid route parameter"); }
+}
 export function required<T>(value: T | null | undefined): T {
   if (value == null) throw new TessarServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
   return value;

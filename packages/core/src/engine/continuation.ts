@@ -3,8 +3,9 @@ import type { Controller } from "../controller.js";
 import { fail, errorInfo } from "../errors.js";
 import type { Stream } from "./delivery.js";
 import type { ExecutionRuntime } from "./runtime.js";
+import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./abort.js";
 
-const CANCELLED = "Cancelled";
+const CANCELLED_CODE = "Cancelled";
 
 interface AttachmentState {
   done: Promise<void>;
@@ -114,7 +115,7 @@ export function retainStandalone(
     },
     bind(stream: Stream, signal?: AbortSignal): Stream {
       const abort = stream.abort.bind(stream);
-      stream.abort = (reason = CANCELLED) => {
+      stream.abort = (reason = DEFAULT_CANCEL_REASON) => {
         if (retained.disposal || (state.closed && retained.owner !== state))
           return;
         if (state.closed)
@@ -127,7 +128,7 @@ export function retainStandalone(
         }
       };
       if (signal) {
-        const cancel = () => stream.abort(String(signal.reason ?? CANCELLED));
+        const cancel = () => stream.abort(cancelReasonOf(signal.reason));
         state.unsubscribe = () => signal.removeEventListener("abort", cancel);
         if (signal.aborted) cancel();
         else signal.addEventListener("abort", cancel, { once: true });
@@ -190,7 +191,7 @@ export function resumeAgent(
       async () => {
         await lifecycle?.ready;
         if (entry?.canceling || entry?.disposal)
-          fail(CANCELLED, "Waiting execution was canceled");
+          fail(CANCELLED_CODE, "Waiting execution was canceled");
         await runtime.queries.requireThread(options.threadId, {
           scope: options.scope,
         });

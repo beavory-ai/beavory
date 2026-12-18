@@ -43,6 +43,7 @@ import {
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
+import { DEFAULT_CANCEL_REASON } from "./abort.js";
 
 export async function execute(
   execution: ExecutionContext,
@@ -360,7 +361,7 @@ export async function cancel(
   execution: ExecutionContext,
   threadId: string,
   streamId: string,
-  reason = "Cancelled",
+  reason = DEFAULT_CANCEL_REASON,
   target: DeliveryTarget = { kind: "observer", observe: () => { } },
   context: Pick<ExecutionRequest, "session" | "thread"> = {},
 ): Promise<void> {

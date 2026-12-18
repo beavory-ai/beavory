@@ -391,3 +391,24 @@ it.each([
     }
   },
 );
+
+it.each([
+  [undefined, "Cancelled"],
+  ["leave", "leave"],
+] as const)(
+  "records %s as the reason when the signal of a waiting standalone execution aborts",
+  async (reason, recorded) => {
+    const { agent } = fixture();
+    const cancel = vi.spyOn(agent, "cancel");
+    try {
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      await collect(first);
+      control.abort(reason);
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+      expect(cancel.mock.calls[0]![2]).toBe(recorded);
+    } finally {
+      await agent.shutdown();
+    }
+  },
+);

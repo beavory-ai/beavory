@@ -5,6 +5,7 @@ import { bad, body, query, required, safeError, validateFields, GRAPH_ERROR_CODE
 import { scoped } from "../access.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../../errors.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
+import { isDotSegment } from "../../runtime/validation.js";
 import type { RuntimeContext } from "../../runtime/context.js";
 import type { EventSubscription, WireEvent } from "../sse.js";
 
@@ -54,15 +55,18 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (requested !== undefined) validateFields({ scope: requested });
     return scoped(c.scope, requested as Parameters<typeof scoped>[1]);
   };
+  // `maxSteps` is checked by the graph runner, which answers GraphInvalid before the run is created or claimed.
   const runBody = async (c: EndpointRequest) => {
-    const value = await body(c, ["input", "scope"], false);
+    const value = await body(c, ["input", "scope", "runId", "maxSteps"], false);
     if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
-    return { input: value.input as unknown, scope: scopeOf(c, value.scope) };
+    const { runId } = value;
+    if (runId !== undefined && (typeof runId !== "string" || !runId.trim() || isDotSegment(runId))) bad("runId must be an addressable URL segment");
+    return { input: value.input as unknown, options: { scope: scopeOf(c, value.scope), runId: runId as string | undefined, maxSteps: value.maxSteps as number | undefined } };
   };
   const resumeBody = async (c: EndpointRequest) => {
-    const value = await body(c, ["answers", "scope"], false);
+    const value = await body(c, ["answers", "scope", "maxSteps"], false);
     if (!value.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) bad("answers must be an object");
-    return { answers: value.answers as Record<string, unknown>, scope: scopeOf(c, value.scope) };
+    return { answers: value.answers as Record<string, unknown>, options: { scope: scopeOf(c, value.scope), maxSteps: value.maxSteps as number | undefined } };
   };
   const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
 
@@ -124,16 +128,16 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   app.get(GRAPHS_PATH, c => { query(c, []); return json([...runtimes().graphs.values()].map(({ graph }) => describe(c, graph))); });
   app.get(GRAPH_PATH, c => { query(c, []); return json(describe(c, registration(c).graph)); });
   app.post(GRAPH_PATH + "/run", async c => {
-    const { input, scope } = await runBody(c);
+    const { input, options } = await runBody(c);
     const { graph, store } = registration(c);
     const { runGraph } = await loadRunner();
-    return complete(c, scope, signal => runGraph(store as never, graph as never, input, { scope, signal }));
+    return complete(c, options.scope, signal => runGraph(store as never, graph as never, input, { ...options, signal }));
   });
   app.post(GRAPH_PATH + "/stream", async c => {
-    const { input, scope } = await runBody(c);
+    const { input, options } = await runBody(c);
     const { graph, store } = registration(c);
     const { runGraph } = await loadRunner();
-    return deliver(signal => runGraph(store as never, graph as never, input, { scope, signal }));
+    return deliver(signal => runGraph(store as never, graph as never, input, { ...options, signal }));
   });
   app.get(GRAPH_PATH + RUNS_SEGMENT, async c => {
     const options = query(c, [...SCOPED_PAGE_QUERY_FIELDS, "status"]);
@@ -155,16 +159,16 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     return json(await store.steps(graph.id, runId, { ...options, scope }));
   });
   app.post(RUN_PATH + "/resume", async c => {
-    const { answers, scope } = await resumeBody(c);
+    const { answers, options } = await resumeBody(c);
     const { graph, store } = registration(c);
     const { resumeGraph } = await loadRunner();
-    return complete(c, scope, signal => resumeGraph(store as never, graph as never, c.param(ROUTE_PARAM.RUN_ID)!, answers, { scope, signal }));
+    return complete(c, options.scope, signal => resumeGraph(store as never, graph as never, c.param(ROUTE_PARAM.RUN_ID)!, answers, { ...options, signal }));
   });
   app.post(RUN_PATH + "/resume/stream", async c => {
-    const { answers, scope } = await resumeBody(c);
+    const { answers, options } = await resumeBody(c);
     const { graph, store } = registration(c);
     const { resumeGraph } = await loadRunner();
-    return deliver(signal => resumeGraph(store as never, graph as never, c.param(ROUTE_PARAM.RUN_ID)!, answers, { scope, signal }));
+    return deliver(signal => resumeGraph(store as never, graph as never, c.param(ROUTE_PARAM.RUN_ID)!, answers, { ...options, signal }));
   });
   app.post(RUN_PATH + "/abort", async c => {
     const value = await body(c, ["reason", "scope"], false);

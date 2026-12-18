@@ -190,12 +190,12 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 | Method | Returns | Route |
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<GraphInfo>` | `GET` |
-| `run(input: JsonValue, options?: GraphRunOptions)` | `Promise<GraphRunData>` | `POST /run` |
-| `stream(input: JsonValue, options?: GraphRunOptions)` | `Promise<GraphEventStream>` | `POST /stream` (SSE) |
+| `run(input: JsonValue, options?: GraphStartOptions)` | `Promise<GraphRunData>` | `POST /run` |
+| `stream(input: JsonValue, options?: GraphStartOptions)` | `Promise<GraphEventStream>` | `POST /stream` (SSE) |
 | `runs.get(runId: string)` | `GraphRunClient` | none |
 | `runs.list(options?: GraphRunsOptions)` | `Promise<Page<GraphRunData>>` | `GET /runs` |
 
-`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `run.start`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
+`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `run.start`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphStartOptions` adds `runId?` and `maxSteps?`: with a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
 
 ## GraphRunClient
 
@@ -205,12 +205,12 @@ Returned by `graph.runs.get(runId)`. Routes below start with `/api/graphs/:graph
 | --- | --- | --- |
 | `info(options?: GraphRunOptions)` | `Promise<GraphRunData>` | `GET` |
 | `steps(options?: ScopedPageOptions)` | `Promise<Page<GraphStepData>>` | `GET /steps` |
-| `resume(answers: GraphAnswers, options?: GraphRunOptions)` | `Promise<GraphRunData>` | `POST /resume` |
-| `resumeStream(answers: GraphAnswers, options?: GraphRunOptions)` | `Promise<GraphEventStream>` | `POST /resume/stream` (SSE) |
+| `resume(answers: GraphAnswers, options?: GraphResumeOptions)` | `Promise<GraphRunData>` | `POST /resume` |
+| `resumeStream(answers: GraphAnswers, options?: GraphResumeOptions)` | `Promise<GraphEventStream>` | `POST /resume/stream` (SSE) |
 | `abort(options?: GraphAbortOptions)` | `Promise<void>` | `POST /abort` |
 | `delete(options?: GraphRunOptions)` | `Promise<void>` | `DELETE` |
 
-`GraphAnswers` is `Record<string, JsonValue>`: one answer per interrupt `id` listed in the suspended run's `interrupts`. Resuming a run that is not suspended answers 409 `GraphRunConflict`.
+`GraphAnswers` is `Record<string, JsonValue>`: one answer per interrupt `id` listed in the suspended run's `interrupts`. `GraphResumeOptions` adds `maxSteps?` to `GraphRunOptions`. Resuming a run that is not suspended answers 409 `GraphRunConflict`.
 
 `abort()` stops a running run and resolves once the server has stored it as `cancelled`. `delete()` on a running run aborts it first, then deletes it. `GraphAbortOptions` is `{ reason?, scope?, signal? }`. A run that is not running, or that another server process runs, rejects with 409 `GraphRunConflict`.
 

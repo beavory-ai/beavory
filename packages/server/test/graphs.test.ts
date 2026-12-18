@@ -312,6 +312,30 @@ describe("graph routes", () => {
     expect(await store.get("waits", runId)).toBeNull();
   });
 
+  it("run takes a runId, so a retried run is not created twice, and maxSteps for run and resume", async () => {
+    const store = new MemoryGraphStore();
+    const three = new Graph({ id: "three", state: { log: append<string>() } })
+      .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
+      .edge("a", "b").edge("b", "c").edge("c", END).start("a");
+    const { call, url } = await serve([{ graph: three, store }, { graph: approvalGraph(), store }]);
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+      .toMatchObject({ status: 200, data: { runId: "order-42", status: "completed" } });
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+      .toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    expect((await store.list({ graphId: "three" })).items).toHaveLength(1);
+    const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, runId: "order-43" });
+    expect(streamed[0]).toMatchObject({ type: "run.start", runId: "order-43" });
+    for (const runId of [".", "", 5]) expect((await call("/api/graphs/three/run", "POST", { input: {}, runId })).status).toBe(400);
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 2 }))
+      .toMatchObject({ status: 200, data: { status: "failed", error: { code: "GraphStepLimit" } } });
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 0 }))
+      .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "maxSteps must be a positive integer" } } });
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {}, maxSteps: 5 })).data;
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } }, maxSteps: 1 })).data)
+      .toMatchObject({ status: "failed", error: { code: "GraphStepLimit" } });
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: {}, runId: "x" })).status).toBe(400);
+  });
+
   it("graph errors raised before a run starts answer 4xx with their message", async () => {
     // No edge leaves "a": the graph is only checked when it runs.
     const miswired = new Graph({ id: "miswired", state: { v: last<number>() } }).node("a", () => ({ v: 1 })).start("a");

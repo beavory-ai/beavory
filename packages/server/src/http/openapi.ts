@@ -3,6 +3,7 @@ import { HTTP_STATUS } from "./protocol.js";
 type Schema = Record<string, unknown>;
 const object: Schema = { type: "object", additionalProperties: true };
 const string: Schema = { type: "string" };
+const positiveInteger: Schema = { type: "integer", minimum: 1 };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
 const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
@@ -44,8 +45,8 @@ const schemas: Record<string, Schema> = {
 
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
-  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object }, ["input"]);
-  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object }, ["answers"]);
+  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object, runId: string, maxSteps: positiveInteger }, ["input"]);
+  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object, maxSteps: positiveInteger }, ["answers"]);
   if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
     input: ref("Input"), options: shape({

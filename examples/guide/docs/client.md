@@ -382,6 +382,7 @@ for (const waiting of runs.items) {
 ```
 
 - **`run()`** waits until the run completes, fails or suspends, and returns the stored run. A failed run resolves with `status: "failed"` and `error`; it does not throw.
+- **Pass `{ runId }` to retry safely.** A run started with your own `runId` is created once: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit of `run()`, `stream()`, `resume()` and `resumeStream()`.
 - **`stream()`** yields every event in order: `run.start`, then `step.start`, `node.event`, `node.end` and `step.end` for each step, then `graph.completed`, `graph.suspended` or `graph.failed`. No event is skipped.
 - **`resume(answers)`** answers a suspended run's interrupts, keyed by interrupt ID; `resumeStream(answers)` streams the rest. Resuming a run that is not suspended fails with 409 `GraphRunConflict`.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.

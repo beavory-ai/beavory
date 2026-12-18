@@ -5,11 +5,14 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 const AUTHORIZATION_HEADER = "authorization";
 const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
 const INVALID_KEY_CHARACTER = /\s|[^\x21-\x7e\x80-\xff]/;
+const OPTION_KEYS = ["key", "identity"];
 export interface ApiKeyAuthOptions<User extends object> { key: string; identity: User }
 export class ApiKeyAuth<User extends object> implements AuthProvider<User> {
   private readonly key: Buffer;
   private readonly identity: User;
   constructor(options: ApiKeyAuthOptions<User>) {
+    if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
+      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const { key, identity } = options ?? {};
     if (typeof key !== "string" || !key || INVALID_KEY_CHARACTER.test(key) ||
       !identity || typeof identity !== "object" || Array.isArray(identity))

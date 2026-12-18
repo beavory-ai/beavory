@@ -26,3 +26,7 @@ test("Google fails closed when its JWKS endpoint is unavailable instead of rejec
     await expect(auth.authenticate(request)).rejects.toThrow();
   }
 });
+test("Google rejects unknown option keys so a misspelled option fails at construction", () => {
+  expect(() => new GoogleAuth({ clientId: "client", fecth: fetch } as never))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

@@ -15,3 +15,7 @@ test("API key rejects characters outside the Fetch header byte range", () => {
   expect(() => new ApiKeyAuth({ key: "key-\u{1f511}", identity: { id: "service" } }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
+test("API key rejects unknown option keys so a misspelled option fails at construction", () => {
+  expect(() => new ApiKeyAuth({ key: "private-service-key", identity: { id: "service" }, identty: {} } as never))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

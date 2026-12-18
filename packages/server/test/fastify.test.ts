@@ -84,3 +84,25 @@ test("routes IDs longer than the app's Fastify parameter limit, and leaves unkno
     expect((await app.inject("/tessar/api/nope/" + "c".repeat(110) + "/x")).json()).toEqual({ app: "not found" });
   } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
 });
+
+test("leaves unknown /api paths to the app even when its Fastify parameter limit adds Tessar's wildcard", async () => {
+  const id = "assistant-" + "a".repeat(110);
+  const app = fastify();
+  app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new ScriptedProvider([{ text: "long" }]) })] });
+  const server = new TessarServer({ app, tessar });
+  await server.init();
+  const upload = { method: "POST" as const, url: "/api/business/upload", headers: { "content-type": "text/plain" }, payload: "x" };
+  try {
+    const unknown = await app.inject(upload);
+    expect(unknown.statusCode, unknown.body).toBe(404);
+    expect(unknown.json()).toEqual({ app: "not found" });
+    expect((await app.inject("/api/agents/" + id)).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/api/agents/${id}/generate`, headers: { "content-type": "text/plain" }, payload: "{}" })).statusCode).toBe(415);
+    await server.shutdown();
+    const closed = await app.inject(upload);
+    expect(closed.statusCode, closed.body).toBe(404);
+    expect(closed.json()).toEqual({ app: "not found" });
+    expect((await app.inject("/api/agents/" + id)).statusCode).toBe(503);
+  } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
+});

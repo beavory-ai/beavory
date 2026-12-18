@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { FASTIFY_PRE_CLOSE_HOOK, registerFastifyApi, type FastifyApp } from "../http/fastify.js";
+import { FASTIFY_PRE_CLOSE_HOOK, isAppPath, registerFastifyApi, type FastifyApp } from "../http/fastify.js";
 import { HTTP_STATUS } from "../http/protocol.js";
 import { SseTransport } from "../http/sse.js";
 import { ServerAdapter } from "./adapter.js";
@@ -11,8 +11,8 @@ export class TessarServer<App extends FastifyApp = FastifyInstance> extends Serv
 
   protected mount(): void {
     this.app.register(async scope => {
-      scope.addHook(REQUEST_HOOK, async (_request, reply) => {
-        if (this.closed) return reply.code(HTTP_STATUS.SERVICE_UNAVAILABLE).send({ error: this.disposed().toJSON() });
+      scope.addHook(REQUEST_HOOK, async (request, reply) => {
+        if (this.closed && !isAppPath(request)) return reply.code(HTTP_STATUS.SERVICE_UNAVAILABLE).send({ error: this.disposed().toJSON() });
       });
       registerFastifyApi(scope, this.tessar, this.openapiPath, this.transport);
     }, { prefix: this.prefix });

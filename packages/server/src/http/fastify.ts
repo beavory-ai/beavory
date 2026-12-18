@@ -24,6 +24,9 @@ const PATH_BASE = "http://localhost";
 type TessarRoute = { Params: Record<string, string>; Querystring: Record<string, string | string[]> };
 type TessarRequest = FastifyRequest<TessarRoute>;
 const REQUEST_HOOK = "onRequest";
+// Route config key on the wildcard route: matches a request against Tessar's routes.
+const WILDCARD_MATCH = "tessarWildcardMatch";
+type WildcardMatch = (request: FastifyRequest) => { endpoint: Endpoint; groups: Record<string, string | undefined> } | null;
 const BODYLESS_METHODS = new Set(["GET", HEAD_METHOD]);
 const BODY_TOO_LARGE_CODE = "FST_ERR_CTP_BODY_TOO_LARGE";
 const INVALID_BODY_CODES = new Set([
@@ -47,6 +50,12 @@ function webRequest(request: FastifyRequest, reply: FastifyReply, prefix: string
     body: body?.length && !BODYLESS_METHODS.has(request.method) ? new Uint8Array(body) : undefined });
 }
 
+/** Whether Tessar's wildcard route caught a path no Tessar route matches: such a request is the app's to answer. */
+export function isAppPath(request: FastifyRequest): boolean {
+  const match = (request.routeOptions.config as { [WILDCARD_MATCH]?: WildcardMatch })[WILDCARD_MATCH];
+  return match !== undefined && match(request) === null;
+}
+
 export function registerFastifyApi(
   app: FastifyApp, tessar: Tessar<any>, openapiPath: string, transport: SseTransport,
   bodyLimit = app.initialConfig.bodyLimit ?? MAX_REQUEST_BODY_BYTES,
@@ -58,7 +67,9 @@ export function registerFastifyApi(
   const bodies = new WeakMap<FastifyRequest, { raw?: Buffer; error?: Error }>();
   const parseJson = app.getDefaultJsonParser(app.initialConfig.onProtoPoisoning ?? "error", app.initialConfig.onConstructorPoisoning ?? "error");
   // Checked before Fastify parses the body or Tessar authenticates.
-  app.addHook(REQUEST_HOOK, async request => { requireJsonContent(request.method, request.headers[CONTENT_TYPE_HEADER]); });
+  app.addHook(REQUEST_HOOK, async request => {
+    if (!isAppPath(request)) requireJsonContent(request.method, request.headers[CONTENT_TYPE_HEADER]);
+  });
   app.removeAllContentTypeParsers();
   // Only JSON media types reach this parser; the request hook answers 415 to the rest.
   app.addContentTypeParser<Buffer>("*", { parseAs: "buffer" }, (request, body, done) => {
@@ -107,16 +118,22 @@ export function registerFastifyApi(
   const { maxParamLength, routerOptions } = app.initialConfig as { maxParamLength?: number; routerOptions?: { maxParamLength?: number } };
   if ((routerOptions?.maxParamLength ?? maxParamLength ?? 0) >= MAX_PARAM_LENGTH) return;
   const patterns = routes.map(endpoint => ({ endpoint, pattern: new URLPattern({ pathname: endpoint.path }) }));
+  const match: WildcardMatch = request => {
+    const pathname = new URL(request.url, PATH_BASE).pathname.slice(prefix.length);
+    const method = request.method === HEAD_METHOD ? GET_METHOD : request.method;
+    for (const { endpoint, pattern } of patterns) {
+      const found = endpoint.method === method ? pattern.exec({ pathname }) : null;
+      if (found) return { endpoint, groups: found.pathname.groups };
+    }
+    return null;
+  };
   app.route<TessarRoute>({
     method: [...new Set(routes.map(endpoint => endpoint.method))], url: API_WILDCARD, bodyLimit,
+    config: { [WILDCARD_MATCH]: match },
     handler(request, reply) {
-      const pathname = new URL(request.url, PATH_BASE).pathname.slice(prefix.length);
-      const method = request.method === HEAD_METHOD ? GET_METHOD : request.method;
-      for (const { endpoint, pattern } of patterns) {
-        const match = endpoint.method === method ? pattern.exec({ pathname }) : null;
-        if (match) return serve(endpoint, name => routeParam(match.pathname.groups[name]), request, reply);
-      }
-      return reply.callNotFound();
+      const found = match(request);
+      if (!found) return reply.callNotFound();
+      return serve(found.endpoint, name => routeParam(found.groups[name]), request, reply);
     },
   });
 }

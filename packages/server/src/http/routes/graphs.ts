@@ -16,6 +16,7 @@ const RUN_STATUS_RUNNING = "running";
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { RUN_START: "run.start", NODE_EVENT: "node.event", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
 const DEFAULT_ABORT_REASON = "Graph run cancelled";
+const DELETED_RUN_REASON = "Graph run deleted";
 
 type Runner = typeof import("@tessar/graph");
 let runner: Promise<Runner> | undefined;
@@ -177,8 +178,15 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     return noContent();
   });
   app.delete(RUN_PATH, async c => {
+    const scope = readScope(c);
     const { graph, store } = registration(c);
-    if (!await store.delete(graph.id, c.param(ROUTE_PARAM.RUN_ID)!, { scope: readScope(c) })) required(null);
+    const runId = c.param(ROUTE_PARAM.RUN_ID)!;
+    // A run this server executes is stopped and stored first, so none of its nodes outlives the delete.
+    // shortcut: a run another process executes (or a crash left running) is not stopped here; its writer fails at its
+    // next step because stores reject writes to a deleted run. Upgrade when graph runs get cross-process cancellation.
+    if ((required(await store.get(graph.id, runId, { scope }) as GraphRun | null)).status === RUN_STATUS_RUNNING)
+      await runtime.abortGraphRun(graph.id, runId, new TessarServerError(SERVER_ERROR_CODE.CANCELLED, DELETED_RUN_REASON));
+    if (!await store.delete(graph.id, runId, { scope })) required(null);
     return noContent();
   });
 }

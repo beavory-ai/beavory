@@ -289,6 +289,28 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
   });
 
+  it("delete stops a running run before removing it", async () => {
+    const store = new MemoryGraphStore();
+    let observed = false, after = false;
+    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
+        observed = true;
+        // Settles after the abort, as a node that cleans up would; the run must not outlive the delete.
+        setTimeout(() => { after = true; reject(ctx.signal.reason); }, 20);
+      })))
+      .edge("a", END).start("a");
+    const { call } = await serve([{ graph, store }]);
+    const pending = call("/api/graphs/waits/run", "POST", { input: {} });
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
+    expect((await call(`/api/graphs/waits/runs/${runId}`, "DELETE")).status).toBe(204);
+    expect(observed).toBe(true);
+    expect(after).toBe(true);
+    expect(await store.get("waits", runId)).toBeNull();
+    expect((await pending).status).toBe(409);
+    expect(await store.get("waits", runId)).toBeNull();
+  });
+
   it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {
     const store = new MemoryGraphStore();
     const graph = new Graph({ id: "waits", state: { v: last<number>() } })

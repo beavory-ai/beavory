@@ -212,7 +212,7 @@ Returned by `graph.runs.get(runId)`. Routes below start with `/api/graphs/:graph
 
 `GraphAnswers` is `Record<string, JsonValue>`: one answer per interrupt `id` listed in the suspended run's `interrupts`. Resuming a run that is not suspended answers 409 `GraphRunConflict`.
 
-`abort()` stops a running run and resolves once the server has stored it as `cancelled`. `GraphAbortOptions` is `{ reason?, scope?, signal? }`. A run that is not running, or that another server process runs, rejects with 409 `GraphRunConflict`.
+`abort()` stops a running run and resolves once the server has stored it as `cancelled`. `delete()` on a running run aborts it first, then deletes it. `GraphAbortOptions` is `{ reason?, scope?, signal? }`. A run that is not running, or that another server process runs, rejects with 409 `GraphRunConflict`.
 
 ```ts
 const run = review.runs.get(runId);

@@ -17,6 +17,17 @@ export interface ErrorInfo extends ErrorOrigin {
 
 // Associate provenance without modifying exceptions owned by SDKs or plugins.
 const origins = new WeakMap<object, ErrorOrigin>();
+const NUL = "\u0000";
+const REPLACEMENT_CHARACTER = "\uFFFD";
+// Text copied from a thrown error is recorded; storage rejects U+0000 and lone surrogates.
+function storable<T>(value: T): T {
+  if (typeof value === "string")
+    return value.toWellFormed().replaceAll(NUL, REPLACEMENT_CHARACTER) as T;
+  if (Array.isArray(value)) return value.map(storable) as T;
+  if (value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype)
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [storable(key), storable(item)])) as T;
+  return value;
+}
 const causes = new WeakMap<ErrorInfo, unknown>();
 
 export interface TessarErrorOptions extends ErrorOptions {
@@ -94,11 +105,11 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
       : "Error";
   const info: ErrorInfo = {
     ...selected,
-    name,
-    code: typeof value?.code === "string" ? value.code : name,
-    message: error instanceof Error ? error.message : String(error),
+    name: storable(name),
+    code: storable(typeof value?.code === "string" ? value.code : name),
+    message: storable(error instanceof Error ? error.message : String(error)),
     retryable: false,
-    ...(details && Object.keys(details).length ? { details } : {}),
+    ...(details && Object.keys(details).length ? { details: storable(details) } : {}),
   };
   causes.set(info, error);
   return info;

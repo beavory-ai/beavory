@@ -167,3 +167,43 @@ it("fails the stream, without leaving it running, when model text holds U+0000",
     await controller.dispose();
   }
 });
+
+const unstorableMessage = "bad \u0000 " + "😀".slice(0, 1);
+
+it("reports a tool error whose message holds U+0000 and a lone surrogate as a tool failure", async () => {
+  const tool = createTool({
+    name: "work",
+    description: "work",
+    inputSchema: z.object({}),
+    execute: async () => {
+      throw new Error(unstorableMessage);
+    },
+  });
+  const { model, controller, followUp, activeStreamId } = await start(
+    [call("a"), { text: "one" }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "completed" });
+    expect(toolMessages(model).at(-1)).toContain("Tool failed: bad � �");
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("fails the stream, without leaving it running, when a model adapter throws an unstorable message", async () => {
+  const tool = createTool({ name: "work", description: "work", inputSchema: z.object({}), execute: async () => "ok" });
+  const { controller, followUp, activeStreamId } = await start(
+    [{ error: new Error(unstorableMessage) }, { text: "two" }],
+    tool,
+  );
+  try {
+    expect(await followUp("first")).toMatchObject({ type: "stream.end", status: "failed" });
+    expect(await activeStreamId()).toBeNull();
+    expect(await followUp("second")).toMatchObject({ type: "stream.end", status: "completed" });
+  } finally {
+    await controller.dispose();
+  }
+});

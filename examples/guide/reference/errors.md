@@ -68,7 +68,7 @@ class PermissionFailure extends TessarError {
 | `details` | `Record<string, unknown>`, optional |
 | `providerId`, `modelId`, `pluginId`, `eventId`, `toolName`, `backendId` | optional origin fields |
 
-An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the original exception while its in-process reference exists; serialized data cannot recreate a provider's class. `stack` and `cause` are not serialized.
+An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the original exception while its in-process reference exists; serialized data cannot recreate a provider's class. `stack` and `cause` are not serialized. Storage cannot keep U+0000 or a lone UTF-16 surrogate, so `errorInfo` replaces them with U+FFFD in `name`, `code`, `message` and the strings of `details`: an error whose message holds them still ends its execution, and a tool's error still reaches the model.
 
 ## Server error codes
 

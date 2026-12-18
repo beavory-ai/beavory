@@ -31,7 +31,7 @@ export const support = new Agent({
   id: "support",
   model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
   instructions: "You answer questions about orders. Use get_order to check an order.",
-  tools: { getOrder },
+  tools: { get_order: getOrder },
 });
 
 const result = await support.generate("Where is order 42?");
@@ -45,7 +45,7 @@ Run it with `node --env-file=.env agent.ts` in a project set up as in [Installat
 
 - `result.output` holds the messages the execution produced: the tool call, its result and the final answer.
 - `result.status` is `"completed"`, `"stopped"` when a [limit](executions.md#limit-how-long-a-run-can-go) ended it, or `"suspended"` when a tool is [waiting for a person](tools.md#ask-the-user-before-continuing). A failed execution throws.
-- The model sees the tool's `name`, `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
+- The model sees each tool under its key in `tools` (here `get_order`), with its `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
 ## When to use an Agent
 

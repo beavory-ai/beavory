@@ -1,37 +1,38 @@
 ---
 title: Serve agents over HTTP
-description: Serve your Agents, Sessions and graphs over HTTP and SSE with @tessar/server, and choose between the standalone host, a framework adapter and a custom adapter.
+description: What @tessar/server does, a complete server for a support Agent, when to serve over HTTP instead of calling the Agent directly, which host to pick, and where to go next.
 ---
 
 # Serve agents over HTTP
 
-`@tessar/server` puts your Agents on HTTP. You register them on a `Tessar` instance, which is the runtime, and then serve it: on its own port with `listen()`, or inside an Express, Fastify or Hono app you already have. Every host serves the same routes, with server-sent events (SSE) for streaming and an OpenAPI document.
+`@tessar/server` lets a browser, a mobile app or another service call your Agents over HTTP. You register Agents on a `Tessar` runtime and serve it: on its own port, or inside an Express, Fastify or Hono app you already run. You get JSON routes, server-sent events (SSE) for streaming and an OpenAPI document without writing a route yourself.
 
 ## Quickstart
 
-You need an Agent, such as the one from the [quick start](../quick-start.md), in `src/agents/assistant.ts`:
+This support Agent looks up orders. Put it in `src/agents/assistant.ts`:
 
 ```ts
 import { Agent } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
+import { z } from "zod";
+
+const getOrder = createTool({
+  name: "get_order",
+  description: "Look up an order by its number.",
+  inputSchema: z.object({ orderId: z.string() }),
+  execute: ({ orderId }) => ({ orderId, status: "shipped", eta: "Friday" }),
+});
 
 export const assistant = new Agent({
   id: "assistant",
-  model: new OpenAIChat({
-    apiKey: process.env.OPENAI_API_KEY!,
-    model: process.env.OPENAI_MODEL!,
-  }),
-  instructions: "You are a concise assistant.",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You answer questions about orders. Use get_order to check an order.",
+  tools: { getOrder },
 });
 ```
 
-Install the server:
-
-```sh
-npm install @tessar/server
-```
-
-Register the Agent in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli.md) and the host pages import it from here:
+Register it in `src/index.ts`. Export the runtime as the default export; the [CLI](../cli.md) and the other server pages import it from here:
 
 ```ts
 import { Tessar } from "@tessar/server";
@@ -40,7 +41,7 @@ import { assistant } from "./agents/assistant.js";
 export default new Tessar({ agents: [assistant] });
 ```
 
-Serve it in `src/server.ts`:
+Serve it from `src/server.ts`:
 
 ```ts
 import tessar from "./index.js";
@@ -50,33 +51,34 @@ console.log(`Tessar listening at ${server.url}`);
 process.once("SIGINT", () => void server.shutdown());
 ```
 
-Build and run it, then call the Agent:
+Install the server, build, run, and ask the Agent:
 
 ```sh
+npm install @tessar/server
 npm run build && node --env-file=.env dist/server.js
 curl -X POST http://127.0.0.1:4117/api/agents/assistant/generate \
   -H "content-type: application/json" \
-  -d '{"input":"Say hello."}'
+  -d '{"input":"Where is order 42?"}'
 ```
 
-The `curl` call runs the Agent once and prints the result as JSON. `GET /api/agents` lists the registered Agents, and the OpenAPI document is at `/openapi.json`.
-
+- The response is the outcome of `agent.generate()` as JSON, as in [Agents](../agents.md#quickstart): `status`, and in `output` every message of the run, ending with the answer. `GET /api/agents` lists the registered Agents, and the OpenAPI document is at `/openapi.json`.
 - `new Tessar()` only registers. It never opens a port, and it creates no Controllers or Sessions.
-- Without [authentication](auth.md), every route is open. `listen()` binds to `127.0.0.1` by default, so only your machine can reach it.
+- Without [authentication](auth.md), every route is open. `listen()` binds to `127.0.0.1:4117` by default, so only your machine can reach it.
 
-## Choose a host
+## When to use the server
 
-| Host | Use it when | Page |
-| --- | --- | --- |
-| Standalone, `tessar.listen()` | Tessar is the whole service. You get a Fastify server that you can still extend with routes, plugins and hooks. | [Standalone](standalone.md) |
-| Framework adapter | You already have an Express, Fastify or Hono app and want the Tessar routes inside it, under a path such as `/tessar`. Your app keeps its port, middleware and lifecycle. | [Express](express.md), [Fastify](fastify.md), [Hono](hono.md) |
-| Custom adapter | Your framework is not one of those three. You write one small class that passes Web `Request`s to Tessar. | [Custom adapter](custom-adapter.md) |
+Use the server when code outside your Node.js process must call the Agent. Every host serves the same routes, authentication and OpenAPI document; they differ only in who owns the HTTP server.
 
-The routes, authentication and OpenAPI document are the same on every host. Only where your own routes and middleware go differs; see [Extend the server with Fastify](extend-with-fastify.md) for the standalone host.
+| You need | Use |
+| --- | --- |
+| Run the Agent from your own code: a script, a job, a handler you already wrote | The [Agent](../agents.md) directly. No server needed. |
+| A service whose only job is to serve your Agents | The standalone host, `tessar.listen()`, as above. It is a Fastify server you can still extend. See [Standalone](standalone.md). |
+| Tessar routes under a path such as `/tessar` in an Express, Fastify or Hono app you already run | A framework adapter: [Express](express.md), [Fastify](fastify.md) or [Hono](hono.md). Your app keeps its port, middleware and lifecycle. |
+| Another framework | A [custom adapter](custom-adapter.md): one small class that passes Web `Request`s to Tessar. |
 
 ## Add Sessions with a Controller
 
-Routes for Sessions, Threads and records need a [Controller](../controller.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
+Conversations that last need a [Controller](../controller.md), because it owns storage and plugins. Register the Controller instead of the bare Agent:
 
 ```ts
 import { Controller } from "@tessar/core";
@@ -88,36 +90,21 @@ const support = new Controller({ id: "support", agent: assistant });
 export default new Tessar({ controllers: [support] });
 ```
 
-- The Agent keeps its own URL, `/api/agents/assistant`. Controller IDs never appear in URLs.
-- The Agent's descriptor in `GET /api/agents` gets a `links.sessions` path. Without a Controller, session routes answer 404 `SessionsNotSupported`.
-- You can register both `agents` and `controllers`, but never the same Agent twice.
+- The Agent keeps its URL, `/api/agents/assistant`, and now also has Session, Thread and record routes. Without a Controller those routes answer 404 `SessionsNotSupported`.
+- The runtime initializes the Controller for you and disposes it when it shuts down.
+- A client opens the Session's state stream first, then sends input; the answer arrives on the stream. The [client](../client.md#hold-a-conversation) does this for you.
+- The Controller keeps Sessions in memory until you add [storage](../../integrations/storage.md). With several processes, send every request for one Session, including its state stream, to the same process: live state stays in the process that serves it.
 
-A client opens the Session's state stream, then sends input. The input route answers 202 with a receipt, and the answer arrives on the stream. Reconnecting the stream never sends the input again. The [client](../client.md#hold-a-conversation) wraps these routes; the [HTTP API](../../reference/http-api.md#sessions) lists them.
-
-The Controller uses in-memory storage until you add a storage plugin; see [Persist conversations](../../integrations/storage.md).
-
-## Serve graphs
-
-Register each [graph](../graph.md) with its store beside your Agents:
-
-```ts
-export default new Tessar({ agents: [assistant], graphs: [{ graph: report, store }] });
-```
-
-This adds the `/api/graphs` routes. See [Serve graphs over HTTP](../graph.md#serve-graphs-over-http).
-
-## Run several processes
-
-A Session's live state is held in the process that serves it. If you run several processes or replicas, send every request for one Session, including its state stream, to the same process (sticky routing by Session ID). Processes share only what is saved in storage.
-
-## Next steps
+## Expand your server
 
 | Goal | Start here |
 | --- | --- |
-| Change the port, configure Fastify, shut down cleanly | [Standalone](standalone.md) |
-| Add your own routes, plugins and hooks | [Extend the server with Fastify](extend-with-fastify.md) |
-| Require credentials and separate users' data | [Authentication](auth.md) |
+| Change the port or address, pass Fastify options, shut down cleanly | [Standalone](standalone.md) |
+| Add your own routes, CORS, rate limits and hooks | [Extend the server with Fastify](extend-with-fastify.md) |
+| Require credentials and keep each user's data separate | [Authentication](auth.md) |
 | Call the server from a browser or Node.js | [Client](../client.md) |
 | Keep Sessions across restarts | [Persist conversations](../../integrations/storage.md) |
+| Serve graphs and their runs | [Graphs: serve graphs over HTTP](../graph.md#serve-graphs-over-http) |
+| Find a route, its body and its status codes | [HTTP API reference](../../reference/http-api.md) |
 
-The [Server API reference](../../reference/server.md) lists every option, and the [HTTP API reference](../../reference/http-api.md) lists every route.
+Every option and method is in the [Server API reference](../../reference/server.md).

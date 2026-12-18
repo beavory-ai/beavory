@@ -5,7 +5,7 @@ description: Every built-in event with its kind and payload, and the order a run
 
 # Events and hooks
 
-Reference for the built-in events a plugin can hook. For how to write a plugin and how the four kinds behave, read [Plugins and hooks](../plugins/plugins-and-hooks.md). Decision values are listed in [Decisions](decisions.md).
+Reference for the built-in events a plugin can hook. For how to write a plugin, read [Plugins and hooks](../plugins/plugins-and-hooks.md); how the four kinds behave is in [Hook kinds](plugin.md#hook-kinds). Decision values are listed in [Decisions](decisions.md).
 
 Event names are strings. Import the grouped constants (`stream`, `turn`, `model`, `tool`, `thread`, `session` and others) from `@tessar/core` for autocomplete: `thread.beforeDelete === "thread.before-delete"`. Ungrouped names are `ready`, `shutdown`, `diagnostic` and `state.changed`.
 
@@ -85,7 +85,7 @@ input.prepare -> stream.started -> input.received -> stream.before
 
 An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidResumeResponse`).
 
-A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution. Each reader buffers at most 512 events or 4 MiB (a pending `state.changed` does not count toward the size); beyond that it receives this event with the code `ConsumerTooSlow` and no further events. A stream accepts one reader; a second `for await` throws `ConsumerAlreadyAttached`.
+A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution. Each reader buffers at most 512 events or 4 MiB (a pending `state.changed` does not count toward the size); beyond that it receives this event with the code `ConsumerTooSlow` and no further events, while the execution keeps running. Read quickly and move heavy work out of the loop. A stream accepts one reader; a second `for await` throws `ConsumerAlreadyAttached`.
 
 `stream.end.usage` is a [`UsageSummary`](agent.md#usagesummary).
 

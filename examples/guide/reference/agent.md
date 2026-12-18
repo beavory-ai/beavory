@@ -243,6 +243,17 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `totalAttempts` | `number` | All model attempts in the execution. |
 | `coverage` | `"complete" \| "partial" \| "unavailable"` | Whether all, some or none of the attempts reported it. |
 
+The same summary arrives on `stream.end` when you stream:
+
+```ts
+for await (const event of agent.stream("Summarize the plot of Hamlet.")) {
+  if (event.type === stream.end) {
+    const { inputTokens, outputTokens } = event.payload.usage.metrics;
+    console.log(inputTokens.knownTotal, outputTokens.knownTotal);
+  }
+}
+```
+
 ## Related
 
 - [Agents guide](../docs/agents.md)

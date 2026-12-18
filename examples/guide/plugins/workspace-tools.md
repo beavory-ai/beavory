@@ -52,7 +52,7 @@ What to know:
 ## When to use a sandbox
 
 - **With a sandbox**: commands get only the project, no network unless you allow hosts, and no access to your credentials. Use it whenever the model writes the commands.
-- **Without one**, `new WorkspacePlugin({ root: process.cwd() })`: every tool runs on the host with your operating-system permissions, and `exec_command` is on, so the model can run any command your user can. Use it only when you trust the model with your account, or turn off `exec_command` and gate tools in [`tool.before`](plugins-and-hooks.md#block-a-tool).
+- **Without one**, `new WorkspacePlugin({ root: process.cwd() })`: every tool runs on the host with your operating-system permissions, and `exec_command` is on, so the model can run any command your user can. Use it only when you trust the model with your account, or turn off `exec_command` and gate tools in [`tool.before`](plugins-and-hooks.md#quickstart).
 
 ## Choose the tools
 

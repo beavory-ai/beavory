@@ -5,7 +5,7 @@ description: Run Tessar as its own HTTP service with tessar.listen(), choose the
 
 # Standalone
 
-The standalone host runs your `Tessar` runtime as its own HTTP service. `tessar.listen()` creates a [Fastify](https://fastify.dev) server, registers the Tessar routes and starts listening. Use it when Tessar is the whole service; to add Tessar to an app you already run, use an [adapter](index.md#choose-a-host) instead.
+The standalone host runs your `Tessar` runtime as its own HTTP service. `tessar.listen()` creates a [Fastify](https://fastify.dev) server, registers the Tessar routes and starts listening. Use it when Tessar is the whole service; to add Tessar to an app you already run, use an [adapter](index.md#when-to-use-the-server) instead.
 
 ## Quickstart
 
@@ -84,6 +84,6 @@ Database connections and graph stores you passed in stay open: close them after 
 | Add routes, CORS, rate limits and other Fastify plugins | [Extend the server with Fastify](extend-with-fastify.md) |
 | Require credentials | [Authentication](auth.md) |
 | Call the server from an app | [Client](../client.md) |
-| Run several processes | [Run several processes](index.md#run-several-processes) |
+| Run several processes | [Add Sessions with a Controller](index.md#add-sessions-with-a-controller) |
 
 See [`listen()`](../../reference/server.md#listen) and [`ServerOptions`](../../reference/server.md#constructor) in the Server API reference.

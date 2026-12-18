@@ -1,230 +1,146 @@
 ---
 title: Plugins and hooks
-description: What a plugin is, how to write your first one, and how hooks let it change instructions, gate tools, ask a person and keep state.
+description: What a plugin is, a complete policy plugin, when to use a plugin instead of a tool or your own code, how a hook asks a person first, and where to go next.
 ---
 
 # Plugins and hooks
 
-A plugin adds behavior to every execution of a [Controller](../docs/controller.md) without changing the Agent or the loop. It is an object with an `id` and a `setup(tessar)` method. In `setup()` it registers tools, model providers, storage and hooks. A hook is a function Tessar calls at a named point in a run, such as just before a tool runs; it can watch, change what passes through, or decide what happens next.
+A plugin adds behavior to every execution of a [Controller](../docs/controller.md) without changing the Agent: extra context in the instructions, a rule that blocks a tool, an approval step, logging. It is an object with an `id` and a `setup(tessar)` method, where it registers tools, hooks, storage and model providers.
 
-Logging, storage backends, workspace tools and approval rules in Tessar are all plugins.
+A hook is a function Tessar calls at a named point in a run, such as just before a tool runs. Depending on the point, it can watch, change what passes through, or decide what happens next. Tessar's logger, storage backends, workspace tools and Code Mode are all plugins.
 
 ## Quickstart
 
-This plugin gives the model a tool and adds one line to its instructions. Save it as `app-info.ts`:
+This plugin tells a support Agent today's date and refuses refunds over $100 before the refund tool runs:
 
 ```ts
+// support-policy.ts
 import {
-  Agent, Controller, buildInstruction, context,
+  Agent, Controller, buildInstruction, context, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@tessar/core";
 import { createTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-class AppInfoPlugin implements Plugin {
-  readonly id = "app-info";
+const MAX_REFUND = 100;
+
+class SupportPolicyPlugin implements Plugin {
+  readonly id = "support-policy";
 
   setup(tessar: PluginContext): void {
-    // A tool the model can call in every execution.
-    tessar.tools.register(createTool({
-      name: "app_version",
-      description: "Read the application's version.",
-      inputSchema: z.object({}),
-      execute: () => ({ version: "1.4.0" }),
-    }));
-
-    // A hook that adds a section to the instructions of every model request.
+    // Add a section to the instructions of every model request.
     tessar.hook(context.prepare, event => ({
       ...event.payload,
       instructions: buildInstruction([
         ...event.payload.instructions.sections,
-        { id: "app-info", order: 1000, content: "Call app_version when asked about the version." },
+        { id: "support-policy:date", order: 1000, content: `Today is ${new Date().toDateString()}.` },
       ]),
     }));
+
+    // Decide before a tool runs.
+    tessar.hook(tool.before, event => {
+      if (event.payload.tool.name === "issue_refund" && Number(event.payload.arguments.amount) > MAX_REFUND)
+        return ToolDecision.deny(`Refunds over $${MAX_REFUND} need a manager.`);
+    });
   }
 }
 
-// ScriptedProvider replays a fixed answer, so this runs without an API key.
-const model = new ScriptedProvider([{ text: "This is version 1.4.0." }]);
-const agent = new Agent({ id: "assistant", model, instructions: "Be brief." });
-const controller = new Controller({ id: "my-app", agent, plugins: [new AppInfoPlugin()] });
+const issueRefund = createTool({
+  name: "issue_refund",
+  description: "Refund an amount in dollars on an order.",
+  inputSchema: z.object({ orderId: z.string(), amount: z.number() }),
+  execute: ({ orderId, amount }) => ({ orderId, refunded: amount }),
+});
+
+const agent = new Agent({
+  id: "support",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "You handle refunds. Use issue_refund to refund an order.",
+  tools: { issueRefund },
+});
+const controller = new Controller({ id: "support-app", agent, plugins: [new SupportPolicyPlugin()] });
 
 try {
   await controller.initialize();
-  await agent.generate("Which version is this?");
-
-  const request = model.calls[0]!;
-  console.log(request.tools.map(tool => tool.name));
-  console.log(request.instructions.sections.map(section => section.content));
+  const result = await agent.generate("Please refund $250 on order 42.");
+  for (const message of result.output)
+    for (const part of message.content)
+      if (part.type === "text") console.log(part.text); // "I can't refund $250 myself: refunds over $100 need a manager."
 } finally {
   await controller.dispose();
 }
 ```
 
-Run it with `node app-info.ts`. The model request shows what the plugin added:
+Run it with `node --env-file=.env support-policy.ts`.
 
-```text
-[ 'app_version' ]
-[ 'Be brief.', 'Call app_version when asked about the version.' ]
-```
-
-What to know:
-
-- `setup()` runs during `controller.initialize()`. Everything it registered is removed when the Controller is disposed. To release your own resources (a connection, a timer), return a cleanup function from `setup()` or pass one to `tessar.defer()`.
-- If `setup()` throws, its registrations are rolled back and `initialize()` rejects.
-- Plugin IDs, tool names and other registrations must be unique per Controller. A duplicate throws `RegistrationConflict`.
-- Swap `ScriptedProvider` for a real model, such as `OpenAIChat` from the [quick start](../docs/quick-start.md), when you use the plugin for real.
+- `setup()` runs during `controller.initialize()`, and everything it registered is removed when the Controller is disposed. To release your own resources, return a cleanup function from `setup()` or pass one to `tessar.defer()`.
+- What a hook returns depends on its event. `context.prepare` returns a new payload (payloads are read-only, so copy them); it changes only what is sent to the model, never the stored history. `tool.before` returns a decision, or nothing to let the call go on. See [Hook kinds](../reference/plugin.md#hook-kinds).
+- `deny` skips this one call: the model gets the reason as the tool result and the run continues. `ToolDecision.stop(reason)` ends the whole run instead.
+- Plugin IDs, tool names and other registrations must be unique per Controller; prefix instruction section IDs with your plugin ID.
 
 ## When to use a plugin
 
-- **Use Agent options** (`tools`, `instructions`) for what belongs to one agent. A plugin wrapper adds nothing there.
-- **Use a plugin** when behavior must run across every execution, needs setup and cleanup, or should be shared between apps: logging, policy, approval, injected context.
-- **Use a tool that suspends** when the tool itself needs input from a person. Use a `tool.before` hook when you want to gate tools you did not write. See [Tools](../docs/tools.md).
+Use a plugin for behavior that applies to every execution, needs setup and cleanup, or is shared between apps.
 
-## How hooks work
-
-Each event has a kind. The kind decides what your handler may return:
-
-- **Notification** (`tool.end`, `text.delta`): watch only. The return value is ignored, and a thrown error is reported as a diagnostic without stopping the run.
-- **Transformation** (`context.prepare`, `tool.result`): return a new payload, or nothing to keep it. Payloads are read-only, so copy them as the quickstart does.
-- **Decision** (`tool.before`, `turn.decision`): return a decision such as `{ decision: "deny", reason }`, or nothing to abstain.
-- **Barrier** (`shutdown`): work that must finish, even when the execution is cancelled.
-
-Import event names from `@tessar/core` as groups (`context`, `tool`, `model`, `stream`, `session`, `thread`) for autocomplete. They are plain strings: `tool.before === "tool.before"`. Handlers run in the order they were registered. Every event, its kind and its payload are listed in [Events and hooks](../reference/events-and-hooks.md).
-
-## Add to the instructions
-
-The quickstart's `context.prepare` hook is the way to give the model extra context on every request: the time, the user's plan, retrieved documents.
-
-- Sections sort by `order` (lower first, missing counts as 0), so position does not depend on which plugin registered first. Put stable content low and content that changes often high.
-- Section IDs must be unique in the final instruction. Prefix them with your plugin ID.
-- `context.prepare` changes only what is sent to the model. Stored history is never rewritten.
-
-## Block a tool
-
-Return a decision from `tool.before`:
-
-```ts
-import { tool, ToolDecision, type Plugin } from "@tessar/core";
-
-const readOnly: Plugin = {
-  id: "read-only",
-  setup(tessar) {
-    tessar.hook(tool.before, event => {
-      if (event.payload.tool.name.startsWith("delete_"))
-        return ToolDecision.deny("Deleting is turned off in this app.");
-    });
-  },
-};
-```
-
-- `deny` skips this one call. The model gets the reason as the tool result, and the run continues. Use `ToolDecision.stop(reason)` to end the whole run instead.
-- With several handlers, `deny` and `stop` win: later handlers cannot overturn them. A plain `allow` never replaces an earlier decision.
-- A plugin can be a plain object, as here, or a class.
-
-The values each decision event accepts and how they merge are in [Decisions](../reference/decisions.md).
+| You need | Use |
+| --- | --- |
+| Tools and instructions for one Agent | The Agent's own `tools` and `instructions`. See [Agents](../docs/agents.md). |
+| A function the model calls, including one that asks a person before it acts | A [tool](../docs/tools.md) |
+| Check the input or handle the answer of one call in your app | Your own code around `agent.generate()` |
+| Context, rules, approvals or logging for every execution, including tools you did not write | A plugin with hooks |
 
 ## Ask a person before a tool runs
 
-Register an interruption, then return `context.suspend()` from the decision hook. The run pauses and saves a request that your app shows to a person:
+Instead of refusing large refunds, a decision hook can pause the run until a manager answers. Register an interruption, then return `suspend()` from the hook:
 
 ```ts
-import {
-  defineInterruption, tool, ToolDecision,
-  type Plugin, type PluginContext,
-} from "@tessar/core";
+import { defineInterruption, tool, ToolDecision, type Plugin, type PluginContext } from "@tessar/core";
 import { z } from "zod";
 
-const Approval = defineInterruption({
-  id: "send-approval:confirm",
+const MAX_REFUND = 100;
+
+const RefundApproval = defineInterruption({
+  id: "refund-approval:confirm",
   version: 1,
-  payloadSchema: z.object({ to: z.string() }),
+  payloadSchema: z.object({ orderId: z.string(), amount: z.number() }),
   responseSchema: z.object({ approved: z.boolean() }),
-  resolve: response =>
-    response.approved ? ToolDecision.allow() : ToolDecision.deny("The user declined."),
+  resolve: response => response.approved ? ToolDecision.allow() : ToolDecision.deny("A manager declined the refund."),
 });
 
-class SendApprovalPlugin implements Plugin {
-  readonly id = "send-approval";
+class RefundApprovalPlugin implements Plugin {
+  readonly id = "refund-approval";
 
   setup(tessar: PluginContext): void {
-    tessar.interruptions.register(Approval);
-    tessar.hook(tool.before, (event, context) => {
-      if (event.payload.tool.name !== "send_email") return;
-      return context.suspend(Approval, { to: String(event.payload.arguments.to) });
+    tessar.interruptions.register(RefundApproval);
+    tessar.hook(tool.before, (event, execution) => {
+      const { tool: called, arguments: args } = event.payload;
+      if (called.name !== "issue_refund" || Number(args.amount) <= MAX_REFUND) return;
+      return execution.suspend(RefundApproval, { orderId: String(args.orderId), amount: Number(args.amount) });
     });
   }
 }
 ```
 
-Answer it with the interrupt's ID:
+- `agent.generate()` then returns `status: "suspended"` with `interrupt.payload`, here `{ orderId: "42", amount: 250 }`. Show it to a person and answer with `agent.resume({ threadId, interruptId: interrupt.id, value: { approved: true } })`, or `session.resume({ interruptId, value })` in a Session. Answering works as for a [tool that asks the user](../docs/tools.md#ask-the-user-before-continuing).
+- An answer that fails `responseSchema` is rejected, and the interrupt stays pending.
+- Pending interrupts survive a restart when the Controller has [storage](../integrations/storage.md). Keep the interruption's `id` and `version` unchanged while interrupts are pending.
 
-```ts
-const outcome = await agent.generate("Email Ana to say hi.");
-if (outcome.status === "suspended" && outcome.interrupt) {
-  console.log(outcome.interrupt.payload); // { to: "ana@example.com" }
-  for await (const event of agent.resume({
-    threadId: outcome.threadId,
-    interruptId: outcome.interrupt.id,
-    value: { approved: true },
-  })) {
-    // Handle events as usual.
-  }
-}
-```
+[Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` that does this for any tools you name.
 
-- With a Session, call `session.resume({ interruptId, value })` instead.
-- An answer that fails `responseSchema` is rejected and the interrupt stays pending.
-- Saved interrupts outlive a restart when the Controller has [storage](../integrations/storage.md). Keep the interruption's `id` and `version` stable while interrupts are pending.
-
-[Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` built this way.
-
-## Keep state between turns
-
-Define a state namespace in `setup()`, then read and update it from execution hooks:
-
-```ts
-import { tool, type Plugin, type PluginContext } from "@tessar/core";
-
-class CallCounterPlugin implements Plugin {
-  readonly id = "call-counter";
-
-  setup(tessar: PluginContext): void {
-    const calls = tessar.state.define({
-      namespace: "calls",
-      schemaVersion: 1,
-      initial: { count: 0 },
-    });
-    tessar.hook(tool.before, (_event, context) => {
-      context.state.update(calls, previous => ({ count: previous.count + 1 }));
-    });
-  }
-}
-```
-
-The value must be JSON. It is saved with the Thread's checkpoints, so it rewinds and forks with the conversation. [State and checkpoints](../docs/state-and-checkpoints.md) explains what is saved and when.
-
-## Attach and detach at runtime
-
-On an initialized Controller you can change plugins without rebuilding it:
-
-```ts
-await controller.plugins.detach("read-only");
-await controller.plugins.attach(readOnly);
-```
-
-New executions see the change. Executions already running keep the plugins they started with. A plugin that registered the storage backend cannot be detached.
-
-## Next
+## Expand your plugins
 
 | Goal | Start here |
 | --- | --- |
-| Load plugins from a directory or npm | [Package and load plugins](authoring.md) |
-| Copy a working plugin | [Example plugins](examples.md) |
+| Copy a working plugin: environment context, tool approval, blocking a tool | [Example plugins](examples.md) |
 | Log every run | [Logger](logger.md) |
-| Run tracked external work once (payments, deploys) | [Plugin: effects](../reference/plugin.md#effects) |
+| Load plugins from a directory or npm, or publish one | [Package and load plugins](authoring.md) |
+| Attach or detach a plugin while the Controller runs | [Controller: add plugins](../docs/controller.md#add-plugins) |
+| Keep plugin state that rewinds and forks with the conversation | [State and checkpoints: plugin state](../docs/state-and-checkpoints.md#plugin-state) |
+| Combine several decision hooks | [Decisions](../reference/decisions.md#merge-rule) |
+| Run tracked external work once, such as a payment or a deploy | [Plugin reference: effects](../reference/plugin.md#effects) |
+| Find the event to hook and the order a run emits them | [Events and hooks](../reference/events-and-hooks.md) |
 | Generate a plugin file | [CLI](../docs/cli.md) |
-| Find the event to hook | [Events and hooks](../reference/events-and-hooks.md) |
+| Test a plugin without a real model | [Reference: Testing](../reference/testing.md) |
 
-The full plugin API, including effects, custom events and hook contexts, is in the [Plugin reference](../reference/plugin.md).
+The full plugin API, including the setup context, hook contexts and custom events, is in the [Plugin reference](../reference/plugin.md).

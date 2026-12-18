@@ -1,73 +1,62 @@
 ---
 title: Streaming
-description: Use agent.stream() to show text as it arrives, react to tool calls and failures, render a UI from state snapshots and read token usage.
+description: What streaming is, a complete agent that streams its answer and tool progress, when to stream instead of calling generate(), how to render a UI from snapshots, and where to go next.
 ---
 
 # Streaming
 
-`agent.stream()` runs an execution and yields typed events as it happens: text as the model writes it, tool calls, progress, and the end of the run. `generate()` runs the same execution but only returns the final result. Use streaming when a person is watching, or when your code must react to a step while the run is still going.
+`agent.stream()` runs an execution and hands you its events while it happens: text as the model writes it, tool calls and the end of the run. `generate()` runs the same execution but only returns the result. Stream when a person is watching, so they see the answer forming instead of a blank screen, or when your code must react to a step while the run is still going.
 
 ## Quickstart
 
-```ts
-import { Agent, stream, text } from "@tessar/core";
-import { OpenAIChat } from "@tessar/openai";
+This agent searches a help center and streams its answer to the terminal, with a line for each search:
 
-const agent = new Agent({
-  id: "assistant",
-  model: new OpenAIChat({
-    apiKey: process.env.OPENAI_API_KEY!,
-    model: process.env.OPENAI_MODEL!,
-  }),
+```ts
+// stream.ts
+import { Agent, stream, text, tool } from "@tessar/core";
+import { createTool } from "@tessar/core/tool";
+import { OpenAIChat } from "@tessar/openai";
+import { z } from "zod";
+
+const searchHelp = createTool({
+  name: "search_help",
+  description: "Search the help center articles.",
+  inputSchema: z.object({ query: z.string() }),
+  execute: ({ query }) => [`Data exports run every night at 02:00 UTC. (matched "${query}")`],
 });
 
-for await (const event of agent.stream("Explain recursion in two sentences.")) {
+const helper = new Agent({
+  id: "help-center",
+  model: new OpenAIChat({ apiKey: process.env.OPENAI_API_KEY!, model: process.env.OPENAI_MODEL! }),
+  instructions: "Answer questions about the product. Search the help center first.",
+  tools: { search_help: searchHelp },
+});
+
+for await (const event of helper.stream("When do data exports run?")) {
   if (event.type === text.delta) process.stdout.write(event.payload.delta);
+  if (event.type === tool.start) console.log(`[${event.payload.name} ${JSON.stringify(event.payload.arguments)}]`);
   if (event.type === stream.error) throw new Error(event.payload.error.message);
-  if (event.type === stream.end) {
-    if (event.payload.error) throw new Error(event.payload.error.message);
-    console.log(`\n[${event.payload.status}]`);
-  }
+  if (event.type === stream.end && event.payload.error) throw new Error(event.payload.error.message);
 }
 ```
 
-Event names are plain strings such as `"text.delta"`. The exported constants (`text.delta`, `stream.end` and so on) give you autocomplete and catch typos. Checking `event.type` narrows `event.payload` to the matching shape.
+Run it with `node --env-file=.env stream.ts` in a project set up as in [Installation](installation.md).
 
-A stream has one reader. Iterating the same stream a second time throws `ConsumerAlreadyAttached`.
+- Event names are plain strings such as `"text.delta"`. The exported constants (`text.delta`, `tool.start`, `stream.end` and so on) give you autocomplete and catch typos, and checking `event.type` narrows `event.payload` to the matching shape.
+- `tool.start` fires when your function begins, `tool.update` for each `context.emit(progress)` it calls, and `tool.end` when it finishes. A failed tool does not end the run: `tool.end` carries the `error`, and the model receives the failure as the tool result.
+- A run ends with `stream.end`, whose `status` is `"completed"`, `"stopped"` (a [limit](executions.md#limit-how-long-a-run-can-go) or a hook stopped it), `"cancelled"` or `"failed"` with `error` set. It pauses with `stream.suspended` when a tool is [waiting for an answer](tools.md#ask-the-user-before-continuing). `stream.error` means Tessar could not start or record the execution at all. Check both errors, as above; `generate()` throws in both cases.
+- A stream has one reader. Iterating the same stream a second time throws `ConsumerAlreadyAttached`.
 
-## When to use it
+## When to stream
 
-- **`generate()`** when you only need the final answer, as in a script or a background job.
-- **`agent.stream()`** when you show progress or react to events during one execution.
-- **`session.subscribe()`** in a conversation. A Session emits the same events for every execution on it; see [Sessions and threads](sessions-and-threads.md).
+Stream when someone or something needs the execution's steps, not only its result.
 
-## React to tool calls
-
-```ts
-import { tool } from "@tessar/core";
-
-for await (const event of agent.stream("What is 27 + 15?")) {
-  if (event.type === tool.start) console.log("running", event.payload.name);
-  if (event.type === tool.update) console.log("progress", event.payload.progress);
-  if (event.type === tool.end && event.payload.error) {
-    console.error("tool failed:", event.payload.error.message);
-  }
-}
-```
-
-`tool.start` fires when your function begins, `tool.update` for each `context.emit()` call, and `tool.end` when it finishes. A failed tool does not end the run: `tool.end` carries the `error`, and the model receives the failure as the tool result. Earlier, while the model is still writing the call, you see `tool.call.start` and `tool.call.end`; at that point nothing has run yet.
-
-## Handle the end of a run
-
-An execution ends with one of these events:
-
-- `stream.end`, with a `status`: `"completed"`, `"stopped"` (a [limit](executions.md#limit-how-long-a-run-can-go) was reached or a hook stopped it), `"cancelled"` or `"failed"`. A failed run also sets `error`. The payload carries the `output` messages and token `usage`.
-- `stream.suspended`, when a tool or hook is waiting for an answer; see [Ask the user before continuing](tools.md#ask-the-user-before-continuing).
-- `stream.error`, when Tessar could not run or record the execution at all, for example when it could not start or a resume answer was rejected.
-
-So check both `stream.error` and a `stream.end` whose `error` is set, as the quickstart does. `generate()` throws in both cases.
-
-A `stream.error` whose `payload.target` is `"consumer"` means your loop fell behind, not that the execution failed. Each reader can buffer 512 events or 4 MiB. Beyond that, Tessar detaches the reader with a `ConsumerTooSlow` error and the execution keeps running. Read quickly and move heavy work out of the loop.
+| You need | Use |
+| --- | --- |
+| Only the final answer: a script, a background job, one request in your handler | `agent.generate()`, then read `result.output` |
+| Progress from one execution while it runs | `agent.stream()`, as above |
+| Every answer in a conversation that continues over time | `session.subscribe()` on a [Session](sessions-and-threads.md), which emits the same events |
+| The answer in a browser, through your server | The [Client](client.md) |
 
 ## Render from snapshots
 
@@ -76,8 +65,8 @@ Building UI state from individual deltas is error-prone. Instead, render the sna
 ```ts
 import { stateChanged } from "@tessar/core";
 
-for await (const event of agent.stream("Hello")) {
-  if (event.type === stateChanged) render(event.payload.state); // render is yours
+for await (const event of helper.stream("When do data exports run?")) {
+  if (event.type === stateChanged) render(event.payload.state); // render is your UI code
 }
 ```
 
@@ -87,25 +76,16 @@ The snapshot holds the run's `status`, `messages`, `tools`, any pending `interru
 - On a Session, read the latest snapshot at any time with `session.state.get()`.
 - Snapshots are for display only. Do not send them to a model or save them as history; the in-progress draft is not a real message yet.
 
-## Read token usage
-
-```ts
-for await (const event of agent.stream("Summarize the plot of Hamlet.")) {
-  if (event.type === stream.end) {
-    const { inputTokens, outputTokens } = event.payload.usage.metrics;
-    console.log(inputTokens.knownTotal, outputTokens.knownTotal);
-  }
-}
-```
-
-`knownTotal` is `null` when the provider did not report that number. Each metric's `coverage` says whether every model call in the run reported it (`"complete"`), only some did (`"partial"`), or none did (`"unavailable"`). `generate()` returns the same `usage` on its result.
-
-## Next
+## Expand your streaming
 
 | Goal | Start here |
 | --- | --- |
 | Stream a conversation | [Sessions and threads](sessions-and-threads.md) |
 | Stream from a browser through a server | [Client](client.md) |
-| Answer a paused tool | [Tools](tools.md#ask-the-user-before-continuing) |
+| Answer a paused tool and continue the stream | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
+| Read token usage from `stream.end` or `generate()` | [Reference: UsageSummary](../reference/agent.md#usagesummary) |
+| Handle a reader that falls behind (`ConsumerTooSlow`) | [Reference: input and stream events](../reference/events-and-hooks.md#input-and-stream) |
+| See when the model starts writing a tool call, before it runs | [Reference: messages and parts](../reference/events-and-hooks.md#messages-and-parts) |
 | Log or trace every event | [Logger](../plugins/logger.md) |
-| See every event, its payload and their order | [Reference: Events and hooks](../reference/events-and-hooks.md) |
+
+Every event, its payload and the order a run emits them are in the [Events and hooks reference](../reference/events-and-hooks.md).

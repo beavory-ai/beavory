@@ -22,15 +22,13 @@ export function services(
   execution: ExecutionContext,
   frame: ExecutionFrame,
   toolExecutionId?: string,
+  toolName?: string,
 ): TrackedServices {
-  const state = frame.state.withOwner({
-    type: "stream",
-    id: frame.stream.id,
-  });
   frame.effectLocks ??= new Map();
+  // Thread-owned so effect records ride the Thread's checkpoints across streams and restarts.
   const effects = new EffectService(
     (id) => frame.registry.find<EffectBinding>("effect", id),
-    state,
+    frame.state,
     () => execution.commit(frame, "PluginStateCommitted"),
     {
       signal: frame.sink.controller.signal,
@@ -41,6 +39,7 @@ export function services(
     },
     () => execution.ids.next("effect"),
     frame.effectLocks,
+    toolName ? { source: "tool", toolName } : undefined,
   );
   const guard = () => {
     if (!frame.admitted || !frame.cp.execution)

@@ -43,6 +43,7 @@ import {
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
+import { DEFAULT_CANCEL_REASON } from "./abort.js";
 
 export async function execute(
   execution: ExecutionContext,
@@ -283,6 +284,8 @@ export async function execute(
       }
     }
     const finalError = errorInfo(error);
+    // In-memory status may be ahead of a commit that failed; report what storage holds.
+    const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
     const context = {
       ...eventContext(execution, frame),
       timestamp: execution.clock.now(),
@@ -294,7 +297,9 @@ export async function execute(
       target: "execution" as const,
       error: finalError,
       lastKnownCheckpointId: frame?.cp.id ?? null,
-      persistedStatus: frame?.stream.status ?? null,
+      persistedStatus: committed
+        ? (JSON.parse(committed) as { data: StreamRecord }).data.status
+        : null,
       startedAt: frame?.stream.startedAt,
       endedAt: frame?.stream.endedAt ?? null,
     };
@@ -360,7 +365,7 @@ export async function cancel(
   execution: ExecutionContext,
   threadId: string,
   streamId: string,
-  reason = "Cancelled",
+  reason = DEFAULT_CANCEL_REASON,
   target: DeliveryTarget = { kind: "observer", observe: () => { } },
   context: Pick<ExecutionRequest, "session" | "thread"> = {},
 ): Promise<void> {

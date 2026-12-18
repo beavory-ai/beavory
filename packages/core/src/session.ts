@@ -5,7 +5,7 @@ import {
   stream as streamHooks,
   stateChanged,
 } from "./events/type.js";
-import { StateView, stateTool, type RuntimeState, type StateTool } from "./runtime-state.js";
+import { StateView, stateTool, statusAfterError, type RuntimeState, type StateTool } from "./runtime-state.js";
 import type { Controller } from "./controller.js";
 import { Thread, type ThreadStreamOptions } from "./thread.js";
 
@@ -50,6 +50,7 @@ import type { ForkOptions } from "./state/fork.js";
 import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
 import { TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
 import {
   createThread,
   prepareThread,
@@ -814,7 +815,7 @@ export class Session {
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
               if (event.type === streamHooks.error)
-                foreground.status = event.payload.persistedStatus ?? "failed";
+                foreground.status = statusAfterError(event.payload.persistedStatus);
               this.emit(event);
             },
             closed,
@@ -862,7 +863,7 @@ export class Session {
       model: options.model,
     });
   }
-  async abort(reason = "Cancelled"): Promise<void> {
+  async abort(reason = DEFAULT_CANCEL_REASON): Promise<void> {
     this.check();
     const foreground = this.foreground;
     if (foreground?.status === "running") {

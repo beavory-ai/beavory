@@ -178,7 +178,7 @@ Everything goes through the `tessar` argument of `setup()`:
 | `tessar.hook(event, handler)` | A hook. Returns a function that removes it. | Below |
 | `tessar.interruptions.register(definition)` | A question a decision hook can ask a person | [Ask a person before a tool runs](#ask-a-person-before-a-tool-runs) |
 | `tessar.state.define(definition)` | JSON state saved with the conversation's checkpoints | [Keep state between turns](#keep-state-between-turns) |
-| `tessar.effects.register(definition)` | External work that runs at most once per key, even across restarts | [Run external work once](#run-external-work-once) |
+| `tessar.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](#run-external-work-once) |
 | `tessar.models.register(provider)` | A model provider the Agent or a hook can select | [Model provider](../reference/model-provider.md) |
 | `tessar.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Storage](../integrations/storage.md) |
 | `tessar.storage.records` | Independent JSON records on that backend, outside conversation history | [Plugin reference](../reference/plugin.md#storagerecords) |
@@ -581,7 +581,7 @@ The context of these hooks has `session` or `thread`, and the payload says which
 
 ## Run external work once
 
-A tool or hook that charges a card or starts a deploy must not do it twice if the process restarts halfway. Register the work as an effect with `defineEffect()` and run it with `context.effects.execute(definition, input, { key })`. Tessar saves that it started, saves the result, and returns the saved result for the same key instead of running again. If it cannot know whether the work finished, it asks your `reconcile` function. The [Plugin reference](../reference/plugin.md#effects) shows a complete deploy plugin.
+A tool or hook that charges a card or starts a deploy must not do it twice if the process restarts halfway. Register the work as an effect with `defineEffect()` and run it with `context.effects.execute(definition, input, { key })`. Tessar saves that it started, saves the result in the Thread's checkpoints, and returns the saved result for the same key instead of running again, in this stream or any later one on the same Thread. Keys are once per Thread: to avoid duplicates across Threads, pass `key` or `operationId` to the external service as its own idempotency key. If it cannot know whether the work finished, it asks your `reconcile` function. The [Plugin reference](../reference/plugin.md#effects) shows a complete deploy plugin.
 
 ## Add and remove plugins while running
 

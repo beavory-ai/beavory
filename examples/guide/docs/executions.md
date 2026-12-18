@@ -216,13 +216,15 @@ await agent.abort("review-42", { reason: "User pressed Stop" });
 
 The execution stops at once: a model response being written is cut off, and tools that haven't started never run. The stream emits `stream.cancel`, then `stream.end` with status `"cancelled"` and your `reason` (default `"Cancelled"`), and `generate()` returns that status instead of throwing. The `await` resolves once cancellation is under way.
 
-`agent.abort()` throws `StreamNotFound` when no execution with that ID is running or waiting, for example because it already finished. It also cancels an execution that is [waiting for a person](tools.md#ask-the-user-before-continuing), which is the way to give up on an unanswered question; resuming it afterwards throws `ThreadNotFound`. Executions that a Session started belong to the Session: cancel them with `session.abort()`.
+`agent.abort()` throws `StreamNotFound` when no execution with that ID is running or waiting, for example because it already finished. It also cancels an execution that is [waiting for a person](tools.md#ask-the-user-before-continuing), which is the way to give up on an unanswered question. Resuming it afterwards fails: without a Controller, `agent.resume()` throws `ThreadNotFound` because the Agent no longer holds the execution; with a Controller, the stream from `agent.resume()` emits `stream.error` with `AlreadyResumed` because the question was closed. Executions that a Session started belong to the Session: cancel them with `session.abort()`.
 
 You can also cancel from the handle with `run.abort(reason)`, or pass an `AbortSignal` as `signal` in the options to tie the execution to something else, such as an HTTP request:
 
 ```ts
 await agent.generate("Draft a reply to this email.", { signal: request.signal });
 ```
+
+The handle and the `signal` keep this power while the execution is [waiting for a person](tools.md#ask-the-user-before-continuing), with or without a Controller: aborting either one cancels the waiting execution with your reason, like `agent.abort()`. Once the execution is resumed, the handle that `resume()` returned takes over, and the old handle and `signal` do nothing.
 
 Leaving a `for await` loop early does not cancel anything: it only stops your reading, and the execution keeps running and spending tokens. Call `abort()` when you mean to stop it.
 

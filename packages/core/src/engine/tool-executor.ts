@@ -384,7 +384,7 @@ export async function callTools(
             tool,
             input,
             {
-              ...context.services(frame, record.id),
+              ...context.services(frame, record.id, record.toolName),
               signal: frame.sink.controller.signal,
               threadId: frame.cp.threadId,
               streamId: frame.stream.id,

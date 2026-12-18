@@ -17,7 +17,7 @@ import {
   type DeliveryTarget,
 } from "./engine/delivery.js";
 export type { Stream, DeliveryTarget } from "./engine/delivery.js";
-import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./engine/abort.js";
 import {
   errorInfo,
   errorFromInfo,
@@ -168,6 +168,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   private readonly outcomes = new WeakMap<Stream, Promise<GenerateOutcome>>();
   private readonly active = new Map<string, ExecutionFrame>();
   private readonly reservedStreamIds = new Set<string>();
+  /** Controller handles whose stream is waiting suspended; each can still cancel it. */
+  private readonly suspendedHandles = new Map<string, { stream: Stream; detach(): void }>();
   private readonly pendingModels = new Map<string, ModelAdapter>();
   private readonly signalCapacity = new InputCapacity();
   private closed = false;
@@ -253,6 +255,9 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   }
   resume(options: AgentResumeOptions): Stream {
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
+    // Same rule as abort(): Session-owned work is continued through its Session.
+    if (findSignalTarget(this, { threadId: options.threadId })?.sessionOwned)
+      fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     return resumeAgent(this, options, this.controller);
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
@@ -268,14 +273,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (!owns()) fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     const frame = this.active.get(streamId);
     if (frame && frame.request.threadId === box.threadId) {
+      // A Controller handle cancels the stream if it ends suspended while unwinding.
       this.abortSessionStream(frame.sink.stream, reason);
-      if (this.controller && frame.stream.status === SUSPENDED_STATUS) {
-        // A suspended hook can request abort while its own execution is still unwinding.
-        void this.outcomes.get(frame.sink.stream)?.then(async outcome => {
-          if (outcome.status === SUSPENDED_STATUS && owns() && !box.frame)
-            await this.cancel(box.threadId, streamId, reason);
-        }).catch(error => box.runtime.report(errorInfo(error)));
-      }
       return;
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
@@ -425,6 +424,29 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       },
     );
     const registry = environment.hooks.capture();
+    // Standalone handles get the same behaviour from retainStandalone; Session streams have Session.abort.
+    const handled = environment === this.controller && !request.session;
+    let requested: string | undefined;
+    if (handled) {
+      const stream = sink.stream,
+        abort = stream.abort.bind(stream);
+      stream.abort = (reason) => {
+        if (this.suspendedHandles.get(stream.id!)?.stream === stream && !this.active.has(stream.id!))
+          this.cancelSuspended(stream, cancelReasonOf(reason), environment);
+        else {
+          requested ??= cancelReasonOf(reason);
+          abort(reason);
+        }
+      };
+    }
+    if (handled && request.kind !== "input") {
+      // A continuation takes over from the suspended handle, which then lets go of its signal.
+      const notify = sink.admitted;
+      sink.admitted = () => {
+        this.releaseSuspended(sink.stream.id!);
+        notify();
+      };
+    }
     if (request.kind === "input") this.reservedStreamIds.add(id!);
     reserveSignals(this, request, environment);
     if (admitted) {
@@ -450,6 +472,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         if (failure !== undefined && errorInfo(failure).source === "provider")
           throw failure;
         result = await readOutcome(environment, sink.stream);
+        if (handled) this.holdSuspended(sink.stream, result, requested, request.signal, environment);
         return result;
       } catch (error) {
         environment.report(errorInfo(error));
@@ -520,13 +543,43 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         prepareMessage(execution, frame, message),
       appendMessage: (frame, message, change) =>
         appendMessage(execution, frame, message, change),
-      services: (frame, toolExecutionId) =>
-        services(execution, frame, toolExecutionId),
+      services: (frame, toolExecutionId, toolName) =>
+        services(execution, frame, toolExecutionId, toolName),
       finish: (frame, status, reason, error) =>
         finish(execution, frame, status, reason, error),
       report: (error) => runtime.report(errorInfo(error)),
     };
     return execution;
+  }
+  private holdSuspended(
+    stream: Stream,
+    outcome: GenerateOutcome,
+    requested: string | undefined,
+    signal: AbortSignal | undefined,
+    runtime: ExecutionRuntime,
+  ): void {
+    this.releaseSuspended(outcome.streamId);
+    if (outcome.status !== SUSPENDED_STATUS || this.active.has(outcome.streamId)) return;
+    // The delivery stops listening when it closes; the waiting handle keeps honouring the signal.
+    const reason = requested ?? (signal?.aborted ? cancelReasonOf(signal.reason) : undefined);
+    if (reason !== undefined) return this.cancelSuspended(stream, reason, runtime);
+    const listener = () => stream.abort(cancelReasonOf(signal!.reason));
+    signal?.addEventListener("abort", listener, { once: true });
+    this.suspendedHandles.set(outcome.streamId, {
+      stream,
+      detach: () => signal?.removeEventListener("abort", listener),
+    });
+  }
+  /** Forget a suspended handle and detach it from its signal. */
+  private releaseSuspended(streamId: string): void {
+    this.suspendedHandles.get(streamId)?.detach();
+    this.suspendedHandles.delete(streamId);
+  }
+  private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
+    this.releaseSuspended(stream.id!);
+    void this.cancel(stream.threadId, stream.id!, reason).catch((error) =>
+      runtime.report(errorInfo(error)),
+    );
   }
   /** @internal */ abortSessionStream(stream: Stream, reason: string): void {
     const frame = stream.id ? this.active.get(stream.id) : undefined;
@@ -550,6 +603,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         context,
       ),
     ).then(() => {
+      this.releaseSuspended(streamId);
       this.reservedStreamIds.delete(streamId);
       releaseSignals(this, streamId, { status: "cancelled" });
     });
@@ -562,6 +616,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     await clearSignals(this);
     await closeStandalone(this);
     this.pendingModels.clear();
+    for (const id of [...this.suspendedHandles.keys()]) this.releaseSuspended(id);
     this.releaseId();
   }
 }

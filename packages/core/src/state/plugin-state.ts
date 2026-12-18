@@ -48,6 +48,8 @@ export class PluginStateAccess {
     private readonly publish?: () => Promise<string>,
     shared?: { entries: PluginStateSnapshot[] },
     private readonly ownedPort?: StorageBackend["ownedState"],
+    /** When set, only this plugin's definitions are usable. */
+    private readonly pluginId?: string,
   ) {
     this.shared = shared ?? { entries: entries.slice() };
   }
@@ -67,6 +69,19 @@ export class PluginStateAccess {
       this.publish,
       this.shared,
       this.ownedPort,
+      this.pluginId,
+    );
+  }
+  /** @internal The view a plugin's hooks get: only definitions that plugin registered. */
+  forPlugin(pluginId: string): PluginStateAccess {
+    return new PluginStateAccess(
+      this.definitions,
+      this.owner,
+      [],
+      this.publish,
+      this.shared,
+      this.ownedPort,
+      pluginId,
     );
   }
   owned(owner: { type: "agent" | "session"; id: string }) {
@@ -120,6 +135,7 @@ export class PluginStateAccess {
   }
   private requireRegistered(definition: PluginStateDefinition<any>): void {
     if (
+      (this.pluginId !== undefined && definition.pluginId !== this.pluginId) ||
       !this.definitions.some(
         (d) =>
           d.pluginId === definition.pluginId &&

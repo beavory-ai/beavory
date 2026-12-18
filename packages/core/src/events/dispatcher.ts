@@ -12,6 +12,7 @@ import type { RegistryLease } from "../plugins/registry.js";
 import type { ProviderRequest } from "../models/contract.js";
 import { validateProviderRequest } from "../models/provider-request.js";
 import { isTerminalDecision, mergeDecision, validateDecision } from "./decision.js";
+import { PluginStateAccess } from "../state/plugin-state.js";
 export async function dispatch<D extends AnyEvent>(
   lease: RegistryLease,
   definition: D,
@@ -59,7 +60,13 @@ export async function dispatch<D extends AnyEvent>(
         kind === "transformation" ? current : payload,
         context,
       );
-      const result = await registration.handler(event, hookContext);
+      const state = hookContext.state;
+      const result = await registration.handler(
+        event,
+        state instanceof PluginStateAccess
+          ? { ...hookContext, state: state.forPlugin(registration.pluginId) }
+          : hookContext,
+      );
       if (kind === "decision") validateDecision(definition, result);
       if (kind === "transformation" && result !== undefined)
         current =

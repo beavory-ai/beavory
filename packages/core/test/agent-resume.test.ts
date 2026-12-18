@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -362,3 +362,176 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     expect((await controller.queries.requireThread(stream.threadId!)).activeStreamId).toBeNull();
   } finally { toolReturn.resolve("late"); await controller.dispose(); }
 });
+
+it.each([
+  ["handle", 0],
+  ["signal", 0],
+  ["handle", 50],
+  ["signal", 50],
+] as const)(
+  "cancels a suspended Controller stream through its %s with the caller's reason (after %i ms)",
+  async (method, wait) => {
+    const { agent } = fixture();
+    const controller = new Controller({ id: randomUUID(), agent });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      await collect(first);
+      await delay(wait);
+      if (method === "handle") first.abort("leave");
+      else control.abort("leave");
+      await vi.waitFor(async () => {
+        expect(
+          await controller.queries.getRecord("streams", first.threadId, first.id!),
+        ).toMatchObject({ status: "cancelled", stopReason: "leave" });
+      });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it.each([
+  [undefined, "Cancelled"],
+  ["leave", "leave"],
+] as const)(
+  "records %s as the reason when the signal of a waiting standalone execution aborts",
+  async (reason, recorded) => {
+    const { agent } = fixture();
+    const cancel = vi.spyOn(agent, "cancel");
+    try {
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      await collect(first);
+      control.abort(reason);
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
+      expect(cancel.mock.calls[0]![2]).toBe(recorded);
+    } finally {
+      await agent.shutdown();
+    }
+  },
+);
+
+it("refuses agent.resume for a waiting execution that a Session owns, like agent.abort", async () => {
+  const { agent } = fixture();
+  const controller = new Controller({ id: randomUUID(), agent });
+  try {
+    await controller.initialize();
+    const session = await controller.createSession();
+    await session.thread.create();
+    const suspended = new Promise<any>((resolve) => {
+      const off = session.subscribe((event) => {
+        if (event.type === events.suspended) { off(); resolve(event); }
+      });
+    });
+    await session.followUp("ask");
+    const event = await suspended;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const answer = { threadId: event.threadId!, interruptId: event.payload.interrupt.id, value: "chosen" };
+    await expect(agent.abort(event.streamId!)).rejects.toMatchObject({ code: "StreamNotFound" });
+    expect(() => agent.resume(answer)).toThrow(expect.objectContaining({ code: "StreamNotFound" }));
+    const ended = new Promise<any>((resolve) => {
+      const off = session.subscribe((next) => {
+        if (next.type === events.end) { off(); resolve(next); }
+      });
+    });
+    await session.resume(answer);
+    expect((await ended).payload.status).toBe("completed");
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it.each([false, true])("reports the documented error when resuming after abort (Controller: %s)", async (controlled) => {
+  const { agent } = fixture();
+  const controller = controlled ? new Controller({ id: randomUUID(), agent }) : undefined;
+  try {
+    await controller?.initialize();
+    const first = await agent.generate("ask");
+    await agent.abort(first.streamId);
+    const answer = { threadId: first.threadId, interruptId: first.interrupt!.id, value: "late" };
+    if (controlled)
+      await expect(collect(agent.resume(answer))).rejects.toMatchObject({ code: "AlreadyResumed" });
+    else expect(() => agent.resume(answer)).toThrow(expect.objectContaining({ code: "ThreadNotFound" }));
+  } finally {
+    await (controller ? controller.dispose() : agent.shutdown());
+  }
+});
+
+/** An AbortController whose signal reports which listeners are still attached. */
+function observedSignal() {
+  const control = new AbortController();
+  const live = new Set<unknown>();
+  const signal = control.signal;
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  signal.addEventListener = ((type: string, listener: EventListener, options?: AddEventListenerOptions) => {
+    live.add(listener);
+    add(type, listener, options);
+  }) as typeof signal.addEventListener;
+  signal.removeEventListener = ((type: string, listener: EventListener, options?: EventListenerOptions) => {
+    live.delete(listener);
+    remove(type, listener, options);
+  }) as typeof signal.removeEventListener;
+  return { control, live };
+}
+
+it.each(["handle", "signal"] as const)(
+  "ignores the old Controller handle's %s after the suspended stream is resumed",
+  async (method) => {
+    const { agent } = fixture();
+    const cancels: string[] = [];
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+      id: "cancel-observer",
+      setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
+    }] });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      const resumed = agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" });
+      const reading = collect(resumed);
+      if (method === "handle") first.abort("stale");
+      else control.abort("stale");
+      const end = (await reading).find((e) => e.type === events.end)!;
+      expect(end.payload.status).toBe("completed");
+      if (method === "handle") first.abort("stale again");
+      await delay(50);
+      expect(cancels).toEqual([]);
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.id!),
+      ).toMatchObject({ status: "completed" });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it.each(["resumed", "aborted", "handle aborted", "disposed"] as const)(
+  "detaches a suspended Controller handle from its signal once it is %s",
+  async (path) => {
+    const { agent } = fixture();
+    const controller = new Controller({ id: randomUUID(), agent });
+    let disposed = false;
+    try {
+      await controller.initialize();
+      const observed = observedSignal();
+      const first = agent.stream("ask", { signal: observed.control.signal });
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      await vi.waitFor(() => expect(observed.live.size).toBe(1));
+      if (path === "resumed")
+        await collect(agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" }));
+      else if (path === "aborted") await agent.abort(first.id!, { reason: "stop" });
+      else if (path === "handle aborted") first.abort("stop");
+      else {
+        disposed = true;
+        await controller.dispose();
+      }
+      await vi.waitFor(() => expect(observed.live.size).toBe(0));
+    } finally {
+      if (!disposed) await controller.dispose();
+    }
+  },
+);

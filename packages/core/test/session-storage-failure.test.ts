@@ -1,0 +1,44 @@
+import { expect, it, vi } from "vitest";
+import { TessarError, createMemoryBackend } from "../src/index.js";
+import { fixture } from "./test-fixture.js";
+
+it.each([
+  ["StorageUnavailable", "MessageCommitted"],
+  ["CommitConflict", "MessageCommitted"],
+  ["OwnershipLost", "MessageCommitted"],
+  ["StorageUnavailable", "Terminal"],
+])(
+  "keeps the Session snapshot consistent with storage after %s on a %s commit",
+  async (code, cause) => {
+    const backend = createMemoryBackend();
+    let failed = false;
+    const stage = backend.commits.stage.bind(backend.commits);
+    backend.commits.stage = async (batch) => {
+      if (batch.checkpoint.cause === cause && batch.checkpoint.state.messages.length > 1) {
+        failed = true;
+        throw new TessarError(code, "storage went away");
+      }
+      return stage(batch);
+    };
+    const { controller } = await fixture(
+      [{ text: "answer" }],
+      [{ id: "failing-storage", setup: (tessar) => tessar.storage.register(backend) }],
+    );
+    try {
+      const session = await controller.createSession();
+      const thread = await session.thread.create();
+      await session.followUp("work");
+      await vi.waitFor(() => expect(failed && session.isIdle()).toBe(true));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const stored = await backend.executions.get(
+        "streams",
+        (await backend.threads.get(thread.id))!.activeStreamId!,
+      );
+      expect(stored!.status).toBe("running");
+      expect(session.isIdle()).toBe(true);
+      expect(session.state.get()).toMatchObject({ status: "interrupted", error: { code } });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);

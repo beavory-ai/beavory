@@ -6,6 +6,7 @@ import {
   errorInfo,
   errorFromInfo,
   type ErrorInfo,
+  type ErrorOrigin,
 } from "../errors.js";
 import {
   assertJson,
@@ -107,6 +108,8 @@ export class EffectService {
     private readonly context: Omit<EffectContext, "key" | "operationId">,
     private readonly nextId: () => string,
     private readonly locks: Map<string, Promise<unknown>>,
+    /** Set when a tool's own call runs the effect: its errors are that tool's failures. */
+    private readonly origin?: ErrorOrigin,
   ) { }
   async execute<I extends z.ZodType, O extends z.ZodType>(
     definition: EffectDefinition<I, O>,
@@ -187,18 +190,19 @@ export class EffectService {
       input: input as JsonValue,
       operationId,
     });
+    let executed = false;
     try {
-      const output = definition.outputSchema.parse(
-        await abortable(
-          definition.execute(input, { ...this.context, key, operationId }),
-          this.context.signal,
-          () =>
-            new TessarError(
-              RECOVERY_REQUIRED,
-              "Effect cancelled with unknown external outcome",
-            ),
-        ),
+      const result = await abortable(
+        definition.execute(input, { ...this.context, key, operationId }),
+        this.context.signal,
+        () =>
+          new TessarError(
+            RECOVERY_REQUIRED,
+            "Effect cancelled with unknown external outcome",
+          ),
       );
+      executed = true;
+      const output = definition.outputSchema.parse(result);
       assertJson(output);
       await save({
         digest,
@@ -209,7 +213,7 @@ export class EffectService {
       });
       return immutable(output) as z.output<O>;
     } catch (error) {
-      const info = errorInfo(error, {
+      const info = errorInfo(error, this.origin ?? {
         source: "plugin",
         pluginId: binding.pluginId,
       }),
@@ -217,6 +221,8 @@ export class EffectService {
           ["StorageUnavailable", "OwnershipLost", RECOVERY_REQUIRED].includes(
             info.code,
           ) || info.source === "storage";
+      // The external call ran; an invalid output keeps the dispatched record so the next attempt reconciles.
+      if (executed && !unknown) throw error;
       await save({
         digest,
         status: unknown ? "unknown" : "failed",

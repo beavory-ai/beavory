@@ -1,0 +1,143 @@
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { createTool, ToolSuspension } from "../../src/tools/tool.js";
+import { AssistantMessage, ToolMessage } from "../../src/messages/message.js";
+import { MessageCodec } from "../../src/messages/codec.js";
+import { AgentHarness } from "../../src/testing/harness.js";
+
+const context = { suspend: (payload: unknown) => new ToolSuspension(payload as never) } as never;
+const PREFIX = "Tool t returned a result that does not match its outputSchema:";
+
+it("returns the parsed value", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number().default(1) }),
+    execute: async () => ({}) as never,
+  });
+  const message = (await tool.execute({}, context)) as ToolMessage;
+  expect(message.content).toEqual([{ type: "data", data: { n: 1 } }]);
+  expect(tool.outputJsonSchema).toMatchObject({
+    type: "object",
+    properties: { n: { type: "number" } },
+    required: ["n"],
+  });
+  expect(Object.isFrozen(tool.outputJsonSchema)).toBe(true);
+});
+
+it("rejects a result that does not match", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    execute: async () => ({ n: "x" }) as never,
+  });
+  const error = await tool.execute({}, context).catch((error: unknown) => error);
+  expect(error).toMatchObject({ code: "InvalidToolResult" });
+  const message = (error as Error).message;
+  expect(message.startsWith(PREFIX)).toBe(true);
+  expect(message).toContain("n");
+  expect(message).not.toContain('"x"');
+});
+
+it("rejects a ToolMessage", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    execute: async () => new ToolMessage("hi") as never,
+  });
+  await expect(tool.execute({}, context)).rejects.toMatchObject({
+    code: "InvalidToolResult",
+    message: expect.stringMatching(/^Tool t returned a result that does not match its outputSchema:/),
+  });
+});
+
+it("does not validate a suspension", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    execute: (_input, context) => context.suspend({}),
+  });
+  expect(await tool.execute({}, context)).toBeInstanceOf(ToolSuspension);
+});
+
+it("validates resume results", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    resumeSchema: z.string(),
+    execute: (_input, context) => context.suspend({}),
+    resume: () => ({ n: "x" }) as never,
+  });
+  await expect(
+    Promise.resolve().then(() => tool.resume!("yes", {}, context)),
+  ).rejects.toMatchObject({ code: "InvalidToolResult" });
+});
+
+it("validates a resume response that is the result", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    resumeSchema: z.unknown(),
+    execute: (_input, context) => context.suspend({}),
+  });
+  await expect(tool.resume!({ n: "x" }, {}, context)).rejects.toMatchObject({ code: "InvalidToolResult" });
+  expect(await tool.resume!({ n: 1 }, {}, context)).toEqual({ n: 1 });
+});
+
+it("no output schema keeps today's behavior", async () => {
+  const tool = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    execute: async () => new ToolMessage("hi"),
+  });
+  expect(await tool.execute({}, context)).toBeInstanceOf(ToolMessage);
+  expect(tool.outputJsonSchema).toBeUndefined();
+});
+
+it("reports an invalid result to the model as a tool failure without retrying", async () => {
+  let calls = 0;
+  const t = createTool({
+    name: "t",
+    description: "d",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ n: z.number() }),
+    retry: { maxRetries: 2, delayMs: 0 },
+    execute: () => {
+      calls++;
+      return { n: "x" } as never;
+    },
+  });
+  const harness = await AgentHarness.create({
+    tools: { t },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
+      ])) } },
+      { text: "done" },
+    ],
+  });
+  try {
+    const result = await harness.agent.generate("use t");
+    expect(result.status).toBe("completed");
+    expect(calls).toBe(1);
+    const sent = harness.provider.calls[1]!.messages.find((message) => message.role === "tool")!;
+    const text = (sent.content as { type: string; text: string }[])[0]!.text;
+    expect(text.startsWith("Tool failed: " + PREFIX)).toBe(true);
+    const records = await harness.records(result.streamId);
+    expect(records.tools[0]).toMatchObject({ status: "failed", error: { code: "InvalidToolResult" } });
+  } finally {
+    await harness.dispose();
+  }
+});

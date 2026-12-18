@@ -20,7 +20,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   app.get(AGENTS_PATH, c => { query(c, []); return json([...runtimes().agents.values()].map(agent => describe(c, agent))); });
   app.get(AGENT_PATH, c => { query(c, []); return json(describe(c, getAgent(c))); });
   app.get(AGENT_PATH + "/tools", c => { query(c, []); return json(getAgent(c).listTool().map(tool => ({
-    name: tool.name, description: tool.description, inputSchema: tool.inputJsonSchema,
+    name: tool.name, description: tool.description, inputSchema: tool.inputJsonSchema, outputSchema: tool.outputJsonSchema,
   }))); });
   app.post(AGENT_PATH + "/generate", async c => {
     const { input, options } = await executionBody(c);

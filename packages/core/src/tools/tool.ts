@@ -15,11 +15,17 @@ export { ToolSuspension } from "./suspension.js";
 const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
+const INVALID_TOOL_RESULT = "InvalidToolResult";
 
 export type ToolOutput = JsonValue | ToolMessage;
 export type ToolResult = ToolOutput | ToolSuspension;
 type ToolReturn = ToolResult | Promise<ToolResult>;
 type Normalized<T> = T extends ToolSuspension ? ToolSuspension : ToolMessage;
+type SchemaReturn<T> = T | ToolSuspension | Promise<T | ToolSuspension>;
+/** With an outputSchema, execute and resume return its output type instead. */
+type Returns<S, Otherwise> = [S] extends [z.ZodType]
+  ? SchemaReturn<z.output<S>>
+  : Otherwise;
 export interface ToolExecutionContext extends TrackedServices {
   readonly signal: AbortSignal;
   readonly threadId: string;
@@ -49,27 +55,37 @@ export interface ToolDefinition<
   I,
   R = JsonValue,
   O extends ToolReturn = ToolReturn,
+  S extends z.ZodType | undefined = undefined,
 > {
   name: string;
   description: string;
   inputSchema: z.ZodType<I>;
-  execute(input: I, context: ToolExecutionContext): O;
+  /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
+  outputSchema?: S;
+  execute(input: I, context: ToolExecutionContext): Returns<S, O>;
   resumeSchema?: z.ZodType<R>;
   resume?(
     response: R,
     input: I,
     context: ToolExecutionContext,
-  ): ToolResult | Promise<ToolResult>;
+  ): Returns<S, ToolResult | Promise<ToolResult>>;
   recovery?: ToolRecovery<I>;
   retry?: ToolRetryOptions;
   /** Run alone: earlier calls of the turn finish first and later calls wait for it. */
   exclusive?: boolean;
 }
-export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
+export class Tool<
+  I = any,
+  R = any,
+  O extends ToolReturn = ToolReturn,
+  S extends z.ZodType | undefined = undefined,
+> {
   readonly name: string;
   readonly description: string;
   readonly inputSchema: z.ZodType<I>;
   readonly inputJsonSchema: JsonObject;
+  readonly outputSchema?: z.ZodType;
+  readonly outputJsonSchema?: JsonObject;
   readonly execute: (
     input: I,
     context: ToolExecutionContext,
@@ -85,27 +101,28 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
   readonly recovery?: ToolRecovery<I>;
   readonly retry?: Readonly<Required<ToolRetryOptions>>;
   readonly exclusive: boolean;
-  constructor(definition: ToolDefinition<I, R, O>) {
+  constructor(definition: ToolDefinition<I, R, O, S>) {
     this.name = requireId(definition.name, "tool name");
     this.description = definition.description;
     this.inputSchema = definition.inputSchema;
-    // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
-    this.inputJsonSchema = immutable(
-      JSON.parse(
-        JSON.stringify(z.toJSONSchema(definition.inputSchema, { io: "input" })),
-      ),
-    ) as JsonObject;
+    this.inputJsonSchema = jsonSchema(definition.inputSchema, "input");
+    const outputSchema = definition.outputSchema;
+    this.outputSchema = outputSchema;
+    this.outputJsonSchema = outputSchema && jsonSchema(outputSchema, "output");
     this.resumeSchema = definition.resumeSchema;
     this.resumeJsonSchema = definition.resumeSchema
-      ? (immutable(
-          JSON.parse(
-            JSON.stringify(
-              z.toJSONSchema(definition.resumeSchema, { io: "input" }),
-            ),
-          ),
-        ) as JsonObject)
+      ? jsonSchema(definition.resumeSchema, "input")
       : {};
-    this.resume = definition.resume;
+    const check = async (result: unknown) =>
+      outputSchema ? checkOutput(this.name, outputSchema, result) : result;
+    const resume = definition.resume as Tool<I, R>["resume"];
+    // A resume response without a resume function is the result, so it is checked too.
+    this.resume = outputSchema
+      ? async (response, input, context) =>
+          (await check(
+            resume ? await resume(response, input, context) : response,
+          )) as ToolResult
+      : resume;
     this.configurationId = canonicalJson(
       definition.resumeSchema || definition.resume
         ? {
@@ -116,9 +133,11 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
         : this.inputJsonSchema,
     );
     this.execute = async (input, context) => {
-      const result = await definition.execute(input, context);
+      const result = await check(await definition.execute(input, context));
       return (
-        result instanceof ToolSuspension ? result : normalizeToolOutput(result)
+        result instanceof ToolSuspension
+          ? result
+          : normalizeToolOutput(result as ToolOutput)
       ) as Normalized<Awaited<O>>;
     };
     this.recovery = definition.recovery;
@@ -138,10 +157,40 @@ export class Tool<I = any, R = any, O extends ToolReturn = ToolReturn> {
     }
   }
 }
-export function createTool<I, R = JsonValue, O extends ToolReturn = ToolReturn>(
-  definition: ToolDefinition<I, R, O>,
-): Tool<I, R, O> {
+export function createTool<
+  I,
+  R = JsonValue,
+  O extends ToolReturn = ToolReturn,
+  S extends z.ZodType | undefined = undefined,
+>(definition: ToolDefinition<I, R, O, S>): Tool<I, R, O, S> {
   return new Tool(definition);
+}
+function jsonSchema(schema: z.ZodType, io: "input" | "output"): JsonObject {
+  // Zod attaches a non-enumerable Standard Schema validator; keep only JSON.
+  return immutable(
+    JSON.parse(JSON.stringify(z.toJSONSchema(schema, { io }))),
+  ) as JsonObject;
+}
+/** Parse a non-suspension result; issues name paths and expectations, never received values. */
+async function checkOutput(name: string, schema: z.ZodType, result: unknown) {
+  if (result instanceof ToolSuspension) return result;
+  const parsed =
+    result instanceof ToolMessage ? undefined : await schema.safeParseAsync(result);
+  if (parsed?.success) return parsed.data;
+  const issues = parsed
+    ? parsed.error.issues
+        .map(
+          (issue) =>
+            (issue.path.map(String).join(".") || "result") +
+            ": " +
+            ("expected" in issue ? "expected " + issue.expected : issue.code),
+        )
+        .join("; ")
+    : "result: expected a value, not a ToolMessage";
+  fail(
+    INVALID_TOOL_RESULT,
+    `Tool ${name} returned a result that does not match its outputSchema: ${issues}`,
+  );
 }
 /** @internal Normalize developer results and bind runtime correlation. */
 export function normalizeToolOutput(
@@ -150,7 +199,7 @@ export function normalizeToolOutput(
 ): ToolMessage {
   if (!(value instanceof ToolMessage)) {
     if (value === undefined)
-      fail("InvalidToolResult", "Tool execute must return a result");
+      fail(INVALID_TOOL_RESULT, "Tool execute must return a result");
     assertJson(value);
     value = new ToolMessage(
       typeof value === "string" ? value : [{ type: "data", data: value }],

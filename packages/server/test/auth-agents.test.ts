@@ -180,3 +180,13 @@ test.each([["adapter", startServer], ["self-host", startSelfHost]] as const)("%s
     expect(next.value?.payload.state.interrupt).toBe(null);
   } finally { await iterator.return?.(); }
 });
+
+test("lists a tool's outputSchema only when it declares one", async () => {
+  const typed = createTool({ name: "typed", description: "Typed", inputSchema: z.object({}), outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
+  const plain = createTool({ name: "plain", description: "Plain", inputSchema: z.object({}), execute: () => "done" });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]), tools: { typed, plain } });
+  host = await start({ agents: [agent], server: { auth } });
+  const tools = await (await fetch(`${host.url}/api/agents/${agent.id}/tools`, { headers: { "x-user": "alice" } })).json();
+  expect(tools[0]).toMatchObject({ name: "typed", outputSchema: { type: "object", properties: { n: { type: "number" } } } });
+  expect(tools[1]).not.toHaveProperty("outputSchema");
+});

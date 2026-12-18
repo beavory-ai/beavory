@@ -42,6 +42,12 @@ describe("StdioExecutor on the host", () => {
     expect(calls).toEqual([]);
   });
 
+  it("lets a namespace be awaited, returned and stringified", async () => {
+    const fns = { "calendar.listEvents": async () => null };
+    const code = "const c = await calendar; return [typeof calendar.then, typeof calendar.toJSON, JSON.stringify(c), calendar];";
+    await expect(run(code, fns)).resolves.toEqual({ result: ["undefined", "undefined", "{}", {}], logs: [] });
+  });
+
   it("returns a thrown error with its script line", async () => {
     await expect(run('const a = 1;\nthrow new RangeError("bad");')).resolves.toEqual({
       error: { name: "RangeError", message: "bad", line: 2 },

@@ -36,8 +36,9 @@ function tokenize(value: string): string[] {
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[_./:-]+/g, " ")
     .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
+    // Split on any non-letter so a word with accents stays whole, then drop it: only ASCII words are matched.
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((token) => /^[a-z0-9]+$/.test(token));
 }
 
 function stem(token: string): string {

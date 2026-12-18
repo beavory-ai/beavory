@@ -66,7 +66,8 @@ describe("KeywordToolSearch", () => {
   });
 
   it("returns nothing for empty queries and non-ASCII-only queries", () => {
-    const entries = [entry("mail", "send_email", "Send an email"), entry("cal", "list_events", "List events")];
+    // Fragments of accented words ("t", "g") must not match fragments like "doesn't" or "e.g.".
+    const entries = [entry("mail", "send_email", "Send an email. It doesn't attach files."), entry("cal", "list_events", "List events, e.g. today's")];
     expect(paths("", entries)).toEqual([]);
     expect(paths("   ", entries)).toEqual([]);
     expect(paths("đặt lịch", entries)).toEqual([]);

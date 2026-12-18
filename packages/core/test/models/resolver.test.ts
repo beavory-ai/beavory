@@ -115,3 +115,31 @@ it("applies only explicit catalog aliases and retains tiered pricing conditions"
   });
   registry.dispose();
 });
+it("retries a failed profile metadata fetch after a short backoff instead of caching it for the full TTL", async () => {
+  const { ProfileResolver } = await import("../../src/models/resolver.js");
+  let now = Date.parse("2026-10-15T00:00:00Z"),
+    calls = 0;
+  const resolver = new ProfileResolver({
+    clock: { now: () => new Date(now).toISOString() },
+  });
+  const ref = { providerId: "p", modelId: "x" };
+  const provider = {
+    id: "p",
+    create: () => {
+      throw Error("unused");
+    },
+    metadata: {
+      resolve: async () => {
+        if (++calls === 1) throw Error("offline");
+        return { name: "recovered" };
+      },
+    },
+  };
+  await resolver.resolve(ref, provider);
+  expect(resolver.needsRefresh(ref, provider)).toBe(false);
+  now += 5 * 60 * 1000;
+  expect(resolver.needsRefresh(ref, provider)).toBe(true);
+  expect((await resolver.resolve(ref, provider)).name).toBe("recovered");
+  now += 5 * 60 * 1000;
+  expect(resolver.needsRefresh(ref, provider)).toBe(false);
+});

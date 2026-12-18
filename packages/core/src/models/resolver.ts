@@ -87,6 +87,8 @@ export function applyPatch(
   return immutable(next);
 }
 const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
+/** A failed metadata fetch is retried after this delay rather than the full TTL. */
+const PROFILE_RETRY_BACKOFF_MS = 60 * 1000;
 const DEFAULT_METADATA_PARTITION = "registration";
 /** Resolved profiles retained per resolver; the oldest is evicted first. */
 export const MAX_CACHED_PROFILES = 1024;
@@ -95,7 +97,7 @@ export class ProfileResolver {
   /** @internal */ catalog: CatalogSnapshot;
   /** @internal */ readonly cache = new Map<
   string,
-  { profile: ModelProfile; fetchedAt: number }
+  { profile: ModelProfile; fetchedAt: number; ttlMs: number }
 >();
   private readonly pending = new Map<string, Promise<ModelProfile>>();
   private readonly detached = new WeakSet<ModelProviderRegistration>();
@@ -120,7 +122,7 @@ export class ProfileResolver {
   needsRefresh(ref: ModelRef, provider: ModelProviderRegistration): boolean {
     const cached = this.cache.get(this.key(provider, ref));
     return (
-      !cached || Date.parse(this.now()) - cached.fetchedAt >= PROFILE_TTL_MS
+      !cached || Date.parse(this.now()) - cached.fetchedAt >= cached.ttlMs
     );
   }
   current(ref: ModelRef, provider: ModelProviderRegistration): ModelProfile {
@@ -168,7 +170,8 @@ export class ProfileResolver {
     if (active) return active;
     const generation = this.generation;
     const promise = (async () => {
-      let profile = this.current(ref, provider);
+      let profile = this.current(ref, provider),
+        ttlMs = PROFILE_TTL_MS;
       if (provider.metadata) {
         try {
           const patch = await provider.metadata.resolve(ref, { signal });
@@ -179,6 +182,7 @@ export class ProfileResolver {
             this.now(),
           );
         } catch {
+          ttlMs = PROFILE_RETRY_BACKOFF_MS;
           profile = immutable({
             ...profile,
             metadata: {
@@ -195,7 +199,11 @@ export class ProfileResolver {
         this.cache.delete(key);
         if (this.cache.size >= MAX_CACHED_PROFILES)
           this.cache.delete(this.cache.keys().next().value!);
-        this.cache.set(key, { profile, fetchedAt: Date.parse(this.now()) });
+        this.cache.set(key, {
+          profile,
+          fetchedAt: Date.parse(this.now()),
+          ttlMs,
+        });
       }
       return profile;
     })();

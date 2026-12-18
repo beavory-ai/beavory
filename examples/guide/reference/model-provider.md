@@ -180,7 +180,7 @@ Builds profiles for an adapter that implements `Model` itself, as `@tessar/opena
 | --- | --- | --- |
 | `current(ref, provider)` | `ModelProfile` | Cached or catalog profile, without I/O. Marked `stale` after 24 hours. |
 | `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale` or `unknown`. |
-| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours. |
+| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours (one minute after a failed fetch). |
 | `remove(provider)` | `void` | Drops cached profiles of a provider. |
 | `clear()` | `void` | Drops every cached profile. |
 

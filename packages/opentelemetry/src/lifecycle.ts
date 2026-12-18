@@ -108,19 +108,20 @@ export function registerLifecycleHooks(
           });
     return state;
   };
+  // Tracing never fails the Agent: an unreadable checkpoint only costs trace detail.
+  const readCheckpoint = (
+    context: { thread?: { getCheckpoint(id: string): Promise<Checkpoint | null> } },
+    id: string,
+  ) => context.thread?.getCheckpoint(id).catch(() => null);
   tessar.hook(checkpointHooks.committed, async (event, context) => {
     // Recovery can publish saved tool results before stream.resumed. Open its
     // segment first; normal input.prepare has already installed its counter.
     if (!event.streamId || current(event) || links.has(event.streamId)) return;
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     if (checkpoint?.execution) restore(event, checkpoint.id, checkpoint);
   });
   tessar.hook(stream.resumed, async (event, context) => {
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     const state = restore(event, event.payload.checkpointId, checkpoint);
     if (state)
       update(state.root, "agent", {

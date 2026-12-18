@@ -127,7 +127,9 @@ not infer a routed model's price or generate evaluation scores.
 
 Turn counters are checkpointed under plugin ID `opentelemetry`, namespace `trace`,
 with reset on fork. They ride the engine's own checkpoints; tracing never commits
-a checkpoint itself, so a storage failure cannot fail the Agent through it. Persistent storage retains Turn numbering and Langfuse Thread
+a checkpoint itself, so a storage failure cannot fail the Agent through it. When
+a resumed segment's checkpoint cannot be read, the trace continues without the
+restored Turn instead of failing the run. Persistent storage retains Turn numbering and Langfuse Thread
 grouping after restart; each invocation still owns a new root with its own input,
 output, status and timing. Resume/recovery creates another trace segment with the
 same logical `streamId`. A continued Turn retains its logical ID and number but

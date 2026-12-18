@@ -984,3 +984,34 @@ it("saves Turn counters with the engine's own checkpoints instead of committing 
     expect(saved?.data).toMatchObject({ turnCount: 2 });
   } finally { await harness.dispose(); }
 });
+
+it("keeps a resumed Session run alive when tracing cannot read its checkpoint", async () => {
+  const ask = createTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}),
+    execute: (_input, context) => context.suspend({ question: "Continue?" }),
+  });
+  const harness = await AgentHarness.create({
+    tools: { ask }, modelScripts: [response("ask"), { text: "done" }],
+    plugins: [createTracing()],
+  });
+  try {
+    const session = await harness.controller.createSession({ threadId: "unreadable" });
+    const suspended = new Promise<string>((resolve) =>
+      session.subscribe("stream.suspended", (event) => resolve(event.payload.interrupt.id)),
+    );
+    await session.followUp("ask");
+    const interruptId = await suspended;
+    let reads = 0;
+    harness.queries.getCheckpoint = async () => {
+      reads++;
+      throw new TessarError("StorageUnavailable", "checkpoint read failed");
+    };
+    const ended = new Promise<string>((resolve) => {
+      session.subscribe("stream.end", (event) => resolve(event.payload.status));
+      session.subscribe("stream.error", (event) => resolve("error: " + event.payload.error.message));
+    });
+    await session.resume({ interruptId, value: "yes" });
+    expect(await ended).toBe("completed");
+    expect(reads).toBeGreaterThan(0);
+  } finally { await harness.dispose(); }
+});

@@ -100,19 +100,25 @@ describe("tessar graph", () => {
     await command("run", "approval", "--input", "{}");
     const runId = runIdOf(lines);
     lines.length = 0;
-    expect(await command("resume", "approval", runId, "--answer", '{"ok":true}')).toBe(0);
+    await expect(command("resume", "approval", runId, "--answer", '{"ok":true}', "--interrupt", "0:other")).rejects.toMatchObject({
+      code: "InvalidArguments", message: "No pending interrupt 0:other; the run waits on 0:ask",
+    });
+    expect(await command("resume", "approval", runId, "--answer", '{"ok":true}', "--interrupt", "0:ask")).toBe(0);
     expect(lines.at(-2)).toBe("completed");
     expect(JSON.parse(lines.at(-1)!)).toEqual({ approved: true, log: ["yes"] });
   });
 
-  it("several interrupts need --interrupt or a keyed object", async () => {
+  it("several interrupts need one keyed object; --interrupt only names the single pending interrupt", async () => {
     const { command, lines, store } = setup([twoAsks()]);
     await command("run", "two", "--input", "{}");
     const runId = runIdOf(lines);
     await expect(command("resume", "two", runId, "--answer", '{"ok":true}')).rejects.toMatchObject({
       code: "InvalidArguments", message: "This run has several interrupts (0:a, 0:b): answer them all with one object keyed by interrupt id",
     });
-    await expect(command("resume", "two", runId, "--answer", '{"ok":true}', "--interrupt", "0:a")).rejects.toMatchObject({ code: "GraphInvalidResume" });
+    await expect(command("resume", "two", runId, "--answer", '{"ok":true}', "--interrupt", "0:a")).rejects.toMatchObject({
+      code: "InvalidArguments",
+      message: "This run has several interrupts (0:a, 0:b) and a resume answers them all: drop --interrupt and pass one --answer object keyed by interrupt id",
+    });
     expect((await store.get("two", runId))!.status).toBe("suspended");
     expect(await command("resume", "two", runId, "--answer", '{"0:a":{"ok":true},"0:b":{"ok":false}}')).toBe(0);
     expect((await store.get("two", runId))!.status).toBe("completed");

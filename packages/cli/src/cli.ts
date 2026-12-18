@@ -22,6 +22,8 @@ const help = `Usage:
 
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
 real tokens. resume and runs need a persistent graph store. A failed run exits 1.
+resume answers every pending interrupt: --answer goes to the only one (which
+--interrupt may name); with several, pass one object keyed by interrupt id.
 
 new asks about Controller, Session and storage before creating files.
 Answer the prompts or pipe answers on stdin; cancel/EOF creates nothing.

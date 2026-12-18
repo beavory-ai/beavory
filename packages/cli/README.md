@@ -174,7 +174,8 @@ tessar graph draw <graphId> [-o <file>]
 
 `run` and `resume` print step and node events live. A suspended run prints its
 `runId`, each interrupt's id and payload, and the `resume` command. `--answer`
-applies to the single pending interrupt; `--interrupt <id>` names it explicitly.
+applies to the single pending interrupt; `--interrupt <id>` names it explicitly and
+is refused when several interrupts are pending.
 A resume answers every pending interrupt, so with several, pass one JSON object
 keyed by interrupt id. `draw` prints Mermaid, or
 writes it to the `-o` file.

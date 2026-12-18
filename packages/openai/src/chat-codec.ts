@@ -15,6 +15,11 @@ import {
   functionIdentity,
 } from "./response-error.js";
 import { mediaUrl, REMOTE_FILE_URL } from "./parts.js";
+import {
+  CONTINUITY_VERSION,
+  replayable,
+  type Continuity,
+} from "./continuity.js";
 
 const UNSUPPORTED_CONTEXT = "UnsupportedContext";
 const CODEC_ID = "openai.chat-completions";
@@ -31,10 +36,8 @@ export interface ChatAssistant {
     function: { name: string; arguments: string };
   }[];
 }
-interface ChatContinuity extends ModelRef {
-  connection?: ModelConnectionDescriptor;
+interface ChatContinuity extends Continuity {
   codec: typeof CODEC_ID;
-  version: 1;
   message: ChatAssistant;
 }
 function toolOutput(message: MessageData): string {
@@ -63,32 +66,20 @@ export function encodeChatMessages(
   )
     messages.push({ role: "system", content: instructions });
   for (const message of request.messages) {
-    if (message.providerState !== undefined) {
-      const state = message.providerState as unknown as ChatContinuity;
-      if (
-        !state ||
-        state.codec !== CODEC_ID ||
-        state.version !== 1 ||
-        state.providerId !== request.model.providerId ||
-        state.modelId !== request.model.modelId ||
-        state.connectionId !== request.model.connectionId ||
-        state.message?.role !== "assistant" ||
-        (state.connection !== undefined &&
-          (state.connection.endpoint !== connection?.endpoint ||
-            state.connection.protocol !== connection?.protocol))
-      )
-        fail(
-          UNSUPPORTED_CONTEXT,
-          "Opaque Chat context requires its original model, connection and protocol",
-        );
+    const state = replayable<ChatContinuity>(
+      message,
+      CODEC_ID,
+      request,
+      connection,
+      (data) =>
+        data.message?.role === "assistant"
+          ? decodeChatMessage(data.message, request.model, message.id).content
+          : fail(UNSUPPORTED_CONTEXT, "Chat continuity requires an assistant"),
+    );
+    if (state) {
       messages.push(state.message);
       continue;
     }
-    if (message.content.some((part) => part.type === "reasoning"))
-      fail(
-        UNSUPPORTED_CONTEXT,
-        "Reasoning history requires native provider continuity",
-      );
     if (message.role === "tool") {
       if (!message.toolCallId)
         fail("InvalidMessage", "Tool history requires toolCallId");
@@ -103,6 +94,8 @@ export function encodeChatMessages(
       const text: string[] = [],
         calls: NonNullable<ChatAssistant["tool_calls"]> = [];
       for (const part of message.content) {
+        // Provider reasoning replays only through its own provider state.
+        if (part.type === "reasoning") continue;
         if (part.type === "text") text.push(part.text);
         else if (part.type === "tool-call")
           calls.push({
@@ -115,6 +108,7 @@ export function encodeChatMessages(
           });
         else fail(UNSUPPORTED_CONTEXT, "Unsupported Chat assistant content");
       }
+      if (!text.length && !calls.length) continue;
       messages.push({
         role: "assistant",
         content: text.length ? text.join("") : null,
@@ -191,7 +185,7 @@ export function decodeChatMessage(
     id,
     providerState: {
       codec: CODEC_ID,
-      version: 1,
+      version: CONTINUITY_VERSION,
       ...ref,
       message,
       ...(connection ? { connection: { ...connection } } : {}),

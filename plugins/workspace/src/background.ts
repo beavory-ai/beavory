@@ -2,6 +2,7 @@ import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SessionHookHandle } from "@tessar/core";
 import { createTool } from "@tessar/core/tool";
@@ -98,6 +99,8 @@ export class BackgroundCommands {
     const outputPath = join(await directory, jobId + OUTPUT_EXTENSION);
     const child = await launch();
     const file = createWriteStream(outputPath);
+    // An I/O error (full disk, removed directory) loses only the log file; command_output keeps the output's tail.
+    file.on("error", () => {});
     const output = new CommandOutput(this.#maxOutputBytes);
     const reading = new AbortController();
     let written = 0;
@@ -113,14 +116,14 @@ export class BackgroundCommands {
       child.exited.catch(() => ({ exitCode: null })),
       readOutput(child.stdout, write, reading.signal).catch(() => {}),
       readOutput(child.stderr, write, reading.signal).catch(() => {}),
-    ]).then(([{ exitCode }]) => new Promise<void>((resolve) => {
+    ]).then(async ([{ exitCode }]) => {
       job.running = false;
       job.exitCode = exitCode;
-      file.end(() => resolve());
-      if (job.stopped || session.isDisposed()) return;
-      session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.outputTool}.`)
-        .catch(() => {});
-    }));
+      if (!job.stopped && !session.isDisposed())
+        session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.outputTool}.`)
+          .catch(() => {});
+      await finished(file.end()).catch(() => {});
+    });
     const job: Job = {
       sessionId: session.id,
       running: true,

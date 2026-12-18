@@ -281,7 +281,7 @@ Background commands belong to a [Session](../docs/sessions-and-threads.md):
 - A Session sees and stops only its own commands. It can run at most `maxBackgroundJobs` at once (default 8); one more fails with `TooManyBackgroundCommands`.
 - When the Session closes, or the Controller is disposed, its commands are stopped and their output is deleted.
 - `timeoutMs` does not apply. A background command runs until it exits, is stopped or its Session closes.
-- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB).
+- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB). If the log cannot be written (a full disk, a removed directory), only the log is lost: the command keeps running and `command_output` still returns its output.
 
 Set the limits beside the other options, for example `exec_command: { maxBackgroundJobs: 2 }`.
 

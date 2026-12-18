@@ -9,6 +9,13 @@ import type { SandboxProcess } from "@tessar/sandbox";
 import { BackgroundCommands } from "../src/background.js";
 import { WorkspacePlugin } from "../src/index.js";
 
+// When on, the log file opens in a directory that does not exist, as if it were removed or the disk were full.
+const unwritableLog = vi.hoisted(() => ({ on: false }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, createWriteStream: (path: string, options?: object) => fs.createWriteStream(unwritableLog.on ? join(`${path}.missing`, "log") : path, options) };
+});
+
 const temporaryRoot = resolve(tmpdir());
 const WAIT = { timeout: 10_000 };
 let root: string;
@@ -209,3 +216,31 @@ it("stops a job, closes its Session and disposes without waiting forever for out
   await commands.dispose();
   expect(Date.now() - started).toBeLessThan(2 * STOP_DEADLINE_MS);
 }, 4 * STOP_DEADLINE_MS);
+
+it("keeps running and reporting output when the job's log file cannot be written", async () => {
+  const commands = new BackgroundCommands();
+  const session = fakeSession("unwritable-log");
+  let finish!: () => void;
+  commands.claim("start", session);
+  unwritableLog.on = true;
+  await commands.start("start", async () => {
+    let exit!: () => void;
+    const stdout = new ReadableStream<Uint8Array>({ start: (controller) => {
+      controller.enqueue(new TextEncoder().encode("still here\n"));
+      finish = () => { controller.close(); exit(); };
+    } });
+    return {
+      stdin: new WritableStream(), stdout, stderr: new ReadableStream({ start: (controller) => controller.close() }),
+      exited: new Promise((resolve) => exit = () => resolve({ exitCode: 0, signal: null })),
+      kill: async () => finish(),
+    };
+  });
+  await delay(100);
+  unwritableLog.on = false;
+  finish();
+  await vi.waitFor(() => {
+    commands.claim("read", session);
+    expect(commands.output("read", "job-1")).toEqual({ output: "still here\n", truncated: false, running: false, exitCode: 0 });
+  }, WAIT);
+  await commands.close(session.id);
+});

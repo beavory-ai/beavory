@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import type { SessionHookHandle } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import type { SandboxProcess } from "@tessar/sandbox";
 import { z } from "zod";
 import { CommandOutput, readOutput } from "./command-output.js";
@@ -181,7 +181,7 @@ export class BackgroundCommands {
 }
 
 export function createStopCommand(commands: BackgroundCommands) {
-  return createTool({
+  return defineTool({
     name: STOP_COMMAND,
     description: "Stop a running background command and every process it started.",
     inputSchema: z.object({
@@ -195,7 +195,7 @@ export function createStopCommand(commands: BackgroundCommands) {
 }
 
 export function createCommandOutput(commands: BackgroundCommands) {
-  return createTool({
+  return defineTool({
     name: COMMAND_OUTPUT,
     description: "Read the end of a background command's output (stdout and stderr together) and whether it is still running.",
     inputSchema: z.object({

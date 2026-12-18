@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import Database from "libsql";
 import { appendFileSync } from "node:fs";
 import { z } from "zod";
-import { Agent, Controller, AssistantMessage, MessageCodec, createTool, defineInterruption, ToolDecision, turn } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, defineInterruption, ToolDecision, turn } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { Tessar } from "@tessar/server";
@@ -23,7 +23,7 @@ const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assis
     [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.TESSAR_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@tessar/core").PluginContext) {
         context.interruptions.register(approval);
-        context.tools.register(createTool({ name: "work", description: "Persist one effect", inputSchema: z.object({}),
+        context.tools.register(defineTool({ name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.TESSAR_FIXTURE_EFFECT!, "effect\n"); return "done"; } }));
         context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval, {}); });
       },

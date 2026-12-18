@@ -11,7 +11,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   stream,
   type Session,
 } from "@tessar/core";
@@ -40,7 +40,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const directory = await mkdtemp(join(tmpdir(), "tessar-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),

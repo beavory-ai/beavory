@@ -1,5 +1,5 @@
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, createTool, MessageCodec } from "@tessar/core";
+import { AssistantMessage, defineTool, MessageCodec } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -253,7 +253,7 @@ describe.skipIf(!connectionString)(
       const harness = await AgentHarness.create({
         backend,
         tools: {
-          lookup: createTool({
+          lookup: defineTool({
             name: "lookup",
             description: "Lookup",
             inputSchema: z.object({}),

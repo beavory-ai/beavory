@@ -1,14 +1,14 @@
 ---
-title: createTool
-description: createTool defines a typed tool the model can call, with input and output validation, progress, suspension, resume, retry and recovery.
+title: defineTool
+description: defineTool defines a typed tool the model can call, with input and output validation, progress, suspension, resume, retry and recovery.
 ---
 
-# createTool
+# defineTool
 
-`createTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
+`defineTool()` returns a `Tool`: a name, a description, a Zod input schema, an optional Zod output schema and an `execute` function. Register it on an [Agent](agent.md) or from a plugin.
 
 ```ts
-import { createTool, Tool, ToolSuspension } from "@tessar/core/tool";
+import { defineTool, Tool, ToolSuspension } from "@tessar/core/tool";
 ```
 
 The same exports are also available from `@tessar/core`.
@@ -17,10 +17,10 @@ The same exports are also available from `@tessar/core`.
 
 ```ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-const add = createTool({
+const add = defineTool({
   name: "add",
   description: "Add two numbers and return their sum.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -37,7 +37,7 @@ const agent = new Agent({ id: "calculator", model, tools: { add } });
 ## Signature
 
 ```ts
-function createTool<I, R = JsonValue, O = ToolResult, S = undefined>(
+function defineTool<I, R = JsonValue, O = ToolResult, S = undefined>(
   definition: ToolDefinition<I, R, O, S>,
 ): Tool<I, R, O, S>
 ```
@@ -91,7 +91,7 @@ What the model receives for each kind of failure:
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
 
 ```ts
-const fetchPrice = createTool({
+const fetchPrice = defineTool({
   name: "fetch_price",
   description: "Fetch the latest price for a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -109,7 +109,7 @@ When the model asks for several tools in one turn, up to three run at the same t
 Set `exclusive: true` on a tool that must not overlap other calls, such as one that writes files or runs commands. Calls before it finish first, it runs alone, and later calls wait until it is done.
 
 ```ts
-const writeNote = createTool({
+const writeNote = defineTool({
   name: "write_note",
   description: "Save a note to disk.",
   inputSchema: z.object({ path: z.string(), content: z.string() }),
@@ -128,7 +128,7 @@ Tessar saves progress between steps, but that does not make an outside side effe
 Declare `outputSchema` to type and validate what a tool returns. `execute` and `resume` must then return a value the schema accepts (its input type, so fields with defaults may be omitted) or a suspension; returning a `ToolMessage` is a type error.
 
 ```ts
-const weather = createTool({
+const weather = defineTool({
   name: "weather",
   description: "Current temperature for a city.",
   inputSchema: z.object({ city: z.string() }),
@@ -175,7 +175,7 @@ The second argument of `execute` and the third of `resume`.
 Return `context.suspend(payload)` to ask for input. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
 
 ```ts
-const publishReport = createTool({
+const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
   inputSchema: z.object({ reportId: z.string() }),

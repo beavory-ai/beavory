@@ -177,7 +177,7 @@ Every generator follows the same rules:
 | Kind | Writes | Export | Use it by |
 | --- | --- | --- | --- |
 | `agent` | `src/agents/<name>.ts` | `create<Name>Agent(model)` returns an `Agent` | Calling it with a model, such as an `OpenAIChat` |
-| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `createTool()` | Adding it to an Agent's `tools` |
+| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `defineTool()` | Adding it to an Agent's `tools` |
 | `controller` | `src/controllers/<name>.ts` | `create<Name>Controller({ agent, plugins? })` returns a `Controller` | Calling `initialize()` before use and `dispose()` when done |
 | `session` | `src/sessions/<name>.ts` | `create<Name>Session(controller, options?)` returns a `Promise<Session>` | Passing an initialized Controller |
 | `plugin` | `src/plugins/<name>.ts` | `<Name>Plugin`, a class implementing `Plugin` | Passing an instance to a Controller's `plugins` |
@@ -200,10 +200,10 @@ The Agent ID is the name you gave. Agent IDs must be unique in a process, so cal
 ### Tools
 
 ```ts
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-export const webSearchTool = createTool({
+export const webSearchTool = defineTool({
   name: "web-search",
   description: "TODO: Describe this tool.",
   inputSchema: z.object({ input: z.string() }),

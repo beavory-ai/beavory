@@ -4,7 +4,7 @@ import {
   AssistantMessage,
   Controller,
   MessageCodec,
-  createTool,
+  defineTool,
   normalizeUsage,
 } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
@@ -40,7 +40,7 @@ const controller = new Controller({
     id: "delegate-plugin",
     setup(tessar) {
       tessar.agent.register(worker);
-      tessar.tools.register(createTool({
+      tessar.tools.register(defineTool({
         name: "delegate",
         description: "Ask an independent agent",
         inputSchema: z.object({}),

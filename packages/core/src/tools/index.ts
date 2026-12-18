@@ -1,6 +1,6 @@
 export {
   Tool,
-  createTool,
+  defineTool,
   ToolSuspension,
   type ToolOutput,
   type ToolResult,

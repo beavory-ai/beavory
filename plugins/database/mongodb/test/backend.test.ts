@@ -1,5 +1,5 @@
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, createTool } from "@tessar/core";
+import { AssistantMessage, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -151,7 +151,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     const harness = await AgentHarness.create({
       backend,
       tools: {
-        lookup: createTool({
+        lookup: defineTool({
           name: "lookup",
           description: "Lookup",
           inputSchema: z.object({}),

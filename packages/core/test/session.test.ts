@@ -12,7 +12,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   ToolDecision,
   createMemoryBackend,
@@ -465,7 +465,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
   ], [{
     id: "cancel-write",
     setup(tessar) {
-      tessar.tools.register(createTool({
+      tessar.tools.register(defineTool({
         name: "write", description: "Write a file", inputSchema: z.object({}),
         async execute(_, context) {
           calls++;

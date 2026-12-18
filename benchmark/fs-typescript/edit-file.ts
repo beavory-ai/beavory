@@ -1,4 +1,4 @@
-import { createTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { TessarFsError, invalidConfiguration } from "./errors.js";
 import { UTF8_BOM, readTextFile } from "./text.js";
@@ -87,7 +87,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
   if (reconcileEdit !== undefined && typeof reconcileEdit !== "function")
     invalidConfiguration("reconcileEdit must be a function");
   const workspace = new Workspace(root);
-  return createTool({
+  return defineTool({
     name: EDIT_FILE,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
     inputSchema: z.object({

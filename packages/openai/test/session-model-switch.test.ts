@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { Agent, Controller, createTool, type Session } from "@tessar/core";
+import { Agent, Controller, defineTool, type Session } from "@tessar/core";
 import { z } from "zod";
 import { OpenAIPlugin } from "../src/index.js";
 
@@ -85,7 +85,7 @@ it.each(["responses", "chat-completions"] as const)(
     const { bodies, fetch } = transport();
     const provider = (providerId: string, protocol: Api) =>
       new OpenAIPlugin({ providerId, api: protocol, apiKey: "test", baseURL: `https://${providerId}.test/v1`, connectionId: providerId, fetch } as never);
-    const lookup = createTool({ name: "lookup", description: "Look up", inputSchema: z.object({ q: z.string() }), execute: () => "found" });
+    const lookup = defineTool({ name: "lookup", description: "Look up", inputSchema: z.object({ q: z.string() }), execute: () => "found" });
     const agent = new Agent({ id: randomUUID(), model: { providerId: "origin", modelId: "first" }, tools: { lookup } });
     const controller = new Controller({
       id: randomUUID(),

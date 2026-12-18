@@ -33,7 +33,7 @@ Save this as `agent.ts`:
 
 ```ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ const FORECASTS: Record<string, { temperature: number; conditions: string }> = {
   tokyo: { temperature: 24, conditions: "sunny" },
 };
 
-const getWeather = createTool({
+const getWeather = defineTool({
   name: "get_weather",
   description: "Get the current weather for a city. Temperatures are in °C.",
   inputSchema: z.object({ city: z.string().describe("City name, such as Paris") }),
@@ -75,7 +75,7 @@ for (const message of result.output) {
 
 The file has three parts.
 
-**The tool.** A tool is a function the model can ask to call. `createTool()` takes four things:
+**The tool.** A tool is a function the model can ask to call. `defineTool()` takes four things:
 
 - `name` identifies the tool. The model sees the key you use in the Agent's `tools`, so keep them the same.
 - `description` is what the model reads to decide whether to call the tool. Say what it does and what it returns; a vague description is the most common reason a model ignores a tool.

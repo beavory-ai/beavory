@@ -6,7 +6,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   checkpoint,
   stream,
 } from "@tessar/core";
@@ -15,7 +15,7 @@ import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
-const ask = createTool({
+const ask = defineTool({
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),

@@ -16,11 +16,11 @@ A tool is a typed function the model can call. This agent answers with a tool th
 ```ts
 // agent.ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const getOrder = createTool({
+const getOrder = defineTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),

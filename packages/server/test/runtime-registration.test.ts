@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { Hono } from "hono";
-import { Agent, Controller, AssistantMessage, MessageCodec, createTool } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
@@ -83,7 +83,7 @@ test("Agents registered by Controller plugins are not automatically exposed by T
 });
 
 test("independent Agent HTTP streaming retains suspension and resume without a Controller", async () => {
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({}), resumeSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),
   });

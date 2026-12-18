@@ -16,11 +16,11 @@ This agent searches a help center and streams its answer to the terminal, with a
 ```ts
 // stream.ts
 import { Agent, stream, text, tool } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const searchHelp = createTool({
+const searchHelp = defineTool({
   name: "search_help",
   description: "Search the help center articles.",
   inputSchema: z.object({ query: z.string() }),

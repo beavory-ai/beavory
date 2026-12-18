@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { createTool, ToolMessage, type JsonValue, type Tool } from "@tessar/core";
+import { defineTool, ToolMessage, type JsonValue, type Tool } from "@tessar/core";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -13,8 +13,8 @@ import { buildRunCode } from "../src/run-code.js";
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
-const list = createTool({ name: "list", description: "List numbers", inputSchema: empty, execute: () => [1, 2, 3] });
-const double = createTool({
+const list = defineTool({ name: "list", description: "List numbers", inputSchema: empty, execute: () => [1, 2, 3] });
+const double = defineTool({
   name: "double",
   description: "Double a number",
   inputSchema: z.object({ n: z.number() }),
@@ -38,7 +38,7 @@ describe("createRunCode", () => {
   it("calls a tool by its path and explains a missing one", async () => {
     const emitted: JsonValue[] = [];
     const inputs: unknown[] = [];
-    const listEvents = createTool({
+    const listEvents = defineTool({
       name: "listEvents",
       description: "List events",
       inputSchema: z.object({ from: z.string() }),
@@ -55,7 +55,7 @@ describe("createRunCode", () => {
   });
 
   it("rejects invalid input with the validation message and the tool's declaration", async () => {
-    const listEvents = createTool({
+    const listEvents = defineTool({
       name: "listEvents",
       description: "List events",
       inputSchema: z.object({ from: z.string() }),
@@ -69,7 +69,7 @@ describe("createRunCode", () => {
   });
 
   it("surfaces an inner tool's outputSchema failure as InvalidToolResult", async () => {
-    const bad = createTool({
+    const bad = defineTool({
       name: "bad",
       description: "Bad",
       inputSchema: empty,
@@ -84,7 +84,7 @@ describe("createRunCode", () => {
     let active = 0;
     let most = 0;
     const order: number[] = [];
-    const slow = createTool({
+    const slow = defineTool({
       name: "slow",
       description: "Slow",
       inputSchema: z.object({ n: z.number() }),
@@ -105,7 +105,7 @@ describe("createRunCode", () => {
   it("gives inner tools a derived context", async () => {
     const ids: string[] = [];
     const emitted: JsonValue[] = [];
-    const probe = createTool({
+    const probe = defineTool({
       name: "probe",
       description: "Probe",
       inputSchema: empty,
@@ -123,7 +123,7 @@ describe("createRunCode", () => {
 
   it("emits a status before and after each inner call", async () => {
     const emitted: JsonValue[] = [];
-    const probe = createTool({
+    const probe = defineTool({
       name: "probe",
       description: "Probe",
       inputSchema: z.object({ fail: z.boolean() }),
@@ -146,7 +146,7 @@ describe("createRunCode", () => {
   });
 
   it("lets the script catch an inner tool's error", async () => {
-    const fail = createTool({ name: "fail", description: "Fail", inputSchema: empty, execute: () => { throw new Error("boom"); } });
+    const fail = defineTool({ name: "fail", description: "Fail", inputSchema: empty, execute: () => { throw new Error("boom"); } });
     expect(await run({ t: [fail] }, "try { await t.fail({}); } catch (e) { return e.message; }")).toEqual({ result: "boom", logs: [] });
   });
 
@@ -156,9 +156,9 @@ describe("createRunCode", () => {
   });
 
   it("returns text and data tool results", async () => {
-    const text = createTool({ name: "text", description: "Text", inputSchema: empty, execute: () => "hello" });
-    const object = createTool({ name: "object", description: "Object", inputSchema: empty, execute: () => ({ a: 1 }) });
-    const image = createTool({
+    const text = defineTool({ name: "text", description: "Text", inputSchema: empty, execute: () => "hello" });
+    const object = defineTool({ name: "object", description: "Object", inputSchema: empty, execute: () => ({ a: 1 }) });
+    const image = defineTool({
       name: "image",
       description: "Image",
       inputSchema: empty,
@@ -178,8 +178,8 @@ describe("createRunCode", () => {
 
   it("ends the run when a value exceeds the cap", async () => {
     const big = "x".repeat(1_000_001);
-    const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
-    const large = createTool({ name: "large", description: "Large", inputSchema: empty, execute: () => big });
+    const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
+    const large = defineTool({ name: "large", description: "Large", inputSchema: empty, execute: () => big });
     const tools = { t: [echo, large] };
     const cases = [
       `return 1;${" ".repeat(1_000_000)}`,
@@ -213,7 +213,7 @@ describe("createRunCode", () => {
   });
 
   it("rejects a suspending inner tool without CodeModePlugin", async () => {
-    const ask = createTool({ name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+    const ask = defineTool({ name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
     const code = "try { await t.ask({}); } catch (e) { return e.message; }";
     expect(await run({ t: [ask] }, code)).toMatchObject({ result: expect.stringContaining("CodeModePlugin") });
   });
@@ -267,7 +267,7 @@ describe("createRunCode", () => {
         call?.(fns);
       }),
     });
-    const echo = createTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
+    const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
     const timedOut = await buildRunCode({ tools: { t: [list] }, timeoutMs: 50 }, undefined, stubborn()).execute({ code: "" }, context);
     expect(data(timedOut)).toMatchObject({ error: { name: "CodeTimeout" } });
     const tooLarge = await buildRunCode({ tools: { t: [echo] } }, undefined, stubborn((fns) => void fns["t.echo"]!({ s: "x".repeat(1_000_001) }).catch(() => {})))
@@ -277,7 +277,7 @@ describe("createRunCode", () => {
 
   it("aborts inner calls with an Error once the run finishes", async () => {
     let signal: AbortSignal | undefined;
-    const keep = createTool({ name: "keep", description: "Keep", inputSchema: empty, execute: (_input, ctx) => { signal = ctx.signal; return 1; } });
+    const keep = defineTool({ name: "keep", description: "Keep", inputSchema: empty, execute: (_input, ctx) => { signal = ctx.signal; return 1; } });
     await run({ t: [keep] }, "return await t.keep({});");
     expect(signal?.aborted).toBe(true);
     expect(signal?.reason).toBeInstanceOf(Error);

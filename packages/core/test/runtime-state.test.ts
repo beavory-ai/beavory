@@ -6,7 +6,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   stream,
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
@@ -175,7 +175,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
 });
 
 it("projects tool progress and committed output without requiring a Session", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "search",
     description: "Search",
     inputSchema: z.object({}),
@@ -265,7 +265,7 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
 });
 
 it("restores suspended tools and resumes the same conversation without duplicate messages", async () => {
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

@@ -44,11 +44,11 @@ optional. REST uses the authenticated scope for this check. Use
 
 ```ts
 import { Agent, Controller, HumanMessage, ToolMessage } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const addTool = createTool({
+const addTool = defineTool({
   name: "add",
   description: "Add two numbers",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

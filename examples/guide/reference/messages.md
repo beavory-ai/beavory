@@ -106,6 +106,6 @@ MessageCodec.decode(data: unknown): Message
 ## Related
 
 - [Agent](agent.md)
-- [createTool](create-tool.md)
+- [defineTool](define-tool.md)
 - [Thread](thread.md)
 - [Streaming guide](../docs/streaming.md)

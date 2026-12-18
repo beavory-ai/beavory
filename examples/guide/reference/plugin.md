@@ -14,7 +14,7 @@ import {
   defineEffect, defineInterruption, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
 // Ask a person before the deploy tool runs.
@@ -59,7 +59,7 @@ export class DeployPlugin implements Plugin {
     tessar.interruptions.register(Approval);
     tessar.effects.register(Deploy);
 
-    tessar.tools.register(createTool({
+    tessar.tools.register(defineTool({
       name: "deploy",
       description: "Deploy one service.",
       inputSchema: z.object({ service: z.string() }),
@@ -107,7 +107,7 @@ The `tessar` argument of `setup()`.
 
 | Member | Description |
 | --- | --- |
-| `tools.register(tool)` | Adds a [tool](create-tool.md) under `tool.name`. |
+| `tools.register(tool)` | Adds a [tool](define-tool.md) under `tool.name`. |
 | `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
 | `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
 | `storage.records` | A `RecordStore` on the selected backend. See [records](#storagerecords). |
@@ -323,7 +323,7 @@ The returned definition also has `responseJsonSchema`, the JSON Schema of the an
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
 
-Tools ask for input differently, with `context.suspend(payload)` and `resumeSchema`; see [createTool](create-tool.md#suspend-and-resume).
+Tools ask for input differently, with `context.suspend(payload)` and `resumeSchema`; see [defineTool](define-tool.md#suspend-and-resume).
 
 ## Custom events
 

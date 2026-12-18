@@ -12,7 +12,7 @@ import {
   ToolMessage,
 } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { TessarError } from "../../src/errors.js";
@@ -33,7 +33,7 @@ const response = (count: number) => ({
   },
 });
 it("uses Agent tool keys as aliases without mutating the reusable Tool", async () => {
-  const original = createTool({ name: "original", description: "Shared tool", inputSchema: z.object({}), execute: () => "result" });
+  const original = defineTool({ name: "original", description: "Shared tool", inputSchema: z.object({}), execute: () => "result" });
   const harness = await AgentHarness.create({
     tools: { first: original, second: original },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
@@ -52,7 +52,7 @@ it("uses Agent tool keys as aliases without mutating the reusable Tool", async (
 });
 it("retries transient failures as a single tool call through an Agent alias", async () => {
   const attempts: { id: string; index: number }[] = [];
-  const work = createTool({
+  const work = defineTool({
     name: "shared-read",
     description: "Read",
     inputSchema: z.object({ index: z.number() }),
@@ -91,7 +91,7 @@ it("retries transient failures as a single tool call through an Agent alias", as
 
 it("returns invalid arguments to the model without executing a retry-enabled tool", async () => {
   let attempts = 0;
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Read",
     inputSchema: z.object({ index: z.string() }),
@@ -147,7 +147,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
   const gate = deferred(),
     started: number[] = [];
   let transforms = 0;
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({
@@ -165,7 +165,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
       });
     },
   });
-  const pluginTool = createTool({
+  const pluginTool = defineTool({
     name: "plugin-work",
     description: "Plugin work",
     inputSchema: z.object({}),
@@ -239,7 +239,7 @@ it("limits active executions but publishes out-of-order completions in call orde
     started: number[] = [];
   let active = 0,
     peak = 0;
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -288,7 +288,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
   });
   const seen: string[] = [],
     ran: number[] = [];
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -342,7 +342,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
 it("recovers every dispatched tool and preserves completed siblings without redispatch", async () => {
   const executions: number[] = [],
     reconciled: number[] = [];
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -393,7 +393,7 @@ it("recovers every dispatched tool and preserves completed siblings without redi
 });
 
 it("rejects invalid concurrency and plugin registrations colliding with Agent tool aliases", async () => {
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({}),
@@ -434,7 +434,7 @@ it("rejects invalid concurrency and plugin registrations colliding with Agent to
 it("cancels concurrent calls without dispatching queued calls or replaying unknown outcomes", async () => {
   const gate = deferred(),
     started: number[] = [];
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -470,7 +470,7 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
   const gate = deferred();
   let ready = 0;
   const model = { providerId: "scripted", modelId: "test" };
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -514,7 +514,7 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
 
 it("keeps denied, invalid and missing results isolated to their own calls", async () => {
   const ran: number[] = [];
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -572,7 +572,7 @@ it("keeps concurrent auxiliary requests inside the model-attempt budget", async 
   const model = { providerId: "scripted", modelId: "test" };
   const gate = deferred();
   let ready = 0;
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -607,7 +607,7 @@ it("keeps concurrent auxiliary requests inside the model-attempt budget", async 
 });
 
 it("accepts ToolMessage results from a plugin transform and binds their correlation", async () => {
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -650,7 +650,7 @@ it("accepts ToolMessage results from a plugin transform and binds their correlat
 });
 
 it("rejects a result ID already used by a different message", async () => {
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -687,7 +687,7 @@ it.each([1, 2])(
     const cancellation = new AbortController(),
       gate = deferred(),
       ran: number[] = [];
-    const work = createTool({
+    const work = defineTool({
       name: "work",
       description: "Work",
       inputSchema: z.object({ index: z.number() }),
@@ -744,8 +744,8 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
     active--;
     return label;
   };
-  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({ index: z.number() }), execute: ({ index }) => run("work" + index) });
-  const write = createTool({ name: "write", description: "Write", inputSchema: z.object({ index: z.number() }), exclusive: true, execute: ({ index }) => run("write" + index) });
+  const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({ index: z.number() }), execute: ({ index }) => run("work" + index) });
+  const write = defineTool({ name: "write", description: "Write", inputSchema: z.object({ index: z.number() }), exclusive: true, execute: ({ index }) => run("write" + index) });
   const calls = ["work", "work", "write", "work"].map((name, index) => ({
     type: "tool-call" as const, toolCallId: "call-" + index, name, arguments: { index },
   }));
@@ -769,7 +769,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
   let emitError: unknown;
   const harness = await AgentHarness.create({
     tools: {
-      work: createTool({
+      work: defineTool({
         name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => {
           try { context.progress({ at: new Date() } as never); } catch (error) { emitError = error; }
@@ -800,7 +800,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
 it("publishes tool.progress with the tool's call id and name", async () => {
   const harness = await AgentHarness.create({
     tools: {
-      lookup: createTool({
+      lookup: defineTool({
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: async (_input, context) => { context.progress({ pct: 50 }); return "done"; },
       }),

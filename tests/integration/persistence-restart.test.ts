@@ -16,7 +16,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   ToolDecision,
   turn,
@@ -221,7 +221,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
         initial: { summary: "", throughMessageId: "" },
       });
       tessar.tools.register(
-        createTool({
+        defineTool({
           name: "work",
           description: "work",
           inputSchema: z.object({}),

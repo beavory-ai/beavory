@@ -1,4 +1,4 @@
-import { createTool, TessarError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@tessar/core";
+import { defineTool, TessarError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@tessar/core";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
 import vm from "node:vm";
@@ -380,7 +380,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     }
   }
 
-  return createTool({
+  return defineTool({
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,

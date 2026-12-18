@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, MessageCodec, TessarError, ToolMessage, createTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, TessarError, ToolMessage, defineTool } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
@@ -112,7 +112,7 @@ it("starts Session Turns at their recorded start before commit and context prepa
 
 it("uses record lifetimes for Agent, model and tool spans despite delayed publication", async () => {
   const start = captured.spans.length;
-  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
+  const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
   const h = await AgentHarness.create({ tools: { work }, modelScripts: [response("work"), { text: "done" }], plugins: [createTracing()] });
   const stage = h.backend.commits.stage;
   h.backend.commits.stage = async (batch) => { await delay(5); await stage(batch); };
@@ -157,14 +157,14 @@ it("parents post-Turn auxiliary work to the Agent without reopening an ended Tur
 
 it.each([false, true])("ends a parallel tool span at execution completion, including failures=%s", async (fails) => {
   const start = captured.spans.length;
-  const fast = createTool({
+  const fast = defineTool({
     name: "fast", description: "Fast tool", inputSchema: z.object({}),
     execute: () => {
       if (fails) throw Error("Fast tool failed");
       return "fast result";
     },
   });
-  const slow = createTool({
+  const slow = defineTool({
     name: "slow", description: "Slow tool", inputSchema: z.object({}),
     execute: async () => { await delay(80); return "slow result"; },
   });
@@ -221,7 +221,7 @@ it("uses publication time for a cached tool notification without a fresh start",
 it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclusive token buckets", async () => {
   const start = captured.spans.length;
   const model = { providerId: "scripted", modelId: "test" };
-  const helper = createTool({
+  const helper = defineTool({
     name: "helper",
     description: "Helper",
     inputSchema: z.object({}),
@@ -450,7 +450,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     }),
   );
   const filename = join(directory, "state.db");
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Wait",
     inputSchema: z.object({}),
@@ -548,7 +548,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
 
 it("gives a direct Agent resume a separate trace without requiring a Session", async () => {
   const start = captured.spans.length;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
@@ -587,7 +587,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     }
     await originalStage(batch);
   };
-  const work = createTool({
+  const work = defineTool({
     name: "work", description: "Recover saved work", inputSchema: z.object({}),
     execute: () => { executed++; return "saved work"; },
   });
@@ -986,7 +986,7 @@ it("saves Turn counters with the engine's own checkpoints instead of committing 
 });
 
 it("keeps a resumed Session run alive when tracing cannot read its checkpoint", async () => {
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });

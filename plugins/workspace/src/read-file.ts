@@ -1,4 +1,4 @@
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidPath } from "./errors.js";
 import { runFileOperation } from "./files/failure.js";
@@ -11,7 +11,7 @@ const MAX_PAGE_LINES = 2_000;
 
 export function createReadFile(location: FileLocation) {
   const workspace = new FileRoot(location);
-  return createTool({
+  return defineTool({
     name: READ_FILE,
     description:
       "Read complete lines from a UTF-8 text file in the workspace. " +

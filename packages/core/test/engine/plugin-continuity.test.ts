@@ -10,7 +10,7 @@ import { defineInterruption } from "../../src/engine/interrupt.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage } from "../../src/messages/message.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 it("rejects changed input schemas for ordinary plugin tools when resuming", async () => {
   const approval = defineInterruption({
     id: "approval", version: 1,
@@ -18,7 +18,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
-      tessar.tools.register(createTool({ name: "work", description: "Work",
+      tessar.tools.register(defineTool({ name: "work", description: "Work",
         inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
     },
   });
@@ -189,7 +189,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         id: "work",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),

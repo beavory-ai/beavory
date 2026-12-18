@@ -5,7 +5,7 @@ import { createLibsqlBackend } from "@tessar/libsql";
 import { existsSync, writeFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, HumanMessage, MessageCodec, createTool } from "@tessar/core";
+import { AssistantMessage, HumanMessage, MessageCodec, defineTool } from "@tessar/core";
 import { appendFileSync } from "node:fs";
 const filename = process.argv[2]!, participant = process.argv[3]!;
 const database = new Database(filename);
@@ -14,7 +14,7 @@ const backend = await createLibsqlBackend({ database });
 if (participant.startsWith("crash-")) {
   const harness = await AgentHarness.create({
     backend, plugins: [
-      { id: "tools", setup(tessar) { tessar.tools.register(createTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
+      { id: "tools", setup(tessar) { tessar.tools.register(defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => { appendFileSync(filename + ".effects", "write\n"); if (participant === "crash-tool-dispatch") process.exit(0); return "done"; } })); } },
       {
         id: "crash-observer", setup(tessar) {
           tessar.hook(streamHooks.started, event => { writeFileSync(filename + ".execution", JSON.stringify({ threadId: event.threadId, streamId: event.streamId })); });

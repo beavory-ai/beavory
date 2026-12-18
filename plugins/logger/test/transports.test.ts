@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, MessageCodec, createTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
 import { z } from "zod";
 import {
   ConsoleTransport,
@@ -372,7 +372,7 @@ it.each(["warn", "error"] as const)(
   "filters suspended execution warnings at level %s",
   async (level) => {
     const entries: LogEntry[] = [];
-    const ask = createTool({
+    const ask = defineTool({
       name: "ask",
       description: "Wait for input",
       inputSchema: z.object({}),

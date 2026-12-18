@@ -15,13 +15,13 @@ This script asks for approval before it publishes a report, then exits. A second
 
 ```ts
 import { Agent, Controller, stream, text } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { OpenAIChat } from "@tessar/openai";
 import Database from "libsql";
 import { z } from "zod";
 
-const publishReport = createTool({
+const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report. Asks the user for approval first.",
   inputSchema: z.object({ reportId: z.string() }),
@@ -266,7 +266,7 @@ The tool does not run again. Input queued behind the answer is kept, so the next
 To let recovery find out what happened, give the tool a `recovery`. Tessar saves the tool's **idempotency key**, an ID for this one call, before the tool runs. After a crash, it passes the key to `reconcile()`, which checks the outside system:
 
 ```ts
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
 interface Charge { id: string; amountCents: number }
@@ -275,7 +275,7 @@ declare const payments: {
   findCharge(idempotencyKey: string): Promise<Charge | null>;
 };
 
-const chargeOrder = createTool({
+const chargeOrder = defineTool({
   name: "charge_order",
   description: "Charge the customer for an order.",
   inputSchema: z.object({ orderId: z.string(), amountCents: z.number().int() }),

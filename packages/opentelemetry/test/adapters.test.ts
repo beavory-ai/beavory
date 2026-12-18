@@ -8,7 +8,7 @@ import {
   Controller,
   MessageCodec,
   buildInstruction,
-  createTool,
+  defineTool,
 } from "@tessar/core";
 import { AgentHarness, ScriptedProvider } from "@tessar/core/testing";
 import {
@@ -81,7 +81,7 @@ it("exports one shared trace through all three adapters without mixing their map
     if (!address || typeof address === "string")
       throw Error("No collector address");
     const base = `http://127.0.0.1:${address.port}`;
-    const weather = createTool({
+    const weather = defineTool({
       name: "weather",
       description: "Weather",
       inputSchema: z.object({}),

@@ -19,7 +19,7 @@ it("provides Agent Controller and Session directly from the core package", () =>
 
 it("reads Agent defaults without initialization or changing them during execution", async () => {
   const model = new ScriptedProvider([{ text: "answer" }]);
-  const tool = core.createTool({
+  const tool = core.defineTool({
     name: "lookup",
     description: "Look up a record",
     inputSchema: z.object({}),
@@ -65,7 +65,7 @@ it("reads Agent defaults without initialization or changing them during executio
 });
 
 it("keeps runtime construction helpers out of the package entrypoint", () => {
-  expect(tools.createTool).toBe(core.createTool);
+  expect(tools.defineTool).toBe(core.defineTool);
   expect(tools).not.toHaveProperty("normalizeToolOutput");
   for (const name of [
     "PluginHost",
@@ -92,11 +92,16 @@ it("keeps runtime construction helpers out of the package entrypoint", () => {
     "Controller",
     "Session",
     "Thread",
-    "createTool",
+    "defineTool",
     "buildInstruction",
     "defineEffect",
     "defineInterruption",
   ]) {
     expect(core).toHaveProperty(name);
   }
+});
+
+it("exports defineTool and not createTool", () => {
+  expect(core.defineTool).toBeTypeOf("function");
+  expect("createTool" in core).toBe(false);
 });

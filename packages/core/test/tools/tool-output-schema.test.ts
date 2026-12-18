@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { createTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
+import { defineTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
 import { AssistantMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AgentHarness } from "../../src/testing/harness.js";
@@ -9,7 +9,7 @@ const context = { suspend: (payload: unknown) => new ToolSuspension(payload as n
 const PREFIX = "Tool t returned a result that does not match its outputSchema:";
 
 it("returns the parsed value", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -27,7 +27,7 @@ it("returns the parsed value", async () => {
 });
 
 it("parses a transform from its input type", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -40,7 +40,7 @@ it("parses a transform from its input type", async () => {
 });
 
 it("rejects a result that does not match", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -56,7 +56,7 @@ it("rejects a result that does not match", async () => {
 });
 
 const mismatch = async (outputSchema: z.ZodType, result: unknown) => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -86,7 +86,7 @@ it("names schema fields in an issue path but hides keys that come from the data"
 });
 
 it("rejects a ToolMessage", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -100,7 +100,7 @@ it("rejects a ToolMessage", async () => {
 });
 
 it("does not validate a suspension", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -111,7 +111,7 @@ it("does not validate a suspension", async () => {
 });
 
 it("validates resume results", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -126,7 +126,7 @@ it("validates resume results", async () => {
 });
 
 it("validates a resume response that is the result", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -139,7 +139,7 @@ it("validates a resume response that is the result", async () => {
 });
 
 it("adds no resume to a tool with only an outputSchema", () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -150,7 +150,7 @@ it("adds no resume to a tool with only an outputSchema", () => {
 });
 
 it("no output schema keeps today's behavior", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -162,7 +162,7 @@ it("no output schema keeps today's behavior", async () => {
 
 it("reports an invalid result to the model as a tool failure without retrying", async () => {
   let calls = 0;
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -198,7 +198,7 @@ it("reports an invalid result to the model as a tool failure without retrying", 
 
 it("checks a resumed value of a tool without resume or resumeSchema", async () => {
   const resumed = async (value: unknown) => {
-    const t = createTool({
+    const t = defineTool({
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -233,7 +233,7 @@ it("checks a resumed value of a tool without resume or resumeSchema", async () =
 const aliased = async (tool: Tool) => new Tool({ ...tool, name: "alias" });
 
 it("runs an aliased tool with an outputSchema and returns the parsed value", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -260,7 +260,7 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
 });
 
 it("parses the resume result of an aliased tool once", async () => {
-  const alias = await aliased(createTool({
+  const alias = await aliased(defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -273,7 +273,7 @@ it("parses the resume result of an aliased tool once", async () => {
 });
 
 it("keeps the configurationId of an aliased tool with only a resumeSchema", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -287,7 +287,7 @@ it("keeps the configurationId of an aliased tool with only a resumeSchema", asyn
 });
 
 it("aliases a tool without an outputSchema as before", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -300,14 +300,14 @@ it("aliases a tool without an outputSchema as before", async () => {
 });
 
 it("runs a tool built from a spread of another tool", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
     execute: async () => ({ n: "2" }),
   });
-  const copy = createTool({ ...t, name: "copy" });
+  const copy = defineTool({ ...t, name: "copy" });
   const message = (await copy.execute({}, context)) as ToolMessage;
   expect(message.content).toEqual([{ type: "data", data: { n: 2 } }]);
 });

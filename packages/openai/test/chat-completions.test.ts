@@ -6,7 +6,7 @@ import {
   Controller,
   HumanMessage,
   ToolDecision,
-  createTool,
+  defineTool,
   defineInterruption,
   errorInfo,
   normalizeInstruction,
@@ -149,7 +149,7 @@ it("keeps protocol and connection for model-ID overrides and allows an execution
 
 it("executes fragmented parallel function calls and replays reasoning/tool identities in native chat history", async () => {
   const bodies: any[] = [];
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),
@@ -407,7 +407,7 @@ it.each(["missing", "duplicate"])(
   async (kind) => {
     let executions = 0,
       requests = 0;
-    const tool = createTool({
+    const tool = defineTool({
       name: "tool",
       description: "Fixture",
       inputSchema: z.object({}),
@@ -592,7 +592,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const write = createTool({
+  const write = defineTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -665,7 +665,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
 
 it("keeps tool-call identity when a stream repeats it across chunks", async () => {
   const bodies: any[] = [];
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),

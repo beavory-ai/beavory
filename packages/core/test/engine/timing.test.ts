@@ -8,13 +8,13 @@ import {
   MessageCodec,
   defineInterruption,
   ToolDecision,
-  createTool,
+  defineTool,
   normalizeInstruction,
   stream as events,
 } from "../../src/index.js";
 const model = { providerId: "scripted", modelId: "test" };
 it.each([false, true])("exposes record timestamps consistently on Stream, Turn, model and tool events; tool failure=%s", async (fails) => {
-  const work = createTool({
+  const work = defineTool({
     name: "work", description: "Timing", inputSchema: z.object({}),
     execute: () => { if (fails) throw Error("Tool failed"); return "done"; },
   });
@@ -170,7 +170,7 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
   let now = 0,
     call = 0;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => now);
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "auxiliary",
     inputSchema: z.object({}),

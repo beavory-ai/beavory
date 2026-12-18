@@ -3,7 +3,7 @@
   "description": "API signatures, events, errors and HTTP routes",
   "root": true,
   "pages": [
-    "---Core API---", "agent", "controller", "session", "thread", "create-tool", "messages", "plugin", "storage", "model-provider", "testing",
+    "---Core API---", "agent", "controller", "session", "thread", "define-tool", "messages", "plugin", "storage", "model-provider", "testing",
     "---Runtime---", "events-and-hooks", "decisions", "errors",
     "---Workflows---", "graph", "rag", "typesafe",
     "---Server---", "server", "client", "http-api",

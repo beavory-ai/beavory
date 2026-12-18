@@ -19,7 +19,7 @@ import {
   Agent, AssistantMessage, Controller, MessageCodec, buildInstruction, context, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 
@@ -47,7 +47,7 @@ class SupportPolicyPlugin implements Plugin {
   }
 }
 
-const issueRefund = createTool({
+const issueRefund = defineTool({
   name: "issue_refund",
   description: "Refund an amount in dollars on an order.",
   inputSchema: z.object({ orderId: z.string(), amount: z.number() }),

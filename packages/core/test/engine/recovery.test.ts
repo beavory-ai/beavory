@@ -5,7 +5,7 @@ import { AgentHarness } from "../../src/testing/harness.js";
 import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
 
@@ -74,7 +74,7 @@ it("reuses a committed model response instead of issuing it again after attachme
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -225,7 +225,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -307,7 +307,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),

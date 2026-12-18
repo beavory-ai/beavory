@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, HumanMessage, MessageCodec, TessarError, type PluginContext } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
-import { createTool, type Tool } from "@tessar/core/tool";
+import { defineTool, type Tool } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
 
@@ -30,7 +30,7 @@ it.each([
   const name = scenario.registration === "direct" ? "update_workspace_file" : "edit_file";
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return createTool({
+    return defineTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
@@ -135,7 +135,7 @@ it.each([
   const reconcilePatch = vi.fn((): PatchRecoveryDecision => scenario.decision);
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return createTool({
+    return defineTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,

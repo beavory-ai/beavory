@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { AssistantMessage, HumanMessage, MessageCodec, checkpoint, createTool, message } from "../../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, checkpoint, defineTool, message } from "../../src/index.js";
 import { z } from "zod";
 import type { Checkpoint } from "../../src/state/schema.js";
 import { AgentHarness } from "../../src/testing/harness.js";
@@ -12,7 +12,7 @@ it("executes only tool calls that remain in the prepared assistant message", asy
       { type: "tool-call", name: "write", toolCallId: "call", arguments: {} },
     ])) } }],
     plugins: [{ id: "prepare", setup(tessar) {
-      tessar.tools.register(createTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
+      tessar.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
       tessar.hook(message.prepare, ({ payload }) => {
         if (payload.role !== "assistant") return payload;
         prepares++;

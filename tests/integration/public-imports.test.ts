@@ -26,11 +26,11 @@ it("loads built core without product startup I/O and runs the public APIs", () =
   globalThis.fetch=()=>{throw Error('Unexpected startup network');};
   const {Agent,Controller,Session,HumanMessage,tool:toolHooks,stream:streamHooks}=await import('@tessar/core');
   assert.equal(toolHooks.before,'tool.before');assert.equal(typeof Session,'function');
-  const {createTool,Tool}=await import('@tessar/core/tool');
+  const {defineTool,Tool}=await import('@tessar/core/tool');
   const {z}=await import('zod');
   const core=await import('@tessar/core');
-  assert.equal(createTool,core.createTool);assert.equal(Tool,core.Tool);
-  const tool=createTool({name:'echo',description:'Echo input',inputSchema:z.string(),execute:value=>value});
+  assert.equal(defineTool,core.defineTool);assert.equal(Tool,core.Tool);
+  const tool=defineTool({name:'echo',description:'Echo input',inputSchema:z.string(),execute:value=>value});
   assert.ok(tool instanceof core.Tool);
   assert.ok(await tool.execute('subpath works',{}) instanceof core.ToolMessage);
   assert.deepEqual((await tool.execute('subpath works',{})).content,[{type:'text',text:'subpath works'}]);

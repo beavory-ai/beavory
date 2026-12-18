@@ -137,14 +137,14 @@ A sandbox moves through three steps:
 
 ```ts
 import { Agent, Controller } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { DockerSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
 import { z } from "zod";
 
-const listEvents = createTool({
+const listEvents = defineTool({
   name: "listEvents",
   description: "List calendar events on one day.",
   inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),

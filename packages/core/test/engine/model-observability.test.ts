@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AgentHarness } from "../../src/testing/harness.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { buildInstruction } from "../../src/instructions/instruction.js";
 import type { StreamEvent } from "../../src/events/definition.js";
 
@@ -48,7 +48,7 @@ it.each(["primary", "auxiliary"] as const)("records %s model cancellation consis
 
 it("correlates primary and concurrent auxiliary lifecycle events with their exact inputs and parent tools", async () => {
   const model = { providerId: "scripted", modelId: "test" };
-  const helper = createTool({
+  const helper = defineTool({
     name: "helper", description: "Run an auxiliary model", inputSchema: z.object({ task: z.string() }),
     execute: async ({ task }, context) => {
       for await (const _ of context.models.stream({ model, instructions: buildInstruction([{ id: "task", content: task }]), messages: [], tools: [] })) { /* Consume the complete auxiliary response. */ }

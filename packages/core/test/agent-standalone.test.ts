@@ -9,7 +9,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   type Plugin,
   type ModelAdapter,
@@ -128,7 +128,7 @@ it("runs tools and the next model step through the existing standalone loop", as
       };
     },
   };
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "add",
     inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -431,7 +431,7 @@ it.each(["handle", "signal"] as const)(
         };
       },
     };
-    const wait = createTool({
+    const wait = defineTool({
       name: "wait",
       description: "wait",
       inputSchema: z.object({}),

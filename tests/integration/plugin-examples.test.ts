@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { AssistantMessage, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { AgentHarness } from "@tessar/core/testing";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "../../examples/plugins/environment-context.js";
@@ -39,7 +39,7 @@ test.each([true, false])("sensitive tool waits for a validated human decision (a
   const send = vi.fn(() => "sent");
   const h = await AgentHarness.create({
     plugins: [new ToolApprovalPlugin(["send_email"])],
-    tools: { send_email: createTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
+    tools: { send_email: defineTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", name: "send_email", toolCallId: "send-1", arguments: { to: "person@example.test" } },
     ])) } }, { text: "Handled." }],

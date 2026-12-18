@@ -7,7 +7,7 @@ import {
   Controller,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   errorFromInfo,
   input,
   stream as events,
@@ -46,7 +46,7 @@ async function collect(stream: Stream) {
 }
 function fixture() {
   let calls = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -229,7 +229,7 @@ it("consumes competing standalone responses once and ignores stale abort handles
 });
 
 it("isolates simultaneous standalone questions and releases retained runtimes on completion and shutdown", async () => {
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -337,7 +337,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
   const running = Promise.withResolvers<void>();
   const toolReturn = Promise.withResolvers<string>();
   const cancels: string[] = [];
-  const write = createTool({
+  const write = defineTool({
     name: "write", description: "Write", inputSchema: z.object({}),
     async execute() { running.resolve(); return toolReturn.promise; },
     recovery: { idempotencyKey: (_, context) => context.toolExecutionId, async reconcile() { return { status: "unknown" }; } },

@@ -170,7 +170,7 @@ export class Tool<
     return (this.outputSchema ? await checkOutput(this.name, this.outputSchema, result) : result) as ToolResult;
   }
 }
-export function createTool<
+export function defineTool<
   I,
   R = JsonValue,
   O extends ToolReturn = ToolReturn,

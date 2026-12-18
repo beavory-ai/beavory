@@ -13,11 +13,11 @@ This support Agent looks up orders. Put it in `src/agents/assistant.ts`:
 
 ```ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const getOrder = createTool({
+const getOrder = defineTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),

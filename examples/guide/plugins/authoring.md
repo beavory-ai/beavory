@@ -15,14 +15,14 @@ Put a plugin file in a plugin directory. Save this as `.tessar/plugins/greeting.
 
 ```ts
 import { type Plugin, type PluginContext } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
 class GreetingPlugin implements Plugin {
   readonly id = "greeting";
 
   setup(tessar: PluginContext): void {
-    tessar.tools.register(createTool({
+    tessar.tools.register(defineTool({
       name: "greet",
       description: "Greet one person by name.",
       inputSchema: z.object({ name: z.string() }),

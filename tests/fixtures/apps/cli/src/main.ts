@@ -7,7 +7,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   ToolDecision,
   type Plugin,
@@ -101,7 +101,7 @@ try {
       readonly id = "demo.tools";
       setup(tessar: PluginContext): void {
         tessar.tools.register(
-          createTool({
+          defineTool({
             name: "echo",
             description: "Return a demonstration result",
             inputSchema: z.strictObject({}),

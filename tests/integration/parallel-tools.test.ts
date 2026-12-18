@@ -12,7 +12,7 @@ import {
   MessageCodec,
   TessarError,
   ToolMessage,
-  createTool,
+  defineTool,
 } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 
@@ -35,7 +35,7 @@ it("recovers SQLite tool results committed before their messages without repeati
     }
     await originalStage(batch);
   };
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),

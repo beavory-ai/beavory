@@ -7,7 +7,7 @@ import { guardStorage } from "../src/state/storage-errors.js";
 import { providerCall } from "../src/models/stream.js";
 import { PluginHost } from "../src/plugins/host.js";
 import { executeTool } from "../src/engine/tool-executor.js";
-import { createTool, type ToolExecutionContext } from "../src/tools/tool.js";
+import { defineTool, type ToolExecutionContext } from "../src/tools/tool.js";
 import type { ErrorInfo } from "../src/errors.js";
 
 class PluginFailure extends TessarError {
@@ -77,7 +77,7 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   } finally { await backend.close(); }
 
   const toolError = new BoundaryFailure();
-  const tool = createTool({
+  const tool = defineTool({
     name: "read", description: "Read", inputSchema: z.object({}),
     execute() { throw toolError; },
   });

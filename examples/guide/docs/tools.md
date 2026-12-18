@@ -7,7 +7,7 @@ description: Give an Agent typed functions to call. Define input and output sche
 
 A tool is a function the model can ask to call. Models can only write text; tools are how an agent reads your data and takes action. You describe the tool and its arguments, and Tessar shows that description to the model, checks the arguments it sends, runs your function and gives the result back to the model.
 
-You create a tool with `createTool()` from `@tessar/core/tool` and give it to an [Agent](agents.md) in its `tools` option. The same tool object works in any Agent, in a [plugin](../plugins/plugins-and-hooks.md), and in [Code Mode](../plugins/code-mode.md).
+You create a tool with `defineTool()` from `@tessar/core/tool` and give it to an [Agent](agents.md) in its `tools` option. The same tool object works in any Agent, in a [plugin](../plugins/plugins-and-hooks.md), and in [Code Mode](../plugins/code-mode.md).
 
 ## Quickstart
 
@@ -16,7 +16,7 @@ This agent answers customers with a tool that checks a store's inventory:
 ```ts
 // tools.ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
@@ -25,7 +25,7 @@ const inventory = new Map([
   ["RJ-10", { name: "Rain jacket", inStock: 0 }],
 ]);
 
-const checkStock = createTool({
+const checkStock = defineTool({
   name: "check_stock",
   description: "Check how many units of a product are in stock.",
   inputSchema: z.object({ sku: z.string().describe("Product code, for example TR-200") }),
@@ -86,7 +86,7 @@ Use a tool when the model should decide whether and when to call your function. 
 The model knows only what you tell it: the tool's name, its `description` and its `inputSchema`. Use `.describe()` on any field whose meaning or format isn't obvious from its name, and use enums and limits to narrow what the model may send.
 
 ```ts
-const searchProducts = createTool({
+const searchProducts = defineTool({
   name: "search_products",
   description: "Search the catalog. Returns at most `limit` products, best match first.",
   inputSchema: z.object({
@@ -136,7 +136,7 @@ The execution continues, and the model usually corrects the call in its next tur
 
 ### Schemas JSON Schema can't express
 
-The schema must be representable as JSON Schema, because that is what the provider receives. A type such as `z.date()`, `z.bigint()` or a custom refinement-only type throws `InvalidConfiguration` from `createTool()`, when your module loads, not later when the model calls the tool:
+The schema must be representable as JSON Schema, because that is what the provider receives. A type such as `z.date()`, `z.bigint()` or a custom refinement-only type throws `InvalidConfiguration` from `defineTool()`, when your module loads, not later when the model calls the tool:
 
 ```text
 InvalidConfiguration: Schema cannot be represented as JSON Schema: Date cannot be represented in JSON Schema
@@ -165,7 +165,7 @@ Every tool result stays in the conversation and is sent again with each later mo
 Add `outputSchema` when you want the result typed and checked at runtime. This is useful when the data comes from a service you don't control:
 
 ```ts
-const getPrice = createTool({
+const getPrice = defineTool({
   name: "get_price",
   description: "Get the current price of a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -195,7 +195,7 @@ const priceResult = z.union([
   z.object({ sku: z.string(), price: z.number() }),
   z.object({ error: z.string() }), // for example { error: "No product has that code." }
 ]);
-// createTool({ ..., outputSchema: priceResult, ... })
+// defineTool({ ..., outputSchema: priceResult, ... })
 ```
 
 The parsed output must also be JSON: a schema whose output is a `Date` or a `bigint` fails with `InvalidData`. The model never sees `outputSchema` itself; it is for your code. The server lists it in `GET /api/agents/:agentId/tools`, and `tool.outputJsonSchema` holds its JSON Schema.
@@ -205,7 +205,7 @@ The parsed output must also be JSON: a schema whose output is a `Date` or a `big
 Decide for each failure whether the model should work around it or whether the run should stop.
 
 ```ts
-const getOrder = createTool({
+const getOrder = defineTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -240,7 +240,7 @@ A few failures are not the tool's problem, so they don't go to the model: a `Tes
 A dropped connection or a timeout often succeeds on a second try. Add `retry` and Tessar calls `execute` again before the model ever sees the failure:
 
 ```ts
-const fetchPrice = createTool({
+const fetchPrice = defineTool({
   name: "fetch_price",
   description: "Fetch the latest price for a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -251,7 +251,7 @@ const fetchPrice = createTool({
 
 `maxRetries` counts extra attempts, so `2` allows three runs in total. `delayMs` is the wait between attempts and defaults to 250 ms.
 
-Only network failures are retried: an error, or any error in its `cause` chain, named `TimeoutError` or with a Node.js network code such as `ECONNRESET`, `ECONNREFUSED` or `ETIMEDOUT`. The full list is in the [createTool reference](../reference/create-tool.md#errors-and-retries). An HTTP error response that your code turns into an exception is not retried, because the server answered; neither is an `AbortError` or a cancelled execution. Retries happen inside one call: the stream shows one `tool.start` and one `tool.end` however many attempts it took. `retry` doesn't apply to `resume`.
+Only network failures are retried: an error, or any error in its `cause` chain, named `TimeoutError` or with a Node.js network code such as `ECONNRESET`, `ECONNREFUSED` or `ETIMEDOUT`. The full list is in the [defineTool reference](../reference/define-tool.md#errors-and-retries). An HTTP error response that your code turns into an exception is not retried, because the server answered; neither is an `AbortError` or a cancelled execution. Retries happen inside one call: the stream shows one `tool.start` and one `tool.end` however many attempts it took. `retry` doesn't apply to `resume`.
 
 ## Give an Agent several tools
 
@@ -269,7 +269,7 @@ const shop = new Agent({
 });
 ```
 
-The `name` you gave `createTool()` is used only when the key is the same. Under another key Tessar makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller. The key `concurrency` is reserved; see [Run tools at the same time, or one at a time](#run-tools-at-the-same-time-or-one-at-a-time).
+The `name` you gave `defineTool()` is used only when the key is the same. Under another key Tessar makes a copy of the tool with the key as its name, and that name appears in error messages such as `Tool search returned a result...`. Names must be unique across the Agent and the [plugins](../plugins/plugins-and-hooks.md) of its Controller. The key `concurrency` is reserved; see [Run tools at the same time, or one at a time](#run-tools-at-the-same-time-or-one-at-a-time).
 
 Every tool's name, description and JSON Schema goes into every model request. A handful of tools costs little. With dozens, the definitions take a large part of the context and the model picks the wrong tool more often; that is when to move to [Code Mode](#when-to-move-to-code-mode).
 
@@ -286,7 +286,7 @@ const sales = new Agent({ id: "sales", model, tools: { ...catalogTools, create_q
 const support = new Agent({ id: "support", model, tools: { ...catalogTools, get_order: getOrder } });
 ```
 
-When a tool needs per-Agent settings, such as an API client with different credentials, write a function that takes the settings and returns `createTool({ ... })`. To add the same tools to every Agent of an application without listing them, register them from a plugin with `tessar.tools.register(tool)`; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
+When a tool needs per-Agent settings, such as an API client with different credentials, write a function that takes the settings and returns `defineTool({ ... })`. To add the same tools to every Agent of an application without listing them, register them from a plugin with `tessar.tools.register(tool)`; see [Plugins and hooks](../plugins/plugins-and-hooks.md).
 
 ### Call another Agent from a tool
 
@@ -299,7 +299,7 @@ const summarizer = new Agent({
   instructions: "Summarize product reviews in two sentences. Mention recurring complaints.",
 });
 
-const summarizeReviews = createTool({
+const summarizeReviews = defineTool({
   name: "summarize_reviews",
   description: "Summarize the customer reviews of a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -332,7 +332,7 @@ Set `exclusive: true` on a tool that must not overlap other calls, such as one t
 ```ts
 import { writeFile } from "node:fs/promises";
 
-const writeNote = createTool({
+const writeNote = defineTool({
   name: "write_note",
   description: "Save a note to disk.",
   inputSchema: z.object({ path: z.string(), content: z.string() }),
@@ -352,14 +352,14 @@ The `maxToolCalls` limit (128 by default) counts calls across the execution. Whe
 
 ### Side effects and restarts
 
-Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops, or the execution is cancelled, while a tool is writing to another system, nobody knows whether the write happened. Make such tools idempotent, for example by sending an idempotency key to the other system, and add `recovery` so Tessar can find out after a restart what happened; see the [createTool reference: recovery](../reference/create-tool.md#recovery) and [State and checkpoints](state-and-checkpoints.md).
+Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops, or the execution is cancelled, while a tool is writing to another system, nobody knows whether the write happened. Make such tools idempotent, for example by sending an idempotency key to the other system, and add `recovery` so Tessar can find out after a restart what happened; see the [defineTool reference: recovery](../reference/define-tool.md#recovery) and [State and checkpoints](state-and-checkpoints.md).
 
 ## Stop work when the execution is cancelled
 
 `context.signal` is an `AbortSignal` that fires when the execution is cancelled. Pass it to every request your tool makes:
 
 ```ts
-const fetchReviews = createTool({
+const fetchReviews = defineTool({
   name: "fetch_reviews",
   description: "Fetch the latest reviews of a product.",
   inputSchema: z.object({ sku: z.string() }),
@@ -377,7 +377,7 @@ When the execution is cancelled while your tool runs, Tessar stops waiting for i
 A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`:
 
 ```ts
-const cancelOrder = createTool({
+const cancelOrder = defineTool({
   name: "cancel_order",
   description: "Cancel an order after the customer confirms.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -478,7 +478,7 @@ The full list of payloads is in [Events and hooks](../reference/events-and-hooks
 A slow tool can report progress with `context.progress(progress)`. Each call sends a `tool.progress` event with your value, which must be JSON data; a `Date` or class instance inside it throws inside your tool and fails the call.
 
 ```ts
-const importCatalog = createTool({
+const importCatalog = defineTool({
   name: "import_catalog",
   description: "Import products from the supplier feed.",
   inputSchema: z.object({ feedUrl: z.string() }),
@@ -527,17 +527,17 @@ Plain tools are the right default. Each call is one round trip: the model calls 
 | Large intermediate results | Each one is sent to the model | The script filters them; only its return value reaches the model |
 | Approval for individual calls | `context.suspend()` or a `tool.before` hook | Supported; see the Code Mode page |
 
-Your tools stay ordinary `createTool()` tools either way, so you can move later without rewriting them.
+Your tools stay ordinary `defineTool()` tools either way, so you can move later without rewriting them.
 
 ## Expand your tools
 
 | Goal | Start here |
 | --- | --- |
-| Settle a call that was running when the process stopped | [Reference: recovery](../reference/create-tool.md#recovery) |
+| Settle a call that was running when the process stopped | [Reference: recovery](../reference/define-tool.md#recovery) |
 | Make a pending approval survive a restart | [State and checkpoints](state-and-checkpoints.md) |
 | Register tools, block them or ask for approval from a plugin | [Plugins and hooks](../plugins/plugins-and-hooks.md) |
 | Give the Agent file and shell tools | [Workspace tools](../plugins/workspace-tools.md) |
 | Show tool progress in a UI | [Streaming](streaming.md) |
 | Test tools without a real model | [Reference: Testing](../reference/testing.md) |
 
-Every option, the tool context and recovery are in the [createTool reference](../reference/create-tool.md).
+Every option, the tool context and recovery are in the [defineTool reference](../reference/define-tool.md).

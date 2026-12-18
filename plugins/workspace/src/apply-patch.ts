@@ -1,4 +1,4 @@
-import { createTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPatch } from "./errors.js";
 import { applyPatch, findPatchTargets } from "./files/patch.js";
@@ -32,7 +32,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
   // File headers are the only patch lines that start with "***"; hunk lines start with a space, - or +.
   const hostPatch = (patch: string) => patch.split("\n").map((line) =>
     line.replace(FILE_HEADER, (_line, header: string, path: string, end: string) => header + workspace.toHost(path) + end)).join("\n");
-  return createTool({
+  return defineTool({
     name: APPLY_PATCH,
     exclusive: true,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,

@@ -16,7 +16,7 @@ import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 
 it("delivers large history to a waiting reader without reporting a slow consumer", async () => {
   const delivery = createDelivery("t", randomIds, { kind: "iterator" });
@@ -178,7 +178,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),

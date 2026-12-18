@@ -89,10 +89,10 @@ conversation, or pass the messages you want each call to receive.
 ## Add your own tools
 
 ```ts
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-const add = createTool({
+const add = defineTool({
   name: "add",
   description: "Add two numbers.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

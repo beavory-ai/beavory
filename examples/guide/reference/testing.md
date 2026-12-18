@@ -11,11 +11,11 @@ description: Test agents, tools and plugins without a model provider using Scrip
 
 ```ts
 import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 
-const add = createTool({
+const add = defineTool({
   name: "add",
   description: "Add two numbers.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

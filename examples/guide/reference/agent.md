@@ -41,7 +41,7 @@ new Agent(options: AgentOptions)
 | `model` (required) | `ModelAdapter \| Model \| ModelRef` | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) is resolved by the Controller's providers. |
 | `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128 }` | Per-execution loop limits. Values must be positive integers. |
-| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`createTool`](create-tool.md). The reserved key `concurrency` (positive integer, default `3`) limits concurrent tool calls in one turn. |
+| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). The reserved key `concurrency` (positive integer, default `3`) limits concurrent tool calls in one turn. |
 
 The constructor throws `InvalidConfiguration` for invalid limits, tool values or concurrency, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
@@ -259,6 +259,6 @@ for await (const event of agent.stream("Summarize the plot of Hamlet.")) {
 - [Agents guide](../docs/agents.md)
 - [Streaming guide](../docs/streaming.md)
 - [Controller](controller.md)
-- [createTool](create-tool.md)
+- [defineTool](define-tool.md)
 - [Messages](messages.md)
 - [Events and hooks](events-and-hooks.md)

@@ -9,7 +9,7 @@ Code Mode is for agents with many tools. Normally every tool's name, description
 
 `@tessar/code-mode` replaces all of that with one tool, `codemode`. Its description lists only your tool namespaces (groups such as `calendar` or `mail`). Inside a script, the model calls `codemode.search()` and `codemode.describe()` to find the tools it needs and read their TypeScript declarations, then writes a short JavaScript script that calls them, filters the results and returns only what it needs. The context stays small however many tools you add, several dependent calls cost one round trip, and large intermediate results never reach the model.
 
-Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Tessar tools made with `createTool`, and they run in your process; only the model's script runs in a separate Node process.
+Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Tessar tools made with `defineTool`, and they run in your process; only the model's script runs in a separate Node process.
 
 ## Quickstart
 
@@ -23,12 +23,12 @@ Save this as `code-mode.ts`. The scripted model writes the script a real model w
 
 ```ts
 import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { z } from "zod";
 
-const listEvents = createTool({
+const listEvents = defineTool({
   name: "listEvents",
   description: "List calendar events on one day.",
   inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),
@@ -36,7 +36,7 @@ const listEvents = createTool({
   execute: () => [{ title: "Standup", start: "09:00" }, { title: "Review", start: "15:00" }],
 });
 
-const sendEmail = createTool({
+const sendEmail = defineTool({
   name: "sendEmail",
   description: "Send an email to one address.",
   inputSchema: z.object({ to: z.string(), subject: z.string(), body: z.string() }),

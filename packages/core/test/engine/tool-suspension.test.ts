@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AgentHarness } from "../../src/testing/harness.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { stream as events } from "../../src/events/type.js";
 import { TessarError } from "../../src/errors.js";
 
@@ -27,7 +27,7 @@ function calls(names: string[]) {
 it("does not count continuation as another tool call and can suspend again from resume", async () => {
   let executions = 0,
     resumes = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -84,7 +84,7 @@ it("does not count continuation as another tool call and can suspend again from 
 
 it("suspends a tool, rejects invalid answers without consuming, and resumes its result once", async () => {
   let executions = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -159,7 +159,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
 it("continues approval through the tool resume callback without re-executing its entry", async () => {
   let executions = 0,
     writes = 0;
-  const write = createTool({
+  const write = defineTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -210,7 +210,7 @@ it("continues approval through the tool resume callback without re-executing its
 it("preserves completed siblings and two independently waiting tool requests in call order", async () => {
   let executions = 0,
     finished = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -219,7 +219,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
       return context.suspend({ question: "Choose" });
     },
   });
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({}),
@@ -278,13 +278,13 @@ it("preserves completed siblings and two independently waiting tool requests in 
 
 it("keeps queued siblings undispatched until the waiting call is answered", async () => {
   let work = 0;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("Choose"),
   });
-  const later = createTool({
+  const later = defineTool({
     name: "later",
     description: "Later",
     inputSchema: z.object({}),
@@ -333,7 +333,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
         ? z.number()
         : z.string();
       tessar.tools.register(
-        createTool({
+        defineTool({
           name: "ask",
           description: "Ask",
           inputSchema: z.object({}),
@@ -392,7 +392,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   let asks = 0,
     writes = 0,
     known = false;
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -401,7 +401,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       return context.suspend("Choose");
     },
   });
-  const write = createTool({
+  const write = defineTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -461,7 +461,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
 });
 
 it("resumes tool questions through separate Sessions without mixing their state", async () => {
-  const ask = createTool({
+  const ask = defineTool({
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

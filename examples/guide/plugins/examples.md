@@ -19,13 +19,13 @@ Copy the files into your project, then pass instances to the Controller of your 
 
 ```ts
 import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "./environment-context.js";
 import { ToolApprovalPlugin } from "./tool-approval.js";
 
-const sendEmail = createTool({
+const sendEmail = defineTool({
   name: "send_email",
   description: "Send an email.",
   inputSchema: z.object({ to: z.string(), body: z.string() }),

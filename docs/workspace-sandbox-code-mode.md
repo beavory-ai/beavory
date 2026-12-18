@@ -154,7 +154,7 @@ enforces what the running code can access.
 Tool discovery should provide the signatures relevant to the task. A script can
 combine results and return a concise summary. Measure model round trips and
 context size on dependent tool calls and compare them with the existing tool
-loop. The `@tessar/code-mode` package implements this as a `run_code` tool.
+loop. The `@tessar/code-mode` package implements this as a `codemode` tool.
 Each script runs in a permission-restricted `node` process that exchanges JSON
 lines with the host over stdin and stdout: on the host by default, or in any
 `Sandbox` passed as `sandbox` (the one Workspace uses, a container, later a

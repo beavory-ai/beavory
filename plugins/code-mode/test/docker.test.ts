@@ -33,12 +33,12 @@ describe.runIf(REACHABLE)("Code Mode in DockerSandbox", () => {
     const sandbox = new DockerSandbox({ root });
     const spawn = vi.spyOn(sandbox, "spawn");
     try {
-      const runCode = createRunCode({ tools: [double], sandbox });
+      const runCode = createRunCode({ tools: { math: [double] }, sandbox });
       const sum = await runCode.execute({ code: "return 1 + 1;" }, context);
       expect(data(sum)).toEqual({ result: 2, logs: [] });
       const crashed = runCode.execute({ code: "const a = []; while (true) a.push(new Array(1e6).fill(1));" }, context);
       await expect(crashed).rejects.toMatchObject({ code: "CodeExecutorExited" });
-      const result = await runCode.execute({ code: "return await codemode.double({ n: 1 });" }, context);
+      const result = await runCode.execute({ code: "return await math.double({ n: 1 });" }, context);
       expect(data(result)).toEqual({ result: 2, logs: [] });
       expect(spawn).toHaveBeenCalledTimes(3);
     } finally {

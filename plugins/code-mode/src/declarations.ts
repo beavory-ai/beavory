@@ -2,7 +2,8 @@ import type { Tool } from "@tessar/core";
 
 type Schema = { [key: string]: unknown };
 
-const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+export const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+const APPROVAL_NOTE = "/** Requires approval. */";
 
 function render(schema: unknown): string {
   if (typeof schema !== "object" || schema === null) return "unknown";
@@ -54,23 +55,34 @@ function propertyKey(name: string): string {
   return IDENTIFIER.test(name) ? name : JSON.stringify(name);
 }
 
-/** Renders the `declare const codemode: { ... };` block the model reads to learn which functions a script can call. */
-export function renderDeclarations(tools: readonly Tool[]): string {
-  const lines = tools.map((tool) => {
-    const doc = tool.description ? `  ${docComment(tool.description)}\n` : "";
-    return `${doc}  ${propertyKey(tool.name)}(input: ${render(tool.inputJsonSchema)}): Promise<unknown>;`;
-  });
-  return `declare const codemode: {\n${lines.join("\n")}\n};`;
+/** One tool's member declaration: its description and approval as doc comments, input and output types from its schemas. */
+export function renderToolDeclaration(path: string, tool: Tool, approval: boolean): string {
+  const name = path.slice(path.indexOf(".") + 1);
+  const output = tool.outputJsonSchema === undefined ? "unknown" : render(tool.outputJsonSchema);
+  return [
+    ...(tool.description ? [docComment(tool.description)] : []),
+    ...(approval ? [APPROVAL_NOTE] : []),
+    `${propertyKey(name)}(input: ${render(tool.inputJsonSchema)}): Promise<${output}>;`,
+  ].join("\n");
 }
 
-export function runCodeDescription(tools: readonly Tool[]): string {
+/** The `declare const <namespace>: { ... };` block for a namespace's tools; `approvals` holds paths. */
+export function renderNamespaceDeclaration(namespace: string, tools: readonly Tool[], approvals: ReadonlySet<string>): string {
+  const members = tools.map((tool) => {
+    const path = `${namespace}.${tool.name}`;
+    return renderToolDeclaration(path, tool, approvals.has(path)).replace(/^/gm, "  ");
+  });
+  return `declare const ${namespace}: {\n${members.join("\n")}\n};`;
+}
+
+export function runCodeDescription(tools: Readonly<Record<string, readonly Tool[]>>, approvals: ReadonlySet<string>): string {
   return [
-    "Run a JavaScript script that calls the listed functions and returns a JSON value.",
-    "Call a function as `await codemode.<name>(input)` (or `codemode[\"name\"](input)` for names that are not identifiers) and `return` the final value.",
+    "Run a JavaScript script that calls the declared functions and returns a JSON value.",
+    "Call a function as `await <namespace>.<name>(input)` (or `<namespace>[\"name\"](input)` for names that are not identifiers) and `return` the final value.",
     "Only the declared functions are available: scripts cannot use `require`, `import`, `fetch`, `process` or files.",
     "Filter and summarize data inside the script and return only what is needed.",
     "Call functions in a fixed order; do not let `Date.now()` or `Math.random()` decide which calls happen, because the script may be replayed after an approval.",
     "",
-    renderDeclarations(tools),
+    Object.entries(tools).map(([namespace, list]) => renderNamespaceDeclaration(namespace, list, approvals)).join("\n\n"),
   ].join("\n");
 }

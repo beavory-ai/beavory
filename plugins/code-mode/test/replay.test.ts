@@ -12,7 +12,7 @@ function callRunCode(code: string, id: string) {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "run_code", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "codemode", arguments: { code } }]),
       ),
     },
   };
@@ -53,7 +53,7 @@ function fixture() {
 }
 
 /**
- * Runs the scripted model calling run_code with each code, answering each suspension with the next response.
+ * Runs the scripted model calling codemode with each code, answering each suspension with the next response.
  * `resumeOptions` stands for a deployment whose configuration changed before the resume.
  */
 async function drive(options: CodeModeOptions, codes: string | string[], responses: JsonValue[] = [], resumeOptions = options) {
@@ -126,9 +126,9 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
 
 it("suspends before an approval tool and runs earlier calls once", async () => {
   const { calls, read, send } = fixture();
-  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
-  const { pending, data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
-  expect(pending).toEqual([{ tool: "send", kind: "approval", input: { a: 42 } }]);
+  const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';
+  const { pending, data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
+  expect(pending).toEqual([{ tool: "mail.send", kind: "approval", input: { a: 42 } }]);
   expect(data).toEqual({ result: "sent", logs: [] });
   expect(calls.read).toEqual([{}]);
   expect(calls.send).toEqual([{ a: 42 }]);
@@ -136,8 +136,8 @@ it("suspends before an approval tool and runs earlier calls once", async () => {
 
 it("ends the run when approval is declined", async () => {
   const { calls, read, send } = fixture();
-  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
-  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: false }]);
+  const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';
+  const { data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: false }]);
   expect(data).toMatchObject({ error: { name: "CodeApprovalDeclined", message: expect.any(String) }, logs: [] });
   expect(calls.send).toEqual([]);
   expect(calls.read).toHaveLength(1);
@@ -145,11 +145,11 @@ it("ends the run when approval is declined", async () => {
 
 it("handles two approvals in one script", async () => {
   const { calls, read, send } = fixture();
-  const code = "const a = await codemode.read({}); await codemode.send({ n: 1 }); await codemode.send({ n: 2 }); return a;";
-  const { pending, data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }, { approved: true }]);
+  const code = "const a = await mail.read({}); await mail.send({ n: 1 }); await mail.send({ n: 2 }); return a;";
+  const { pending, data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }, { approved: true }]);
   expect(pending).toEqual([
-    { tool: "send", kind: "approval", input: { n: 1 } },
-    { tool: "send", kind: "approval", input: { n: 2 } },
+    { tool: "mail.send", kind: "approval", input: { n: 1 } },
+    { tool: "mail.send", kind: "approval", input: { n: 2 } },
   ]);
   expect(data).toEqual({ result: 42, logs: [] });
   expect(calls.read).toHaveLength(1);
@@ -158,8 +158,8 @@ it("handles two approvals in one script", async () => {
 
 it("keeps Promise.all order across replay", async () => {
   const { calls, read, send } = fixture();
-  const code = "return await Promise.all([codemode.read({ n: 1 }), codemode.send({ n: 2 }), codemode.read({ n: 3 })]);";
-  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  const code = "return await Promise.all([mail.read({ n: 1 }), mail.send({ n: 2 }), mail.read({ n: 3 })]);";
+  const { data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
   expect(data).toEqual({ result: [42, "ok", 42], logs: [] });
   expect(calls.read).toEqual([{ n: 1 }, { n: 3 }]);
   expect(calls.send).toEqual([{ n: 2 }]);
@@ -167,9 +167,9 @@ it("keeps Promise.all order across replay", async () => {
 
 it("resumes an inner tool that suspends on its own", async () => {
   const { calls, ask } = fixture();
-  const { pending, data } = await drive({ tools: [ask] }, "return await codemode.ask({});", ["yes"]);
+  const { pending, data } = await drive({ tools: { mail: [ask] } }, "return await mail.ask({});", ["yes"]);
   expect(pending).toEqual([
-    { tool: "ask", input: {}, kind: "suspension", payload: { question: "?" }, resumeSchema: expect.objectContaining({ type: "string" }) },
+    { tool: "mail.ask", input: {}, kind: "suspension", payload: { question: "?" }, resumeSchema: expect.objectContaining({ type: "string" }) },
   ]);
   expect(data).toEqual({ result: "YES", logs: [] });
   expect(calls.ask).toHaveLength(1);
@@ -177,25 +177,25 @@ it("resumes an inner tool that suspends on its own", async () => {
 
 it("asks again on an invalid response", async () => {
   const approval = fixture();
-  const code = 'await codemode.send({}); return "sent";';
-  const first = await drive({ tools: [approval.send], requireApproval: ["send"] }, code, [{ approved: "maybe" }, { approved: true }]);
+  const code = 'await mail.send({}); return "sent";';
+  const first = await drive({ tools: { mail: [approval.send] }, requireApproval: ["mail.send"] }, code, [{ approved: "maybe" }, { approved: true }]);
   expect(first.pending).toHaveLength(2);
   expect(first.pending[0]).not.toHaveProperty("invalidResponse");
-  expect(first.pending[1]).toMatchObject({ tool: "send", kind: "approval", invalidResponse: expect.stringMatching(/./) });
+  expect(first.pending[1]).toMatchObject({ tool: "mail.send", kind: "approval", invalidResponse: expect.stringMatching(/./) });
   expect(first.data).toEqual({ result: "sent", logs: [] });
   expect(approval.calls.send).toHaveLength(1);
 
   const suspension = fixture();
-  const second = await drive({ tools: [suspension.ask] }, "return await codemode.ask({});", [5, "yes"]);
-  expect(second.pending[1]).toMatchObject({ tool: "ask", kind: "suspension", payload: { question: "?" }, invalidResponse: expect.stringMatching(/./) });
+  const second = await drive({ tools: { mail: [suspension.ask] } }, "return await mail.ask({});", [5, "yes"]);
+  expect(second.pending[1]).toMatchObject({ tool: "mail.ask", kind: "suspension", payload: { question: "?" }, invalidResponse: expect.stringMatching(/./) });
   expect(second.data).toEqual({ result: "YES", logs: [] });
   expect(suspension.calls.ask).toHaveLength(1);
 });
 
 it("ends the run when replay diverges", async () => {
   const { calls, read, send } = fixture();
-  const code = 'await codemode.read({ r: Math.random() }); await codemode.send({}); return "ok";';
-  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  const code = 'await mail.read({ r: Math.random() }); await mail.send({}); return "ok";';
+  const { data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
   expect(data).toMatchObject({ error: { name: "CodeReplayDiverged" } });
   expect(calls.send).toEqual([]);
   expect(calls.read).toHaveLength(1);
@@ -213,17 +213,17 @@ it("journals inner errors so replay reproduces them", async () => {
       return "fine";
     },
   });
-  const code = 'let m = "none"; try { m = await codemode.flaky({}); } catch (e) { m = e.message; } await codemode.send({}); return m;';
-  const { data } = await drive({ tools: [flaky, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  const code = 'let m = "none"; try { m = await mail.flaky({}); } catch (e) { m = e.message; } await mail.send({}); return m;';
+  const { data } = await drive({ tools: { mail: [flaky, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
   expect(data).toEqual({ result: "boom", logs: [] });
   expect(reads).toBe(1);
   expect(calls.send).toHaveLength(1);
 });
 
-it("keeps calls of separate run_code executions apart", async () => {
+it("keeps calls of separate codemode executions apart", async () => {
   const { calls, read, send } = fixture();
-  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
-  const { allData } = await drive({ tools: [read, send], requireApproval: ["send"] }, [code, code], [{ approved: true }, { approved: true }]);
+  const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';
+  const { allData } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, [code, code], [{ approved: true }, { approved: true }]);
   expect(allData).toEqual([{ result: "sent", logs: [] }, { result: "sent", logs: [] }]);
   expect(calls.read).toHaveLength(2);
   expect(calls.send).toHaveLength(2);
@@ -231,7 +231,7 @@ it("keeps calls of separate run_code executions apart", async () => {
 
 it("runs directly when no tool can pause", async () => {
   const { calls, read } = fixture();
-  const { data, binds } = await drive({ tools: [read] }, "return await codemode.read({});");
+  const { data, binds } = await drive({ tools: { mail: [read] } }, "return await mail.read({});");
   expect(data).toEqual({ result: 42, logs: [] });
   expect(calls.read).toHaveLength(1);
   expect(binds).toBe(0);
@@ -239,29 +239,29 @@ it("runs directly when no tool can pause", async () => {
 
 it("reports progress for calls that run and none for replayed ones", async () => {
   const { read, send } = fixture();
-  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
-  const { progress } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }]);
+  const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';
+  const { progress } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
   expect(progress).toEqual([
-    { tool: "read", seq: 0, status: "started" },
-    { tool: "read", seq: 0, status: "completed" },
-    { tool: "send", seq: 1, status: "started" },
-    { tool: "send", seq: 1, status: "completed" },
+    { tool: "mail.read", seq: 0, status: "started" },
+    { tool: "mail.read", seq: 0, status: "completed" },
+    { tool: "mail.send", seq: 1, status: "started" },
+    { tool: "mail.send", seq: 1, status: "completed" },
   ]);
 });
 
 it("never stores a result over the value cap", async () => {
   const { send } = fixture();
   const large = createTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
-  const code = 'try { await codemode.large({}); } catch {} await codemode.send({}); return "sent";';
-  const { data, outcomes } = await drive({ tools: [large, send], requireApproval: ["send"] }, code);
+  const code = 'try { await mail.large({}); } catch {} await mail.send({}); return "sent";';
+  const { data, outcomes } = await drive({ tools: { mail: [large, send] }, requireApproval: ["mail.send"] }, code);
   expect(data).toMatchObject({ error: { name: "CodeValueTooLarge" } });
   expect(outcomes).toEqual([{ key: expect.stringMatching(/:0$/), threw: true }]);
 });
 
 it("replays completed calls when the resuming configuration cannot pause", async () => {
   const { calls, read, send } = fixture();
-  const code = 'const a = await codemode.read({}); await codemode.send({ a }); return "sent";';
-  const { data } = await drive({ tools: [read, send], requireApproval: ["send"] }, code, [{ approved: true }], { tools: [read, send] });
+  const code = 'const a = await mail.read({}); await mail.send({ a }); return "sent";';
+  const { data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }], { tools: { mail: [read, send] } });
   expect(data).toEqual({ result: "sent", logs: [] });
   expect(calls.read).toEqual([{}]);
   expect(calls.send).toEqual([{ a: 42 }]);

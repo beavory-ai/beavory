@@ -73,7 +73,7 @@ const controller = new Controller({
   agent,
   plugins: [
     new WorkspacePlugin({ sandbox }),
-    new CodeModePlugin({ tools: [listEvents], sandbox }),
+    new CodeModePlugin({ tools: { calendar: [listEvents] }, sandbox }),
   ],
 });
 await controller.initialize(); // starts the sandbox once

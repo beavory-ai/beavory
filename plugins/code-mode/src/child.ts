@@ -4,7 +4,7 @@ import { format, types } from "node:util";
 import vm from "node:vm";
 
 // Duplicated from the host because this entry cannot import package files.
-const SCRIPT_FILENAME = "run_code.js";
+const SCRIPT_FILENAME = "codemode.js";
 const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
 
 type ErrorInfo = { name: string; message: string; line?: number };
@@ -37,7 +37,7 @@ function describe(value: unknown): string {
 
 function errorInfo(error: unknown): ErrorInfo {
   if (!types.isNativeError(error)) return { name: "Error", message: describe(error) };
-  const line = /run_code\.js:(\d+)/.exec(String(error.stack))?.[1];
+  const line = /codemode\.js:(\d+)/.exec(String(error.stack))?.[1];
   return {
     name: String(error.name),
     message: String(error.message),
@@ -54,15 +54,36 @@ function call(name: string, input: unknown): Promise<unknown> {
   });
 }
 
+// A namespace global: own tools only, so a misspelled or prototype name (toString) gets help instead of a call.
+function namespace(name: string, tools: Record<string, (input: unknown) => Promise<unknown>>): object {
+  return new Proxy(tools, {
+    get(target, key) {
+      if (typeof key !== "string") return undefined;
+      if (Object.hasOwn(target, key)) return target[key];
+      return () => {
+        throw new TypeError(`${name}.${key} is not a function. Use codemode.search("...") or codemode.describe("${name}").`);
+      };
+    },
+  });
+}
+
 function capture(...args: unknown[]): void {
   logs.push(format(...args));
 }
 
-async function start(code: string, names: string[]): Promise<void> {
+async function start(code: string, paths: string[]): Promise<void> {
   try {
-    const codemode = Object.fromEntries(names.map((name) => [name, (input: unknown) => call(name, input)]));
+    // A path splits at its first dot into the namespace and the tool name.
+    const namespaces = new Map<string, Record<string, (input: unknown) => Promise<unknown>>>();
+    for (const path of paths) {
+      const dot = path.indexOf(".");
+      const tools = namespaces.get(path.slice(0, dot)) ?? Object.create(null);
+      tools[path.slice(dot + 1)] = (input: unknown) => call(path, input);
+      namespaces.set(path.slice(0, dot), tools);
+    }
+    const globals = Object.fromEntries([...namespaces].map(([name, tools]) => [name, namespace(name, tools)]));
     const console = { log: capture, info: capture, warn: capture, error: capture, debug: capture };
-    const context = vm.createContext({ codemode, console }, { codeGeneration: { strings: false, wasm: false } });
+    const context = vm.createContext({ ...globals, console }, { codeGeneration: { strings: false, wasm: false } });
     const script = new vm.Script(`(async () => {\n${code}\n})()`, { filename: SCRIPT_FILENAME });
     const value = await script.runInContext(context);
     send({ type: MESSAGE.done, result: toJson(value), logs });

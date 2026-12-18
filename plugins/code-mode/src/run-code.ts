@@ -1,14 +1,15 @@
 import { createTool, TessarError, ToolMessage, ToolSuspension, type EffectDefinition, type JsonObject, type JsonValue, type Tool } from "@tessar/core";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
+import vm from "node:vm";
 import { z } from "zod";
-import { runCodeDescription } from "./declarations.js";
+import { IDENTIFIER, renderToolDeclaration, runCodeDescription } from "./declarations.js";
 import { invalidConfiguration, TessarCodeModeError } from "./errors.js";
 import type { CodeExecutor, CodeFunctions, ExecuteResult } from "./executor.js";
 import { spawnNode } from "./host-process.js";
 import { StdioExecutor } from "./stdio-executor.js";
 
-export const RUN_CODE = "run_code";
+export const CODEMODE = "codemode";
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_VALUE_LENGTH = 1_000_000;
@@ -20,12 +21,23 @@ const UNSUPPORTED_TOOL_RESULT = "UnsupportedToolResult";
 const CODE_REPLAY_DIVERGED = "CodeReplayDiverged";
 const CODE_APPROVAL_DECLINED = "CodeApprovalDeclined";
 const COMMIT_CONFLICT = "CommitConflict";
+// Namespaces become script globals, so they cannot shadow the script's own globals or be words a declaration cannot use.
+const RESERVED_NAMESPACES = new Set([CODEMODE, "console", "__proto__"]);
+const CONTEXT_GLOBALS = new Set(Object.getOwnPropertyNames(vm.runInNewContext("globalThis")));
+const RESERVED_WORDS = new Set([
+  "await", "break", "case", "catch", "class", "const", "continue", "debugger", "default", "delete", "do", "else", "enum",
+  "export", "extends", "false", "finally", "for", "function", "if", "implements", "import", "in", "instanceof", "interface",
+  "let", "new", "null", "package", "private", "protected", "public", "return", "static", "super", "switch", "this", "throw",
+  "true", "try", "typeof", "var", "void", "while", "with", "yield",
+]);
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
-// Progress `run_code` emits around each inner call that runs; a replayed call emits none.
+// Progress `codemode` emits around each inner call that runs; a replayed call emits none.
 const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
 
 export interface CodeModeOptions {
-  tools: readonly Tool[];
+  /** Namespace to its tools; a script calls a tool as `<namespace>.<toolName>(input)`, its path. */
+  tools: Readonly<Record<string, readonly Tool[]>>;
+  /** Paths (`<namespace>.<toolName>`) of the tools whose calls need a person's approval. */
   requireApproval?: readonly string[];
   timeoutMs?: number;
   transformResult?: (result: JsonValue) => JsonValue;
@@ -47,7 +59,7 @@ type Marker =
   | { $codeModeSuspended: JsonValue; invalidResponse?: string };
 type Stored = { value: JsonValue } | Marker;
 
-/** The `run_code` suspension payload, for the application's approval UI. */
+/** The `codemode` suspension payload, for the application's approval UI. */
 export type CodeModePending =
   | { tool: string; input: JsonValue; kind: "approval"; invalidResponse?: string }
   | { tool: string; input: JsonValue; kind: "suspension"; payload: JsonValue; resumeSchema: JsonObject; invalidResponse?: string };
@@ -55,14 +67,14 @@ export type CodeModePending =
 // Aborts the run when a call needs a person; the run returns a ToolSuspension with the payload.
 class PendingCall extends Error {
   constructor(readonly payload: CodeModePending) {
-    super("run_code is waiting for a person to answer.");
+    super("codemode is waiting for a person to answer.");
   }
 }
 
-function pendingPayload(tool: Tool, input: JsonValue, marker: Marker): CodeModePending {
+function pendingPayload(path: string, tool: Tool, input: JsonValue, marker: Marker): CodeModePending {
   const invalid = marker.invalidResponse === undefined ? {} : { invalidResponse: marker.invalidResponse };
-  if ("$codeModeApproval" in marker) return { tool: tool.name, input, kind: "approval", ...invalid };
-  return { tool: tool.name, input, kind: "suspension", payload: marker.$codeModeSuspended, resumeSchema: tool.resumeJsonSchema, ...invalid };
+  if ("$codeModeApproval" in marker) return { tool: path, input, kind: "approval", ...invalid };
+  return { tool: path, input, kind: "suspension", payload: marker.$codeModeSuspended, resumeSchema: tool.resumeJsonSchema, ...invalid };
 }
 
 function size(value: unknown): number {
@@ -106,7 +118,26 @@ function trimLogs(logs: string[]): string[] {
   return dropped ? [LOGS_DROPPED_MARKER, ...kept] : kept;
 }
 
-/** The `run_code` tool. Without CodeModePlugin, scripts cannot pause for approval. */
+// Keys every tool by its path, `<namespace>.<toolName>`; a path splits at its first dot.
+function toolsByPath(tools: CodeModeOptions["tools"]): Map<string, Tool> {
+  if (typeof tools !== "object" || tools === null || Array.isArray(tools)) invalidConfiguration("tools must map namespaces to tools");
+  const namespaces = Object.entries(tools);
+  if (namespaces.length === 0) invalidConfiguration("tools must have at least one namespace");
+  const byPath = new Map<string, Tool>();
+  for (const [namespace, list] of namespaces) {
+    if (!IDENTIFIER.test(namespace) || RESERVED_WORDS.has(namespace) || RESERVED_NAMESPACES.has(namespace) || CONTEXT_GLOBALS.has(namespace))
+      invalidConfiguration(`Namespace ${JSON.stringify(namespace)} must be an identifier that is not reserved or already a script global`);
+    if (!Array.isArray(list) || list.length === 0) invalidConfiguration(`Namespace ${namespace} must list at least one tool`);
+    for (const tool of list) {
+      const path = `${namespace}.${tool.name}`;
+      if (byPath.has(path)) invalidConfiguration(`Namespace ${namespace} has more than one tool named ${tool.name}`);
+      byPath.set(path, tool);
+    }
+  }
+  return byPath;
+}
+
+/** The `codemode` tool. Without CodeModePlugin, scripts cannot pause for approval. */
 export function createRunCode(options: CodeModeOptions): Tool {
   if (options.requireApproval !== undefined && options.requireApproval.length > 0)
     invalidConfiguration("requireApproval needs CodeModePlugin, which journals calls so a run can pause and replay");
@@ -116,11 +147,9 @@ export function createRunCode(options: CodeModeOptions): Tool {
 /** `executor` replaces the Node child in tests. */
 export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor): Tool {
   const { tools, requireApproval = [], timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
-  if (!Array.isArray(tools) || tools.length === 0) invalidConfiguration("tools must list at least one tool");
-  const byName = new Map(tools.map((tool) => [tool.name, tool]));
-  if (byName.size !== tools.length) invalidConfiguration("tools must have unique names");
-  for (const name of requireApproval)
-    if (!byName.has(name)) invalidConfiguration(`requireApproval names ${name}, which is not in tools`);
+  const byPath = toolsByPath(tools);
+  for (const path of requireApproval)
+    if (!byPath.has(path)) invalidConfiguration(`requireApproval names ${path}, which is not a tool path in tools`);
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS)
     invalidConfiguration(`timeoutMs must be an integer between 1 and ${MAX_TIMEOUT_MS}`);
   if ("executor" in options) invalidConfiguration("executor was removed; pass sandbox to run scripts in a sandbox");
@@ -130,7 +159,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     ? async (args) => spawnNode(args)
     : (args) => sandbox.spawn(NODE, { args }));
   const approval = new Set(requireApproval);
-  const canPause = approval.size > 0 || tools.some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
+  const canPause = approval.size > 0 || [...byPath.values()].some((tool) => tool.resume !== undefined || tool.resumeSchema !== undefined);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
   async function run(code: string, context: ToolExecutionContext, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
@@ -167,9 +196,9 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         unbind();
       }
     };
-    // Runs an inner tool, reporting its status through run_code's emit.
-    const track = async <T>(tool: Tool, n: number, work: () => Promise<T>): Promise<T> => {
-      const status = (status: string) => context.emit({ tool: tool.name, seq: n, status });
+    // Runs an inner tool, reporting its status through codemode's emit.
+    const track = async <T>(path: string, n: number, work: () => Promise<T>): Promise<T> => {
+      const status = (status: string) => context.emit({ tool: path, seq: n, status });
       status(CALL_STATUS.started);
       try {
         const result = await work();
@@ -180,73 +209,79 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         throw error;
       }
     };
-    const capped = (tool: Tool, value: JsonValue): JsonValue => {
-      if (size(value) > MAX_VALUE_LENGTH) end(tooLarge(`The result of ${tool.name}`));
+    const capped = (path: string, value: JsonValue): JsonValue => {
+      if (size(value) > MAX_VALUE_LENGTH) end(tooLarge(`The result of ${path}`));
       return value;
     };
     // Checks the cap before the journal stores anything, so an oversized result is never persisted.
-    const toStored = (tool: Tool, result: unknown): Stored => {
+    const toStored = (path: string, result: unknown): Stored => {
       if (result instanceof ToolSuspension) return { $codeModeSuspended: result.payload };
-      return { value: capped(tool, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
+      return { value: capped(path, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
     };
     // Applies the held response to the call that needs a person.
-    const answer = async (tool: Tool, n: number, input: unknown, inner: ToolExecutionContext, marker: Marker): Promise<Stored> => {
+    const answer = async (path: string, tool: Tool, n: number, input: unknown, inner: ToolExecutionContext, marker: Marker): Promise<Stored> => {
       const value = held!.value;
       held = undefined;
       if ("$codeModeApproval" in marker) {
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
-        if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${tool.name} was declined.`));
-        return track(tool, n, async () => toStored(tool, await tool.execute(input, inner)));
+        if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
+        return track(path, n, async () => toStored(path, await tool.execute(input, inner)));
       }
       const parsed = tool.resumeSchema === undefined ? { success: true as const, data: value } : tool.resumeSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
-      if (resume === undefined) return toStored(tool, parsed.data);
-      return track(tool, n, async () => toStored(tool, await resume(parsed.data, input, inner)));
+      if (resume === undefined) return toStored(path, parsed.data);
+      return track(path, n, async () => toStored(path, await resume(parsed.data, input, inner)));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.
-    const journaledCall = async (tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
+    const journaledCall = async (path: string, tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
       const base = `${context.toolExecutionId}:${n}`;
-      let stored = await step(base, tool.name, raw, async () => {
-        if (held !== undefined) end(diverged(`The script made a call to ${tool.name} that it did not make before pausing.`));
-        if (approval.has(tool.name)) return { $codeModeApproval: true };
-        return track(tool, n, async () => toStored(tool, await tool.execute(input, inner)));
+      let stored = await step(base, path, raw, async () => {
+        if (held !== undefined) end(diverged(`The script made a call to ${path} that it did not make before pausing.`));
+        if (approval.has(path)) return { $codeModeApproval: true };
+        return track(path, n, async () => toStored(path, await tool.execute(input, inner)));
       });
       for (let r = 0; !("value" in stored); r++) {
-        if (held === undefined) end(new PendingCall(pendingPayload(tool, raw, stored)));
+        if (held === undefined) end(new PendingCall(pendingPayload(path, tool, raw, stored)));
         const marker = stored;
-        stored = await step(`${base}:resume:${r}`, tool.name, raw, () => answer(tool, n, input, inner, marker));
+        stored = await step(`${base}:resume:${r}`, path, raw, () => answer(path, tool, n, input, inner, marker));
       }
       return stored.value;
     };
 
-    const call = async (tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
+    const call = async (path: string, tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
       signal.throwIfAborted();
-      if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${tool.name}`));
+      if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${path}`));
       const inner: ToolExecutionContext = {
         ...context,
         toolExecutionId: `${context.toolExecutionId}:${n}`,
         signal,
-        emit: (progress) => context.emit({ tool: tool.name, seq: n, progress }),
+        emit: (progress) => context.emit({ tool: path, seq: n, progress }),
         suspend: (payload) => new ToolSuspension(payload),
       };
-      const parsed = tool.inputSchema.parse(input);
+      const parsed = tool.inputSchema.safeParse(input);
+      // The declaration shows the model what the tool takes without another round to look it up.
+      if (!parsed.success)
+        throw scriptError(parsed.error.name, `Invalid input for ${path}:\n${z.prettifyError(parsed.error)}\n${renderToolDeclaration(path, tool, approval.has(path))}`);
       // Journaled results are checked against the cap before they are stored.
-      if (journaled) return journaledCall(tool, n, input, parsed, inner);
-      return track(tool, n, async () => {
-        const message = await tool.execute(parsed, inner);
+      if (journaled) return journaledCall(path, tool, n, input, parsed.data, inner);
+      return track(path, n, async () => {
+        const message = await tool.execute(parsed.data, inner);
         if (message instanceof ToolSuspension)
           throw new Error(journal === undefined
-            ? `${tool.name} needs a person to continue; approval in scripts needs CodeModePlugin.`
-            : `${tool.name} suspended, but it declares no resume or resumeSchema, so a script cannot continue it.`);
-        return capped(tool, toolValue(message));
+            ? `${path} needs a person to continue; approval in scripts needs CodeModePlugin.`
+            : `${path} suspended, but it declares no resume or resumeSchema, so a script cannot continue it.`);
+        return capped(path, toolValue(message));
       });
     };
-    const fns: CodeFunctions = Object.fromEntries(tools.map((tool) => [tool.name, (input: JsonValue) => {
-      const result = queue.then(() => call(tool, seq++, input));
+    const fns: CodeFunctions = Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
+      const result = queue.then(() => call(path, tool, seq++, input));
       queue = result.catch(() => {});
-      return result;
+      // A Tessar error such as InvalidToolResult reaches the script with its code as the name.
+      return result.catch((error: unknown) => {
+        throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
+      });
     }]));
 
     const timer = setTimeout(
@@ -259,8 +294,8 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     );
     clearTimeout(timer);
     const reason: unknown = stop.signal.reason;
-    stop.abort(new Error("run_code finished before this call completed."));
-    // Journal writes commit run_code's execution, so let the aborted call settle first.
+    stop.abort(new Error("codemode finished before this call completed."));
+    // Journal writes commit codemode's execution, so let the aborted call settle first.
     if (journaled) await queue;
 
     // The run's own stop wins however the executor settled, unless the caller aborted.
@@ -285,8 +320,8 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
   }
 
   return createTool({
-    name: RUN_CODE,
-    description: runCodeDescription(tools),
+    name: CODEMODE,
+    description: runCodeDescription(tools, approval),
     inputSchema: schema,
     execute: ({ code }, context) => run(code, context),
     // Core passes the raw response, not the payload; the journal finds the call it answers.

@@ -1,6 +1,6 @@
 # @tessar/code-mode
 
-Give the model one tool, `run_code`. The model writes a short JavaScript
+Give the model one tool, `codemode`. The model writes a short JavaScript
 program that calls your tools, combines their results and returns a concise
 value. Several dependent calls cost one model round trip, and only the returned
 value enters the context.
@@ -18,8 +18,8 @@ const controller = new Controller({
   agent: assistant,
   plugins: [
     new CodeModePlugin({
-      tools: [listEvents, createEvent, sendEmail],
-      requireApproval: ["send_email"],                     // optional
+      tools: { calendar: [listEvents, createEvent], mail: [sendEmail] },
+      requireApproval: ["mail.send_email"],                // optional, tool paths
       timeoutMs: 60_000,                                   // default
       transformResult: (result) => truncateResult(result), // optional
     }),
@@ -27,15 +27,18 @@ const controller = new Controller({
 });
 ```
 
-The plugin registers `run_code`. The listed tools are callable only from
+The plugin registers `codemode`. `tools` maps namespace names to tools; a tool's
+path is `<namespace>.<toolName>`. A namespace name must be a JavaScript identifier
+that is not reserved (`codemode`, `console`) or already a script global (`Math`,
+`JSON`, ...), and tool names are unique within a namespace. The listed tools are callable only from
 scripts; register a tool on the Agent as well if the model should also call it
-directly. The `run_code` description holds a TypeScript declaration of every
-listed tool, so the model sees names, descriptions and input types.
+directly. The `codemode` description holds a TypeScript declaration of each
+namespace and its tools, so the model sees names, descriptions and input types.
 
-A script is the body of an async function. It calls `await codemode.<name>(input)`
+A script is the body of an async function. It calls `await <namespace>.<name>(input)`
 and returns a JSON value. A tool name that is not a JavaScript identifier is
-called as `codemode["name"](input)`. A call without an argument, such as
-`codemode.list()`, sends `{}`. No variables survive between `run_code`
+called as `<namespace>["name"](input)`. A call without an argument, such as
+`calendar.list()`, sends `{}`. No variables survive between `codemode`
 calls.
 
 A completed run returns `{ result, logs }` to the model. A failure returns
@@ -43,11 +46,15 @@ A completed run returns `{ result, logs }` to the model. A failure returns
 Error names are `CodeTimeout`, `CodeValueTooLarge`, `CodeReplayDiverged`,
 `CodeApprovalDeclined` and `UnsupportedToolResult`, or the name
 of an error the script threw. Calling a function that is not declared fails inside
-the script as a `TypeError` (`codemode.<name> is not a function`), which the
-script can catch.
+the script as a `TypeError` (`<namespace>.<name> is not a function. ...`), which the
+script can catch. Input that fails a tool's schema rejects with the validation
+message and the tool's declaration; a result that fails the tool's
+`outputSchema` rejects with the name `InvalidToolResult`.
 
-While a script runs, `run_code` emits progress through its `emit` (core's
+While a script runs, `codemode` emits progress through its `emit` (core's
 `tool.update`) for each inner call that runs:
+
+`tool` is the call's path.
 
 - `{ tool, seq, status: "started" }` before the tool runs;
 - `{ tool, seq, progress }` for each progress value the inner tool emits;
@@ -60,7 +67,7 @@ on replay does not run and emits nothing, so each tool run reports its status
 once.
 
 One `CodeModePlugin` per Controller: a second one, or another tool named
-`run_code`, fails with `RegistrationConflict`. Invalid options throw
+`codemode`, fails with `RegistrationConflict`. Invalid options throw
 `InvalidConfiguration` from the constructor.
 
 ## Without the plugin
@@ -68,7 +75,7 @@ One `CodeModePlugin` per Controller: a second one, or another tool named
 ```ts
 import { createRunCode } from "@tessar/code-mode";
 
-const runCode = createRunCode({ tools: [listEvents, createEvent] });
+const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } });
 const agent = new Agent({ id: "assistant", model, tools: [runCode] });
 ```
 
@@ -96,13 +103,13 @@ It cuts long arrays, strings and objects, keeps the output valid JSON and adds a
 
 ## Approval with `requireApproval`
 
-Tools named in `requireApproval`, and listed tools that suspend on their own
-(`context.suspend()`), pause the run. `run_code` then suspends the turn like any
+Tools whose paths are in `requireApproval`, and listed tools that suspend on their own
+(`context.suspend()`), pause the run. `codemode` then suspends the turn like any
 suspending tool, and the application resumes it through the usual resume API.
 
 The suspension payload is typed as `CodeModePending`:
 
-- `{ kind: "approval", tool, input }`. Respond with `{ approved: boolean }`.
+- `{ kind: "approval", tool, input }`, where `tool` is the call's path. Respond with `{ approved: boolean }`.
   Declining ends the run with `CodeApprovalDeclined`; calls already made stay
   done.
 - `{ kind: "suspension", tool, input, payload, resumeSchema }`. `payload` and
@@ -111,7 +118,7 @@ The suspension payload is typed as `CodeModePending`:
 An invalid response suspends again with the same payload plus an
 `invalidResponse` message.
 
-Approval works by replay. When the response arrives, `run_code` runs the script
+Approval works by replay. When the response arrives, `codemode` runs the script
 again in a new child process. Calls that already finished return their stored
 result without running the tool again. The first call without a stored result is
 the pending one, and the response applies to it. Later calls run live and may
@@ -125,7 +132,7 @@ replay, the run ends with `CodeReplayDiverged` and the tool does not run.
 
 Notes:
 
-- Stored call records are kept in the thread's plugin state, per `run_code`
+- Stored call records are kept in the thread's plugin state, per `codemode`
   call, through core's tracked effects. Pruning them is future work.
 - Calls are stored only when a tool can pause (`requireApproval` is set, or a
   listed tool has `resume` or `resumeSchema`), and on every resume, so a
@@ -141,7 +148,7 @@ Notes:
 Each script runs in a new `node` process started with `--permission` (no file
 access, child processes or worker threads), code generation from strings
 disabled and a 128 MiB heap. Inside it the script runs in a `node:vm` context
-that has only `codemode` and a capturing `console`: no `process`, `require`,
+that has only the namespace objects and a capturing `console`: no `process`, `require`,
 `fetch` or dynamic `import`. `eval` and `Function` exist but throw `EvalError`.
 The host passes the bootstrap on the command line (no file is written) and
 exchanges one JSON message per line over the process's stdin and stdout.
@@ -161,7 +168,7 @@ const controller = new Controller({
   agent: assistant,
   plugins: [
     new WorkspacePlugin({ sandbox }),
-    new CodeModePlugin({ tools: [listEvents, createEvent], sandbox }),
+    new CodeModePlugin({ tools: { calendar: [listEvents, createEvent] }, sandbox }),
   ],
 });
 await controller.initialize();
@@ -193,19 +200,19 @@ approval, the timeout, the value cap and `transformResult` also stay on the
 host.
 
 The host kills the process on a timeout, a value over the cap, a pending
-approval, or when `run_code` is aborted. A stored call waits for the tool to
-settle before `run_code` returns, so if an inner tool ignores the abort, the
+approval, or when `codemode` is aborted. A stored call waits for the tool to
+settle before `codemode` returns, so if an inner tool ignores the abort, the
 timeout result arrives only when that tool finishes. A process that exits
-unexpectedly (a script that exhausts its heap, say) rejects `run_code` with
+unexpectedly (a script that exhausts its heap, say) rejects `codemode` with
 `CodeExecutorExited`, naming the exit code or signal; the next run starts a new
 process. A process that writes anything to stdout other than a well-formed
-message, or a line longer than 64 Mi characters, is killed, and `run_code` rejects with
+message, or a line longer than 64 Mi characters, is killed, and `codemode` rejects with
 `CodeExecutorInvalidMessage`.
 
 ## Warnings
 
 - **`tool.before` hooks do not see inner calls.** Hooks such as `block-write`
-  and `tool-approval` from the plugin examples run for `run_code` itself, not
+  and `tool-approval` from the plugin examples run for `codemode` itself, not
   for the tools a script calls. A tool that needs approval inside scripts goes
   in `requireApproval`; a tool you must never run from a script does not go in
   `tools`.
@@ -215,7 +222,7 @@ message, or a line longer than 64 Mi characters, is killed, and `run_code` rejec
   code without a sandbox; pass one that isolates the process for that.
 - **Calls can repeat after a crash outside a suspension.** If the process
   crashes while a script runs and the run is not stored (no tool can pause, or
-  `createRunCode()` without the plugin), core runs `run_code` again and inner
+  `createRunCode()` without the plugin), core runs `codemode` again and inner
   calls that already completed may run a second time.
 - **A busy child can outlive a dead host.** The host kills the child on a
   timeout or abort. If the host process itself dies while a script loops, the

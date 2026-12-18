@@ -48,7 +48,7 @@ describe("StdioExecutor messages", () => {
   });
 
   it("launches node with the restricting flags, says hello and sends start as one JSON line once the child is ready", async () => {
-    const { result, send, launch, written } = start({ f: async () => null });
+    const { result, send, launch, written } = start({ "t.f": async () => null });
     await vi.waitFor(() => expect(written).toHaveLength(1));
     const args = launch.mock.calls[0]![0];
     expect(args).toEqual(expect.arrayContaining(["--permission", "--disallow-code-generation-from-strings", "--max-old-space-size=128"]));
@@ -57,7 +57,7 @@ describe("StdioExecutor messages", () => {
     send('{"type":"ready"}\n');
     await vi.waitFor(() => expect(written).toHaveLength(2));
     expect(written[1]!.endsWith("\n")).toBe(true);
-    expect(JSON.parse(written[1]!)).toEqual({ type: "start", code: "return 1;", names: ["f"] });
+    expect(JSON.parse(written[1]!)).toEqual({ type: "start", code: "return 1;", names: ["t.f"] });
     send('{"type":"done","result":1,"logs":[]}\n');
     await expect(result).resolves.toEqual({ result: 1, logs: [] });
   });

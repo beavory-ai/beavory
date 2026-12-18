@@ -9,7 +9,7 @@ interface CallInput {
   input: JsonValue;
 }
 
-/** The `code-mode:call` effect. Its `execute` runs the closure a `run_code` run bound to the effect key. */
+/** The `code-mode:call` effect. Its `execute` runs the closure a `codemode` run bound to the effect key. */
 export function createCallEffect(): CallJournal {
   const runs = new Map<string, () => Promise<JsonValue>>();
   const effect = defineEffect<CallInput, JsonValue>({
@@ -20,7 +20,7 @@ export function createCallEffect(): CallJournal {
     output: { jsonSchema: {}, parse: (value) => value as JsonValue },
     execute: (_input, { key }) => {
       const run = runs.get(key);
-      if (run === undefined) throw new Error(`No run_code call is bound to effect key ${key}.`);
+      if (run === undefined) throw new Error(`No codemode call is bound to effect key ${key}.`);
       return run();
     },
   });

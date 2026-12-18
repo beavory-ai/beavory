@@ -11,10 +11,35 @@ function run(code: string, fns: CodeFunctions = {}, signal = AbortSignal.any([])
 
 describe("StdioExecutor on the host", () => {
   it("returns the script's value and console output", async () => {
-    const fns = { add: async (i: JsonValue) => (i as { x: number }).x + 1 };
+    const fns = { "t.add": async (i: JsonValue) => (i as { x: number }).x + 1 };
     await expect(
-      run('console.log("a", 1); return { ok: await codemode.add({ x: 2 }) };', fns),
+      run('console.log("a", 1); return { ok: await t.add({ x: 2 }) };', fns),
     ).resolves.toEqual({ result: { ok: 3 }, logs: ["a 1"] });
+  });
+
+  it("exposes each namespace as a global whose own tools are callable, whatever their name", async () => {
+    const calls: [string, JsonValue][] = [];
+    const fn = (path: string) => async (input: JsonValue) => { calls.push([path, input]); return path; };
+    const fns = { "calendar.listEvents": fn("calendar.listEvents"), "calendar.constructor": fn("calendar.constructor"), "mail.my-tool.x": fn("mail.my-tool.x") };
+    const code = 'return [await calendar.listEvents({ from: "a" }), await calendar.constructor({}), await mail["my-tool.x"]()];';
+    await expect(run(code, fns)).resolves.toEqual({ result: ["calendar.listEvents", "calendar.constructor", "mail.my-tool.x"], logs: [] });
+    expect(calls).toEqual([["calendar.listEvents", { from: "a" }], ["calendar.constructor", {}], ["mail.my-tool.x", {}]]);
+  });
+
+  it("explains a name that is not a tool of the namespace, including prototype members", async () => {
+    const calls: JsonValue[] = [];
+    const fns = { "calendar.listEvents": async (input: JsonValue) => { calls.push(input); return null; } };
+    const help = (name: string) => `calendar.${name} is not a function. Use codemode.search("...") or codemode.describe("calendar").`;
+    const code = `
+      const out = [];
+      for (const name of ["lisEvents", "hasOwnProperty", "toString"])
+        try { await calendar[name]({}); } catch (e) { out.push([e.name, e.message]); }
+      return out;`;
+    await expect(run(code, fns)).resolves.toEqual({
+      result: ["lisEvents", "hasOwnProperty", "toString"].map((name) => ["TypeError", help(name)]),
+      logs: [],
+    });
+    expect(calls).toEqual([]);
   });
 
   it("returns a thrown error with its script line", async () => {
@@ -38,37 +63,37 @@ describe("StdioExecutor on the host", () => {
   });
 
   it("rejects a function call into the script as a rejected promise", async () => {
-    const fns = { f: async () => { throw new Error("nope"); } };
+    const fns = { "t.f": async () => { throw new Error("nope"); } };
     await expect(
-      run("try { await codemode.f({}); } catch (e) { return e.message; }", fns),
+      run("try { await t.f({}); } catch (e) { return e.message; }", fns),
     ).resolves.toEqual({ result: "nope", logs: [] });
   });
 
   it("turns a non-JSON fn result into a rejected call", async () => {
-    const fns = { f: async () => 1n as unknown as JsonValue };
+    const fns = { "t.f": async () => 1n as unknown as JsonValue };
     await expect(
-      run('try { await codemode.f({}); return "no"; } catch (e) { return "caught"; }', fns),
+      run('try { await t.f({}); return "no"; } catch (e) { return "caught"; }', fns),
     ).resolves.toEqual({ result: "caught", logs: [] });
   });
 
   it("survives a fn that throws a value String() cannot convert", async () => {
-    const fns = { f: async () => { throw Object.create(null); } };
+    const fns = { "t.f": async () => { throw Object.create(null); } };
     await expect(
-      run("try { await codemode.f({}); } catch (e) { return e.message; }", fns),
+      run("try { await t.f({}); } catch (e) { return e.message; }", fns),
     ).resolves.toEqual({ result: "[object Object]", logs: [] });
   });
 
   it("carries long multi-byte values both ways", async () => {
     const text = "é€😀".repeat(100_000);
-    const fns = { echo: async (input: JsonValue) => input };
-    await expect(run(`const t = ${JSON.stringify(text)}; const back = await codemode.echo({ t }); return back.t === t ? back.t : "changed";`, fns))
+    const fns = { "t.echo": async (input: JsonValue) => input };
+    await expect(run(`const s = ${JSON.stringify(text)}; const back = await t.echo({ s }); return back.s === s ? back.s : "changed";`, fns))
       .resolves.toEqual({ result: text, logs: [] });
   });
 
   it("keeps calls in invocation order", async () => {
     const inputs: JsonValue[] = [];
-    const fns = { f: async (input: JsonValue) => { inputs.push(input); return null; } };
-    await run("await Promise.all([codemode.f({ n: 1 }), codemode.f({ n: 2 })]);", fns);
+    const fns = { "t.f": async (input: JsonValue) => { inputs.push(input); return null; } };
+    await run("await Promise.all([t.f({ n: 1 }), t.f({ n: 2 })]);", fns);
     expect(inputs).toEqual([{ n: 1 }, { n: 2 }]);
   });
 

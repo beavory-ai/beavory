@@ -36,7 +36,7 @@ Install only what your application uses.
 | `@tessar/rag` | Document reading and structure-aware chunking |
 | `@tessar/workspace` | Local workspace tools: read, edit, patch and run commands |
 | `@tessar/sandbox` | Sandboxes for commands: `LocalSandbox`, `DockerSandbox` and a conformance suite |
-| `@tessar/code-mode` | A `run_code` tool for JavaScript that calls your tools |
+| `@tessar/code-mode` | A `codemode` tool for JavaScript that calls your tools |
 | `@tessar/logger` | Structured logging with console and file transports |
 | `@tessar/libsql`, `@tessar/postgresql`, `@tessar/mongodb` | Durable state and checkpoint storage |
 

@@ -1,7 +1,9 @@
 import { createTool } from "@tessar/core";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { renderDeclarations, runCodeDescription } from "../src/declarations.js";
+import { renderNamespaceDeclaration, renderToolDeclaration, runCodeDescription } from "../src/declarations.js";
+
+const renderDeclarations = (tools: ReturnType<typeof tool>[]) => renderNamespaceDeclaration("ns", tools, new Set());
 
 const tool = (name: string, schema: z.ZodType, description = "A tool") =>
   createTool({ name, description, inputSchema: schema, execute: async () => null });
@@ -38,11 +40,40 @@ describe("declarations", () => {
     expect(renderDeclarations([tool("my-tool", z.object({}))])).toContain("\"my-tool\"(input: ");
   });
 
+  it("renders the return type from outputJsonSchema, unknown without one, and an approval note", () => {
+    const listEvents = createTool({
+      name: "listEvents",
+      description: "List events",
+      inputSchema: z.object({ from: z.string() }),
+      outputSchema: z.object({ events: z.array(z.object({ id: z.string() })) }),
+      execute: async () => ({ events: [] }),
+    });
+    expect(renderToolDeclaration("calendar.listEvents", listEvents, false))
+      .toBe("/** List events */\nlistEvents(input: { from: string }): Promise<{ events: { id: string }[] }>;");
+    expect(renderToolDeclaration("calendar.t", tool("t", z.object({})), true))
+      .toBe("/** A tool */\n/** Requires approval. */\nt(input: { [key: string]: unknown }): Promise<unknown>;");
+    expect(renderToolDeclaration("calendar.t", tool("t", z.object({})), false)).not.toContain("approval");
+  });
+
+  it("wraps a namespace's tools in one declare const", () => {
+    const tools = [tool("listEvents", z.object({})), tool("createEvent", z.object({}))];
+    const out = renderNamespaceDeclaration("calendar", tools, new Set(["calendar.createEvent"]));
+    expect(out).toBe([
+      "declare const calendar: {",
+      "  /** A tool */",
+      "  listEvents(input: { [key: string]: unknown }): Promise<unknown>;",
+      "  /** A tool */",
+      "  /** Requires approval. */",
+      "  createEvent(input: { [key: string]: unknown }): Promise<unknown>;",
+      "};",
+    ].join("\n"));
+  });
+
   it("describes how to write scripts", () => {
-    const tools = [tool("t", z.object({}))];
-    const text = runCodeDescription(tools);
-    expect(text).toContain(renderDeclarations(tools));
-    expect(text).toContain("codemode.");
+    const tools = { ns: [tool("t", z.object({}))] };
+    const text = runCodeDescription(tools, new Set());
+    expect(text).toContain(renderDeclarations(tools.ns));
+    expect(text).toContain("<namespace>.<name>(input)");
     expect(text).toContain("return");
     expect(text).toMatch(/Date\.now\(\)/);
     expect(text).toMatch(/Math\.random\(\)/);

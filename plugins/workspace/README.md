@@ -113,7 +113,7 @@ is not a hard boundary against hostile commands
 
 With `DockerSandbox`, a top-level `.env*` file that appears after the sandbox
 started, or a hidden one that is replaced, makes every later `exec_command`
-(and Code Mode's `run_code`) fail with `SandboxRestartRequired`. The model can
+(and Code Mode's `codemode`) fail with `SandboxRestartRequired`. The model can
 cause this itself: `cp .env.example .env`, or `apply_patch` or `edit_file`
 creating or rewriting any `.env*` file such as `.env.example`. The plugins hold
 the sandbox and `close()` is final, so recovering means closing the sandbox and

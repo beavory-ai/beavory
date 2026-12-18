@@ -150,7 +150,7 @@ export class StdioExecutor implements CodeExecutor {
       const call = async (id: number, name: string, input: JsonValue) => {
         try {
           const fn = Object.hasOwn(fns, name) ? fns[name] : undefined;
-          if (!fn) throw new TypeError(`codemode.${name} is not a function`);
+          if (!fn) throw new TypeError(`${name} is not a function`);
           send({ type: MESSAGE.result, id, value: await fn(input) });
         } catch (error) {
           send({ type: MESSAGE.result, id, error: errorInfo(error) });

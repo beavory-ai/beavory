@@ -23,7 +23,7 @@ function callRunCode(code: string, id = "call-0") {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "run_code", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "codemode", arguments: { code } }]),
       ),
     },
   };
@@ -48,8 +48,8 @@ async function drive(plugin: Plugin, code: string, responses: JsonValue[] = []) 
   }
 }
 
-it("registers run_code on a Controller", async () => {
-  const data = await drive(new CodeModePlugin({ tools: [double] }), "return await codemode.double({ n: 2 });");
+it("registers codemode on a Controller", async () => {
+  const data = await drive(new CodeModePlugin({ tools: { mail: [double] } }), "return await mail.double({ n: 2 });");
   expect(data).toEqual({ result: 4, logs: [] });
 });
 
@@ -57,40 +57,40 @@ it("fails a second instance with a registration conflict", async () => {
   const controller = new Controller({
     id: "twice",
     agent: new Agent({ id: "a", model }),
-    plugins: [new CodeModePlugin({ tools: [double] }), new CodeModePlugin({ tools: [double] })],
+    plugins: [new CodeModePlugin({ tools: { mail: [double] } }), new CodeModePlugin({ tools: { mail: [double] } })],
   });
   await expect(controller.initialize()).rejects.toMatchObject({ code: "RegistrationConflict" });
   await controller.dispose();
 });
 
-it("fails when another tool is already named run_code", async () => {
-  const other = createTool({ name: "run_code", description: "Other", inputSchema: any, execute: () => 1 });
+it("fails when another tool is already named codemode", async () => {
+  const other = createTool({ name: "codemode", description: "Other", inputSchema: any, execute: () => 1 });
   const controller = new Controller({
     id: "clash",
     agent: new Agent({ id: "a", model }),
-    plugins: [{ id: "other", setup: (tessar) => tessar.tools.register(other) }, new CodeModePlugin({ tools: [double] })],
+    plugins: [{ id: "other", setup: (tessar) => tessar.tools.register(other) }, new CodeModePlugin({ tools: { mail: [double] } })],
   });
   await expect(controller.initialize()).rejects.toMatchObject({ code: "RegistrationConflict" });
   await controller.dispose();
 });
 
 it("validates options at construction", () => {
-  expect(() => new CodeModePlugin({ tools: [] })).toThrowError(expect.objectContaining({ code: "InvalidConfiguration" }));
+  expect(() => new CodeModePlugin({ tools: {} })).toThrowError(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
 it("approves through the plugin", async () => {
   let reads = 0;
   const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
   const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
-  const plugin = new CodeModePlugin({ tools: [read, send], requireApproval: ["send"] });
-  const data = await drive(plugin, "const a = await codemode.read({}); await codemode.send({ a }); return a;", [{ approved: true }]);
+  const plugin = new CodeModePlugin({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] });
+  const data = await drive(plugin, "const a = await mail.read({}); await mail.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
   expect(reads).toBe(1);
 });
 
 it("says a suspending tool without resume cannot continue in a script", async () => {
   const ask = createTool({ name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
-  const data = await drive(new CodeModePlugin({ tools: [ask] }), "try { await codemode.ask({}); } catch (e) { return e.message; }");
+  const data = await drive(new CodeModePlugin({ tools: { mail: [ask] } }), "try { await mail.ask({}); } catch (e) { return e.message; }");
   expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
   expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });
 });
@@ -105,13 +105,13 @@ it("approves and replays with an in-process executor", async () => {
     execute: (_code, fns, signal) => new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
       (async () => {
-        const a = await fns.read!({});
-        await fns.send!({ a });
+        const a = await fns["mail.read"]!({});
+        await fns["mail.send"]!({ a });
         return a;
       })().then((result) => resolve({ result, logs: [] }), reject);
     }),
   };
-  const options: CodeModeOptions = { tools: [read, send], requireApproval: ["send"] };
+  const options: CodeModeOptions = { tools: { mail: [read, send] }, requireApproval: ["mail.send"] };
   // CodeModePlugin's setup, with the test's executor in place of the Node child.
   const plugin: Plugin = {
     id: "code-mode",
@@ -142,7 +142,7 @@ function hostSandbox(): Sandbox & { start: ReturnType<typeof vi.fn> } {
 
 it("starts the sandbox once in setup", async () => {
   const sandbox = hostSandbox();
-  const data = await drive(new CodeModePlugin({ tools: [double], sandbox }), "return await codemode.double({ n: 2 });");
+  const data = await drive(new CodeModePlugin({ tools: { mail: [double] }, sandbox }), "return await mail.double({ n: 2 });");
   expect(data).toEqual({ result: 4, logs: [] });
   expect(sandbox.start).toHaveBeenCalledTimes(1);
 });
@@ -151,7 +151,7 @@ it("runs the next script after a child exhausts its heap in the sandbox", async 
   const codes = ["const a = []; while (true) a.push(new Array(1e6).fill(1));", "return 1 + 1;"];
   const harness = await AgentHarness.create({
     modelScripts: [...codes.map((code, n) => callRunCode(code, `call-${n}`)), { text: "done" }],
-    plugins: [new CodeModePlugin({ tools: [double], sandbox: hostSandbox() })],
+    plugins: [new CodeModePlugin({ tools: { mail: [double] }, sandbox: hostSandbox() })],
   });
   try {
     const thread = await harness.createThread();

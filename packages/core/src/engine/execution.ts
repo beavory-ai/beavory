@@ -255,6 +255,7 @@ export async function execute(
     if (frame?.ownershipError)
       error = new TessarError("OwnershipLost", "Execution ownership was lost");
     const info = errorInfo(error);
+    const cancelReason = frame?.cancelReason ?? sink.cancelReason;
     if (
       frame?.admitted &&
       info.source !== "storage" &&
@@ -263,17 +264,17 @@ export async function execute(
         "CommitConflict",
         "OwnershipLost",
       ].includes(info.code) &&
-      (info.code !== "RecoveryRequired" || frame.cancelReason !== undefined)
+      (info.code !== "RecoveryRequired" || cancelReason !== undefined)
     ) {
       try {
-        if (frame.cancelReason !== undefined && frame.cp.execution) {
-          await finishCancellation(execution, frame, frame.cancelReason);
+        if (cancelReason !== undefined && frame.cp.execution) {
+          await finishCancellation(execution, frame, cancelReason);
           return;
         }
         await execution.finish(
           frame,
           sink.controller.signal.aborted ? "cancelled" : "failed",
-          info.code,
+          cancelReason ?? info.code,
           info,
         );
         return error;

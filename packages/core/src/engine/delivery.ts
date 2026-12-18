@@ -7,6 +7,7 @@ import {
 import { StateView, type RuntimeState } from "../runtime-state.js";
 import { fail, errorInfo, type ErrorInfo } from "../errors.js";
 import { systemClock, type IdGenerator } from "../helpers/json.js";
+import { cancelReasonOf } from "./abort.js";
 import {
   EventEnvelope,
   type AnyEvent,
@@ -37,6 +38,8 @@ export type DeliveryTarget =
 export interface Attachment {
   stream: Stream;
   controller: AbortController;
+  /** Set when the caller cancelled through the handle or its `signal`, not when the runtime aborted. */
+  readonly cancelReason: string | undefined;
   setId(id: string): void;
   seedState(state: Partial<RuntimeState>): void;
   emit<N extends AnyEvent>(
@@ -82,8 +85,11 @@ export function createDelivery(
       /* diagnostics cannot control execution */
     }
   };
+  let cancelReason: string | undefined;
   const cancel = () => {
-    if (!closed) controller.abort(external?.reason);
+    if (closed) return;
+    cancelReason ??= cancelReasonOf(external?.reason);
+    controller.abort(external?.reason);
   };
   if (external?.aborted) cancel();
   else external?.addEventListener("abort", cancel, { once: true });
@@ -99,7 +105,9 @@ export function createDelivery(
     threadId,
     handleId,
     abort(reason) {
-      if (!closed) controller.abort(reason);
+      if (closed) return;
+      cancelReason ??= cancelReasonOf(reason);
+      controller.abort(reason);
     },
     [Symbol.asyncIterator]() {
       if (iterated || target.kind !== "iterator")
@@ -188,6 +196,9 @@ export function createDelivery(
   return {
     stream,
     controller,
+    get cancelReason() {
+      return cancelReason;
+    },
     seedState(state) {
       view.update(state);
     },

@@ -459,7 +459,7 @@ Tessar calls the tool hooks in this order for each call:
 | --- | --- | --- |
 | `tool.prepare` | Transformation | Rewrite the arguments before they are validated, for example to fill in a tenant ID |
 | `tool.before` | Decision | Allow, deny (skip this call), stop the whole execution, or suspend to ask a person |
-| `tool.start`, `tool.update` | Notification | Watch the call start and report progress |
+| `tool.start`, `tool.progress` | Notification | Watch the call start and report progress |
 | `tool.result` | Transformation | Replace the result message before it is saved and sent to the model |
 | `tool.end` | Notification | Log or measure the finished call |
 
@@ -475,7 +475,7 @@ The full list of payloads is in [Events and hooks](../reference/events-and-hooks
 
 ## Report progress and stream tool events
 
-A slow tool can report progress with `context.emit(progress)`. Each call sends a `tool.update` event with your value, which must be JSON data; a `Date` or class instance inside it throws inside your tool and fails the call.
+A slow tool can report progress with `context.progress(progress)`. Each call sends a `tool.progress` event with your value, which must be JSON data; a `Date` or class instance inside it throws inside your tool and fails the call.
 
 ```ts
 const importCatalog = createTool({
@@ -502,15 +502,15 @@ import { tool } from "@tessar/core";
 for await (const event of shop.stream("Import the new supplier feed.")) {
   if (event.type === tool.call.end && event.payload.status === "completed")
     console.log("model asked for", event.payload.name, event.payload.arguments);
-  if (event.type === tool.start) console.log("running", event.payload.name);
-  if (event.type === tool.update) console.log("progress", event.payload.progress); // { imported: 1, total: 40 }
+  if (event.type === tool.start) console.log("running", event.payload.toolName);
+  if (event.type === tool.progress) console.log("progress", event.payload.progress); // { imported: 1, total: 40 }
   if (event.type === tool.end) console.log("finished", event.payload.status, event.payload.error?.message);
 }
 ```
 
 - `tool.call.start` and `tool.call.end` come while the model is still writing its response. They describe the call it is asking for; nothing has run yet, and the arguments haven't been checked.
-- `tool.start`, `tool.update` and `tool.end` describe the run itself. Match them with `toolExecutionId`, which is also `context.toolExecutionId` inside your tool.
-- When several tools run in one turn, the `tool.end` events come after all of them have finished, in the order the model asked for them. For live per-call status, use `tool.start` and `tool.update`.
+- `tool.start`, `tool.progress` and `tool.end` describe the run itself. Match them with `toolExecutionId`, which is also `context.toolExecutionId` inside your tool.
+- When several tools run in one turn, the `tool.end` events come after all of them have finished, in the order the model asked for them. For live per-call status, use `tool.start` and `tool.progress`.
 - A failed or denied tool doesn't end the run: `tool.end` carries the `status` and `error`, and the model receives the failure as the result.
 
 [Streaming](streaming.md) covers the other events, and how to render tool progress from snapshots instead.

@@ -6,7 +6,7 @@ import { renderNamespaceDeclaration, renderToolDeclaration } from "../src/declar
 import { createRunCode, KeywordToolSearch, type ToolSearch, type ToolSearchEntry } from "../src/index.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 
-const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
 const listEvents = createTool({ name: "listEvents", description: "List calendar events in a date range", inputSchema: z.object({ from: z.string() }), execute: () => [] });
@@ -175,7 +175,7 @@ describe("discovery calls", () => {
       effect: { name: "unused" } as never,
       bind: () => { binds++; return () => {}; },
     };
-    const ctx = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    const ctx = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
     const tool: Tool = buildRunCode({ tools, requireApproval: ["mail.sendEmail"] }, journal);
     const message = await tool.execute({ code: 'await codemode.search("event"); return await codemode.describe("calendar.listEvents");' }, ctx);
     expect((data(message) as { result: unknown }).result).toBe(renderToolDeclaration("calendar.listEvents", listEvents, false));

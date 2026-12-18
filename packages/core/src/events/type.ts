@@ -180,7 +180,7 @@ export const tool = {
   prepare: "tool.prepare",
   before: "tool.before",
   start: "tool.start",
-  update: "tool.update",
+  progress: "tool.progress",
   end: "tool.end",
   result: "tool.result",
 } as const;
@@ -379,23 +379,29 @@ declare module "./definition.js" {
     "tool.before": Decision<ToolPreparation, ToolDecision>;
     "tool.start": HookSpec<{
       toolExecutionId: string;
-      startedAt?: string | null;
       toolCallId: string;
-      turnId?: string;
-      name?: string;
-      arguments?: JsonObject;
+      toolName: string;
+      turnId: string;
+      arguments: JsonObject;
+      startedAt: string;
     }>;
-    "tool.update": HookSpec<{ toolExecutionId: string; progress: JsonValue }>;
+    "tool.progress": HookSpec<{
+      toolExecutionId: string;
+      toolCallId: string;
+      toolName: string;
+      progress: JsonValue;
+    }>;
     "tool.end": HookSpec<{
       toolExecutionId: string;
       toolCallId: string;
-      result: MessageData;
+      toolName: string;
       status: ToolExecutionStatus;
+      result: MessageData;
       /** Failure details when the tool failed; the model receives `result`. */
       error: ErrorInfo | null;
       /** Execution times; notification may follow ordered result publication. */
-      startedAt?: string | null;
-      endedAt?: string | null;
+      startedAt: string | null;
+      endedAt: string | null;
     }>;
     "tool.result": Transform<MessageData>;
     "stream.cancel": HookSpec<{ reason: string }>;
@@ -461,7 +467,7 @@ export const hookKinds: Readonly<Record<string, EventKind>> = Object.freeze({
   "tool.prepare": "transformation",
   "tool.before": "decision",
   "tool.start": "notification",
-  "tool.update": "notification",
+  "tool.progress": "notification",
   "tool.end": "notification",
   "tool.result": "transformation",
   "checkpoint.committed": "notification",

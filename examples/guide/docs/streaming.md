@@ -36,7 +36,7 @@ const helper = new Agent({
 
 for await (const event of helper.stream("When do data exports run?")) {
   if (event.type === text.delta) process.stdout.write(event.payload.delta);
-  if (event.type === tool.start) console.log(`[${event.payload.name} ${JSON.stringify(event.payload.arguments)}]`);
+  if (event.type === tool.start) console.log(`[${event.payload.toolName} ${JSON.stringify(event.payload.arguments)}]`);
   if (event.type === stream.error) throw new Error(event.payload.error.message);
   if (event.type === stream.end && event.payload.error) throw new Error(event.payload.error.message);
 }
@@ -82,7 +82,7 @@ turn.start                        turn 0
     message.committed             the assistant message is saved
   model.end
   tool.start                      your execute() begins
-    tool.update                   one per context.emit(), if any
+    tool.progress                   one per context.progress(), if any
     message.committed             the tool result is saved
   tool.end
 turn.end
@@ -140,17 +140,17 @@ import { tool } from "@tessar/core";
 for await (const event of helper.stream("When do data exports run?")) {
   if (event.type === tool.call.end && event.payload.status === "completed")
     console.log("requested", event.payload.name, event.payload.arguments);
-  if (event.type === tool.start) console.log("running", event.payload.name);
-  if (event.type === tool.update) console.log("progress", event.payload.progress);
+  if (event.type === tool.start) console.log("running", event.payload.toolName);
+  if (event.type === tool.progress) console.log("progress", event.payload.progress);
   if (event.type === tool.end) console.log("finished", event.payload.status, event.payload.error?.message ?? "");
 }
 ```
 
 - `tool.call.start` and `tool.call.end` arrive while the model is still responding. At `tool.call.end` you know the name and arguments, but nothing has run yet and the arguments haven't been checked.
-- `tool.start` fires when your `execute` begins, `tool.update` for each `context.emit(progress)`, and `tool.end` when the call is settled. Match them with `toolExecutionId`.
+- `tool.start` fires when your `execute` begins, `tool.progress` for each `context.progress(progress)`, and `tool.end` when the call is settled. Match them with `toolExecutionId`.
 - `tool.end` has a `status`: `"succeeded"`, `"failed"`, `"denied"` (a hook refused the call), `"interrupted"` (cancelled while running) or `"cancelled"` (cancelled before it started). A failed tool doesn't end the run: `tool.end` carries the `error`, and the model receives the failure as the tool result.
 - Calls that never start get only `tool.end`: a call with invalid arguments, an unknown tool name, a call a hook denied, or one cancelled before its turn came.
-- When several tools run in one turn, the `tool.start` events come as each call starts, but the `tool.end` events come after all of them have finished, in the order the model asked for them. Use `tool.update`, or the snapshot's `tools`, for live per-call progress.
+- When several tools run in one turn, the `tool.start` events come as each call starts, but the `tool.end` events come after all of them have finished, in the order the model asked for them. Use `tool.progress`, or the snapshot's `tools`, for live per-call progress.
 - A tool with `retry` that succeeds on its third attempt shows one `tool.start` and one `tool.end`; retries are not streamed.
 
 See [Tools: report progress](tools.md#report-progress-and-stream-tool-events) for the tool side.
@@ -203,7 +203,7 @@ function render(state: RuntimeState): string {
     for (const part of message.content)
       if (part.type === "text") lines.push(`${message.role}: ${part.text}`);
   }
-  for (const call of state.tools) lines.push(`[${call.name}: ${call.status} ${JSON.stringify(call.progress)}]`);
+  for (const call of state.tools) lines.push(`[${call.toolName}: ${call.status} ${JSON.stringify(call.progress)}]`);
   if (state.interrupt) lines.push(`Waiting for your answer: ${JSON.stringify(state.interrupt.payload)}`);
   return lines.join("\n");
 }
@@ -220,7 +220,7 @@ The snapshot holds:
 
 - `status`: `"running"` while the execution works, then its final status, such as `"completed"` or `"suspended"`.
 - `messages`: the conversation so far, including the input and the assistant message being written. Parts of that draft carry a `status` of `"streaming"`, `"completed"` or `"interrupted"`. The draft is also in `currentMessage`, so render `messages` and don't append `currentMessage` again.
-- `tools`: every tool call of the execution with its `name`, `status`, latest `progress`, `result` and `error`.
+- `tools`: every tool call of the execution with its `toolName`, `status`, latest `progress`, `result` and `error`.
 - `interrupt`: the pending question while a tool waits for an answer, otherwise `null`.
 - `error`: the last error, if the run failed.
 
@@ -280,7 +280,7 @@ To show a run in a browser, put the Agent behind the [server](server/index.md) a
 | What you get | The result, once | Every step as it happens | The complete state after every change |
 | Good for | Scripts, jobs, API handlers | Logs, terminals, reacting to one event such as `tool.start` | Chat UIs, dashboards |
 | Text | Read `result.output` | Append `text.delta` yourself | Read `messages`; the draft is included |
-| Tool progress | None | `tool.start`, `tool.update`, `tool.end` | `tools[].status` and `progress` |
+| Tool progress | None | `tool.start`, `tool.progress`, `tool.end` | `tools[].status` and `progress` |
 | Failure | Throws or returns `"failed"` | `stream.end` with `error`, or `stream.error` | `status` and `error` |
 | Falling behind | Not possible | Detached with `ConsumerTooSlow` | Older snapshots are skipped |
 

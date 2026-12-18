@@ -10,7 +10,7 @@ import { createRunCode } from "../src/index.js";
 import { renderToolDeclaration } from "../src/declarations.js";
 import { buildRunCode } from "../src/run-code.js";
 
-const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
 const list = createTool({ name: "list", description: "List numbers", inputSchema: empty, execute: () => [1, 2, 3] });
@@ -44,7 +44,7 @@ describe("createRunCode", () => {
       inputSchema: z.object({ from: z.string() }),
       execute: (input) => { inputs.push(input); return ["e1"]; },
     });
-    const outer = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
     const code = 'const a = await calendar.listEvents({ from: "a" }); try { await calendar.lisEvents({}); } catch (e) { return [a, e.message]; }';
     expect(await run({ calendar: [listEvents] }, code, outer)).toEqual({
       result: [["e1"], 'calendar.lisEvents is not a function. Use codemode.search("...") or codemode.describe("calendar").'],
@@ -111,11 +111,11 @@ describe("createRunCode", () => {
       inputSchema: empty,
       execute: (_input, ctx) => {
         ids.push(ctx.toolExecutionId);
-        ctx.emit({ step: 1 });
+        ctx.progress({ step: 1 });
         return null;
       },
     });
-    const outer = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
     await run({ t: [probe] }, "await t.probe({}); await t.probe({}); return 0;", outer);
     expect(ids).toEqual(["exec:0", "exec:1"]);
     expect(emitted).toContainEqual({ tool: "t.probe", seq: 0, progress: { step: 1 } });
@@ -128,12 +128,12 @@ describe("createRunCode", () => {
       description: "Probe",
       inputSchema: z.object({ fail: z.boolean() }),
       execute: ({ fail }, ctx) => {
-        ctx.emit({ step: 1 });
+        ctx.progress({ step: 1 });
         if (fail) throw new Error("no");
         return 1;
       },
     });
-    const outer = { ...context, emit: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
     await run({ t: [probe] }, "await t.probe({ fail: false }); try { await t.probe({ fail: true }); } catch {} return 0;", outer);
     expect(emitted).toEqual([
       { tool: "t.probe", seq: 0, status: "started" },

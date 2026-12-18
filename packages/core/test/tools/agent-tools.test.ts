@@ -762,7 +762,7 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
     await harness.dispose();
   }
 });
-it("rejects non-JSON progress in emit and contains failing tool.update hooks", async () => {
+it("rejects non-JSON progress and contains failing tool.progress hooks", async () => {
   const unhandled: unknown[] = [];
   const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
   process.on("unhandledRejection", onUnhandled);
@@ -772,8 +772,8 @@ it("rejects non-JSON progress in emit and contains failing tool.update hooks", a
       work: createTool({
         name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => {
-          try { context.emit({ at: new Date() } as never); } catch (error) { emitError = error; }
-          context.emit({ step: 1 });
+          try { context.progress({ at: new Date() } as never); } catch (error) { emitError = error; }
+          context.progress({ step: 1 });
           await new Promise((resolve) => setTimeout(resolve, 10));
           return "done";
         },
@@ -781,7 +781,7 @@ it("rejects non-JSON progress in emit and contains failing tool.update hooks", a
     },
     modelScripts: [response(1), { text: "ok" }],
     plugins: [{ id: "broken-progress", setup(tessar) {
-      tessar.hook(toolHooks.update, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
+      tessar.hook(toolHooks.progress, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
     } }],
   });
   try {
@@ -793,6 +793,28 @@ it("rejects non-JSON progress in emit and contains failing tool.update hooks", a
     expect(unhandled).toEqual([]);
   } finally {
     process.off("unhandledRejection", onUnhandled);
+    await harness.dispose();
+  }
+});
+
+it("publishes tool.progress with the tool's call id and name", async () => {
+  const harness = await AgentHarness.create({
+    tools: {
+      lookup: createTool({
+        name: "lookup", description: "Lookup", inputSchema: z.object({}),
+        execute: async (_input, context) => { context.progress({ pct: 50 }); return "done"; },
+      }),
+    },
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolCallId: "call-1", name: "lookup", arguments: {} }])) } }, { text: "ok" }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "scripted", modelId: "test" } });
+    const events = await harness.collect(stream);
+    const progress = events.find((event) => event.type === "tool.progress")!;
+    const start = events.find((event) => event.type === "tool.start")!;
+    expect(progress).toMatchObject({ type: "tool.progress", payload: { toolExecutionId: start.payload.toolExecutionId, toolCallId: "call-1", toolName: "lookup", progress: { pct: 50 } } });
+  } finally {
     await harness.dispose();
   }
 });

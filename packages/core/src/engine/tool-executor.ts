@@ -223,6 +223,7 @@ async function publishResults(
       {
         toolExecutionId: record.id,
         toolCallId: record.toolCallId,
+        toolName: record.toolName,
         result: message,
         status: record.status,
         error: record.error,
@@ -368,10 +369,10 @@ export async function callTools(
           {
             toolExecutionId: record.id,
             toolCallId: record.toolCallId,
-            startedAt: record.startedAt,
+            toolName: record.toolName,
             turnId: record.turnId,
-            name: record.toolName,
             arguments: record.arguments,
+            startedAt: record.startedAt!,
           },
           record.id,
         );
@@ -390,12 +391,17 @@ export async function callTools(
               streamId: frame.stream.id,
               turnId: record.turnId,
               toolExecutionId: record.id,
-              emit: (progress) => {
+              progress: (progress) => {
                 assertJson(progress);
                 void context.hook(
                   frame,
-                  toolHooks.update,
-                  { toolExecutionId: record.id, progress },
+                  toolHooks.progress,
+                  {
+                    toolExecutionId: record.id,
+                    toolCallId: record.toolCallId,
+                    toolName: record.toolName,
+                    progress,
+                  },
                   record.id,
                 ).catch((error) => context.report(error));
               },

@@ -25,7 +25,7 @@ input.prepare -> stream.started -> input.received -> stream.before
   -> text.* / reasoning.* / tool.call.*  and model.usage -> model.response
   -> message.prepare -> message.committed -> model.end
   -> for each tool call: tool.prepare -> tool.before -> tool.start
-       -> tool.update* -> tool.result -> message.prepare -> message.committed -> tool.end
+       -> tool.progress* -> tool.result -> message.prepare -> message.committed -> tool.end
   -> turn.end -> turn.decision
   -> next turn, or stream.end
 ```
@@ -135,10 +135,10 @@ Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId`
 | --- | --- | --- |
 | `tool.prepare` | T | `{ tool, toolCallId, toolExecutionId, arguments }` |
 | `tool.before` | D | `{ tool, toolCallId, toolExecutionId, arguments }` |
-| `tool.start` | N | `{ toolExecutionId, toolCallId, turnId?, name?, arguments?, startedAt? }` |
-| `tool.update` | N | `{ toolExecutionId, progress }` |
+| `tool.start` | N | `{ toolExecutionId, toolCallId, toolName, turnId, arguments, startedAt }` |
+| `tool.progress` | N | `{ toolExecutionId, toolCallId, toolName, progress }` |
 | `tool.result` | T | `MessageData` |
-| `tool.end` | N | `{ toolExecutionId, toolCallId, result, status: ToolExecutionStatus, error: ErrorInfo \| null, startedAt?, endedAt? }` |
+| `tool.end` | N | `{ toolExecutionId, toolCallId, toolName, status: ToolExecutionStatus, result, error: ErrorInfo \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `checkpoint.committed` | N | `{ checkpointId, revision }` |
 
 `tool.end` carries `error` when the tool failed; the model still receives `result`. There is no separate `tool.error` event.

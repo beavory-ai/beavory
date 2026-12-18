@@ -73,7 +73,7 @@ Each event has a level, and only entries at or above the configured level reach 
 | `error` | Any event whose payload carries an `error`: `diagnostic`, `model.error`, `stream.error`, a `tool.end` for a failed call, a `stream.end` for a failed execution |
 | `warn` | `stream.suspended`: the run is waiting for a person |
 | `info` | Lifecycle events: `ready`, `stream.started`, `stream.end`, `stream.resumed`, `stream.cancel`, `turn.start`, `turn.end`, `model.end` (with the model's response), `tool.call.*`, `tool.start`, `tool.end`, `text.start`, `text.end`, `reasoning.start`, `reasoning.end`, `thread.started`, `thread.forked`, `thread.renamed`, `thread.deleted`, and the `session.*` events |
-| `debug` | Everything at `info`, plus `input.received` (the user's messages), `model.start` (the full model request, with instructions and history), `text.delta`, `reasoning.delta`, `tool.update` (tool progress) and `model.usage` |
+| `debug` | Everything at `info`, plus `input.received` (the user's messages), `model.start` (the full model request, with instructions and history), `text.delta`, `reasoning.delta`, `tool.progress` (tool progress) and `model.usage` |
 
 `debug` is a lot of output: one entry per streamed text chunk, and the whole conversation again in every `model.start`. Use it while you investigate a problem, not in production.
 

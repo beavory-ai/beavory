@@ -17,6 +17,11 @@ import type {
   TurnRecord,
   TurnStatus,
   PayloadOf,
+  ToolExecutionContext,
+  ErrorInfo,
+  MessageData,
+  JsonObject,
+  JsonValue,
   DISCARD_CAUSE,
   INTERRUPT_STATUS,
   MODEL_ATTEMPT_STATUS,
@@ -54,4 +59,20 @@ test("records, events and state use the named unions", () => {
   expectTypeOf<PayloadOf<"thread.deleted">["permanent"]>().toEqualTypeOf<boolean>();
   expectTypeOf<CheckpointInfo["cause"]>().toEqualTypeOf<CheckpointCause>();
   expectTypeOf<NonNullable<Parameters<Thread["listStreams"]>[0]>["status"]>().toEqualTypeOf<StreamStatus | undefined>();
+});
+
+test("tool events and runtime tools carry the tool name", () => {
+  expectTypeOf<PayloadOf<"tool.start">>().toEqualTypeOf<{
+    toolExecutionId: string; toolCallId: string; toolName: string; turnId: string;
+    arguments: JsonObject; startedAt: string;
+  }>();
+  expectTypeOf<PayloadOf<"tool.progress">>().toEqualTypeOf<{
+    toolExecutionId: string; toolCallId: string; toolName: string; progress: JsonValue;
+  }>();
+  expectTypeOf<PayloadOf<"tool.end">>().toEqualTypeOf<{
+    toolExecutionId: string; toolCallId: string; toolName: string; status: ToolExecutionStatus;
+    result: MessageData; error: ErrorInfo | null; startedAt: string | null; endedAt: string | null;
+  }>();
+  expectTypeOf<StateTool>().toHaveProperty("toolName");
+  expectTypeOf<ToolExecutionContext>().not.toHaveProperty("emit");
 });

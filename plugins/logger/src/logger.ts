@@ -43,7 +43,7 @@ const DEBUG_EVENTS = new Set<string>([
   inputHooks.received,
   text.delta,
   reasoning.delta,
-  toolHooks.update,
+  toolHooks.progress,
   // Model requests carry the full instructions and history.
   modelHooks.start,
   modelHooks.usage,
@@ -83,7 +83,7 @@ const EVENTS = [
   inputHooks.received,
   text.delta,
   reasoning.delta,
-  toolHooks.update,
+  toolHooks.progress,
   modelHooks.usage,
 ] as const;
 

@@ -24,7 +24,7 @@ const REACHABLE = await new Promise<boolean>((done) => {
   }).on("error", () => done(false)).end();
 });
 
-const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
 function data(result: object): unknown {
   return ((result as { content: unknown[] }).content[0] as { data: unknown }).data;
 }

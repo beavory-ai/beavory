@@ -352,17 +352,17 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 
 - `tool.prepare`, `tool.before`, `tool.start`, `tool.result` and `tool.end` run for the `codemode` call, not for the tools the script calls. A `tool.before` policy that blocks `sendEmail`, like the ones in [Example plugins](examples.md), does not stop a script from calling `mail.sendEmail`.
 - A `tool.before` hook can still read the script in `event.payload.arguments.code` and deny the whole `codemode` call.
-- Each inner call that runs is reported as progress of `codemode`, through `tool.update` events (`toolExecutionId` is the `codemode` call's):
+- Each inner call that runs is reported as progress of `codemode`, through `tool.progress` events (`toolExecutionId` is the `codemode` call's):
 
 ```ts
-// payload.progress of each tool.update event, for a script that called listEvents twice:
+// payload.progress of each tool.progress event, for a script that called listEvents twice:
 // { tool: "calendar.listEvents", seq: 0, status: "started" }
 // { tool: "calendar.listEvents", seq: 0, status: "completed" }
 // { tool: "calendar.listEvents", seq: 1, status: "started" }
 // { tool: "calendar.listEvents", seq: 1, status: "completed" }
 ```
 
-`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool reports its own progress with `context.emit(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
+`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
 
 So control inner calls in Code Mode's own options: a tool that needs a person's approval inside scripts goes in `requireApproval`, and a tool a script must never call does not go in `tools` at all.
 
@@ -518,7 +518,7 @@ It cannot pause: calls are never stored, so there is nothing to replay. `require
 | A tool asks the person for its own input | A tool with `context.suspend()` and `resumeSchema`, listed in `tools`, with `CodeModePlugin` |
 | A script must never call a tool | Leave it out of `tools` |
 | Block or inspect the whole script | A `tool.before` hook on `codemode`, reading `arguments.code` |
-| Show which tool a script is running | `tool.update` events with `{ tool, seq, status }` |
+| Show which tool a script is running | `tool.progress` events with `{ tool, seq, status }` |
 | Approval without a Controller plugin | Not possible; use `CodeModePlugin` |
 
 ## Related

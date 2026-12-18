@@ -32,7 +32,7 @@ import type { StreamEvent } from "./events/definition.js";
 export interface StateTool {
   readonly id: string;
   readonly toolCallId: string;
-  readonly name: string;
+  readonly toolName: string;
   readonly status: ToolExecutionStatus;
   readonly progress: JsonValue | null;
   readonly result: MessageData | null;
@@ -66,7 +66,7 @@ export function stateTool(record: ToolExecutionRecord): StateTool {
   return {
     id: record.id,
     toolCallId: record.toolCallId,
-    name: record.toolName,
+    toolName: record.toolName,
     status: record.status,
     progress: null,
     result: record.result,
@@ -233,17 +233,11 @@ export class StateView {
         return this.update({ messages: this.upsert(message) });
       }
       case toolEvents.start: {
-        const { toolExecutionId, toolCallId } = event.payload;
-        const call = this.value.messages
-          .flatMap((message) => message.content)
-          .find(
-            (part) =>
-              part.type === "tool-call" && part.toolCallId === toolCallId,
-          );
+        const { toolExecutionId, toolCallId, toolName } = event.payload;
         const tool: StateTool = {
           id: toolExecutionId,
           toolCallId,
-          name: call?.type === "tool-call" ? (call.name ?? "") : "",
+          toolName,
           status: "running",
           progress: null,
           result: null,
@@ -256,7 +250,7 @@ export class StateView {
           ],
         });
       }
-      case toolEvents.update:
+      case toolEvents.progress:
         return this.update({
           tools: this.value.tools.map((tool) =>
             tool.id === event.payload.toolExecutionId

@@ -26,7 +26,7 @@ const add = createTool({
   inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }, context) => {
     context.signal.throwIfAborted();
-    context.emit({ stage: "calculating" });
+    context.progress({ stage: "calculating" });
     return { sum: a + b };
   },
 });
@@ -164,7 +164,7 @@ The second argument of `execute` and the third of `resume`.
 | `streamId` | `string` | Current execution. |
 | `turnId` | `string` | Current turn. |
 | `toolExecutionId` | `string` | ID of this tool execution record. |
-| `emit(progress)` | `(progress: JsonValue) => void` | Emits a `tool.update` event with JSON progress. |
+| `progress(value)` | `(value: JsonValue) => void` | Emits a `tool.progress` event with JSON progress. |
 | `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
 | `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |

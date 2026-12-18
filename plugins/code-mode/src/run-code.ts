@@ -259,7 +259,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     };
     // Runs an inner tool, reporting its status through codemode's emit.
     const track = async <T>(path: string, n: number, work: () => Promise<T>): Promise<T> => {
-      const status = (status: string) => context.emit({ tool: path, seq: n, status });
+      const status = (status: string) => context.progress({ tool: path, seq: n, status });
       status(CALL_STATUS.started);
       try {
         const result = await work();
@@ -318,7 +318,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         ...context,
         toolExecutionId: `${context.toolExecutionId}:${n}`,
         signal,
-        emit: (progress) => context.emit({ tool: path, seq: n, progress }),
+        progress: (value) => context.progress({ tool: path, seq: n, progress: value }),
         suspend: (payload) => new ToolSuspension(payload),
       };
       const parsed = tool.inputSchema.safeParse(input);

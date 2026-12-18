@@ -178,7 +178,7 @@ export class ToolLogPlugin implements Plugin {
 
   setup(tessar: PluginContext): void {
     tessar.hook(tool.start, event => {
-      console.log(`calling ${event.payload.name}`, event.payload.arguments);
+      console.log(`calling ${event.payload.toolName}`, event.payload.arguments);
     });
   }
 }

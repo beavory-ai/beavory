@@ -104,7 +104,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
     let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
     for (;;) {
       const collected = await harness.collect(stream);
-      for (const e of collected) if (e.type === toolHooks.update) progress.push((e.payload as { progress: JsonValue }).progress);
+      for (const e of collected) if (e.type === toolHooks.progress) progress.push((e.payload as { progress: JsonValue }).progress);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
       if (interrupt === undefined) {
         expect(collected.find((e) => e.type === events.end)!.payload.status).toBe("completed");

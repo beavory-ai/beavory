@@ -38,7 +38,7 @@ export interface ToolExecutionContext extends TrackedServices {
   readonly streamId: string;
   readonly turnId: string;
   readonly toolExecutionId: string;
-  emit(progress: JsonValue): void;
+  progress(value: JsonValue): void;
   suspend(payload: JsonValue): ToolSuspension;
 }
 export type ReconcileResult =

@@ -98,7 +98,7 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
 export interface StateTool {
   readonly id: string;
   readonly toolCallId: string;
-  readonly name: string;
+  readonly toolName: string;
   readonly status: ToolExecutionStatus;
   readonly progress: JsonValue | null;
   readonly result: MessageData | null;

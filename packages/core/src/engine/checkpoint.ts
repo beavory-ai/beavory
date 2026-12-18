@@ -290,6 +290,7 @@ export async function finish(
     await execution.hook(frame, toolHooks.end, {
       toolExecutionId: tool.id,
       toolCallId: tool.toolCallId,
+      toolName: tool.toolName,
       result: tool.result!,
       status: tool.status,
       error: tool.error,

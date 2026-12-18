@@ -180,7 +180,7 @@ it("projects tool progress and committed output without requiring a Session", as
     description: "Search",
     inputSchema: z.object({}),
     execute: async (_input, context) => {
-      context.emit({ found: 1 });
+      context.progress({ found: 1 });
       return "result";
     },
   });
@@ -222,7 +222,7 @@ it("projects tool progress and committed output without requiring a Session", as
   ).toBe(true);
   expect(states.at(-1)!.tools[0]).toMatchObject({
     toolCallId: "call",
-    name: "search",
+    toolName: "search",
     status: "succeeded",
   });
   expect(text(states.at(-1)!)).toEqual(["search", "result", "done"]);
@@ -477,4 +477,13 @@ it("shares one frozen draft between currentMessage and messages without re-cloni
   expect(text(next)).toEqual(["Hello"]);
   const session = new StateView();
   expect(session.update({ ...next, queuedInputs: 1 }).currentMessage).toBe(next.currentMessage);
+});
+
+it("names state tools from tool.start", () => {
+  const view = new StateView();
+  view.consume(new EventEnvelope("tool.start", {
+    toolExecutionId: "te-1", toolCallId: "call-1", toolName: "lookup", turnId: "t-1",
+    arguments: {}, startedAt: "2026-01-01T00:00:00.000Z",
+  }, {}) as never);
+  expect(view.get().tools[0]).toMatchObject({ id: "te-1", toolCallId: "call-1", toolName: "lookup" });
 });

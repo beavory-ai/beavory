@@ -140,7 +140,7 @@ Then replace everything from `const result = ...` to the end of the file with:
 ```ts
 for await (const event of agent.stream("What's the weather in Paris and Tokyo?")) {
   if (event.type === tool.start) {
-    console.log(`→ ${event.payload.name} ${JSON.stringify(event.payload.arguments)}`);
+    console.log(`→ ${event.payload.toolName} ${JSON.stringify(event.payload.arguments)}`);
   }
   if (event.type === text.delta) process.stdout.write(event.payload.delta);
   if (event.type === stream.end) {

@@ -45,7 +45,7 @@ export interface ForkOptions extends ThreadTarget {
 }
 export interface PageOptions extends RequestOptions { limit?: number; cursor?: string }
 export interface ScopedPageOptions extends PageOptions { scope?: Scope }
-export interface ExecutionListOptions extends PageOptions { status?: string }
+export interface ExecutionListOptions<S extends string = string> extends PageOptions { status?: S }
 export interface HistoryOptions extends PageOptions { atCheckpointId?: string }
 export interface AbortOptions extends RequestOptions { reason?: string }
 export interface ResumeInput { interruptId: string; value: JsonValue; model?: SessionOptions["model"] }

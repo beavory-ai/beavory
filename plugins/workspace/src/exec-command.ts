@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { createTool } from "@tessar/core/tool";
 import type { Sandbox, SandboxProcess } from "@tessar/sandbox";
 import { z } from "zod";
@@ -15,6 +16,8 @@ export const DEFAULT_MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const SANDBOX_SHELL = "/bin/sh";
 const SHELL_COMMAND_FLAG = "-c";
+// How long output may keep arriving after the command exits before the tool stops reading what a background process holds open.
+const OUTPUT_DRAIN_MS = 500;
 // Only what shells and common tools need to start; secrets stay with the host.
 const INHERITED_ENV = process.platform === "win32"
   ? ["PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"]
@@ -127,16 +130,24 @@ export function createExecCommand({
         signal.addEventListener("abort", abort, { once: true });
         // The signal may have fired while the sandbox started the process.
         if (signal.aborted) abort();
-        Promise.all([
-          child.exited,
+        const reads = Promise.all([
           readOutput(child.stdout, (chunk) => output.add("stdout", chunk), reading.signal),
           readOutput(child.stderr, (chunk) => output.add("stderr", chunk), reading.signal),
-        ]).then(([{ exitCode }]) => {
+        ]);
+        reads.catch(stop);
+        child.exited.then(async ({ exitCode }) => {
+          // A process the command left in the background (`npm start &`) may hold the output open: it does not delay the result.
+          await Promise.race([reads, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]).catch(() => {});
           if (stopping) return;
+          stopping = true;
           cleanup();
           const result = { ...output.finish(), exitCode };
+          const done = () => {
+            reading.abort();
+            resolve(result);
+          };
           // The tool waits for the command, so processes it left in the background end with it.
-          void child.kill().then(() => resolve(result), () => resolve(result));
+          void child.kill().then(done, done);
         }, stop);
       });
     },

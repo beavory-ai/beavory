@@ -11,6 +11,7 @@ const REQUIRED_CLAIMS = ["exp", "nbf", "sub", "sid"];
 const JWKS_PATH = "/.well-known/jwks.json";
 const HTTPS_PROTOCOL = "https:";
 const PENDING_SESSION = "pending";
+const OPTION_KEYS = ["issuer", "authorizedParties", "fetch"];
 export interface ClerkUser extends JWTPayload { sub: string; sid: string; exp: number }
 export interface ClerkAuthOptions { issuer: string; authorizedParties?: readonly string[]; fetch?: typeof globalThis.fetch }
 export class ClerkAuth implements AuthProvider<ClerkUser> {
@@ -18,6 +19,8 @@ export class ClerkAuth implements AuthProvider<ClerkUser> {
   private readonly authorizedParties?: readonly string[];
   private readonly keys: ReturnType<typeof createRemoteJWKSet>;
   constructor(options: ClerkAuthOptions) {
+    if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
+      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     let issuer: URL;
     try { issuer = new URL(options.issuer); }
     catch { throw new TessarServerError(INVALID_CONFIGURATION, "Clerk issuer must be a valid HTTPS origin"); }

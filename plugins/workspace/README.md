@@ -178,7 +178,9 @@ Set `shell` to select a different executable (see the defaults table),
 command exits, times out or is aborted, the processes it started are stopped
 with it: through the sandbox's `kill()`, or on macOS and Linux hosts through
 the command's process group, so background processes (`cmd &`, `nohup`) do not
-outlive the call.
+outlive the call. The call returns when the command exits: output that a
+background process still holds open is read for at most half a second more,
+then dropped.
 
 ```ts
 // Register only this tool on an Agent.
@@ -217,7 +219,9 @@ is still running. When the command exits, the plugin adds a message to the
 Session with the `jobId` and the exit code, naming `command_output`, which
 starts a new turn if the agent is idle. `stop_command` takes a `jobId` and
 stops that command and the processes it started. Stopping a command does not
-send that message.
+send that message. Stopping waits at most 2 seconds for the command's output
+to end: a process that left the command's process group (or, on Windows,
+outlived its shell) may survive and is no longer read.
 
 Background commands belong to the Session that started them. A Session can only
 stop its own commands. When the Session closes, or the Controller shuts down,

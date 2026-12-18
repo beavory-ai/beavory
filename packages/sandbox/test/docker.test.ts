@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,6 +96,45 @@ it("asks for a new sandbox when its stopped container cannot start again", async
     sandbox = new DockerSandbox({ root, socketPath });
     await expect(sandbox.spawn("true")).rejects.toMatchObject({ code: "SandboxEngineFailed", message: expect.stringContaining("restart the sandbox") });
     expect(starts).toBe(2);
+  } finally {
+    await sandbox?.close();
+    sandbox = undefined;
+    engine.closeAllConnections();
+    await new Promise<void>((done) => engine.close(() => done()));
+  }
+});
+
+it("pins .git and mounts its hooks, config and info read-only", async () => {
+  await mkdir(join(root, ".git", "hooks"), { recursive: true });
+  await mkdir(join(root, ".git", "info"));
+  await writeFile(join(root, ".git", "config"), "");
+  const socketPath = nowhere();
+  let created: { HostConfig: { Mounts: unknown[] } } | undefined;
+  // Answers just enough of the Engine API to create and start the container, keeping its configuration.
+  const engine = createServer((incoming, outgoing) => {
+    const url = incoming.url ?? "";
+    let body = "";
+    incoming.setEncoding("utf8").on("data", (chunk: string) => body += chunk).on("end", () => {
+      if (url === "/_ping") return outgoing.end("OK");
+      if (url.startsWith("/containers/json") || url.startsWith("/networks")) return outgoing.end("[]");
+      if (url === "/containers/create") {
+        created = JSON.parse(body);
+        return outgoing.end(JSON.stringify({ Id: "created" }));
+      }
+      if (url === "/containers/created/start") return outgoing.writeHead(204).end();
+      outgoing.end("{}");
+    });
+  });
+  await new Promise<void>((done) => engine.listen(socketPath, done));
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    await sandbox.start();
+    const host = join(realpathSync(root), ".git");
+    const target = `${sandbox.root}/.git`;
+    expect(created?.HostConfig.Mounts).toEqual(expect.arrayContaining([
+      { Type: "bind", Source: host, Target: target },
+      ...["hooks", "config", "info"].map((name) => ({ Type: "bind", Source: join(host, name), Target: `${target}/${name}`, ReadOnly: true })),
+    ]));
   } finally {
     await sandbox?.close();
     sandbox = undefined;

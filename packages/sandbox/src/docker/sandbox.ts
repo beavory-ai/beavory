@@ -5,7 +5,7 @@ import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "../options.js";
+import { DEFAULT_DENY_READ, gitMetadata, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -223,6 +223,7 @@ export class DockerSandbox implements Sandbox {
         proxy = PROXY_VARIABLES.map((name) => `${name}=${address}`);
       }
       const hidden = this.#hidden();
+      const git = gitMetadata(this.hostRoot);
       this.#masked = new Map(hidden.map(({ path }) => [path, identity(path)]));
       const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
         Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Labels: labels,
@@ -232,6 +233,9 @@ export class DockerSandbox implements Sandbox {
           Init: true, NetworkMode: network, Memory: this.#memoryBytes, PidsLimit: this.#pidsLimit, SecurityOpt: [NO_NEW_PRIVILEGES],
           Mounts: [
             { Type: "bind", Source: this.hostRoot, Target: this.root },
+            // A mount point cannot be renamed or removed, so commands cannot swap .git for their own.
+            ...this.#inside(git.pinned.map((path) => ({ path, directory: true }))).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target })),
+            ...this.#inside(git.readOnly).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target, ReadOnly: true })),
             ...hidden.map(({ directory, target }) => directory ? { Type: "tmpfs", Target: target } : { Type: "bind", Source: EMPTY_FILE, Target: target, ReadOnly: true }),
           ],
         },
@@ -280,7 +284,12 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
 
   /** Existing denied paths under root; denied paths elsewhere are never mounted. */
   #hidden(): Hidden[] {
-    return hiddenPaths(this.hostRoot, this.#denyRead).flatMap(({ path, directory }) => {
+    return this.#inside(hiddenPaths(this.hostRoot, this.#denyRead));
+  }
+
+  /** The paths under root, with the path commands see them at; paths elsewhere are never mounted. */
+  #inside(paths: readonly { path: string; directory: boolean }[]): Hidden[] {
+    return paths.flatMap(({ path, directory }) => {
       const inner = relative(this.hostRoot, path);
       if (inner === ".." || inner.startsWith(`..${sep}`) || isAbsolute(inner)) return [];
       return [{ path, directory, target: posix.join(this.root, ...inner.split(sep)) }];

@@ -74,8 +74,8 @@ Use `backend.records.append/get/list` for independent JSON entries, or
 from checkpoints. Initialization adds the table/indexes to existing stores.
 See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
-Record data has the same native JSONB limits as other stored state; PostgreSQL
-rejects U+0000 and invalid Unicode surrogate strings, preserving its driver error.
+Core rejects U+0000 and lone Unicode surrogates in record data, as in all other
+stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 

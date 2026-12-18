@@ -254,7 +254,7 @@ How commands behave:
 
 - **Shell.** In a sandbox the command runs with `/bin/sh -c` inside the sandbox. On the host, Node's default shell runs it: `/bin/sh` on Linux and macOS, `%ComSpec%` (usually `cmd.exe`) on Windows. Set `shell` to use another executable.
 - **Timeout.** A command that runs longer than `timeoutMs` is killed and the tool fails with `CommandTimeout`; the model sees `Tool failed: Command exceeded 30000 ms`. Cancelling the run kills the command too.
-- **Process tree.** When the command exits, times out or is cancelled, the processes it started are stopped with it, so `npm start &` does not outlive the call. In a sandbox this uses the sandbox's `kill()`; on a Linux or macOS host it kills the command's process group. On a Windows host, processes left behind by a shell that already exited may survive.
+- **Process tree.** When the command exits, times out or is cancelled, the processes it started are stopped with it, so `npm start &` does not outlive the call. The call returns when the command itself exits, even if a process it left behind still holds its output open: output arriving in the next half second is kept, the rest is dropped. In a sandbox this uses the sandbox's `kill()`; on a Linux or macOS host it kills the command's process group. On a Windows host, processes left behind by a shell that already exited may survive.
 - **No input.** Commands get no standard input. A command that asks a question reads end of input, so the model should use non-interactive flags such as `--yes`.
 - **Output.** The tool reads all output and keeps the end: the last 2,000 lines or `maxOutputBytes` across stdout and stderr together, preferring complete lines. `truncated` is `true` when something was dropped. Output is decoded as UTF-8.
 - **Exit codes.** A command killed by a signal reports `exitCode: null` on the host, and 128 plus the signal number in a sandbox.
@@ -273,7 +273,7 @@ A dev server or a file watcher never exits, so waiting for it would hit the time
 1. The call returns at once with `{ jobId }`, such as `{ "jobId": "job-1" }`.
 2. The model reads the end of the output, stdout and stderr together, with `command_output({ jobId })`. It returns `{ output, truncated, running, exitCode }`, with the same limits as `exec_command`.
 3. When the command exits on its own, the plugin sends the Session a message: `Background command job-1 exited with code 0. Read its output with command_output.` If the agent is idle, that message starts a new turn, so the agent can react to a crashed server without being asked.
-4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message.
+4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message. Stopping, closing the Session and disposing the Controller wait at most 2 seconds for the command's output to end, so a process that left the command's process group (or, on Windows, outlived its shell) cannot hold them up; such a process may keep running.
 
 Background commands belong to a [Session](../docs/sessions-and-threads.md):
 
@@ -281,7 +281,7 @@ Background commands belong to a [Session](../docs/sessions-and-threads.md):
 - A Session sees and stops only its own commands. It can run at most `maxBackgroundJobs` at once (default 8); one more fails with `TooManyBackgroundCommands`.
 - When the Session closes, or the Controller is disposed, its commands are stopped and their output is deleted.
 - `timeoutMs` does not apply. A background command runs until it exits, is stopped or its Session closes.
-- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB).
+- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB). If the log cannot be written (a full disk, a removed directory), only the log is lost: the command keeps running and `command_output` still returns its output.
 
 Set the limits beside the other options, for example `exec_command: { maxBackgroundJobs: 2 }`.
 

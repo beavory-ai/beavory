@@ -9,6 +9,9 @@ import { MessageCodec } from "../messages/codec.js";
 import { HumanMessage } from "../messages/message.js";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
+import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
+
+const NOTES_STATE = definePluginState<string | null>({ pluginId: "conformance", namespace: "notes", schemaVersion: 1, initial: null });
 export function initialBatch(threadId = "t1"): CommitBatch {
   return {
     commitId: "commit-" + threadId,
@@ -524,6 +527,37 @@ export function storageConformance(
         await new CommitCoordinator(backend).commit(literal, lease);
         expect((await backend.checkpoints.get("cp-t1"))!.state.messages[0]!.content).toEqual([{ type: "text", text: "\\u0000" }]);
       } finally {
+        await backend.close();
+      }
+    });
+    it("rejects lone surrogates like U+0000 in every kind of stored data before the backend stores it", async () => {
+      const backend = await factory();
+      const harness = await AgentHarness.create({ backend });
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const message = initialBatch();
+        message.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("a\uD800b", { id: "m" }))];
+        await expect(new CommitCoordinator(backend).commit(message, lease)).rejects.toMatchObject({ code: "InvalidMessage" });
+        for (const text of ["\uDC00", "\u0000"]) {
+          const metadata = initialBatch();
+          metadata.checkpoint.state.metadata = { note: text };
+          await expect(new CommitCoordinator(backend).commit(metadata, lease)).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(backend.records.append({ namespace: "notes", data: { [`k${text}`]: 1 } })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(backend.records.append({ namespace: "notes", scope: { userId: text }, data: 1 })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(harness.controller.createSession({ scope: { userId: text } })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(harness.controller.createSession({ metadata: { note: text } })).rejects.toMatchObject({ code: "InvalidData" });
+          const owned = new PluginStateAccess([NOTES_STATE], { type: "thread", id: "t1" }, [], undefined, undefined, backend.ownedState)
+            .owned({ type: "session", id: "s1" });
+          await expect(owned.update(NOTES_STATE, 0, text)).rejects.toMatchObject({ code: "InvalidData" });
+          expect((await owned.read(NOTES_STATE)).revision).toBe(0);
+        }
+        expect(await backend.threads.get("t1")).toBeNull();
+        const paired = initialBatch();
+        paired.checkpoint.state.metadata = { note: "😀" };
+        await new CommitCoordinator(backend).commit(paired, lease);
+        expect((await backend.threads.get("t1"))!.metadata).toEqual({ note: "😀" });
+      } finally {
+        await harness.dispose();
         await backend.close();
       }
     });

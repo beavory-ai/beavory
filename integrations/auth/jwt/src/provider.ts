@@ -7,12 +7,15 @@ const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
 const JWT_ALGORITHM = "HS256";
 const MIN_SECRET_BYTES = 32;
 const REQUIRED_CLAIMS = ["sub", "exp"];
+const OPTION_KEYS = ["secret", "issuer", "audience"];
 export interface JwtUser extends JWTPayload { sub: string; exp: number }
 export interface JwtAuthOptions { secret: string; issuer?: string; audience?: string }
 export class JwtAuth implements AuthProvider<JwtUser> {
   private readonly key: Uint8Array;
   private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
   constructor(options: JwtAuthOptions) {
+    if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
+      throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;
     if (typeof secret !== "string") throw new TessarServerError(INVALID_CONFIGURATION, "JWT secret is required");
     const { issuer, audience } = options;

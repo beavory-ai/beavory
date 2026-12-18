@@ -57,7 +57,7 @@ Use a sandbox whenever the model decides which commands run. Skip it only when y
 | You run on | Use | What separates commands from your machine |
 | --- | --- | --- |
 | Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
-| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI. |
+| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI, and not a boundary against hostile commands (see below). |
 | Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
 | Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
 | A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
@@ -76,7 +76,7 @@ On Linux, each command runs under bubblewrap with:
 - **No host sockets.** `/run`, `/var/run` and `/mnt/wsl` are replaced by empty directories, so ssh-agent, D-Bus, container engine sockets and WSL interop are out of reach, including sockets created while the command runs. A few files that `/etc/resolv.conf` may point to are put back read-only.
 - **A private temporary directory.** Commands see it as `/tmp` and at the host's temporary directory path, so `TMPDIR` keeps working. Other sandboxes' files there stay out of sight. Files in it last between commands until `close()`.
 
-On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it.
+On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it. The profile also starts from `(allow default)`: beyond file writes, hidden paths and network, everything stays allowed, including launchd and Mach services and DNS through mDNSResponder. A command can ask other processes to act for it outside the sandbox (`open`, `osascript` or `launchctl` start programs that run unsandboxed) and can leak data through name lookups. On macOS, `LocalSandbox` contains mistakes, not a hostile command; use `DockerSandbox` when commands may be hostile.
 
 Commands get only a few variables from your environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR`. Your API keys and tokens stay with your process. Anything you pass in `spawn(file, { env })` is added on top.
 
@@ -223,6 +223,20 @@ Things that are easy to miss:
 - **`DockerSandbox` hides paths when it creates the container.** Mounts cannot change afterwards. If a denied path appears later, or a hidden file is replaced, every later `spawn()` rejects with `SandboxRestartRequired`. The model can cause this itself: `cp .env.example .env`, or `edit_file` rewriting `.env.example`. Because plugins hold the sandbox and `close()` is final, recovering means a new sandbox, new plugins and a new Controller. Create the `.env*` files your project needs before you start, or use `LocalSandbox`.
 - **`DockerSandbox` mounts only the project**, so `denyRead` entries outside it have nothing to hide and are ignored.
 
+## Keep git metadata out of reach
+
+The project's git metadata names programs your own git runs later, outside the sandbox: hooks in `.git/hooks`, and `core.fsmonitor`, `core.hooksPath` or filters in `.git/config`. If a command could write them, your next `git status` would run its code on the host. So every sandbox keeps them as they are:
+
+- When `<root>/.git` is a directory, `.git/hooks`, `.git/config` and `.git/info` are read-only, and `.git` itself is mounted in place so a command cannot rename or remove it and put its own in its place. The rest of `.git` stays writable, so `git add` and `git commit` work inside the sandbox. A command that tries `git config` or `git remote add` fails.
+- When `<root>/.git` is a file (a git worktree or submodule), that file is read-only, so a command cannot point it at a git directory of its own.
+
+Its limits:
+
+- **What exists when protection is set up.** `LocalSandbox` checks before every command; `DockerSandbox` only when it creates the container. A repository a command creates (`git init`) is unprotected until the next command for `LocalSandbox`, and for the life of a `DockerSandbox`.
+- **Only the top-level `.git`.** Nested repositories and submodule metadata in `.git/modules` are not covered.
+- **Links.** If `hooks`, `config` or `info` is a link, its target is protected, but a command can replace the link itself.
+- **A git directory outside the project** (a worktree's) is covered only by the usual rules: read-only for `LocalSandbox`, not mounted at all for `DockerSandbox`.
+
 ## Handle sandbox failures
 
 Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
@@ -281,7 +295,7 @@ import { MySandbox } from "./my-sandbox.js";
 sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
 ```
 
-The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
+The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
 
 ## Choosing a sandbox
 

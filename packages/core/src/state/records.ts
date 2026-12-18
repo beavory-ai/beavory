@@ -1,5 +1,5 @@
 import { requireId } from "../errors.js";
-import { assertJson, immutable, randomIds, systemClock, type JsonValue } from "../helpers/json.js";
+import { assertStorableJson, immutable, randomIds, systemClock, type JsonValue } from "../helpers/json.js";
 import { normalizeScope } from "./scope.js";
 import type { Page, PageOptions, Scope, StateQuery } from "./schema.js";
 
@@ -34,6 +34,7 @@ export function prepareStoredRecord(
   requireId(options.namespace, "record namespace");
   const id = requireId(options.id ?? randomIds.next("record"), "record id");
   const scope = normalizeScope(options.scope);
-  assertJson(options.data);
-  return immutable({ id, namespace: options.namespace, scope, data: options.data, createdAt });
+  const record = { id, namespace: options.namespace, scope, data: options.data, createdAt };
+  assertStorableJson(record);
+  return immutable(record);
 }

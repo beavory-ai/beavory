@@ -45,3 +45,7 @@ test("JWT rejects expired, future, missing claims and malformed tokens", async (
   expect(await auth.authenticate(request("broken"))).toBeNull();
   expect(() => new JwtAuth({ secret: "short" })).toThrow();
 });
+test("JWT rejects unknown option keys so a misspelled restriction fails at construction", () => {
+  expect(() => new JwtAuth({ secret: SECRET, audiance: "test-api" } as never))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

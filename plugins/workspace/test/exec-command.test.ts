@@ -13,6 +13,8 @@ const temporaryRoot = resolve(tmpdir());
 const context = { signal: AbortSignal.any([]) } as ToolExecutionContext;
 const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
+const LEFTOVER_LIFETIME_MS = 8_000;
+const RETURN_DEADLINE_MS = 4_000;
 let root: string;
 
 beforeEach(async () => {
@@ -188,6 +190,18 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
   expect(alive()).toBe(false);
+});
+
+it("returns when the command exits even though a process it left in the background holds its output open", async () => {
+  // The leftover inherits stdout and stderr, as with `npm start &`; on Windows it starts elsewhere so root can be removed.
+  const leftover = `${node} -e "setTimeout(() => {}, ${LEFTOVER_LIFETIME_MS})"`;
+  const command = process.platform === "win32" ? `start /b /d "${tmpdir()}" "" ${leftover} & echo started` : `${leftover} & echo started`;
+  const started = Date.now();
+  const result = await createExecCommand({ root, timeoutMs: LEFTOVER_LIFETIME_MS }).execute({ command, reason: "Start a server" }, context);
+  expect(Date.now() - started).toBeLessThan(RETURN_DEADLINE_MS);
+  const { data } = result.content[0] as unknown as { data: { stdout: string; exitCode: number } };
+  expect(data.stdout.trim()).toBe("started");
+  expect(data.exitCode).toBe(0);
 });
 
 function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController<Uint8Array>; exit(code: number): void }) => void) {

@@ -28,3 +28,7 @@ test("Clerk fails closed when its JWKS endpoint is unavailable instead of reject
     await expect(auth.authenticate(request)).rejects.toThrow();
   }
 });
+test("Clerk rejects unknown option keys so a misspelled restriction fails at construction", () => {
+  expect(() => new ClerkAuth({ issuer: "https://clerk.example.com", authorizedParty: ["https://app.example.com"] } as never))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

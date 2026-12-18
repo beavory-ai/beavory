@@ -13,3 +13,8 @@ test("Better Auth delegates session verification using the original cookie/heade
   expect(await provider.authenticate(request)).toBeNull();
   expect(() => new BetterAuthProvider({ auth: {} as never })).toThrow();
 });
+test("Better Auth rejects unknown option keys so a misspelled option fails at construction", () => {
+  const auth = { api: { getSession: async () => null } };
+  expect(() => new BetterAuthProvider({ auth, basePath: "/api" } as never))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

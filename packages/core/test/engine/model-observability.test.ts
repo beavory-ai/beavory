@@ -49,7 +49,7 @@ it.each(["primary", "auxiliary"] as const)("records %s model cancellation consis
 it("correlates primary and concurrent auxiliary lifecycle events with their exact inputs and parent tools", async () => {
   const model = { providerId: "scripted", modelId: "test" };
   const helper = createTool({
-    name: "helper", description: "Run an auxiliary model", schema: z.object({ task: z.string() }),
+    name: "helper", description: "Run an auxiliary model", inputSchema: z.object({ task: z.string() }),
     execute: async ({ task }, context) => {
       for await (const _ of context.models.stream({ model, instructions: buildInstruction([{ id: "task", content: task }]), messages: [], tools: [] })) { /* Consume the complete auxiliary response. */ }
       return "done";

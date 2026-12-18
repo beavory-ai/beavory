@@ -18,7 +18,7 @@ export class GreetingPlugin implements Plugin {
     tessar.tools.register(createTool({
       name: "greet",
       description: "Greet one person",
-      schema: z.object({ name: z.string() }),
+      inputSchema: z.object({ name: z.string() }),
       execute: ({ name }) => `Hello, ${name}`,
     }));
     tessar.hook(model.usage, event => {

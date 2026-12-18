@@ -154,7 +154,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
         lookup: createTool({
           name: "lookup",
           description: "Lookup",
-          schema: z.object({}),
+          inputSchema: z.object({}),
           execute: () => "evidence",
         }),
       },

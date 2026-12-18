@@ -38,7 +38,7 @@ it("recovers SQLite tool results committed before their messages without repeati
   const work = createTool({
     name: "work",
     description: "Work",
-    schema: z.object({ index: z.number() }),
+    inputSchema: z.object({ index: z.number() }),
     execute: async ({ index }) => {
       executed++;
       return new ToolMessage([{ type: "data", data: { index } }], {

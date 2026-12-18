@@ -4,7 +4,7 @@
   "root": true,
   "pages": [
     "---Build a plugin---", "plugins-and-hooks", "authoring",
-    "---Official plugins---", "workspace-tools", "logger",
+    "---Official plugins---", "workspace-tools", "logger", "code-mode", "sandbox",
     "---Examples---", "examples"
   ]
 }

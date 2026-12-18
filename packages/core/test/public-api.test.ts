@@ -22,7 +22,7 @@ it("reads Agent defaults without initialization or changing them during executio
   const tool = core.createTool({
     name: "lookup",
     description: "Look up a record",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: () => "found",
   });
   const instructions = core.buildInstruction([

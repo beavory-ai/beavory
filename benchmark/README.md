@@ -72,7 +72,7 @@ attribute every sample to the timed interval.
 | --- | --- |
 | Session and Thread lifecycle, storage calls and capability registration | `node --expose-gc benchmark/core-lifecycle.mjs` · [report](core-lifecycle.md) |
 | Filesystem read, including full 2,000-line and 50 KiB pages | [setup and results](fs-read.md) |
-| Filesystem writes and TypeScript/Rust parity | [setup and results](fs-write.md) |
+| Filesystem writes and implementation parity (historical Rust results) | [setup and results](fs-write.md) |
 | Workspace command execution and output tail | [setup and results](workspace-exec.md) |
 | Logger file writes and agent logging | `node benchmark/logger.mjs` · [report](logger.md) |
 | Self-hosted JSON requests, SSE task completion and viewer RSS | `node benchmark/server-self-host.mjs fastify` |

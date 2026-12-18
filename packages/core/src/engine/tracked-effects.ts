@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import {
   fail,
   requireId,
@@ -12,7 +13,6 @@ import {
   type JsonValue,
   type JsonObject,
 } from "../helpers/json.js";
-import type { InputDefinition } from "../tools/input-definition.js";
 import type { ModelChunk, ModelRequest } from "../models/contract.js";
 import type { AnyEvent, PayloadOf } from "../events/definition.js";
 import type { HookContext } from "../plugins/context.js";
@@ -34,23 +34,27 @@ export interface EffectContext {
   operationId: string;
   key: string;
 }
-export interface EffectDefinition<I = any, O = any> {
+/** An external effect; execute and reconcile get the parsed input and return what outputSchema parses. */
+export interface EffectDefinition<
+  I extends z.ZodType = any,
+  O extends z.ZodType = any,
+> {
   id: string;
   version: number;
-  input: InputDefinition<I>;
-  output: InputDefinition<O>;
-  execute: (input: I, context: EffectContext) => Promise<O>;
+  inputSchema: I;
+  outputSchema: O;
+  execute: (input: z.output<I>, context: EffectContext) => Promise<z.input<O>>;
   reconcile?: (operation: {
-    input: I;
+    input: z.output<I>;
     key: string;
     id: string;
   }) => Promise<
-    | { status: "completed"; output: O }
+    | { status: "completed"; output: z.input<O> }
     | { status: "safeToRetry" }
     | { status: "unknown" }
   >;
 }
-export function defineEffect<I, O>(
+export function defineEffect<I extends z.ZodType, O extends z.ZodType>(
   definition: EffectDefinition<I, O>,
 ): EffectDefinition<I, O> {
   requireId(definition.id);
@@ -68,11 +72,11 @@ export interface TrackedServices {
     stream(request: ModelRequest): AsyncIterable<ModelChunk>;
   };
   effects: {
-    execute<I, O>(
+    execute<I extends z.ZodType, O extends z.ZodType>(
       definition: EffectDefinition<I, O>,
-      input: I,
+      input: z.input<I>,
       options: { key: string },
-    ): Promise<O>;
+    ): Promise<z.output<O>>;
   };
   events: {
     emit<D extends AnyEvent>(
@@ -104,13 +108,13 @@ export class EffectService {
     private readonly nextId: () => string,
     private readonly locks: Map<string, Promise<unknown>>,
   ) { }
-  async execute<I, O>(
+  async execute<I extends z.ZodType, O extends z.ZodType>(
     definition: EffectDefinition<I, O>,
-    input: I,
+    input: z.input<I>,
     options: { key: string },
-  ): Promise<O> {
+  ): Promise<z.output<O>> {
     const key = requireId(options.key, "effect key");
-    const parsed = immutable(definition.input.parse(input)) as I;
+    const parsed = immutable(definition.inputSchema.parse(input)) as z.output<I>;
     const lock = definition.id + ":" + key,
       digest = canonicalJson({
         id: definition.id,
@@ -128,12 +132,12 @@ export class EffectService {
       if (this.locks.get(lock) === operation) this.locks.delete(lock);
     }
   }
-  private async perform<I, O>(
+  private async perform<I extends z.ZodType, O extends z.ZodType>(
     definition: EffectDefinition<I, O>,
-    input: I,
+    input: z.output<I>,
     key: string,
     digest: string,
-  ): Promise<O> {
+  ): Promise<z.output<O>> {
     const binding = this.lookup(definition.id);
     if (!binding || binding.definition.version !== definition.version)
       fail("ResumeIncompatible", "Effect contract is missing");
@@ -151,8 +155,9 @@ export class EffectService {
       }));
       await this.commit();
     };
+    // The stored output was parsed when produced; parsing it again would apply a transform twice.
     if (prior?.status === "completed")
-      return immutable(definition.output.parse(prior.output)) as O;
+      return immutable(prior.output) as z.output<O>;
     if (prior?.status === "failed") {
       throw errorFromInfo(prior.error as unknown as ErrorInfo);
     }
@@ -164,7 +169,7 @@ export class EffectService {
       if (outcome.status === "unknown")
         fail(RECOVERY_REQUIRED, "Effect dispatch outcome is unknown");
       if (outcome.status === "completed") {
-        const output = definition.output.parse(outcome.output);
+        const output = definition.outputSchema.parse(outcome.output);
         assertJson(output);
         await save({
           digest,
@@ -173,7 +178,7 @@ export class EffectService {
           output: output as JsonValue,
           operationId,
         });
-        return immutable(output) as O;
+        return immutable(output) as z.output<O>;
       }
     }
     await save({
@@ -183,7 +188,7 @@ export class EffectService {
       operationId,
     });
     try {
-      const output = definition.output.parse(
+      const output = definition.outputSchema.parse(
         await abortable(
           definition.execute(input, { ...this.context, key, operationId }),
           this.context.signal,
@@ -202,7 +207,7 @@ export class EffectService {
         output: output as JsonValue,
         operationId,
       });
-      return immutable(output) as O;
+      return immutable(output) as z.output<O>;
     } catch (error) {
       const info = errorInfo(error, {
         source: "plugin",

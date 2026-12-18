@@ -1,0 +1,20 @@
+{
+  "name": "@tessar/code-mode",
+  "version": "0.2.0",
+  "license": "Apache-2.0",
+  "description": "Code mode for Tessar agents: run model-written scripts that call tools.",
+  "type": "module",
+  "engines": { "node": ">=24.22.1" },
+  "files": ["dist"],
+  "repository": { "type": "git", "url": "git+https://github.com/tessar-ai/tessar.git", "directory": "plugins/code-mode" },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" },
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "peerDependencies": { "@tessar/core": "workspace:^", "@tessar/sandbox": "workspace:^", "zod": "^4.6.7" },
+  "peerDependenciesMeta": { "@tessar/sandbox": { "optional": true } },
+  "devDependencies": { "@tessar/core": "workspace:*", "@tessar/sandbox": "workspace:*", "zod": "^4.6.7" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepack": "tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  }
+}

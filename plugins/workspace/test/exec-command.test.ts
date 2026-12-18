@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { AssistantMessage, MessageCodec, tool, ToolDecision } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import type { ToolExecutionContext } from "@tessar/core/tool";
+import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src/index.js";
 
@@ -144,7 +145,7 @@ it("rejects an invalid command or timeout configuration", async () => {
   expect(() => createExecCommand({ root, timeoutMs: 0 })).toThrow(TessarWorkspaceError);
   expect(() => createExecCommand({ root, env: { BAD: 1 as unknown as string } })).toThrow(TessarWorkspaceError);
   const exec = createExecCommand({ root });
-  expect(exec.schema.safeParse({ command: input.command }).success).toBe(false);
+  expect(exec.inputSchema.safeParse({ command: input.command }).success).toBe(false);
   await expect(exec.execute({ ...input, command: "  " }, context))
     .rejects.toHaveProperty("code", "InvalidCommand");
   await expect(exec.execute({ ...input, reason: "  " }, context))
@@ -154,7 +155,7 @@ it("rejects an invalid command or timeout configuration", async () => {
 it("exposes the model's reason to the policy hook before execution", async () => {
   await writeFile(join(root, "command.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("ran", "");');
   const harness = await AgentHarness.create({
-    plugins: [new WorkspacePlugin(root, { tools: { exec_command: true } }), {
+    plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } }), {
       id: "command-policy",
       setup(tessar) {
         tessar.hook(tool.before, ({ payload }) => {
@@ -187,4 +188,69 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
   expect(alive()).toBe(false);
+});
+
+function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController<Uint8Array>; exit(code: number): void }) => void) {
+  const calls: { file: string; options: SandboxSpawnOptions | undefined }[] = [];
+  const kills: number[] = [];
+  const sandbox: Sandbox = {
+    isolation: "container",
+    location: "local",
+    root: "/workspace",
+    hostRoot: root,
+    start: async () => {},
+    close: async () => {},
+    async spawn(file, options) {
+      calls.push({ file, options });
+      let stdout!: ReadableStreamDefaultController<Uint8Array>;
+      let stderr!: ReadableStreamDefaultController<Uint8Array>;
+      let exit!: (code: number) => void;
+      const exited = new Promise<SandboxExit>((resolve) => {
+        exit = (exitCode) => {
+          stdout.close();
+          stderr.close();
+          resolve({ exitCode, signal: null });
+        };
+      });
+      const process: SandboxProcess = {
+        stdin: new WritableStream(),
+        stdout: new ReadableStream({ start: (controller) => { stdout = controller; } }),
+        stderr: new ReadableStream({ start: (controller) => { stderr = controller; } }),
+        exited,
+        kill: async () => {
+          kills.push(calls.length);
+          exit(137);
+        },
+      };
+      script({ stdout, exit });
+      return process;
+    },
+  };
+  return { sandbox, calls, kills };
+}
+
+it("requires exactly one of root or sandbox", () => {
+  const { sandbox } = fakeSandbox(() => {});
+  expect(() => createExecCommand({ root, sandbox })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  expect(() => createExecCommand({})).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
+it("runs the command through the sandbox's shell with only the configured env", async () => {
+  const { sandbox, calls } = fakeSandbox(({ stdout, exit }) => {
+    stdout.enqueue(new TextEncoder().encode("hi\n"));
+    setTimeout(() => exit(3), 10);
+  });
+  const result = await createExecCommand({ sandbox, env: { EXTRA: "given" } })
+    .execute({ command: "echo hi", reason: "Greet" }, context);
+  expect(calls).toEqual([{ file: "/bin/sh", options: { args: ["-c", "echo hi"], env: { EXTRA: "given" } } }]);
+  expect(result.content).toEqual([
+    { type: "data", data: { stdout: "hi\n", stderr: "", exitCode: 3, truncated: false } },
+  ]);
+});
+
+it("kills the sandbox process when the command times out", async () => {
+  const { sandbox, kills } = fakeSandbox(() => {});
+  await expect(createExecCommand({ sandbox, timeoutMs: 50 }).execute({ command: "sleep 9", reason: "Wait" }, context))
+    .rejects.toMatchObject({ code: "CommandTimeout", source: "tool" });
+  expect(kills).toEqual([1]);
 });

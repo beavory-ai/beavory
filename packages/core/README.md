@@ -51,7 +51,7 @@ import { z } from "zod";
 const addTool = createTool({
   name: "add",
   description: "Add two numbers",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }) => ({ sum: a + b }),
 });
 
@@ -67,6 +67,15 @@ const agent = new Agent({
 const result = await agent.generate("What is 1 + 2?");
 console.log(result.output);
 ```
+
+`inputSchema` validates the model's arguments. An optional `outputSchema`
+types `execute` and `resume` and validates every non-suspension result: the
+parsed value is returned, and a `ToolMessage` or mismatching value fails with
+`InvalidToolResult` (`Tool add returned a result that does not match its
+outputSchema: sum: expected number`). The model sees `Tool failed: <message>`,
+the tool execution record keeps the full error, and the call is not retried.
+An Agent used as a tool should normally return text; with an `outputSchema`,
+parse and retry inside `execute`, and treat core validation as the final guard.
 
 Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.

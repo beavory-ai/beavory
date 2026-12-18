@@ -41,7 +41,8 @@
   },
   "peerDependencies": {
     "@tessar/core": "workspace:^",
-    "vitest": "^5.0.4"
+    "vitest": "^5.0.4",
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "vitest": {
@@ -49,7 +50,8 @@
     }
   },
   "devDependencies": {
-    "@tessar/core": "workspace:*"
+    "@tessar/core": "workspace:*",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

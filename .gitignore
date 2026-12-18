@@ -12,7 +12,6 @@ docs/superpowers
 /packages/*/LICENSE
 /plugins/*/LICENSE
 /plugins/logger/target/
-/plugins/workspace/native/target/
 /plugins/database/*/LICENSE
 /integrations/auth/*/LICENSE
 .pnpm-store

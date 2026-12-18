@@ -25,6 +25,7 @@ Install only what your application uses. Core stays minimal; everything else is 
 | `@tessar/graph` | Graph workflows: typed state, conditional and parallel steps, node-level suspend and resume, and stored runs. See [Build workflows with graphs](../docs/graph.md). | `.`, `./testing` (store conformance suite) |
 | `@tessar/typesafe` | Typed inference with retries, cancellation and optional record persistence. See [Make decisions with TypeSafe](../docs/typesafe.md). | `.` |
 | `@tessar/workspace` | Local file and shell tools. See [Give an agent workspace tools](../plugins/workspace-tools.md). | `.` |
+| `@tessar/sandbox` | The `Sandbox` interface, `LocalSandbox` and `DockerSandbox` for Workspace commands and Code Mode scripts. See [Sandbox](../plugins/sandbox.md). | `.`, `./testing` (sandbox conformance suite) |
 
 ## Plugins and observability
 
@@ -43,7 +44,7 @@ Pass your own connection to a backend. See [Persist conversations](../integratio
 | `@tessar/postgresql` | PostgreSQL | `.`, `./vector`, `./graph` |
 | `@tessar/mongodb` | MongoDB | `.`, `./vector`, `./graph` |
 
-The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#5-store-runs).
+The `./vector` entry adds vector and BM25 search. The `./graph` entry adds a graph run store for `@tessar/graph`; see [Store runs](../docs/graph.md#6-store-runs).
 
 ## Authentication
 

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { expect, test, vi } from "vitest";
 import { Agent, Controller, defineInterruption, ToolDecision, stream, type Plugin, type Session } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
@@ -56,7 +57,7 @@ test("also bounds idle cache bytes when the number of handles is small", async (
 test("keeps pending interruptions available through cache pressure", async () => {
   const pause = defineInterruption({
     id: "pause", version: 1,
-    response: { jsonSchema: { type: "boolean" }, parse: value => value }, resolve: () => ToolDecision.allow(),
+    responseSchema: z.boolean(), resolve: () => ToolDecision.allow(),
   });
   let first = true;
   const h = await host(new ScriptedProvider([{ text: "done" }]), [{

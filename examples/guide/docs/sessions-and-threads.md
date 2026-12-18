@@ -1,23 +1,22 @@
 ---
 title: Sessions and threads
-description: Controller, Session and Thread explained. Continue conversations, queue follow-ups, switch models and fork history.
+description: Sessions and Threads explained. Continue conversations, queue follow-ups, switch models and fork history.
 ---
 
 # Sessions and threads
 
-Three objects turn a one-shot Agent into a continuing conversation.
+A Session and its Threads turn a one-shot Agent into a continuing conversation.
 
 | Object | Owns |
 | --- | --- |
-| `Controller` | Plugin setup, shared services, storage lifecycle and Session creation. Owns one Agent. |
-| `Session` | The selected thread and model, the follow-up queue and event subscriptions. |
+| `Session` | The selected Thread and model, the follow-up queue and event subscriptions. |
 | `Thread` | Message history, checkpoints, forks and execution records. |
+
+Both live inside a [Controller](controller.md), which owns the Agent, plugins and storage. Set one up first.
 
 ## Why they exist
 
-A direct `agent.generate()` call forgets everything afterward. A conversation needs history, a queue for messages that arrive while the model is busy, and a place to choose a model. Splitting these keeps the Agent simple: the Controller manages lifecycle, a Session represents one user's conversation, and a Thread holds its history. One Session can select among several Threads.
-
-Registering an Agent never creates a Controller or Session by itself. You create them when you need them.
+A direct `agent.generate()` call forgets everything afterward. A conversation needs history, a queue for messages that arrive while the model is busy, and a place to choose a model. A Session is one user's conversation handle: it queues input and picks the model. A Thread holds the history. One Session can switch among several Threads.
 
 ## A two-message conversation
 
@@ -41,26 +40,36 @@ try {
     scope: { userId: "demo-user" },
   });
 
-  session.subscribe(event => {
-    if (event.type === text.delta) process.stdout.write(event.payload.delta);
-    if (event.type === stream.error) console.error(event.payload.error.message);
+  let answers = 0;
+  const done = new Promise<void>(resolve => {
+    session.subscribe(event => {
+      if (event.type === text.delta) process.stdout.write(event.payload.delta);
+      if (event.type === stream.end && ++answers === 2) resolve();
+      if (event.type === stream.error && event.payload.target !== "consumer") {
+        console.error(event.payload.error.message);
+        resolve(); // queued input behind a failed execution is discarded
+      }
+    });
   });
 
   await session.followUp("My name is Alex.");
   await session.followUp("What is my name?");
-  // Wait for the stream.end events before disposing; see "Next".
+  await done;
 } finally {
   await controller.dispose();
 }
 ```
 
-`threadId` on `createSession()` creates a new Thread before publishing the Session with that selection. If Thread preparation fails, the Session ID remains available for retry. If the Session write fails after Thread creation, the scoped Thread list retains that Thread. Without `threadId`, call `session.thread.create()` before the first `followUp()`. With persistent storage the Thread survives a restart, so on later runs create the Session without `threadId` and call `session.thread.switch("conversation-42")`, or restore the Session with `controller.getSession(id, { scope })`.
+`threadId` creates a Thread with that ID and selects it. Without it, call `session.thread.create()` before the first `followUp()`. With persistent storage the Thread survives a restart: restore the Session with `controller.getSession(id, { scope })`, or create a new Session and call `session.thread.switch("conversation-42")`.
 
 ## The follow-up queue
 
 `followUp()` accepts a string, a message or an array of messages. It resolves with a receipt `{ id, threadId }` once the input is queued, not when the model finishes. You can call it while work is running: accepted input waits in the queue and starts afterward. Queued and discarded input emits `session.input.queued` and `session.input.discarded`.
 
-The queue holds at most 100 admissions and 4 MiB per Session. Beyond that, `followUp()` fails with `InputQueueFull`. Inspect it with `session.followUp.count()` and `session.followUp.isEmpty()`. `session.isIdle()` is true when nothing is running, including while suspended and awaiting `session.resume()`.
+- The queue holds at most 100 admissions and 4 MiB per Session. Beyond that, `followUp()` fails with `InputQueueFull`.
+- Inspect it with `session.followUp.count()` and `session.followUp.isEmpty()`.
+- `session.isIdle()` is true when nothing is running or queued, including while an execution is suspended and waits for `session.resume()`.
+- If an execution fails, stops or is cancelled, the input still queued behind it is discarded.
 
 One Session runs one foreground execution. Use separate Sessions for concurrent tabs or jobs.
 
@@ -73,11 +82,13 @@ const fork = await session.thread.fork({ id: "conversation-42-copy" });
 const page = await session.thread.getHistory({ limit: 20 }); // { items, nextCursor }
 ```
 
-Other operations are `thread.getId()`, `get(id)`, `list()`, `rename(title)`, `delete()` (a soft delete) and `purge({ threadId })` (permanent). `fork()` can start from a specific checkpoint or message with `atCheckpointId` or `atMessageId`.
+Other operations are `thread.getId()`, `get(id)`, `list()`, `rename(title)`, `delete()` (a soft delete) and `purge()` (permanent). `fork()` can start from a checkpoint or message with `atCheckpointId` or `atMessageId`, and does not select the fork.
 
-Creating or switching a Thread needs an idle Session and an empty queue. Control operations (create, switch, fork, rename, model switch and resume) run one at a time. Await each one before calling `followUp()`; input sent during one is rejected with `SessionBusy`.
+- Creating or switching a Thread needs an idle Session and an empty queue.
+- Control operations (Thread create, switch, rename, fork, delete, purge, model switch, resume and recover) run one at a time. Await each one before calling `followUp()`; input sent during one is rejected with `SessionBusy`.
+- Every Thread a Session reads or creates is filtered by the Session's `scope`.
 
-Restore a Session after a restart with `controller.getSession(id, { scope })`. A restored handle never resumes unfinished work by itself.
+A `Thread` handle reads history, checkpoints and execution records. See [Thread](../reference/thread.md) and [state and checkpoints](state-and-checkpoints.md).
 
 ## Model selection
 
@@ -96,12 +107,16 @@ A bare ID keeps the current provider and connection. Use a full `providerId/mode
 
 `session.model.changed` fires once per persisted change, and `session.thread.switched` when the selected Thread changes. Plugins can veto changes with the `session.model.before-change` and `session.thread.before-switch` gates; see [plugins and hooks](../plugins/plugins-and-hooks.md).
 
-## Lifecycle
+## Suspend, abort and close
 
-`session.abort(reason)` cancels active work and frees the Thread. `controller.dispose()` closes its Sessions, discards queued input and emits `session.closed` before plugin cleanup. `session.scope()` filters stored state, but your backend still owns authentication and authorization.
+- When a tool or hook suspends, the Session emits `stream.suspended`. Answer with `session.resume({ interruptId, value })`. Queued input waits until then.
+- `session.abort(reason)` cancels running or suspended work on the selected Thread and discards queued input.
+- `session.dispose()` closes one Session. It throws `SessionBusy` while work runs, so call `abort()` first. `controller.dispose()` closes every live Session for you.
+- A restored Session never resumes unfinished work by itself. Call `session.resume()` or `session.recover()`.
 
 ## Next
 
 - [Streaming](streaming.md) covers the events and `session.state.get()` snapshots a Session emits.
 - [State and checkpoints](state-and-checkpoints.md) explain what a Thread persists.
-- The Guides section covers storage backends that survive restarts.
+- [Storage](../integrations/storage.md) restores a Session after a restart.
+- The [Session reference](../reference/session.md) lists every method and error.

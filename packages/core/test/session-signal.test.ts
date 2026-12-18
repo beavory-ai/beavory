@@ -89,7 +89,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
   const ask = createTool({
     name: "ask",
     description: "ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("question"),
   });
   const provider = new ScriptedProvider([
@@ -220,7 +220,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
   const ask = createTool({
     name: "ask",
     description: "ask",
-    schema: z.object({}),
+    inputSchema: z.object({}),
     execute: (_input, context) => {
       executions++;
       return context.suspend("question");
@@ -451,7 +451,7 @@ it("retains transient stream.before input only in memory when resuming later han
   const approval = defineInterruption({
     id: "approval",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" as const }),
   });
   let inspected = false;
@@ -516,7 +516,7 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   const backend = createMemoryBackend();
   const pause = defineInterruption({
     id: "stale-pause", version: 1,
-    response: { jsonSchema: {}, parse: (value: unknown) => value },
+    responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" as const }),
   });
   let asked = false;

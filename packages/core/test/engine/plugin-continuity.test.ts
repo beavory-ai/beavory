@@ -14,12 +14,12 @@ import { createTool } from "../../src/tools/tool.js";
 it("rejects changed input schemas for ordinary plugin tools when resuming", async () => {
   const approval = defineInterruption({
     id: "approval", version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) }, resolve: () => ToolDecision.allow(),
+    responseSchema: z.unknown(), resolve: () => ToolDecision.allow(),
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
       tessar.tools.register(createTool({ name: "work", description: "Work",
-        schema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
+        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
     },
   });
   const harness = await AgentHarness.create({
@@ -107,7 +107,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
   const Question = defineInterruption({
     id: "policy.question",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const harness = await AgentHarness.create({
@@ -192,7 +192,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
             createTool({
               name: "work",
               description: "work",
-              schema: z.object({}),
+              inputSchema: z.object({}),
               execute: async () => {
                 calls++;
                 return "ok";
@@ -257,7 +257,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
   const Question = defineInterruption({
     id: "configured.question",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const plugin = (configurationId: string) => ({

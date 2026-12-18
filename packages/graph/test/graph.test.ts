@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { defineNodeInterruption, END, Graph, last } from "../src/index.js";
 
@@ -7,19 +8,23 @@ const noop = () => ({});
 const approval = defineNodeInterruption({
   id: "approve",
   version: 1,
-  response: { jsonSchema: { type: "boolean" }, parse: (value) => value as boolean },
+  responseSchema: z.boolean(),
   resolve: (ok: boolean) => ({ v: ok ? 1 : 0 }),
 });
 
 describe("Graph definition", () => {
   it("describe returns what a playground needs", () => {
-    const inputSchema = { type: "object", properties: { v: { type: "number" } } };
-    const graph = new Graph({ id: "g", state: shape(), input: { jsonSchema: inputSchema, parse: (value) => value as { v?: number } } })
+    const inputSchema = z.object({ v: z.number().optional() });
+    const graph = new Graph({ id: "g", state: shape(), inputSchema })
       .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
-    expect(graph.describe()).toEqual({
-      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputSchema,
-      interruptions: [{ id: "approve", version: 1, responseSchema: { type: "boolean" } }],
+    const description = graph.describe();
+    expect(description).toEqual({
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputSchema: z.toJSONSchema(inputSchema, { io: "input" }),
+      interruptions: [{ id: "approve", version: 1, responseSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
+    expect(description.inputSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
+    expect(description.interruptions[0]!.responseSchema).toMatchObject({ type: "boolean" });
+    expect(Object.isFrozen(description.inputSchema)).toBe(true);
     expect(new Graph({ id: "h", state: shape() }).describe().inputSchema).toBeNull();
   });
 
@@ -52,6 +57,12 @@ describe("Graph definition", () => {
     expect(() => new Graph({ id: " ", state: shape() })).toThrow();
     expect(() => defineNodeInterruption({ ...approval, version: 0 })).toThrow();
   });
+
+  it("rejects schemas JSON Schema cannot represent when defined", () => {
+    const configuration = expect.objectContaining({ code: "InvalidConfiguration" });
+    expect(() => new Graph({ id: "g", state: shape(), inputSchema: z.object({ at: z.date() }) as never })).toThrow(configuration);
+    expect(() => defineNodeInterruption({ id: "dated", version: 1, responseSchema: z.date(), resolve: () => ({}) })).toThrow(configuration);
+  });
 });
 
 describe("Graph validation", () => {
@@ -82,9 +93,16 @@ describe("parseInput", () => {
     const graph = new Graph({
       id: "g",
       state: shape(),
-      input: { jsonSchema: {}, parse: () => { throw cause; } },
+      inputSchema: z.object({ v: z.number() }).transform(() => { throw cause; }),
     });
     expect(() => graph.parseInput({ v: 1 })).toThrow(expect.objectContaining({ code: "GraphInvalidInput", cause }));
+  });
+
+  it("parses input with inputSchema and rejects input it does not satisfy", async () => {
+    const graph = new Graph({ id: "g", state: { topic: last<string>() }, inputSchema: z.object({ topic: z.string().min(3) }) })
+      .node("a", noop).edge("a", END).start("a");
+    await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "GraphInvalidInput" });
+    expect(await graph.run({ topic: "tessar" })).toMatchObject({ status: "completed", state: { topic: "tessar" } });
   });
 
   it("rejects unknown keys without an input definition", () => {

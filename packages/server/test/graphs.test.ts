@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
@@ -60,14 +61,8 @@ describe("graph registration", () => {
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
-  response: {
-    jsonSchema: { type: "object" },
-    parse: (value) => {
-      if (typeof (value as { ok?: unknown })?.ok !== "boolean") throw new Error("expected { ok: boolean }");
-      return value as { ok: boolean };
-    },
-  },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const approvalGraph = () => new Graph({ id: "approval", state: { approved: last<boolean>(), log: append<string>() } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
@@ -140,10 +135,7 @@ describe("graph routes", () => {
   });
 
   it("invalid input is 400 and creates no run", async () => {
-    const graph = new Graph({ id: "typed", state: { v: last<number>() }, input: {
-      jsonSchema: { type: "object" },
-      parse: (value) => { if ((value as { bad?: boolean }).bad) throw new Error("bad input"); return value as { v?: number }; },
-    } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
+    const graph = new Graph({ id: "typed", state: { v: last<number>() }, inputSchema: z.strictObject({ v: z.number().optional() }) }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
     const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
     expect(await call("/api/graphs/typed/run", "POST", { input: { bad: true } })).toMatchObject({ status: 400, data: { error: { code: "GraphInvalidInput" } } });
     expect((await call("/api/graphs/typed/run", "POST", {})).status).toBe(400);

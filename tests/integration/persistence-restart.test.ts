@@ -208,7 +208,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
   const approval = defineInterruption({
     id: "continue",
     version: 1,
-    response: { jsonSchema: {}, parse: () => ({}) },
+    responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
   const plugin = (configurationId = "v1"): Plugin => ({
@@ -224,7 +224,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
         createTool({
           name: "work",
           description: "work",
-          schema: z.object({}),
+          inputSchema: z.object({}),
           execute: () => {
             executions++;
             return "done";
@@ -396,7 +396,7 @@ it.each(["endpoint", "protocol"])(
     const approval = defineInterruption({
       id: "bind",
       version: 1,
-      response: { jsonSchema: {}, parse: () => ({}) },
+      responseSchema: z.unknown(),
       resolve: () => ToolDecision.allow(),
     });
     async function open(changed = false) {

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,14 +12,8 @@ import { projectSpecifier } from "../src/development/project.js";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
-  response: {
-    jsonSchema: { type: "object" },
-    parse: (value) => {
-      if (typeof (value as { ok?: unknown })?.ok !== "boolean") throw new Error("expected { ok: boolean }");
-      return value as { ok: boolean };
-    },
-  },
-  resolve: (answer: { ok: boolean }) => ({ approved: answer.ok }),
+  responseSchema: z.object({ ok: z.boolean() }),
+  resolve: (answer) => ({ approved: answer.ok }),
 });
 const linear = () => new Graph({ id: "linear", state: { v: last<number>() } })
   .node("a", () => ({ v: 1 })).edge("a", END).start("a");
@@ -76,10 +71,7 @@ describe("tessar graph", () => {
   });
 
   it("run with invalid input exits through an error and stores no run", async () => {
-    const graph = new Graph({ id: "typed", state: { v: last<number>() }, input: {
-      jsonSchema: { type: "object" },
-      parse: (value) => { if ((value as { bad?: boolean }).bad) throw new Error("bad input"); return value as object; },
-    } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
+    const graph = new Graph({ id: "typed", state: { v: last<number>() }, inputSchema: z.strictObject({ v: z.number().optional() }) }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
     const { command, store } = setup([graph]);
     await expect(command("run", "typed", "--input", '{"bad":true}')).rejects.toMatchObject({ code: "GraphInvalidInput" });
     await expect(command("run", "typed", "--input", "{nope")).rejects.toMatchObject({ code: "InvalidArguments", message: "--input must be JSON" });

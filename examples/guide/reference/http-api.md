@@ -15,7 +15,7 @@ Request and response bodies are JSON. Sessions, threads and records exist only f
 | --- | --- | --- | --- |
 | GET | `/api/agents` | 200 | Agent descriptors; `links.sessions` appears only for agents with a Controller. |
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
-| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputSchema }` per tool. |
+| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputSchema, outputSchema? }` per tool; `outputSchema` only when the tool declares one. |
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`. Returns the outcome. |
 | POST | `/api/agents/:agentId/stream` | 200 SSE | Body `{ input, options? }`. |
 | POST | `/api/agents/:agentId/resume` | 200 SSE | Body `{ threadId, interruptId, value, scope? }`. |
@@ -100,7 +100,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 
 - Pages are `{ items, nextCursor }`. `limit` is 1 to 200. `scope` is a JSON-encoded object in the query string.
 - Unknown query parameters and unknown body fields are rejected with 400.
-- Request bodies are limited to 16 MiB (413 `PayloadTooLarge`).
+- Request bodies are limited to 16 MiB (413 `PayloadTooLarge`). The standalone host uses `fastifyOptions.bodyLimit` instead when set, and the Fastify adapter uses the app's own `bodyLimit`.
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
 - SSE responses use `text/event-stream`.

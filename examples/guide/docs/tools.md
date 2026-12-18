@@ -21,7 +21,7 @@ import { z } from "zod";
 const add = createTool({
   name: "add",
   description: "Add two numbers and return their sum.",
-  schema: z.object({ a: z.number(), b: z.number() }),
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
   execute: ({ a, b }, context) => {
     context.signal.throwIfAborted();
     context.emit({ stage: "calculating" });
@@ -44,6 +44,24 @@ Object keys are the registered names: `tools: { explain_addition: explain }` exp
 
 Returning `undefined` is an error. You never supply a tool call ID.
 
+### Validate results with an output schema
+
+Add `outputSchema` to type `execute` and `resume` and to check their results at runtime:
+
+```ts
+const add = createTool({
+  name: "add",
+  description: "Add two numbers and return their sum.",
+  inputSchema: z.object({ a: z.number(), b: z.number() }),
+  outputSchema: z.object({ sum: z.number() }),
+  execute: ({ a, b }) => ({ sum: a + b }),
+});
+```
+
+Tessar parses every result except a suspension and returns the parsed value. A `ToolMessage` or a mismatching value fails with `InvalidToolResult`: the model sees `Tool failed: Tool add returned a result that does not match its outputSchema: sum: expected number`, the tool execution record keeps the full error, and the call is not retried. The message names fields and expected types, never the received values; keys taken from the data (`z.record`, `z.map`, `catchall`) show as `*`.
+
+An Agent wrapped as a tool should normally return text without `outputSchema`. If it declares one, parse and retry inside `execute`; core validation is the final guard. See [createTool](../reference/create-tool.md#output-schema).
+
 ## Concurrency and exclusive tools
 
 When the model requests several calls at once, up to three run concurrently. Change the limit with `tools: { concurrency: 4, add }`.
@@ -54,7 +72,7 @@ Set `exclusive: true` on a tool that must not overlap other calls, such as one t
 const writeFile = createTool({
   name: "write_file",
   description: "Write a file.",
-  schema: z.object({ path: z.string(), content: z.string() }),
+  inputSchema: z.object({ path: z.string(), content: z.string() }),
   exclusive: true,
   execute: async ({ path, content }) => {
     await writeFileToDisk(path, content); // your function
@@ -71,7 +89,7 @@ A saved checkpoint does not make an external side effect run exactly once. Desig
 const getOrder = createTool({
   name: "get_order",
   description: "Look up an order.",
-  schema: z.object({ orderId: z.string() }),
+  inputSchema: z.object({ orderId: z.string() }),
   retry: { maxRetries: 2, delayMs: 300 },
   execute: ({ orderId }, { signal }) => orders.get(orderId, { signal }),
 });
@@ -89,7 +107,7 @@ A tool can return `context.suspend(payload)` instead of a result. Tessar persist
 const approve = createTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
-  schema: z.object({ reportId: z.string() }),
+  inputSchema: z.object({ reportId: z.string() }),
   resumeSchema: z.boolean(),
   execute: ({ reportId }, context) =>
     context.suspend({ question: "Publish this report?", reportId }),

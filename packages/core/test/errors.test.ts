@@ -78,7 +78,7 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
 
   const toolError = new BoundaryFailure();
   const tool = createTool({
-    name: "read", description: "Read", schema: z.object({}),
+    name: "read", description: "Read", inputSchema: z.object({}),
     execute() { throw toolError; },
   });
   await expect(executeTool(tool, {}, {

@@ -114,6 +114,12 @@ describe("scaffold templates", () => {
     expect(file.content).not.toContain("await ");
   });
 
+  it("scaffolds the tool with inputSchema", () => {
+    const { content } = componentFile("tool", "my-example", {}, metadata);
+    expect(content).toContain("inputSchema:");
+    expect(content).not.toContain("  schema: z.");
+  });
+
   it("creates a Session factory using the caller's Controller and SessionOptions", () => {
     const file = componentFile("session", "my-chat", {}, metadata);
     expect(file.path).toBe("src/sessions/my-chat.ts");

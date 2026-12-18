@@ -390,19 +390,22 @@ qua `context.suspend()`. Không gọi method này trong notification, transforma
 hoặc operation decision chỉ có H/S/T context.
 
 ```ts
-interface InterruptionDefinition<R, D extends ResolvedDecision, P extends JsonValue> {
+interface InterruptionDefinition<R extends z.ZodType, D extends ResolvedDecision, P extends z.ZodType | undefined> {
   readonly id: string;
   readonly version: number;
-  readonly response: InputDefinition<R>;
-  readonly payload?: InputDefinition<P>;
-  readonly resolve: (response: R, payload: P) => D;
+  readonly responseSchema: R;
+  readonly payloadSchema?: P;
+  readonly resolve: (response: z.output<R>, payload: z.output<P> /* JsonValue khi không có payloadSchema */) => D;
+  readonly responseJsonSchema: JsonObject; // defineInterruption tính một lần
 }
 // defineInterruption(definition) trả lại typed definition đã được validate/freeze.
 // tessar.interruptions.register(definition) đăng ký trong setup.
 // return context.suspend(definition, payload) từ execution decision hook.
 ```
 
-`InputDefinition<T>` có `{ jsonSchema: JsonObject; parse(value: unknown): T }`.
+Schema là zod; kiểu `response`/`payload` suy ra từ schema. `responseJsonSchema`
+là `z.toJSONSchema(responseSchema, { io: "input" })`; schema không biểu diễn được
+lỗi `InvalidConfiguration` ngay khi `defineInterruption()`.
 `resolve()` cần deterministic vì quyết định được phục hồi từ response đã lưu.
 Host render `stream.suspended.payload.interrupt`, rồi gọi:
 
@@ -516,7 +519,7 @@ execution sử dụng. Constructor của state access không phải API cần t�
 | API | Parameter | Return |
 | --- | --- | --- |
 | `context.models.stream(request)` | `ModelRequest` | `AsyncIterable<ModelChunk>` |
-| `context.effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `I`, `{ key: string }` | `Promise<O>` |
+| `context.effects.execute(definition, input, options)` | `EffectDefinition<I,O>`, `z.input<I>`, `{ key: string }` | `Promise<z.output<O>>` |
 | `context.events.emit(name, payload)` | `D extends AnyEvent`, `PayloadOf<D>`; chỉ notification | `Promise<void>` |
 
 Tracked model/effect yêu cầu execution đã admitted; auxiliary model cần active
@@ -524,14 +527,14 @@ Turn và tính vào model-attempt budget. Không phải mọi E/D boundary đề
 điều kiện này. Gọi auxiliary không tự thay toàn bộ policy của primary model loop.
 
 ```ts
-interface EffectDefinition<I, O> {
+interface EffectDefinition<I extends z.ZodType, O extends z.ZodType> {
   id: string;
   version: number;
-  input: InputDefinition<I>;
-  output: InputDefinition<O>;
-  execute(input: I, context: EffectContext): Promise<O>;
-  reconcile?(operation: { input: I; key: string; id: string }): Promise<
-    { status: "completed"; output: O }
+  inputSchema: I;
+  outputSchema: O;
+  execute(input: z.output<I>, context: EffectContext): Promise<z.input<O>>;
+  reconcile?(operation: { input: z.output<I>; key: string; id: string }): Promise<
+    { status: "completed"; output: z.input<O> }
     | { status: "safeToRetry" }
     | { status: "unknown" }
   >;
@@ -541,7 +544,8 @@ interface EffectDefinition<I, O> {
 `defineEffect()` validate/freeze definition; đăng ký bằng `tessar.effects.register()`.
 EffectContext có `signal`, `threadId`, `streamId`, `turnId: string | null`,
 `toolExecutionId?`, `operationId`, `key`. Key nhận diện operation; kết quả đã
-commit được dùng lại. Outcome chưa biết cần reconcile, không mặc định replay
+commit được dùng lại nguyên như đã lưu (outputSchema chỉ parse một lần khi output
+được tạo, nên transform không chạy lại khi replay). Outcome chưa biết cần reconcile, không mặc định replay
 external I/O và không bảo đảm mọi callback tùy ý là exactly-once.
 
 ## 8. Tool API dùng khi viết plugin
@@ -553,7 +557,7 @@ tiếp; ứng dụng cũng có thể đưa Tool vào `Agent.tools` mà không b�
 createTool({
   name: string,
   description: string,
-  schema: z.ZodType<I>,
+  inputSchema: z.ZodType<I>,
   execute(input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>,
   resumeSchema?: z.ZodType<R>,
   resume?(response: R, input: I, context: ToolExecutionContext): ToolResult | Promise<ToolResult>,

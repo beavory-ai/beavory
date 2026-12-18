@@ -16,6 +16,7 @@ Build
 - [Agents](docs/agents.md)
 - [Tools](docs/tools.md)
 - [Streaming](docs/streaming.md)
+- [Controller](docs/controller.md)
 - [Sessions and threads](docs/sessions-and-threads.md)
 - [State and checkpoints](docs/state-and-checkpoints.md)
 
@@ -33,7 +34,7 @@ Deploy
 ## Plugins
 
 - Build a plugin: [Plugins and hooks](plugins/plugins-and-hooks.md), [Writing a plugin](plugins/authoring.md)
-- Official plugins: [Workspace tools](plugins/workspace-tools.md), [Logger](plugins/logger.md)
+- Official plugins: [Workspace tools](plugins/workspace-tools.md), [Logger](plugins/logger.md), [Code Mode](plugins/code-mode.md), [Sandbox](plugins/sandbox.md)
 - [Example plugins](plugins/examples.md)
 
 ## Integrations
@@ -47,7 +48,9 @@ Provider pages show the package README on the website.
 
 ## Reference
 
-- Core API: [Agent](reference/agent.md), [Controller](reference/controller.md), [Session](reference/session.md), [Thread](reference/thread.md), [createTool](reference/create-tool.md), [Messages](reference/messages.md)
+- Core API: [Agent](reference/agent.md), [Controller](reference/controller.md), [Session](reference/session.md), [Thread](reference/thread.md), [createTool](reference/create-tool.md), [Messages](reference/messages.md), [Plugin](reference/plugin.md), [Storage](reference/storage.md), [Model provider](reference/model-provider.md), [Testing](reference/testing.md)
+- [Graph](reference/graph.md)
+- [Server](reference/server.md), [Client](reference/client.md)
 - [Events and hooks](reference/events-and-hooks.md)
 - [Decisions](reference/decisions.md)
 - [Errors](reference/errors.md)

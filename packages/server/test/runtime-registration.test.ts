@@ -84,7 +84,7 @@ test("Agents registered by Controller plugins are not automatically exposed by T
 
 test("independent Agent HTTP streaming retains suspension and resume without a Controller", async () => {
   const ask = createTool({
-    name: "ask", description: "Ask", schema: z.object({}), resumeSchema: z.string(),
+    name: "ask", description: "Ask", inputSchema: z.object({}), resumeSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),
   });
   const model = new ScriptedProvider([{

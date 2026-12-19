@@ -323,7 +323,7 @@ throw new Error("boom");
 
 - An input that fails the tool's `inputSchema` rejects inside the script with the validation message and the tool's declaration, so the model can correct the call without another `describe`. The tool does not run.
 - A tool that throws rejects inside the script with the tool's error. A script can catch it with `try`/`catch` and continue.
-- A result that fails the tool's `outputSchema` rejects with the name `InvalidToolResult`.
+- A result that fails the tool's `outputSchema` rejects with the name `InvalidData`.
 - `line` points at the script line, counting from 1, when the error came from the script's own code.
 
 Code Mode's own errors use these names:

@@ -2,15 +2,18 @@ import { ExecutionPhase } from "../state/schema.js";
 import { tool as toolHooks } from "../events/type.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
 import {
+  completion,
   normalizeToolOutput,
   type Tool,
+  type ToolCompletion,
+  type ToolOutput,
   type ToolExecutionContext,
 } from "../tools/tool.js";
 import type { ExecutionFrame } from "./frame.js";
 import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
-import { immutable } from "../helpers/json.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
 import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
@@ -96,8 +99,8 @@ export async function executeTool(
   tool: Tool,
   input: unknown,
   context: ToolExecutionContext,
-  response?: { value: import("../helpers/json.js").JsonValue },
-): Promise<ToolMessage | ToolSuspension> {
+  response?: { value: JsonValue },
+): Promise<ToolCompletion> {
   if (context.signal.aborted)
     throw new TessarError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
   const retry = response ? undefined : tool.retry;
@@ -105,15 +108,9 @@ export async function executeTool(
     try {
       return await abortable(
         response
-          ? Promise.resolve(
-            tool.resume
-              ? tool.resume(response.value, input, context)
-              : tool.checkResult(response.value),
-          ).then((value) =>
-            value instanceof ToolSuspension
-              ? value
-              : normalizeToolOutput(value),
-          )
+          ? tool.resume
+            ? tool.resume(response.value, input, context)
+            : tool.checkResult(response.value).then((value) => completion(value))
           : tool.execute(input, context),
         context.signal,
         interruptedTool,
@@ -171,7 +168,9 @@ function saveResult(
   record: ToolExecutionRecord,
   message: ToolMessage,
   context: LoopContext,
+  output: JsonValue | null = null,
 ): void {
+  record.output = output;
   record.result = MessageCodec.encode(
     normalizeToolOutput(message, record.toolCallId),
   );
@@ -239,6 +238,7 @@ async function publishResults(
         toolCallId: record.toolCallId,
         toolName: record.toolName,
         result: message,
+        output: record.output,
         status: record.status,
         error: record.error,
         startedAt: record.startedAt,
@@ -393,12 +393,13 @@ export async function callTools(
         if (frame.sink.controller.signal.aborted)
           throw new TessarError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
         let result: ToolMessage | ToolSuspension;
+        let output: JsonValue | null = null;
         // Progress events go out in call order and all before tool.end; a call after the tool settled is dropped.
         let settled = false;
         let progressQueue: Promise<void> = Promise.resolve();
         try {
           dispatched = true;
-          result = await executeTool(
+          const completed = await executeTool(
             tool,
             input,
             {
@@ -443,22 +444,23 @@ export async function callTools(
             settled = true;
             await untilAborted(progressQueue, frame.sink.controller.signal);
           });
-          if (result instanceof ToolSuspension) {
+          if (completed instanceof ToolSuspension) {
             // A suspension built outside ctx.suspend is held to the same payload rule.
-            if (!checked.has(result)) result = new ToolSuspension(tool.checkPayload(result.payload));
-            waitForTool(frame, context, record, tool, result);
+            const suspension = checked.has(completed) ? completed : new ToolSuspension(tool.checkPayload(completed.payload));
+            waitForTool(frame, context, record, tool, suspension);
             waiting = true;
             await context.commit(frame, EXECUTION_TRANSITION);
             continue;
           }
           // Bind here so an incorrect explicit correlation is reported as a tool failure.
-          result = normalizeToolOutput(result, record.toolCallId);
+          result = normalizeToolOutput(completed.message, record.toolCallId);
+          output = completed.output;
           record.status = "succeeded";
         } catch (error) {
           result = toolFailure(record, error);
           record.endedAt = context.clock.now();
         }
-        saveResult(record, result, context);
+        saveResult(record, result, context, output);
         await context.commit(frame, EXECUTION_TRANSITION);
       } catch (error) {
         if (record.status === "running") {
@@ -540,8 +542,17 @@ export async function recoverTools(
           : { status: "unknown" as const };
       if (outcome.status === "unknown") return false;
       if (outcome.status === "completed") {
-        saveResult(record, normalizeToolOutput(outcome.output), context);
-        record.status = "succeeded";
+        let message: ToolMessage;
+        let output: JsonValue | null = null;
+        try {
+          // The reconciled result goes through outputSchema like any other.
+          ({ message, output } = completion((await tool!.checkResult(outcome.output)) as ToolOutput));
+          record.status = "succeeded";
+        } catch (error) {
+          message = toolFailure(record, error);
+          record.endedAt = context.clock.now();
+        }
+        saveResult(record, message, context, output);
         await context.commit(frame, EXECUTION_TRANSITION);
       } else retry.push(record);
     }

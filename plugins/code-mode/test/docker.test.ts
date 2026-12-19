@@ -26,7 +26,7 @@ const REACHABLE = await new Promise<boolean>((done) => {
 
 const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
 function data(result: object): unknown {
-  return ((result as { content: unknown[] }).content[0] as { data: unknown }).data;
+  return ((result as { message: { content: unknown[] } }).message.content[0] as { data: unknown }).data;
 }
 
 const double = defineTool({ name: "double", description: "Double", inputSchema: z.object({ n: z.number() }), execute: ({ n }) => n * 2 });

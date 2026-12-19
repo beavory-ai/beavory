@@ -287,6 +287,9 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       return value;
     };
     // Checks the cap before the journal stores anything, so an oversized result is never persisted.
+    // The wrappers return the message with the validated value; a script sees the message.
+    const unwrapped = (completion: Awaited<ReturnType<Tool["execute"]>>) =>
+      completion instanceof ToolSuspension ? completion : completion.message;
     const toStored = (path: string, result: unknown): Stored => {
       if (result instanceof ToolSuspension) return { $codeModeSuspended: result.payload };
       return { value: capped(path, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
@@ -299,13 +302,13 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
         if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
-        return track(path, n, async () => toStored(path, await tool.execute(input, inner)));
+        return track(path, n, async () => toStored(path, unwrapped(await tool.execute(input, inner))));
       }
       const parsed = tool.responseSchema === undefined ? { success: true as const, data: value } : tool.responseSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
       if (resume === undefined) return toStored(path, await tool.checkResult(parsed.data));
-      return track(path, n, async () => toStored(path, await resume(parsed.data, input, inner)));
+      return track(path, n, async () => toStored(path, unwrapped(await resume(parsed.data, input, inner))));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.
     const journaledCall = async (path: string, tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
@@ -313,7 +316,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       let stored = await step(base, path, raw, async () => {
         if (held !== undefined) end(diverged(`The script made a call to ${path} that it did not make before pausing.`));
         if (approval.has(path)) return { $codeModeApproval: true };
-        return track(path, n, async () => toStored(path, await tool.execute(input, inner)));
+        return track(path, n, async () => toStored(path, unwrapped(await tool.execute(input, inner))));
       });
       for (let r = 0; !("value" in stored); r++) {
         if (held === undefined) end(new PendingCall(pendingPayload(path, tool, raw, stored)));
@@ -344,18 +347,18 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       // Journaled results are checked against the cap before they are stored.
       if (journaled) return journaledCall(path, tool, n, input, parsed.data, inner);
       return track(path, n, async () => {
-        const message = await tool.execute(parsed.data, inner);
-        if (message instanceof ToolSuspension)
+        const completed = await tool.execute(parsed.data, inner);
+        if (completed instanceof ToolSuspension)
           throw new Error(journal === undefined
             ? `${path} needs a person to continue; approval in scripts needs CodeModePlugin.`
             : `${path} suspended, but it declares no resume or responseSchema, so a script cannot continue it.`);
-        return capped(path, toolValue(message));
+        return capped(path, toolValue(completed.message));
       });
     };
     const fns: CodeFunctions = { ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
       const result = queue.then(() => call(path, tool, seq++, input));
       queue = result.catch(() => {});
-      // A Tessar error such as InvalidToolResult reaches the script with its code as the name.
+      // A Tessar error such as InvalidData reaches the script with its code as the name.
       return result.catch((error: unknown) => {
         throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
       });

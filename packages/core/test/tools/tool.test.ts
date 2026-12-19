@@ -15,7 +15,7 @@ it("infers Zod arguments and describes their input before transforms", async () 
   expect(tool.inputJsonSchema).toMatchObject({
     properties: { count: { type: "string" } },
   });
-  const message = await tool.execute(schema.parse({ count: "2" }), {} as never);
+  const { message } = (await tool.execute(schema.parse({ count: "2" }), {} as never)) as { message: ToolMessage };
   expect(message).toBeInstanceOf(ToolMessage);
   expect(message.content).toEqual([{ type: "data", data: { count: 3 } }]);
   expect(() => schema.parse({ count: 2 })).toThrow();
@@ -35,11 +35,14 @@ it.each(
     execute: async () => value,
   });
   expect(await tool.execute({}, {} as never)).toMatchObject({
-    role: "tool",
-    content:
-      typeof value === "string"
-        ? [{ type: "text", text: value }]
-        : [{ type: "data", data: value }],
+    message: {
+      role: "tool",
+      content:
+        typeof value === "string"
+          ? [{ type: "text", text: value }]
+          : [{ type: "data", data: value }],
+    },
+    output: value,
   });
 });
 
@@ -55,7 +58,7 @@ it("preserves an explicit ToolMessage instead of wrapping it again", async () =>
     inputSchema: z.object({}),
     execute: () => message,
   });
-  expect(await tool.execute({}, {} as never)).toBe(message);
+  expect(await tool.execute({}, {} as never)).toEqual({ message, output: null });
 });
 
 it.each([undefined, NaN, 1n, new Date()])(
@@ -86,7 +89,7 @@ it("preserves suspension control values while ordinary JSON stays tool data", as
     inputSchema: z.object({}),
     execute: () => ({ payload: { question: "Choose" } }),
   });
-  expect(await data.execute({}, {} as never)).toBeInstanceOf(ToolMessage);
+  expect(await data.execute({}, {} as never)).toMatchObject({ message: expect.any(ToolMessage) });
   expect(() => new ToolSuspension(new Date() as never)).toThrow();
 });
 
@@ -118,9 +121,7 @@ it("accepts a conditional suspension alongside an asynchronous result", async ()
     execute: (input, context) =>
       input.approval ? context.suspend("Approve?") : Promise.resolve("saved"),
   });
-  expect(await ask.execute({ approval: false }, {} as never)).toBeInstanceOf(
-    ToolMessage,
-  );
+  expect(await ask.execute({ approval: false }, {} as never)).toMatchObject({ message: expect.any(ToolMessage) });
   const context = { suspend: (payload: string) => new ToolSuspension(payload) };
   expect(
     await ask.execute({ approval: true }, context as never),

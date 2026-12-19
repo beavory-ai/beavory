@@ -138,10 +138,10 @@ Part identity is `messageId`, `partId` and `partIndex`; timing is `startedAt` an
 | `tool.start` | N | `{ toolExecutionId, toolCallId, toolName, turnId, arguments, startedAt }` |
 | `tool.progress` | N | `{ toolExecutionId, toolCallId, toolName, progress }` |
 | `tool.result` | T | `MessageData` |
-| `tool.end` | N | `{ toolExecutionId, toolCallId, toolName, status: ToolExecutionStatus, result, error: ErrorInfo \| null, startedAt: string \| null, endedAt: string \| null }` |
+| `tool.end` | N | `{ toolExecutionId, toolCallId, toolName, status: ToolExecutionStatus, result, output: JsonValue \| null, error: ErrorInfo \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `checkpoint.committed` | N | `{ checkpointId, revision }` |
 
-`tool.end` carries `error` when the tool failed; the model still receives `result`. There is no separate `tool.error` event.
+`tool.end` carries `error` when the tool failed; the model still receives `result`. `output` is the value the tool returned after `outputSchema` parsing (the JSON value without a schema), and `null` for a `ToolMessage` result, a failure or a cancelled call. There is no separate `tool.error` event.
 
 - When the model asks for several tools in one turn, their `tool.end` events arrive after every call in that turn has finished, in call order.
 - A call that a hook denies, or whose arguments fail the schema, gets no `tool.start`.

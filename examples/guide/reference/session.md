@@ -132,7 +132,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `streamId` | `string \| null` | The current or last execution; after a restore, the Thread's active execution or `null`. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
-| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `error`. |
+| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. |
 | `interrupt` | `InterruptRecord \| null` | The pending interrupt while suspended. |
 | `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |
 | `reason` | `string \| null` | The outcome's `reason`, set when the execution ends or suspends. |

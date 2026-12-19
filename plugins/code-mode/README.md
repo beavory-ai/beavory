@@ -125,7 +125,7 @@ of an error the script threw. Calling a function that is not declared fails insi
 the script as a `TypeError` (`<namespace>.<name> is not a function. ...`), which the
 script can catch. Input that fails a tool's schema rejects with the validation
 message and the tool's declaration; a result that fails the tool's
-`outputSchema` rejects with the name `InvalidToolResult`.
+`outputSchema` rejects with the name `InvalidData`.
 
 While a script runs, `codemode` reports progress through `context.progress()`
 (core's `tool.progress` event) for each inner call that runs; `tool` is the

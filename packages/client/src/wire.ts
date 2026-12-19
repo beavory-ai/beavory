@@ -109,6 +109,7 @@ export interface StateTool {
   readonly status: ToolExecutionStatus;
   readonly progress: JsonValue | null;
   readonly result: MessageData | null;
+  readonly output: JsonValue | null;
   readonly error: ErrorInfo | null;
 }
 
@@ -481,6 +482,7 @@ export interface ToolExecutionRecord {
   durationMs: number | null;
   resultMessageId: string | null;
   result: MessageData | null;
+  output: JsonValue | null;
   error: ErrorInfo | null;
   idempotencyKey: string | null;
 }

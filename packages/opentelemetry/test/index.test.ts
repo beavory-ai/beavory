@@ -204,7 +204,7 @@ it("uses publication time for a cached tool notification without a fresh start",
       setup(tessar) {
         tessar.hook("context.prepare", async (_event, context) => {
           await context.events.emit("tool.end", {
-            toolExecutionId: "cached-execution", toolCallId: "cached-call", toolName: "cached",
+            toolExecutionId: "cached-execution", toolCallId: "cached-call", toolName: "cached", output: null,
             result: MessageCodec.encode(new ToolMessage("saved result", { toolCallId: "cached-call" })),
             status: "succeeded", error: null, startedAt: null, endedAt: "2000-01-01T00:00:00.000Z",
           });

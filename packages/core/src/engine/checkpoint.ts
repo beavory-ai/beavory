@@ -283,6 +283,7 @@ export async function finish(
       toolCallId: tool.toolCallId,
       toolName: tool.toolName,
       result: tool.result!,
+      output: tool.output,
       status: tool.status,
       error: tool.error,
       startedAt: tool.startedAt,

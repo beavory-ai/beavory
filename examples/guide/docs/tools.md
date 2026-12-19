@@ -181,13 +181,13 @@ const getPrice = defineTool({
 
 TypeScript now requires `execute` to return the schema's input type, so `currency` may be left out. At runtime Tessar parses the result with the schema and sends the parsed value, so defaults and transforms apply: the model receives `{ sku, price, currency: "USD" }`.
 
-When a result doesn't match, the call fails with `InvalidToolResult` and isn't retried. The model sees a message that names the fields and the expected types, never the values your tool returned, so a mismatch can't leak data into the conversation:
+When a result doesn't match, the call fails with `InvalidData` (`details.target` is `"toolOutput"`) and isn't retried. The model sees a message that names the fields and the expected types, never the values your tool returned, so a mismatch can't leak data into the conversation:
 
 ```text
-Tool failed: Tool get_price returned a result that does not match its outputSchema: price: expected number
+Tool failed: toolOutput does not match its schema: price: expected number
 ```
 
-Keys that come from the data, such as the keys of a `z.record()`, show as `*`. The full error is on the `tool.end` event and on the tool execution record.
+Keys that come from the data, such as the keys of a `z.record()`, show as `*`. The full error is on the `tool.end` event and on the tool execution record. When the call succeeds, the parsed value is the `output` of the `tool.end` event, the tool execution record and the Session's `state.tools`; it is `null` for a `ToolMessage` result.
 
 `outputSchema` changes how you report expected problems. Returning a string such as `"No product has that code."` from a tool with an object `outputSchema` fails with `result: expected object`, and the model gets that validation message instead of yours. To report an expected failure, throw from `execute` (see the next section), or make it part of the schema:
 
@@ -231,7 +231,8 @@ Every failure below goes back to the model, and the execution continues:
 | The model calls a tool name that isn't registered | `Tool failed: No registered tool executor` |
 | `execute` or `resume` throws | `Tool failed: <message>` |
 | An effect run by `execute` with `context.effects.execute()` throws | `Tool failed: <message>` |
-| The result doesn't match `outputSchema`, is `undefined`, or holds U+0000 | `Tool failed: <InvalidToolResult message>` |
+| The result doesn't match `outputSchema` | `Tool failed: <InvalidData message>` |
+| The result is `undefined` or holds U+0000 | `Tool failed: <InvalidToolResult message>` |
 | A `tool.before` hook denies the call | The hook's reason, or `Tool denied` |
 
 A few failures are not the tool's problem, so they don't go to the model: a `TessarError` whose `source` is `"provider"`, `"plugin"` or `"storage"`, storage and ownership errors such as `StorageUnavailable`, and an effect whose outcome is unknown (`RecoveryRequired`). These end the whole execution. See [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) for how `generate()` and `stream()` report it.

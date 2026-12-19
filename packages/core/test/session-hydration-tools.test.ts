@@ -37,7 +37,7 @@ async function toolHistory() {
         parentToolExecutionId: null, toolName: "ask", arguments: { payload: "x".repeat(100) },
         policyDecision: { decision: "allowed" }, status: id === "active-204" ? "suspended" : "succeeded",
         startedAt: previous.createdAt, endedAt: null, durationMs: null, resultMessageId: null,
-        result: null, error: null, idempotencyKey: null,
+        result: null, output: null, error: null, idempotencyKey: null,
       };
       records.push({ kind: "tool_executions", id, threadId: thread.id, data: tool });
     }

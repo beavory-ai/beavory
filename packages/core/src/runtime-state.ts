@@ -42,6 +42,7 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
   readonly status: ToolExecutionStatus;
   readonly progress: Progress | null;
   readonly result: MessageData | null;
+  readonly output: Output | null;
   readonly error: ErrorInfo | null;
 }
 
@@ -82,6 +83,7 @@ export function stateTool(record: ToolExecutionRecord): StateTool {
     status: record.status,
     progress: null,
     result: record.result,
+    output: record.output ?? null,
     error: record.error,
   };
 }
@@ -274,6 +276,7 @@ export class StateView {
           status: "running",
           progress: null,
           result: null,
+          output: null,
           error: null,
         };
         return this.update({
@@ -299,6 +302,7 @@ export class StateView {
                 ...tool,
                 status: event.payload.status,
                 result: event.payload.result,
+                output: event.payload.output,
                 ...(event.payload.error ? { error: event.payload.error } : {}),
               }
               : tool,

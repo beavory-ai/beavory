@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type PluginContext, type StreamEvent } from "@tessar/core";
+import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import { defineTool, type Tool } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -47,7 +47,7 @@ it.each([
           if (scenario.decision === "completed") await tool.execute(input, context);
           throw new TessarError("StorageUnavailable", "Tool result was lost");
         }
-        return tool.execute(input, context);
+        return ((await tool.execute(input, context)) as { message: ToolMessage }).message;
       },
     });
   }
@@ -152,7 +152,7 @@ it.each([
             await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context);
           throw new TessarError("StorageUnavailable", "Patch result was lost");
         }
-        return tool.execute(input, context);
+        return ((await tool.execute(input, context)) as { message: ToolMessage }).message;
       },
     });
   }

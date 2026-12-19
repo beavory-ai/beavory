@@ -52,7 +52,7 @@ async function registered(plugin: WorkspacePlugin): Promise<Map<string, Tool>> {
 }
 
 const text = async (tool: Tool | undefined, input: object) =>
-  (((await tool!.execute(input, context)) as { content: unknown }).content as { type: string; data?: { text: string }; text?: string }[])[0];
+  (((await tool!.execute(input, context)) as unknown as { message: { content: unknown } }).message.content as { type: string; data?: { text: string }; text?: string }[])[0];
 
 it("registers every tool by default and drops the command tools with exec_command: false", async () => {
   expect([...(await registered(new WorkspacePlugin({ root }))).keys()])

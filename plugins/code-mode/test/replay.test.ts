@@ -1,4 +1,4 @@
-import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, type JsonValue } from "@tessar/core";
+import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -6,6 +6,7 @@ import { createCallEffect } from "../src/journal.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 import type { ToolSearch } from "../src/search.js";
 
+const unwrapped = (done: unknown) => done instanceof ToolSuspension ? done : (done as { message: ToolMessage }).message;
 const model = { providerId: "scripted", modelId: "test" };
 const any = z.looseObject({});
 
@@ -95,8 +96,8 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
           responseSchema: first.responseSchema,
           description: first.description,
           inputSchema: first.inputSchema,
-          execute: (input, context) => first.execute(input, context),
-          resume: (response, input, context) => later.resume!(response, input, context),
+          execute: async (input, context) => unwrapped(await first.execute(input, context)),
+          resume: async (response, input, context) => unwrapped(await later.resume!(response, input, context)),
         }));
       },
     }],
@@ -248,12 +249,12 @@ it("runs directly when the only tool has an outputSchema", async () => {
   expect(binds).toBe(0);
 });
 
-it("keeps an inner InvalidToolResult's name on a journaled call", async () => {
+it("keeps an inner InvalidData's name on a journaled call", async () => {
   const { send } = fixture();
   const bad = defineTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
   const code = 'let name = "none"; try { await mail.bad({}); } catch (e) { name = e.name; } await mail.send({}); return name;';
   const { data, binds } = await drive({ tools: { mail: [bad, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
-  expect(data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect(data).toEqual({ result: "InvalidData", logs: [] });
   expect(binds).toBeGreaterThan(0);
 });
 
@@ -262,7 +263,7 @@ it("checks a response to a tool without resume against its outputSchema", async 
   const typed = defineTool({ payloadSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
   const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
   const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
-  expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidData", logs: [] });
   expect((await drive(options, code, [{}])).data).toEqual({ result: { n: 1 }, logs: [] });
 });
 

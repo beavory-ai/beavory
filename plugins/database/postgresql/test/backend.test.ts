@@ -468,6 +468,7 @@ describe.skipIf(!connectionString)(
         durationMs: null,
         resultMessageId: null,
         result: null,
+        output: null,
         error: null,
         idempotencyKey: null,
       });

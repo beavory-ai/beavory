@@ -388,6 +388,8 @@ declare module "./definition.js" {
       toolName: string;
       status: ToolExecutionStatus;
       result: MessageData;
+      /** The value the tool returned after outputSchema parsing; null for a ToolMessage result or a failure. */
+      output: JsonValue | null;
       /** Failure details when the tool failed; the model receives `result`. */
       error: ErrorInfo | null;
       /** Execution times; notification may follow ordered result publication. */

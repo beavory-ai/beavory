@@ -15,7 +15,7 @@ const sendEmail = defineTool({ name: "sendEmail", description: "Send an email me
 const tools = { calendar: [listEvents, createEvent], mail: [sendEmail] };
 
 function data(message: object): unknown {
-  return ((message as { content: unknown[] }).content[0] as { data: unknown }).data;
+  return ((message as { message: { content: unknown[] } }).message.content[0] as { data: unknown }).data;
 }
 
 async function result(options: CodeModeOptions, code: string): Promise<unknown> {

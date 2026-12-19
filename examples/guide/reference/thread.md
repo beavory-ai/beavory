@@ -108,7 +108,7 @@ listModelAttempts(options?: ExecutionListOptions<ModelAttemptStatus>): Promise<P
 listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionRecord>>
 ```
 
-Execution records of this Thread, one list per record type.
+Execution records of this Thread, one list per record type. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension.
 
 #### ExecutionListOptions
 

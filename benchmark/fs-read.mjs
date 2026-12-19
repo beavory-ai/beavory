@@ -129,7 +129,7 @@ try {
         const start = performance.now();
         const result = await tool.execute(input, context);
         const elapsed = performance.now() - start;
-        assert.deepEqual(result.content, expected, `${name} ${variant}`);
+        assert.deepEqual((result.message ?? result).content, expected, `${name} ${variant}`);
         if (index >= WARMUP) samples[variant].push(elapsed);
       }
     }

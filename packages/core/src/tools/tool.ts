@@ -7,7 +7,7 @@ import {
   type JsonObject,
   type JsonValue,
 } from "../helpers/json.js";
-import { DATA_TARGET, formatIssues, invalid, parseData, parsePayload } from "../helpers/schema-data.js";
+import { DATA_TARGET, invalid, parseData, parseDataAsync, parsePayload } from "../helpers/schema-data.js";
 import { ToolMessage, withWellFormedText } from "../messages/message.js";
 import type { TrackedServices } from "../engine/tracked-effects.js";
 import { ToolSuspension } from "./suspension.js";
@@ -28,7 +28,8 @@ const raw = <F>(fn: F): F => (RAW_FUNCTIONS.has(fn as object) ? RAW_FUNCTIONS.ge
 export type ToolOutput = JsonValue | ToolMessage;
 export type ToolResult = ToolOutput | ToolSuspension;
 type ToolReturn = ToolResult | Promise<ToolResult>;
-type Normalized<T> = T extends ToolSuspension ? ToolSuspension : ToolMessage;
+/** @internal What the execute and resume wrappers return: the message for the model and the validated value it came from (null for a ToolMessage result). */
+export type ToolCompletion = ToolSuspension | { message: ToolMessage; output: JsonValue | null };
 type SchemaReturn<T> = T | ToolSuspension | Promise<T | ToolSuspension>;
 /** With an outputSchema, execute and resume return what it parses (its input type). */
 type Returns<S, Otherwise> = [S] extends [z.ZodType]
@@ -76,7 +77,7 @@ export interface ToolDefinition<
   inputSchema: z.ZodType<I>;
   /** Parses the Agent's execution context for this tool; a mismatch fails at admission. */
   contextSchema?: C;
-  /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
+  /** Validates every non-suspension result; a mismatch fails with InvalidData (target "toolOutput"). */
   outputSchema?: S;
   execute(input: I, context: ToolExecutionContext<C>): Returns<S, O>;
   /** Validates each `progress` value; `progress` exists only on a tool that declares it. */
@@ -113,7 +114,7 @@ export class Tool<
   readonly execute: (
     input: I,
     context: ToolExecutionContext,
-  ) => Promise<Normalized<Awaited<O>>>;
+  ) => Promise<ToolSuspension | { message: ToolMessage; output: JsonValue | null }>;
   readonly progressSchema?: z.ZodType;
   readonly progressJsonSchema?: JsonObject;
   readonly payloadSchema?: z.ZodType;
@@ -124,7 +125,7 @@ export class Tool<
     response: R,
     input: I,
     context: ToolExecutionContext,
-  ) => ToolResult | Promise<ToolResult>;
+  ) => Promise<ToolSuspension | { message: ToolMessage; output: JsonValue | null }>;
   readonly configurationId: string;
   readonly recovery?: ToolRecovery<I>;
   readonly retry?: Readonly<Required<ToolRetryOptions>>;
@@ -151,16 +152,16 @@ export class Tool<
       : {};
     const check = (result: unknown) => this.checkResult(result);
     // The engine hands every function the untyped context; it holds `context` exactly when contextSchema is set.
-    const resume = (definition.resume && raw(definition.resume)) as Tool<I, R>["resume"];
+    const resume = (definition.resume && raw(definition.resume)) as
+      | ((response: R, input: I, context: ToolExecutionContext) => ToolResult | Promise<ToolResult>)
+      | undefined;
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
     // responseSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
-    this.resume = outputSchema && (resume || definition.responseSchema)
+    this.resume = resume || definition.responseSchema
       ? async (response, input, context) =>
-          (await check(
-            resume ? await resume(response, input, context) : response,
-          )) as ToolResult
-      : resume;
-    if (this.resume !== resume) RAW_FUNCTIONS.set(this.resume!, resume);
+          completion(await check(resume ? await resume(response, input, context) : response))
+      : undefined;
+    if (this.resume) RAW_FUNCTIONS.set(this.resume, resume);
     this.configurationId = canonicalJson(
       definition.responseSchema || resume || this.payloadJsonSchema
         ? {
@@ -173,12 +174,7 @@ export class Tool<
     );
     const execute = raw(definition.execute) as (input: I, context: ToolExecutionContext) => Returns<S, O>;
     this.execute = async (input, context) => {
-      const result = await check(await execute(input, context));
-      return (
-        result instanceof ToolSuspension
-          ? result
-          : normalizeToolOutput(result as ToolOutput)
-      ) as Normalized<Awaited<O>>;
+      return completion(await check(await execute(input, context)));
     };
     RAW_FUNCTIONS.set(this.execute, execute);
     this.recovery = definition.recovery;
@@ -223,16 +219,21 @@ export function defineTool<
 /** Parse a non-suspension result; issues name paths and expectations, never received values. */
 async function checkOutput(name: string, schema: z.ZodType, result: unknown) {
   if (result instanceof ToolSuspension) return result;
-  const parsed =
-    result instanceof ToolMessage ? undefined : await schema.safeParseAsync(result);
-  if (parsed?.success) return parsed.data;
-  const issues = parsed
-    ? formatIssues(schema, parsed.error.issues).join("; ")
-    : "result: expected a value, not a ToolMessage";
-  fail(
-    INVALID_TOOL_RESULT,
-    `Tool ${name} returned a result that does not match its outputSchema: ${issues}`,
-  );
+  if (result instanceof ToolMessage)
+    invalid(DATA_TARGET.TOOL_OUTPUT, ["result: expected a value, not a ToolMessage"], { tool: name });
+  return parseDataAsync(schema, result, DATA_TARGET.TOOL_OUTPUT, { tool: name });
+}
+/** @internal A checked result as the message for the model plus the value it carries. */
+export function completion(result: ToolOutput, toolCallId?: string): Exclude<ToolCompletion, ToolSuspension>;
+/** @internal */
+export function completion(result: ToolResult, toolCallId?: string): ToolCompletion;
+export function completion(result: ToolResult, toolCallId?: string): ToolCompletion {
+  if (result instanceof ToolSuspension) return result;
+  const message = normalizeToolOutput(result, toolCallId);
+  if (result instanceof ToolMessage) return { message, output: null };
+  // Read back from the message so text has its lone surrogates replaced like the message itself.
+  const part = message.content[0]!;
+  return { message, output: "text" in part ? part.text : (part as { data: JsonValue }).data };
 }
 /** @internal Normalize developer results and bind runtime correlation. */
 export function normalizeToolOutput(

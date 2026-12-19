@@ -78,7 +78,7 @@ test("tool events and runtime tools carry the tool name", () => {
   }>();
   expectTypeOf<PayloadOf<"tool.end">>().toEqualTypeOf<{
     toolExecutionId: string; toolCallId: string; toolName: string; status: ToolExecutionStatus;
-    result: MessageData; error: ErrorInfo | null; startedAt: string | null; endedAt: string | null;
+    result: MessageData; output: JsonValue | null; error: ErrorInfo | null; startedAt: string | null; endedAt: string | null;
   }>();
   expectTypeOf<StateTool>().toHaveProperty("toolName");
   expectTypeOf<ToolExecutionContext>().not.toHaveProperty("emit");

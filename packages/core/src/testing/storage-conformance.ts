@@ -136,7 +136,7 @@ export function storageConformance(
                 scope: { userId: "u" }, toolCallId: `${threadId}-tool-call-${index}`,
                 parentToolExecutionId: null, toolName: "test", arguments: {},
                 policyDecision: { decision: "allowed" }, status: index === 0 ? "failed" : "succeeded",
-                resultMessageId: null, result: null, idempotencyKey: null,
+                resultMessageId: null, result: null, output: null, idempotencyKey: null,
               } },
             );
           }
@@ -307,6 +307,7 @@ export function storageConformance(
               durationMs: null,
               resultMessageId: null,
               result: null,
+              output: null,
               error: null,
               idempotencyKey: null,
               ...(status === "resuming"

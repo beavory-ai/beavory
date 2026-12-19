@@ -89,7 +89,8 @@ What the model receives for each kind of failure:
 | The model calls a tool that is not registered | `Tool failed: No registered tool executor` | Continues |
 | A `tool.before` hook returns `deny` | The hook's `reason`, or `Tool denied`. The tool execution status is `denied`. | Continues |
 | `execute` or `resume` throws | `Tool failed: <message>` | Continues |
-| The result fails `outputSchema`, or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
+| The result fails `outputSchema` | `Tool failed: <InvalidData message>` | Continues |
+| The result is `undefined` or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
 | A `TessarError` with `source` `provider` or `plugin`, or the code `PluginError` | Nothing | Ends `"failed"` with the error; `generate()` resolves with that outcome |
 | A `TessarError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
 | A `TessarError` with the code `CommitConflict` or `OwnershipLost` | Nothing | No outcome: the stream ends with `stream.error` and `generate()` throws the error |
@@ -143,10 +144,10 @@ const weather = defineTool({
 });
 ```
 
-Tessar parses every result except a suspension with `outputSchema` and returns the parsed value, so defaults and transforms apply. A `ToolMessage` or a value that fails parsing throws `InvalidToolResult`:
+Tessar parses every result except a suspension with `outputSchema` and returns the parsed value, so defaults and transforms apply. A `ToolMessage` or a value that fails parsing throws `InvalidData` with `details: { target: "toolOutput", issues, tool }`. The parsed value is stored as `output` on the tool execution record, on the Session's `state.tools` entry and on `tool.end`; without `outputSchema` it is the JSON value the tool returned, and for a `ToolMessage` result it is `null`. A `recovery.reconcile` result of `status: "completed"` goes through `outputSchema` the same way.
 
 ```text
-Tool weather returned a result that does not match its outputSchema: celsius: expected number
+toolOutput does not match its schema: celsius: expected number
 ```
 
 The message lists field paths and expected types, never the received values. Keys taken from the data (`z.record`, `z.map`, `catchall`) show as `*`, for example `byEmail.*.n: expected number`. Like other tool errors, the model sees `Tool failed: <message>`, you get the full error on the tool execution record, and the call is not retried.
@@ -217,7 +218,7 @@ type ReconcileResult =
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `contextSchema`, `contextJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `progressSchema`, `progressJsonSchema`, `payloadSchema`, `payloadJsonSchema`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch. `checkProgress(value)` and `checkPayload(value)` apply the same rules as `context.progress()` and `context.suspend()`: they return the parsed value, or throw `InvalidData` with `details.target` `"progress"` or `"payload"`. Without a `payloadSchema`, `checkPayload` accepts only `undefined` or `null` and returns `null`. A `ToolSuspension` a tool returns without `context.suspend()` is checked the same way, so its payload must match `payloadSchema` or be `null`.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `contextSchema`, `contextJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `progressSchema`, `progressJsonSchema`, `payloadSchema`, `payloadJsonSchema`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidData` (`details.target` `"toolOutput"`) on a mismatch. `checkProgress(value)` and `checkPayload(value)` apply the same rules as `context.progress()` and `context.suspend()`: they return the parsed value, or throw `InvalidData` with `details.target` `"progress"` or `"payload"`. Without a `payloadSchema`, `checkPayload` accepts only `undefined` or `null` and returns `null`. A `ToolSuspension` a tool returns without `context.suspend()` is checked the same way, so its payload must match `payloadSchema` or be `null`.
 
 ## Related
 

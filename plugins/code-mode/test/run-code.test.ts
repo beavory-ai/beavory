@@ -22,7 +22,7 @@ const double = defineTool({
 });
 
 function data(result: object): unknown {
-  return ((result as { content: unknown[] }).content[0] as { data: unknown }).data;
+  return ((result as { message: { content: unknown[] } }).message.content[0] as { data: unknown }).data;
 }
 
 async function run(tools: Record<string, Tool[]>, code: string, ctx = context, options: { timeoutMs?: number; transformResult?: (r: JsonValue) => JsonValue } = {}) {
@@ -68,7 +68,7 @@ describe("createRunCode", () => {
     expect(message).toContain(renderToolDeclaration("calendar.listEvents", listEvents, false));
   });
 
-  it("surfaces an inner tool's outputSchema failure as InvalidToolResult", async () => {
+  it("surfaces an inner tool's outputSchema failure as InvalidData", async () => {
     const bad = defineTool({
       name: "bad",
       description: "Bad",
@@ -77,7 +77,7 @@ describe("createRunCode", () => {
       execute: () => ({ n: "x" }) as unknown as { n: number },
     });
     const result = await run({ t: [bad] }, "try { await t.bad({}); } catch (e) { return e.name; }");
-    expect(result).toEqual({ result: "InvalidToolResult", logs: [] });
+    expect(result).toEqual({ result: "InvalidData", logs: [] });
   });
 
   it("runs inner calls one at a time", async () => {

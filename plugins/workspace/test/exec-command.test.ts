@@ -2,7 +2,7 @@ import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, tool, ToolDecision } from "@tessar/core";
+import { AssistantMessage, MessageCodec, tool, ToolDecision, type ToolMessage } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
@@ -10,6 +10,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
+const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
 const context = { signal: AbortSignal.any([]) } as ToolExecutionContext;
 const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
@@ -33,10 +34,10 @@ it("runs from the project root and returns stdout, stderr and a nonzero exit cod
     process.exitCode = 7;
   `);
   const result = await createExecCommand({ root }).execute(input, context);
-  const { stdout } = (result.content[0] as unknown as { data: { stdout: string } }).data;
+  const { stdout } = (message(result).content[0] as unknown as { data: { stdout: string } }).data;
   // Windows may report the directory by its 8.3 short name (RUNNER~1); compare canonical paths.
   expect(await realpath(stdout)).toBe(await realpath(root));
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout, stderr: "failed", exitCode: 7, truncated: false } },
   ]);
 });
@@ -46,7 +47,7 @@ it("passes quoted arguments and pipelines through the platform shell", async () 
   await writeFile(join(root, "consume.mjs"), "process.stdin.pipe(process.stdout);");
   const command = `${node} command.mjs "quoted argument" | ${node} consume.mjs`;
   const result = await createExecCommand({ root }).execute({ ...input, command }, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "quoted argument", stderr: "", exitCode: 0, truncated: false } },
   ]);
 });
@@ -55,7 +56,7 @@ it("drains large output and keeps the tail of a line that exceeds the byte budge
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("0123456789".repeat(20_000));');
   const exec = createExecCommand({ root, maxOutputBytes: 5 });
   const result = await exec.execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "56789", stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -66,7 +67,7 @@ it("keeps the last complete lines when the shared byte budget cuts an older line
     setTimeout(() => process.stderr.write("fatal\\n"), 100);
   `);
   const result = await createExecCommand({ root, maxOutputBytes: 14 }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "ready\n", stderr: "fatal\n", exitCode: 0, truncated: true } },
   ]);
 });
@@ -77,7 +78,7 @@ it("keeps the tail of a cut stream that has no newline while the other stream ha
     setTimeout(() => process.stderr.write("fatal\\n"), 100);
   `);
   const result = await createExecCommand({ root, maxOutputBytes: 14 }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "23456789", stderr: "fatal\n", exitCode: 0, truncated: true } },
   ]);
 });
@@ -85,7 +86,7 @@ it("keeps the tail of a cut stream that has no newline while the other stream ha
 it("retains at most 2,000 lines even below the byte limit", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("old\\n" + "x\\n".repeat(1_999) + "last");');
   const result = await createExecCommand({ root }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "x\n".repeat(1_999) + "last", stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -93,7 +94,7 @@ it("retains at most 2,000 lines even below the byte limit", async () => {
 it("keeps at most 50 KiB of output by default", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("x".repeat(60 * 1024));');
   const result = await createExecCommand({ root }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "x".repeat(50 * 1024), stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -135,7 +136,7 @@ it("passes only basic host variables and the configured env to the command", asy
     await writeFile(join(root, "command.mjs"),
       "process.stdout.write(JSON.stringify([process.env.TESSAR_TEST_SECRET ?? null, process.env.EXTRA, !!process.env.PATH]));");
     const result = await createExecCommand({ root, env: { EXTRA: "given" } }).execute(input, context);
-    expect(result.content).toEqual([
+    expect(message(result).content).toEqual([
       { type: "data", data: { stdout: '[null,"given",true]', stderr: "", exitCode: 0, truncated: false } },
     ]);
   } finally {
@@ -185,7 +186,7 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
     { command: "sleep 30 >/dev/null 2>&1 & echo $!", reason: "Start a background process" },
     context,
   );
-  const pid = Number((result.content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
+  const pid = Number((message(result).content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
   expect(pid).toBeGreaterThan(0);
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
@@ -199,7 +200,7 @@ it("returns when the command exits even though a process it left in the backgrou
   const started = Date.now();
   const result = await createExecCommand({ root, timeoutMs: LEFTOVER_LIFETIME_MS }).execute({ command, reason: "Start a server" }, context);
   expect(Date.now() - started).toBeLessThan(RETURN_DEADLINE_MS);
-  const { data } = result.content[0] as unknown as { data: { stdout: string; exitCode: number } };
+  const { data } = message(result).content[0] as unknown as { data: { stdout: string; exitCode: number } };
   expect(data.stdout.trim()).toBe("started");
   expect(data.exitCode).toBe(0);
 });
@@ -257,7 +258,7 @@ it("runs the command through the sandbox's shell with only the configured env", 
   const result = await createExecCommand({ sandbox, env: { EXTRA: "given" } })
     .execute({ command: "echo hi", reason: "Greet" }, context);
   expect(calls).toEqual([{ file: "/bin/sh", options: { args: ["-c", "echo hi"], env: { EXTRA: "given" } } }]);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "hi\n", stderr: "", exitCode: 3, truncated: false } },
   ]);
 });

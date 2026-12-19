@@ -163,6 +163,8 @@ export interface ToolExecutionRecord {
   durationMs: number | null;
   resultMessageId: string | null;
   result: MessageData | null;
+  /** The value the tool returned after outputSchema parsing; null for a ToolMessage result, a failure or a suspension. */
+  output: JsonValue | null;
   error: ErrorInfo | null;
   idempotencyKey: string | null;
 }

@@ -538,11 +538,11 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   const gate = Promise.withResolvers<void>();
   const first = new ScriptedProvider([{ gate: gate.promise, text: "second" }, { text: "third" }]);
   const second = new ScriptedProvider([{ text: "done elsewhere" }]);
-  // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
-  const agent: Agent = new Agent({ id: "signal-stale", model: first });
+  const agent = new Agent({ id: "signal-stale", model: first });
   // Simulate another process: the same Agent ID is reserved once per process.
   (agent as unknown as { releaseId(): void }).releaseId();
   const a = new Controller({ id: "signal-stale-a", agent, plugins });
+  // b resumes the approval interruption, which has no InterruptionMap entry: through the untyped Agent.
   const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }) as Agent, plugins });
   await a.initialize();
   await b.initialize();

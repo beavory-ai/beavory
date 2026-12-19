@@ -288,8 +288,12 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     };
     // Checks the cap before the journal stores anything, so an oversized result is never persisted.
     // The wrappers return the message with the validated value; a script sees the message.
-    const unwrapped = (completion: Awaited<ReturnType<Tool["execute"]>>) =>
-      completion instanceof ToolSuspension ? completion : completion.message;
+    // Like the engine: a suspension inner.suspend did not build is checked here, so a tool without a responseSchema fails.
+    const built = new WeakSet<ToolSuspension>();
+    const unwrapped = (tool: Tool, completion: Awaited<ReturnType<Tool["execute"]>>) =>
+      completion instanceof ToolSuspension
+        ? built.has(completion) ? completion : new ToolSuspension(tool.checkPayload(completion.payload))
+        : completion.message;
     const toStored = (path: string, result: unknown): Stored => {
       if (result instanceof ToolSuspension) return { $codeModeSuspended: result.payload };
       return { value: capped(path, result instanceof ToolMessage ? toolValue(result) : result as JsonValue) };
@@ -302,13 +306,15 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         const parsed = APPROVAL_RESPONSE.safeParse(value);
         if (!parsed.success) return { $codeModeApproval: true, invalidResponse: z.prettifyError(parsed.error) };
         if (!parsed.data.approved) end(new TessarCodeModeError(CODE_APPROVAL_DECLINED, `The call to ${path} was declined.`));
-        return track(path, n, async () => toStored(path, unwrapped(await tool.execute(input, inner))));
+        return track(path, n, async () => toStored(path, unwrapped(tool, await tool.execute(input, inner))));
       }
-      const parsed = tool.responseSchema === undefined ? { success: true as const, data: value } : tool.responseSchema.safeParse(value);
+      // A suspension is stored only after checkPayload, which requires a responseSchema; one removed since the pause cannot check the answer.
+      if (tool.responseSchema === undefined) invalidConfiguration(`${path} has no responseSchema, so its answer cannot be checked.`);
+      const parsed = tool.responseSchema.safeParse(value);
       if (!parsed.success) return { ...marker, invalidResponse: z.prettifyError(parsed.error) };
       const resume = tool.resume;
       if (resume === undefined) return toStored(path, await tool.checkResult(parsed.data));
-      return track(path, n, async () => toStored(path, unwrapped(await resume(parsed.data, input, inner))));
+      return track(path, n, async () => toStored(path, unwrapped(tool, await resume(parsed.data, input, inner))));
     };
     // Every call before the one the run paused at was journaled, so a call with no stored outcome while a response is held means divergence.
     const journaledCall = async (path: string, tool: Tool, n: number, raw: JsonValue, input: unknown, inner: ToolExecutionContext): Promise<JsonValue> => {
@@ -316,7 +322,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       let stored = await step(base, path, raw, async () => {
         if (held !== undefined) end(diverged(`The script made a call to ${path} that it did not make before pausing.`));
         if (approval.has(path)) return { $codeModeApproval: true };
-        return track(path, n, async () => toStored(path, unwrapped(await tool.execute(input, inner))));
+        return track(path, n, async () => toStored(path, unwrapped(tool, await tool.execute(input, inner))));
       });
       for (let r = 0; !("value" in stored); r++) {
         if (held === undefined) end(new PendingCall(pendingPayload(path, tool, raw, stored)));
@@ -338,7 +344,11 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         ...(tool.progressSchema
           ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.checkProgress(value) }) }
           : {}),
-        suspend: (payload?: JsonValue) => new ToolSuspension(tool.checkPayload(payload)),
+        suspend: (payload?: JsonValue) => {
+          const suspension = new ToolSuspension(tool.checkPayload(payload));
+          built.add(suspension);
+          return suspension;
+        },
       } as ToolExecutionContext;
       const parsed = tool.inputSchema.safeParse(input);
       // The declaration shows the model what the tool takes without another round to look it up.
@@ -347,12 +357,10 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       // Journaled results are checked against the cap before they are stored.
       if (journaled) return journaledCall(path, tool, n, input, parsed.data, inner);
       return track(path, n, async () => {
-        const completed = await tool.execute(parsed.data, inner);
-        if (completed instanceof ToolSuspension)
-          throw new Error(journal === undefined
-            ? `${path} needs a person to continue; approval in scripts needs CodeModePlugin.`
-            : `${path} suspended, but it declares no resume or responseSchema, so a script cannot continue it.`);
-        return capped(path, toolValue(completed.message));
+        const completed = unwrapped(tool, await tool.execute(parsed.data, inner));
+        // Only without a journal: a tool that can suspend makes every journaled run journaled.
+        if (completed instanceof ToolSuspension) throw new Error(`${path} needs a person to continue; approval in scripts needs CodeModePlugin.`);
+        return capped(path, toolValue(completed));
       });
     };
     const fns: CodeFunctions = { ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {

@@ -88,12 +88,19 @@ it("approves through the plugin", async () => {
   expect(reads).toBe(1);
 });
 
-it("says a suspending tool without resume cannot continue in a script", async () => {
-  // Without responseSchema, ctx.suspend fails; a suspension built by hand still reaches the script.
-  const ask = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
-  const data = await drive(new CodeModePlugin({ tools: { mail: [ask] } }), "try { await mail.ask({}); } catch (e) { return e.message; }");
-  expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
-  expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });
+// A suspension built by hand bypasses ctx.suspend, which a tool without responseSchema does not have.
+const handBuilt = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
+
+it("fails a suspension from a tool without responseSchema in a script", async () => {
+  const data = await drive(new CodeModePlugin({ tools: { mail: [handBuilt] } }), "try { await mail.ask({}); } catch (e) { return e.name; }");
+  expect(data).toEqual({ result: "InvalidConfiguration", logs: [] });
+});
+
+it("fails a suspension from a tool without responseSchema in a journaled script", async () => {
+  // The approval makes the run journaled.
+  const plugin = new CodeModePlugin({ tools: { mail: [handBuilt, double] }, requireApproval: ["mail.double"] });
+  const data = await drive(plugin, "try { return await mail.ask({}); } catch (e) { return e.name; }", ["accepted anyway"]);
+  expect(data).toEqual({ result: "InvalidConfiguration", logs: [] });
 });
 
 it("approves and replays with an in-process executor", async () => {

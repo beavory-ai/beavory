@@ -102,7 +102,7 @@ export interface ToolDefinition<
   progressSchema?: P;
   /** Validates the payload given to `suspend`; without it `suspend()` takes no payload and stores null. */
   payloadSchema?: Y;
-  /** Validates the answer given to a resumed call; required with `resume`. */
+  /** Validates the answer given to a resumed call; required with `resume` and to suspend at all. */
   responseSchema?: R;
   resume?(
     response: SchemaOutput<R, JsonValue>,

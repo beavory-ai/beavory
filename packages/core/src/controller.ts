@@ -20,7 +20,7 @@ import { EventEnvelope, type EventContext } from "./events/definition.js";
 import { PluginHost } from "./plugins/host.js";
 import type { Plugin } from "./plugins/context.js";
 import type { Agent } from "./agent.js";
-import { refOf, resolveModelSelection } from "./models/selection.js";
+import { refOf, useModelSelection } from "./models/selection.js";
 import type { Model } from "./models/profile.js";
 import type { ModelAdapter, ModelProviderRegistration, ModelRef } from "./models/contract.js";
 import { ModelRegistry } from "./models/registry.js";
@@ -324,10 +324,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     const id = requireId(options.id ?? randomIds.next("session"), "session id");
     if (await this.backend.sessions.get(id))
       fail("RegistrationConflict", "Session ID already exists: " + id);
-    const selected = this.sessionModel(
-        options.model === undefined
-          ? this.agent.defaultModel
-          : resolveModelSelection(options.model, refOf(this.agent.defaultModel)),
+    const selected = useModelSelection(
+        options.model ?? this.agent.defaultModel,
+        refOf(this.agent.defaultModel),
+        (resolved) => this.sessionModel(resolved),
       ),
       now = this.agent.clock.now();
     const record: SessionRecord = immutable({

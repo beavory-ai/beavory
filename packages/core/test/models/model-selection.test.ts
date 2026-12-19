@@ -103,3 +103,60 @@ it("rejects a string model on a standalone Agent before any provider call", asyn
     await adapter.shutdown();
   }
 });
+
+/** An adapter of provider "openai" that records the model ids it was switched to. */
+function openaiAdapter() {
+  return Object.assign(new ScriptedProvider(Array.from({ length: 4 }, () => ({ text: "answer" }))), {
+    ref: { providerId: "openai", modelId: "default" },
+  });
+}
+
+it("reads the first segment as the provider, so a slash model id follows its provider", async () => {
+  const standalone = openaiAdapter();
+  const agent = new Agent({ id: randomUUID(), model: standalone });
+  try {
+    await agent.generate("hi", { model: "openai/vendor/model" });
+    expect(standalone.calls.map((call) => call.model.modelId)).toEqual(["vendor/model"]);
+  } finally {
+    await agent.shutdown();
+  }
+  const bound = openaiAdapter();
+  const controller = new Controller({ id: randomUUID(), agent: new Agent({ id: randomUUID(), model: bound }) });
+  await controller.initialize();
+  try {
+    await controller.agent.generate("hi", { model: "openai/vendor/model" });
+    const session = await controller.createSession();
+    await session.model.switch("openai/vendor/other");
+    expect(session.model.name()).toBe("vendor/other");
+    expect(bound.calls.map((call) => call.model.modelId)).toEqual(["vendor/model"]);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("names the parsed provider and the provider-first spelling when a slash id has no provider", async () => {
+  const hint = expect.stringMatching(/provider "vendor".*"openai\/vendor\/model"/);
+  const agent = new Agent({ id: randomUUID(), model: openaiAdapter() });
+  try {
+    await expect(agent.generate("hi", { model: "vendor/model" })).rejects.toMatchObject({
+      code: "InvalidConfiguration",
+      message: hint,
+    });
+  } finally {
+    await agent.shutdown();
+  }
+  const controller = new Controller({ id: randomUUID(), agent: new Agent({ id: randomUUID(), model: openaiAdapter() }) });
+  await controller.initialize();
+  try {
+    await expect(controller.agent.generate("hi", { model: "vendor/model" })).rejects.toMatchObject({
+      code: "MissingProvider",
+      message: hint,
+    });
+    const session = await controller.createSession({ threadId: randomUUID() });
+    await expect(session.model.switch("vendor/model")).rejects.toMatchObject({ code: "MissingProvider", message: hint });
+    await expect(session.followUp("hi", { model: "vendor/model" })).rejects.toMatchObject({ code: "MissingProvider", message: hint });
+    await expect(controller.createSession({ model: "vendor/model" })).rejects.toMatchObject({ code: "MissingProvider", message: hint });
+  } finally {
+    await controller.dispose();
+  }
+});

@@ -2,6 +2,7 @@ import { it, expect, expectTypeOf } from "vitest";
 import {
   Agent,
   type ModelOptionsFor,
+  type Session,
   type ModelAdapter,
   type ModelChunk,
   type ModelRequest,
@@ -135,4 +136,21 @@ it("types the options of an openai/ model id with the Responses options", () => 
     // @ts-expect-error Chat Completions max_tokens is not a Responses option
     agent.generate("hi", { model: "openai/gpt-x", modelOptions: { max_tokens: 100 } });
   }
+});
+
+it("types Session call options by the selected provider", () => {
+  const typed = async (session: Session) => {
+    await session.followUp("hi", { model: "openai/gpt-x", modelOptions: { max_output_tokens: 100 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.followUp("hi", { model: "openai/gpt-x", modelOptions: { max_tokens: 100 } });
+    await session.resume({ interrupt: { id: "i" }, value: true, model: "openai/gpt-x", modelOptions: { max_output_tokens: 1 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.resume({ interrupt: { id: "i" }, value: true, model: "openai/gpt-x", modelOptions: { max_tokens: 1 } });
+    await session.recover({ streamId: "s", model: "openai/gpt-x", modelOptions: { max_output_tokens: 1 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.recover({ streamId: "s", model: "openai/gpt-x", modelOptions: { max_tokens: 1 } });
+    // Without a model, the Session's selected model is unknown to the types: JSON options.
+    await session.followUp("hi", { modelOptions: { max_tokens: 1 } });
+  };
+  void typed;
 });

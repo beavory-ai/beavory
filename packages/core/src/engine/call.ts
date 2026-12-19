@@ -6,7 +6,7 @@ import { fail, requireId, errorInfo } from "../errors.js";
 import { immutable, type JsonObject } from "../helpers/json.js";
 import { isModelAdapter, matchingAdapter } from "../models/stream.js";
 import { mergeModelOptions } from "../models/options.js";
-import { refOf, resolveModelSelection } from "../models/selection.js";
+import { refOf, resolveModelSelection, unreachableProvider, useModelSelection, UNREACHABLE_PROVIDER } from "../models/selection.js";
 import type { ModelAdapter, ModelRef, ModelSelection } from "../models/contract.js";
 import { ThreadService } from "../state/threads.js";
 import { prepareThread } from "../state/thread-operations.js";
@@ -18,8 +18,6 @@ import { normalizeScope } from "../state/scope.js";
 const MISSING_PROVIDER = "MissingProvider";
 const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
-const STRING_MODEL_MESSAGE =
-  "A model id string needs a Controller's model providers; a standalone Agent can only change the model ID of its adapter";
 
 /** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
 function chooseModel(
@@ -45,9 +43,10 @@ function chooseModel(
     if (typeof selection === "string")
       fail("UnsupportedModelSelection", "This adapter does not support changing the model ID");
   }
-  if (!controller && typeof selection === "string") fail(INVALID_CONFIGURATION, STRING_MODEL_MESSAGE);
+  if (!controller && typeof selection === "string")
+    unreachableProvider(INVALID_CONFIGURATION, UNREACHABLE_PROVIDER.STANDALONE, selection, refOf(model));
   if (!controller) fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
-  return { ref: controller.resolveModel(ref).ref };
+  return { ref: useModelSelection(selection, refOf(model), () => controller.resolveModel(ref)).ref };
 }
 
 /** A continuation's model override, resolved like a start input's but without the Agent default. */

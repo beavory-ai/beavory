@@ -56,7 +56,7 @@ import {
   validateModelOptions,
 } from "./models/options.js";
 import type { ModelAdapter, ModelOptionsFor, ModelRef, ModelSelection } from "./models/contract.js";
-import { resolveModelSelection } from "./models/selection.js";
+import { useModelSelection } from "./models/selection.js";
 import { HumanMessage, type MessageData } from "./messages/message.js";
 import type { Scope, PageOptions, SessionRecord, StreamLimits, ThreadInfo } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -118,10 +118,10 @@ export interface SessionModelInfo {
 export interface ThreadTarget {
   threadId?: string;
 }
-/** The Agent's call options without those a Session owns: its stream ids and scope. */
-export type SessionCallOptions<A = Agent> = Omit<AgentCallOptions<ModelSelection, ContextInput<A>>, "id" | "scope">;
+/** The Agent's call options without those a Session owns: its stream ids and scope. `M` is the call's model selection. */
+export type SessionCallOptions<A = Agent, M = ModelSelection> = Omit<AgentCallOptions<M, ContextInput<A>>, "id" | "scope">;
 /** Options of a Session resume or recover: `context` stays optional because the stored one is kept unless given. */
-export type SessionContinuationOptions<A = Agent> = Omit<ContinuationCallOptions<ModelSelection, ContextInput<A>>, "scope">;
+export type SessionContinuationOptions<A = Agent, M = ModelSelection> = Omit<ContinuationCallOptions<M, ContextInput<A>>, "scope">;
 /** What `session.resume` takes: an interrupt of the selected Thread and its answer, correlated like ResumeTarget. */
 export type SessionResumeTarget<A = Agent> = InterruptAnswer<A, {}>;
 type Observer = (event: StreamEvent) => unknown;
@@ -457,16 +457,15 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   /** A per-call model; it does not change the selected model. */
   private callModel(model: ModelSelection) {
-    return this.controller.sessionModel(resolveModelSelection(model, this.selectedModel.ref));
+    return useModelSelection(model, this.selectedModel.ref, (resolved) => this.controller.sessionModel(resolved));
   }
   private async changeModel(
     model: ModelSelection,
     options?: JsonObject,
   ): Promise<void> {
-    const resolved = resolveModelSelection(model, this.selectedModel.ref);
     validateModelOptions(options);
     const previous = this.selectedModel.ref;
-    const selected = this.controller.sessionAdapter(resolved);
+    const selected = useModelSelection(model, previous, (resolved) => this.controller.sessionAdapter(resolved));
     const effective =
       options === undefined
         ? selected.stored.options
@@ -715,7 +714,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       );
     });
   }
-  async followUp(input: StartInput, ...args: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
+  async followUp<M extends ModelSelection = ModelSelection>(
+    input: StartInput,
+    ...args: CallArguments<SessionCallOptions<A, M>>
+  ): Promise<ExecutionReceipt> {
     const [options = {}] = args as [SessionCallOptions?];
     this.check();
     requireCallOptions(options);
@@ -964,14 +966,18 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       }, false);
     });
   }
-  async resume(options: SessionContinuationOptions<A> & SessionResumeTarget<A>): Promise<ExecutionReceipt> {
+  async resume<M extends ModelSelection = ModelSelection>(
+    options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>,
+  ): Promise<ExecutionReceipt> {
     requireCallOptions(options);
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },
       options,
     );
   }
-  async recover(options: SessionContinuationOptions<A> & { streamId: string }): Promise<ExecutionReceipt> {
+  async recover<M extends ModelSelection = ModelSelection>(
+    options: SessionContinuationOptions<A, M> & { streamId: string },
+  ): Promise<ExecutionReceipt> {
     requireCallOptions(options);
     return this.continue({ recover: { streamId: options.streamId } }, options);
   }

@@ -257,7 +257,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         unbind();
       }
     };
-    // Runs an inner tool, reporting its status through codemode's emit.
+    // Runs an inner tool, reporting its status through codemode's progress.
     const track = async <T>(path: string, n: number, work: () => Promise<T>): Promise<T> => {
       const status = (status: string) => context.progress({ tool: path, seq: n, status });
       status(CALL_STATUS.started);

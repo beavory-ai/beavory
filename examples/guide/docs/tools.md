@@ -41,6 +41,7 @@ const shop = new Agent({
 });
 
 const result = await shop.generate("Do you have the rain jacket RJ-10?");
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
 for (const message of result.messages) {
   if (message.role !== "assistant") continue;
   for (const part of message.content) if (part.type === "text") console.log(part.text);

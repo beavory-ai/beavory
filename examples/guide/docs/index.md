@@ -40,7 +40,7 @@ const support = new Agent({
 });
 
 const result = await support.generate("Where is order 42?");
-console.log(result.status); // "completed"
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
 for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."

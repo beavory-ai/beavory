@@ -408,7 +408,7 @@ Thread không có constructor public; lấy handle qua `session.thread`. Các me
 
 Các thuộc tính đọc: `schemaVersion: 1`, `id`, `role`, `content`, `metadata?`, `providerState?`, `toolCallId?`. Hiện role không có `developer`.
 
-ContentPart có các dạng: text, reasoning (có providerState?), tool-call (toolCallId/name/arguments), image/audio/file (mediaType/data), data (JsonValue). Mọi part nhận `metadata?: JsonObject`, độc lập với metadata cấp message. Core kiểm tra object JSON và bảo toàn dữ liệu qua codec/event/history/checkpoint; key và cách xử lý do dev/plugin quyết định. OpenAI adapters không gửi metadata này cho provider và không lọc nội dung theo metadata. Chi tiết schema ở phụ lục; từng provider kiểm tra khả năng encode.
+ContentPart có các dạng: text, reasoning (có providerState?), tool-call (toolCallId/toolName/arguments), image/audio/file (mediaType/data), data (JsonValue). Mọi part nhận `metadata?: JsonObject`, độc lập với metadata cấp message. Core kiểm tra object JSON và bảo toàn dữ liệu qua codec/event/history/checkpoint; key và cách xử lý do dev/plugin quyết định. OpenAI adapters không gửi metadata này cho provider và không lọc nội dung theo metadata. Chi tiết schema ở phụ lục; từng provider kiểm tra khả năng encode.
 
 | API | Parameter | Trả về |
 | --- | --- | --- |

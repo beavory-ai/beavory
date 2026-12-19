@@ -80,7 +80,7 @@ export async function hook<D extends AnyEvent>(
       }
       : {}),
     signal: frame.sink.controller.signal,
-    context: frame.request.context,
+    context: frame.cp.execution?.context ?? null,
     turnId: frame.cp.execution?.turnId,
     streamId: frame.stream.id,
     threadId: frame.cp.threadId,

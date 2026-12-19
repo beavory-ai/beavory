@@ -3,7 +3,9 @@ import {
   stateChanged,
   type StreamOutcome,
 } from "./events/type.js";
+import { z } from "zod";
 import type { Controller } from "./controller.js";
+import { admitContext } from "./engine/execution-context.js";
 import type { Model } from "./models/profile.js";
 import type {
   ModelAdapter,
@@ -115,6 +117,8 @@ export interface AgentOptions<M extends ModelSelection = ModelSelection> {
   limits?: Partial<StreamLimits>;
   tools?: AgentTools;
   toolConcurrency?: number;
+  /** Validates every execution's `context` at admission; the parsed value is stored with the execution. */
+  contextSchema?: z.ZodType;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
 export interface AgentCallOptions<M = ModelAdapter> {
@@ -147,6 +151,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   private readonly tools: readonly Tool[];
   /** @internal */ readonly toolConcurrency: number;
   private readonly model: M;
+  readonly contextSchema: z.ZodType | undefined;
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)
@@ -199,6 +204,9 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         ERROR_CODE.INVALID_CONFIGURATION,
         "Tool concurrency must be a positive integer",
       );
+    if (options.contextSchema !== undefined && !(options.contextSchema instanceof z.ZodType))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "contextSchema must be a Zod schema");
+    this.contextSchema = options.contextSchema;
     const values = Object.values(tools);
     if (values.some((tool) => !(tool instanceof Tool)))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Agent tools must be Tool instances");
@@ -399,6 +407,9 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (environment === this.controller) this.controller!.requireReady();
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
     validateLimits(request.limits ?? {});
+    // Before any Thread lookup, lease or hook; a continuation without context keeps the stored one.
+    if (request.kind === "input" || request.context !== undefined)
+      request = { ...request, context: admitContext(this, request.context) };
     const id =
       request.kind === "input"
         ? requireId(request.id ?? this.ids.next("stream"), "stream id")

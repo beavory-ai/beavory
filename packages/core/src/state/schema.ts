@@ -85,6 +85,8 @@ export interface ExecutionPosition {
   handlerCursor: HandlerCursor | null;
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
+  /** The admitted context; kept while the execution lives, not a secret store. */
+  context: JsonObject | null;
 }
 export const INTERRUPT_STATUS = {
   PENDING: "pending",

@@ -53,6 +53,7 @@ import type { Stream } from "./engine/delivery.js";
 import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
 import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { admitContext } from "./engine/execution-context.js";
 import { retryPosition } from "./engine/resume.js";
 import {
   createThread,
@@ -720,6 +721,8 @@ export class Session {
       fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
     const { signal, context, limits } = options;
     validateLimits(limits ?? {});
+    // Rejected now so nothing is queued; the engine parses the original value again at admission.
+    if (context !== undefined) admitContext(this.agent, context);
     const called = options.model === undefined ? undefined : this.callModel(options.model);
     const modelOptions = mergeModelOptions(
       called ? called.stored.options : this.record.selectedModel.options,
@@ -929,6 +932,7 @@ export class Session {
   ): Promise<ExecutionReceipt> {
     return this.control(async () => {
       validateLimits(options.limits ?? {});
+      if (options.context !== undefined) admitContext(this.agent, options.context);
       // Like an Agent continuation: given options are merged over the stored ones by the engine.
       const modelOptions = mergeModelOptions(undefined, options.modelOptions);
       this.checkSelectionChange();

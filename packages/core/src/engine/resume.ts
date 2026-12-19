@@ -166,10 +166,11 @@ export async function validateResume(
 /** Overrides given on a continuation replace the stored values for the rest of the execution. */
 function continueWith(
   position: ExecutionPosition,
-  request: Pick<ExecutionRequest, "limits" | "modelOptions">,
+  request: Pick<ExecutionRequest, "limits" | "modelOptions" | "context">,
 ): void {
   if (request.limits)
     position.budgets.limits = { ...position.budgets.limits, ...request.limits };
+  if (request.context !== undefined) position.context = request.context;
   if (request.modelOptions)
     position.modelOptions = { ...position.modelOptions, ...request.modelOptions };
 }
@@ -282,7 +283,7 @@ export async function prepareRecovery(
       execution.rows(frame, "tool_executions"),
     );
     if (plan.kind === "pending-interrupt") {
-      if (request.model || request.modelOptions || request.limits)
+      if (request.model || request.modelOptions || request.limits || request.context !== undefined)
         await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }

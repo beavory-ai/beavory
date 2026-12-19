@@ -186,6 +186,7 @@ export async function execute(
       baseInstructions: execution.agent.getInstructions(),
       pendingToolExecutionIds: [],
       pendingInterruptId: null,
+      context: request.context ?? null,
       handlerCursor: null,
       budgets: {
         turns: 0,

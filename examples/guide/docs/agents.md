@@ -240,6 +240,7 @@ Choose a model that is good at tool calling. A model that writes poor tool argum
 | Goal | Start here |
 | --- | --- |
 | Give the Agent functions to call | [Tools](tools.md) |
+| Check the per-request `context` your hooks read | [Pass request data to hooks](../plugins/plugins-and-hooks.md#pass-request-data-to-hooks) (`contextSchema`) |
 | Show text and tool progress as they happen | [Streaming](streaming.md) |
 | Keep a conversation across messages and restarts | [Sessions and threads](sessions-and-threads.md) |
 | Pause for a person's approval, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |

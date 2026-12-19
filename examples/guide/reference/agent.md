@@ -44,8 +44,9 @@ new Agent(options: AgentOptions)
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128 }` | Per-execution loop limits. Values must be positive integers. |
 | `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). |
 | `toolConcurrency` | `number` | `3` | Positive integer. Limits concurrent tool calls in one turn. |
+| `contextSchema` | Zod schema | | Checks every execution's `context` when it is admitted. The parsed value (defaults applied) is what hooks see and the checkpoint stores. Read it back as `agent.contextSchema`, `undefined` when not set. |
 
-The constructor throws `InvalidConfiguration` for invalid limits, tool values or `toolConcurrency`, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
+The constructor throws `InvalidConfiguration` for invalid limits, tool values, `toolConcurrency` or a `contextSchema` that is not a Zod schema, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
 ### Limits
 
@@ -200,7 +201,7 @@ Options for `generate()` and `stream()`.
 | `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution. A string is a model ID on the default connection. On a continuation, the execution keeps using it for the rest of its turns; without one, a continuation keeps the model it had. A standalone Agent needs an adapter instance or a model ID its adapter can switch to (`MissingProvider` otherwise). |
 | `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. On a continuation, the given keys replace the stored options for the rest of the execution; switching to another provider or connection first drops the stored options. |
 | `scope` | `Scope` | `{}` | On a new execution, the scope stored on its Thread; on a continuation, a filter: it continues only when the Thread matches (`ThreadNotFound` otherwise). `Scope` is `Record<string, string \| number \| boolean>`. |
-| `context` | `JsonObject` | | Execution data passed to hooks as `context.context`. A continuation passes its own; it is not kept from the earlier segment. |
+| `context` | `JsonObject` | | Execution data, checked by the Agent's `contextSchema` (or as a plain JSON object without one) before any Thread is touched; an invalid value rejects with `InvalidData` and `details.target` `"context"`. Hooks read it as `context.context`. It is stored in the checkpoint while the execution lives, so a continuation without `context` keeps it, and one with `context` replaces it. It is gone once the execution ends. |
 | `signal` | `AbortSignal` | | Aborts the execution. |
 | `limits` | `Partial<StreamLimits>` | Agent limits | Overrides `maxTurns`, `maxModelAttempts` or `maxToolCalls` (integers of at least 1) for this execution. On a continuation, the given keys replace the stored limits for the rest of the execution. Any other key throws `InvalidConfiguration`. |
 

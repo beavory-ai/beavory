@@ -143,6 +143,10 @@ if (thread) {
 
 Every list returns `{ items, nextCursor }`, 50 items by default and at most 200 per page; pass `nextCursor` back as `cursor` for the next page. The four execution lists take a `status`, such as `"failed"`, applied before paging. `snapshot()` returns the current checkpoint plus `activeStreamId`, the answer that is running, paused or left unfinished (otherwise `null`), and `usage`, the token totals of every model call in the Thread. [Storage](../integrations/storage.md#read-stored-data) shows more queries.
 
+## What a checkpoint holds while an answer runs
+
+A checkpoint also records where the running answer is. That includes the `context` passed to `generate()` or `followUp()`, after the Agent's `contextSchema` has checked it. It lets a resume or recovery, even after a restart, continue with the same context. The `Terminal` checkpoint carries no running answer, so the context is gone once the answer ends. It is stored as plain data: do not put secrets in it.
+
 ## How checkpoints are written
 
 A Thread's checkpoints form a chain. Each one has a `revision` one higher than its parent and a `cause` that says why it was written:

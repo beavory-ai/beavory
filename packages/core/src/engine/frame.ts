@@ -49,7 +49,8 @@ export type ExecutionRequest = (
   }
   | { kind: "recover"; threadId: string; streamId: string; model?: ModelRef }
 ) & {
-  context?: JsonObject;
+  /** The admitted context; absent on a continuation that keeps the stored one. */
+  context?: JsonObject | null;
   limits?: Partial<StreamLimits>;
   scope?: Scope;
   signal?: AbortSignal;

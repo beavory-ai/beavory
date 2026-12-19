@@ -356,6 +356,7 @@ export interface ExecutionPosition {
   handlerCursor: HandlerCursor | null;
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
+  context: JsonObject | null;
 }
 
 export type ExecutionPhase = "BeforeTurn" | "BeforeModel" | "ModelPending" | "BeforeTool" | "ToolPending" | "TurnBoundary" | "Suspended";

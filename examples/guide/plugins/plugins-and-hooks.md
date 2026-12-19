@@ -202,7 +202,7 @@ tessar.hook(tool.before, (event, execution) => {
   event.streamId;        // which execution
   execution.signal;      // aborted when the execution is cancelled
   execution.state;       // plugin state, see below
-  execution.context;     // the `context` passed to agent.generate(), if any
+  execution.context;     // the execution's validated `context`, or null
   return undefined;      // abstain: let the call go on
 });
 ```
@@ -299,7 +299,9 @@ You can remove tools but not add them: a request that names a tool nobody regist
 const result = await agent.generate("Refund order 42.", { context: { plan: "free", userId: "u-7" } });
 ```
 
-Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. It is not stored with the conversation: a resume or recovery sees only the `context` passed to that call, and `execution.context` is `undefined` without one. Keep anything a resumed run needs in [plugin state](#keep-state-between-turns) instead.
+Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. Give the Agent a `contextSchema` (a Zod schema) to check it: an invalid value rejects the call with `InvalidData` before anything runs, and hooks see the parsed value, defaults included. Without a schema any plain JSON object is accepted, and `execution.context` is `null` when no context was passed.
+
+The context is saved in the checkpoint while the execution lives, so a resume or recovery, even in a new process, sees it without passing it again. Pass `context` to a continuation to replace it. It is dropped when the execution ends, so it is not part of the conversation and not a place for secrets. After the final checkpoint, `stream.end` and error hooks see `null`.
 
 ### What context.prepare does not change
 

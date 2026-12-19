@@ -18,7 +18,7 @@ async function toolHistory() {
       model: h.provider.ref, baseInstructions: h.agent.getInstructions(),
       pendingToolExecutionIds: ["active-204"], pendingInterruptId: "question", handlerCursor: null,
       budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
-      registryManifest: [],
+      registryManifest: [], context: null,
     },
   };
   const records: RecordEntry[] = [{

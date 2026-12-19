@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { stream as streamHooks } from "../events/type.js";
 import {
   Agent,
@@ -37,6 +38,7 @@ export class AgentHarness {
       limits?: Partial<StreamLimits>;
       tools?: AgentTools;
       toolConcurrency?: number;
+      contextSchema?: z.ZodType;
     } = {},
   ): Promise<AgentHarness> {
     const backend = options.backend ?? createMemoryBackend(),
@@ -48,6 +50,7 @@ export class AgentHarness {
       limits: options.limits,
       tools: options.tools,
       toolConcurrency: options.toolConcurrency,
+      contextSchema: options.contextSchema,
     });
     const controller = new Controller({
       id: "test-controller",

@@ -96,11 +96,13 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | Name | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | Stream ID of a new execution; a `resume` or `recover` does not take it. The server generates one when it is left out. |
-| `model` | `string \| ModelRef` | A model ID, or `{ providerId, modelId, connectionId? }`. |
+| `model` | `string \| ModelRef` | A model ID, or `{ providerId, modelId, connectionId? }`. The first segment is the provider id; a model id that itself contains `/` is written after it, e.g. `openai/vendor/model`. |
 | `modelOptions` | `JsonObject` | Provider options for this run. |
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
+
+The client cannot ask for structured output (`outputSchema`), which is in-process only, and cannot resume or recover an execution started in-process with `outputSchema` (`ResumeIncompatible`).
 
 `SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`'s `scope`. `AbortOptions` is `{ reason?, signal? }`.
 

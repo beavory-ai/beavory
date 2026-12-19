@@ -149,6 +149,8 @@ if (first.status === "suspended" && first.interrupt?.definitionId === "refund_or
 
 Tessar stores a fingerprint of the schema's JSON Schema and of whether it was wrapped. A continuation with a different schema, a missing one, or one where the execution had none rejects with `ResumeIncompatible` before anything runs, and the interrupt stays pending.
 
+Structured output is in-process only: the server and client cannot ask for it, so an execution started with `outputSchema` must be resumed or recovered in-process, and over HTTP it fails `ResumeIncompatible`.
+
 ## Related
 
 - [Agent reference: `outputSchema`](../reference/agent.md#agentcalloptions), [`limits.outputRetries`](../reference/agent.md#limits) and [StreamOutcome](../reference/agent.md#streamoutcome)

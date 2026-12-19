@@ -840,10 +840,11 @@ export class Session {
           this.foreground = previous;
           return;
         }
-        // A queued input whose signal aborted before admission never started: drop only that input.
-        if (receipt && !foreground.admitted && options.signal?.aborted) {
+        // An input cancelled before admission never started: its own signal drops only that input, session.abort() the queue too.
+        if (!foreground.admitted && (foreground.abortedBySession || (receipt && options.signal?.aborted))) {
           if (this.foreground === foreground) this.foreground = previous;
-          this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
+          if (receipt) this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
+          if (foreground.abortedBySession) this.discard(DISCARD_CAUSE.CANCELLED);
           this.publishState({ status: before.status, interrupt: before.interrupt, error: before.error });
           queueMicrotask(() => this.pump());
           return;

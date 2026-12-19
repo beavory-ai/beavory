@@ -870,3 +870,21 @@ it("rejects a follow-up whose signal is already aborted without queueing it", as
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
 });
+
+it("session.abort during a follow-up's admission cancels it and discards the queue", async () => {
+  const { controller, provider } = await fixture([{ text: "first done" }, { text: "second done" }]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    const first = await session.followUp("first");
+    const second = await session.followUp("second");
+    // The first input is still being admitted: abort lands before it starts.
+    await session.abort();
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(discarded).toEqual([{ receipt: first, cause: "cancelled" }, { receipt: second, cause: "cancelled" }]);
+    expect(session.state.get()).toMatchObject({ status: "idle", error: null });
+    expect(provider.calls).toHaveLength(0);
+  } finally { await controller.dispose(); }
+});

@@ -18,8 +18,10 @@ import {
 } from "./events/definition.js";
 import { DISCARD_CAUSE, type DiscardCause } from "./events/payload-values.js";
 import type { ExecutionReceipt } from "./events/type.js";
+import type { z } from "zod";
 import {
   requireCallOptions,
+  requireSchema,
   validateLimits,
   type Agent,
   type AgentCallOptions,
@@ -130,6 +132,7 @@ interface QueuedInput {
   modelOptions?: JsonObject;
   context?: JsonObject;
   limits?: Partial<StreamLimits>;
+  outputSchema?: z.ZodType;
   signal?: AbortSignal;
   messages: readonly MessageData[];
   release: () => void;
@@ -732,8 +735,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     if (!this.selection)
       fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
-    const { signal, context, limits } = options;
+    const { signal, context, limits, outputSchema } = options;
     validateLimits(limits ?? {});
+    requireSchema(outputSchema, "outputSchema");
     // Rejected now so nothing is queued; the engine parses the original value again at admission.
     admitContext(this.agent, context);
     const called = options.model === undefined ? undefined : this.callModel(options.model);
@@ -771,6 +775,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions,
         context,
         limits,
+        outputSchema,
         signal,
         messages,
         release,
@@ -831,6 +836,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions: entry.modelOptions,
         context: entry.context,
         limits: entry.limits,
+        outputSchema: entry.outputSchema,
         signal: entry.signal,
       },
       true,
@@ -945,6 +951,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   ): Promise<ExecutionReceipt> {
     return this.control(async () => {
       validateLimits(options.limits ?? {});
+      requireSchema(options.outputSchema, "outputSchema");
       if (options.context !== undefined) admitContext(this.agent, options.context);
       // Like an Agent continuation: given options are merged over the stored ones by the engine.
       const modelOptions = mergeModelOptions(undefined, options.modelOptions);
@@ -964,6 +971,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         modelOptions,
         context: options.context,
         limits: options.limits,
+        outputSchema: options.outputSchema,
         signal: options.signal,
       }, false);
     });

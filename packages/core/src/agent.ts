@@ -129,8 +129,6 @@ export interface AgentOptions<
   toolConcurrency?: number;
   /** Validates every execution's `context` at admission; the parsed value is stored with the execution. */
   contextSchema?: C;
-  /** Sent to the provider as JSON Schema output; the final assistant text is parsed with it when the execution completes. */
-  outputSchema?: z.ZodType;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
 /**
@@ -257,7 +255,7 @@ interface BaseCallOptions<M> {
   /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
   signal?: AbortSignal;
-  /** Replaces the Agent's outputSchema for this execution. */
+  /** Sent to the provider as JSON Schema output; the final assistant text is parsed with it when the execution completes. A continuation passes the schema its execution started with. */
   outputSchema?: z.ZodType;
 }
 /** `context` is required when the Agent's contextSchema has a required key. */
@@ -275,7 +273,8 @@ export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
     fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
 }
-function requireSchema(schema: unknown, name: string): void {
+/** @internal */
+export function requireSchema(schema: unknown, name: string): void {
   if (schema !== undefined && !(schema instanceof z.ZodType))
     fail(ERROR_CODE.INVALID_CONFIGURATION, name + " must be a Zod schema");
 }
@@ -296,7 +295,6 @@ export class Agent<
   /** @internal */ readonly toolConcurrency: number;
   private readonly model: M;
   readonly contextSchema: z.ZodType | undefined;
-  readonly outputSchema: z.ZodType | undefined;
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)
@@ -351,8 +349,6 @@ export class Agent<
       );
     requireSchema(options.contextSchema, "contextSchema");
     this.contextSchema = options.contextSchema;
-    requireSchema(options.outputSchema, "outputSchema");
-    this.outputSchema = options.outputSchema;
     const values = Object.values(tools);
     if (values.some((tool) => !(tool instanceof Tool)))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Agent tools must be Tool instances");
@@ -561,7 +557,6 @@ export class Agent<
     if (request.kind === "input" || request.context !== undefined)
       request = { ...request, context: admitContext(this, request.context) };
     requireSchema(request.outputSchema, "outputSchema");
-    request = { ...request, outputSchema: request.outputSchema ?? this.outputSchema };
     const id =
       request.kind === "input"
         ? requireId(request.id ?? this.ids.next("stream"), "stream id")

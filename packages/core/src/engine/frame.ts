@@ -52,7 +52,7 @@ export type ExecutionRequest = (
 ) & {
   /** The admitted context; absent on a continuation that keeps the stored one. */
   context?: JsonObject | null;
-  /** The call's outputSchema, or the Agent's once admitted; parses the final text. */
+  /** The call's outputSchema; parses the final text. */
   outputSchema?: z.ZodType;
   /** The spec of `outputSchema`, set at admission: a new execution stores it, a continuation must match the stored one. */
   output?: ExecutionOutput;

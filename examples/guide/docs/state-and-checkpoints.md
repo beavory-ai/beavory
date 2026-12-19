@@ -336,7 +336,7 @@ This protects a paused answer from continuing under different rules than it star
 - Removing a plugin with a `tool.before` hook, for example, makes answers that started with it unresumable. Finish or abort them first, or keep the plugin.
 - Changing a tool's `responseSchema` while a question is pending makes that question unanswerable (`ResumeIncompatible`). Change it after pending questions are answered.
 - To move a paused answer to another model, pass `model` to `resume()` or `recover()`. The provider of that model must be registered.
-- The structured output schema must be the same: the Agent's `outputSchema`, or the per-call `outputSchema` passed again to `resume` or `recover`. Changing the Agent's `outputSchema` while answers are paused makes them `ResumeIncompatible`.
+- The structured output schema must be the same: pass the call's `outputSchema` again to `resume` or `recover`, or none when the answer started without one. A different or missing schema makes the call `ResumeIncompatible`.
 
 ## Fork a conversation
 

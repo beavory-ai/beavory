@@ -63,7 +63,7 @@ A `ModelAdapter` whose `ref` is `{ providerId: "scripted", modelId: "test" }`. M
 | Property | Type | Description |
 | --- | --- | --- |
 | `ref` | `ModelRef` | `{ providerId: "scripted", modelId: "test" }`. |
-| `calls` | `ModelRequest[]` | Every request received, in order. Assert on instructions, messages, tools and `output` (the structured output format of an Agent with `outputSchema`) here. |
+| `calls` | `ModelRequest[]` | Every request received, in order. Assert on instructions, messages, tools and `output` (the structured output format of a call with `outputSchema`) here. |
 
 ## AgentHarness
 
@@ -77,7 +77,6 @@ AgentHarness.create(options?: {
   tools?: AgentTools;
   toolConcurrency?: number;
   contextSchema?: z.ZodType;
-  outputSchema?: z.ZodType;
 }): Promise<AgentHarness>
 ```
 

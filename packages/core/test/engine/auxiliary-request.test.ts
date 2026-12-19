@@ -47,7 +47,7 @@ async function run(
   outputSchema?: z.ZodType,
 ): Promise<{ error?: unknown; status: string }> {
   let error: unknown;
-  const agent = new Agent({ id: randomUUID(), model, outputSchema });
+  const agent = new Agent({ id: randomUUID(), model });
   const controller = new Controller({
     id: randomUUID(),
     agent,
@@ -77,7 +77,7 @@ async function run(
   });
   await controller.initialize();
   try {
-    const result = await agent.generate("hello");
+    const result = await agent.generate("hello", { outputSchema });
     return { error, status: result.status };
   } finally {
     await controller.dispose();

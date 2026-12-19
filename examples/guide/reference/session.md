@@ -75,13 +75,14 @@ queue.count(): number
 queue.isEmpty(): boolean
 
 type SessionCallOptions<A> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
-// { model?, modelOptions?, context?, limits?, signal? }
+// { model?, modelOptions?, context?, limits?, signal?, outputSchema? }
 ```
 
 Queues input on the selected Thread and resolves with `{ streamId, threadId }` once queued, not when the model answers. The stream id is reserved at queue time: the execution the input starts has that id, so `thread.getStream(receipt.streamId)` reads its record once it has started, and the last `state.get()` after it ends carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` returns. Queued input starts after the current execution and uses the model selected when it was queued. Emits `session.input.queued`.
 
 - `model` applies to this input only and does not change the selected model. A string is read like `model.switch()` reads it (`"model"` or `"provider/model"`); a model object is used as is.
 - `modelOptions` are merged over the options of the model this input runs with. When the Agent's `contextSchema` has a required key, `context` and so `options` are required (a type error otherwise). `context` is checked by the Agent's `contextSchema` when `followUp()` is called, so an invalid value rejects with `InvalidData` and nothing is queued; hooks read it. `limits` replace the Agent's limits for this execution.
+- `outputSchema` asks this input for structured output, as with the Agent's [`outputSchema` call option](agent.md#agentcalloptions); without it the execution has `output: null`.
 - `signal`: aborted while the input waits, the input is removed and `session.input.discarded` fires with cause `"cancelled"`; aborted once it runs, the execution is cancelled with the signal's reason and the inputs queued behind it still run (unlike `abort()`, which discards the queue). An input whose signal aborts while it is being admitted is discarded the same way, without starting. A signal that is already aborted throws `Cancelled`.
 
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
@@ -89,7 +90,7 @@ Queues input on the selected Thread and resolves with `{ streamId, threadId }` o
 - If an execution fails or stops, or `abort()` cancels it, queued input is discarded with `session.input.discarded` and the matching cause. An execution cancelled through its own `signal` keeps the queue, as described above.
 - `queue.count()` and `queue.isEmpty()` read the queue length.
 
-Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, `InvalidConfiguration` for invalid `limits` or `modelOptions`, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
+Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, `InvalidConfiguration` for invalid `limits` or `modelOptions` or an `outputSchema` that is not a Zod schema, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
 
 ### sendSignal()
 
@@ -150,7 +151,7 @@ resume(options: SessionContinuationOptions<typeof agent> & SessionResumeTarget<t
 type SessionContinuationOptions<A> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
 ```
 
-Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`; only its `id` is read. As with the Agent's [`ResumeTarget`](agent.md#generate), `value` must be the input of that interrupt's `responseSchema`: narrow by `interrupt.definitionId` when the Agent has several. A Session of an untyped Agent also takes `{ id }` and any JSON `value`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
+Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`; only its `id` is read. As with the Agent's [`ResumeTarget`](agent.md#generate), `value` must be the input of that interrupt's `responseSchema`: narrow by `interrupt.definitionId` when the Agent has several. A Session of an untyped Agent also takes `{ id }` and any JSON `value`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. An execution started with an `outputSchema` needs the same schema passed again, and one started without needs none; otherwise it rejects with `ResumeIncompatible` and the interrupt stays pending. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
 
 ### recover()
 
@@ -170,7 +171,7 @@ Continues an execution that was interrupted, for example by a process crash, fro
 | Suspended | `stream.suspended` is emitted again with the pending interrupt. Answer it with `resume()`. |
 | Failed | The execution is retried from its last saved step with the same `streamId`: a failed model request is sent again without asking `model.recover` (only `model.select` and `context.prepare` hooks can still block it), finished tools don't run again, and the input is not added twice. The failed request counts toward the stored limits and the outcome's `usage`. Only while the failure is the Thread's latest work; otherwise rejects with `InvalidTransition`. See [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). |
 
-The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered, the Agent's `outputSchema` differs from the one the execution started with, or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
+The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered, the `outputSchema` passed differs from the one the execution started with, or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
 
 ### abort()
 

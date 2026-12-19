@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { fail } from "./errors.js";
 import { immutable, type JsonObject, type JsonValue } from "./helpers/json.js";
 import { inputMessages } from "./messages/codec.js";
@@ -35,6 +36,7 @@ export type ThreadStreamOptions = {
   context?: JsonObject;
   modelOptions?: JsonObject;
   limits?: Partial<StreamLimits>;
+  outputSchema?: z.ZodType;
 } & (
     | {
       input: MessageData | readonly MessageData[];
@@ -173,6 +175,7 @@ export class Thread<Interrupt extends InterruptRecord = InterruptRecord, ToolExe
       context: options.context,
       modelOptions: options.modelOptions,
       limits: options.limits,
+      outputSchema: options.outputSchema,
     };
     const prepare = async () => {
       await controller.queries.requireThread(this.id, this.filter);

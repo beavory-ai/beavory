@@ -168,7 +168,7 @@ The other fields of the result:
 - `reason` says why the execution stopped, for example `"MaxTurns"`, and is `null` when it completed.
 - `startedAt` and `endedAt` are ISO timestamps; `endedAt` is `null` while the execution is suspended.
 - `interrupt` is the pending question when `status` is `"suspended"`, and `error` describes a failure.
-- `output` is reserved for structured output and is `null` for now.
+- `output` is the parsed structured output when the call passed an [`outputSchema`](../reference/agent.md#agentcalloptions), and `null` otherwise.
 
 Messages can also hold `reasoning` parts from reasoning models, and `image`, `audio` or `file` parts. The [Messages reference](../reference/messages.md) lists them.
 

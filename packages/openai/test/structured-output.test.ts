@@ -189,13 +189,13 @@ for (const api of ["responses", "chat-completions"] as const) {
     expect(() => f.model.validate({ ...f.request, output: { name: "result", jsonSchema: optional, strict: false } })).not.toThrow();
 
     const outputSchema = z.object({ a: z.string().optional() });
-    const agent = new Agent({ id: randomUUID(), model: f.model, outputSchema });
-    await expect(agent.generate("hi")).rejects.toMatchObject({ code: "UnsupportedOption" });
+    const agent = new Agent({ id: randomUUID(), model: f.model });
+    await expect(agent.generate("hi", { outputSchema })).rejects.toMatchObject({ code: "UnsupportedOption" });
     expect(f.sent).toEqual([]);
 
     const relaxed = fixture(api, { strictOutput: false }, () => answer(api, '{"a":"x"}'));
-    const lenient = new Agent({ id: randomUUID(), model: relaxed.model, outputSchema });
-    expect(await lenient.generate("hi")).toMatchObject({ status: "completed", output: { a: "x" } });
+    const lenient = new Agent({ id: randomUUID(), model: relaxed.model });
+    expect(await lenient.generate("hi", { outputSchema })).toMatchObject({ status: "completed", output: { a: "x" } });
   });
 
   it(`${api} rejects a strictOutput that is not a boolean`, () => {
@@ -229,8 +229,8 @@ for (const api of ["responses", "chat-completions"] as const) {
 
     // A constructor option reaches the request the same way: the Agent rejects before anything runs.
     const configured = fixture(api, native);
-    const agent = new Agent({ id: randomUUID(), model: configured.model, outputSchema: z.object({ answer: z.string() }) });
-    await expect(agent.generate("hi")).rejects.toMatchObject({ code: "UnsupportedOption" });
+    const agent = new Agent({ id: randomUUID(), model: configured.model });
+    await expect(agent.generate("hi", { outputSchema: z.object({ answer: z.string() }) })).rejects.toMatchObject({ code: "UnsupportedOption" });
     expect(configured.sent).toEqual([]);
   });
 
@@ -279,10 +279,10 @@ for (const api of ["responses", "chat-completions"] as const) {
     expect(same.sent[0][key]).toEqual(nativeField(api, true));
   });
 
-  it(`${api} parses a streamed JSON answer into the Agent's output`, async () => {
+  it(`${api} parses a streamed JSON answer into the call's output`, async () => {
     const f = fixture(api);
-    const agent = new Agent({ id: randomUUID(), model: f.model, outputSchema: z.object({ answer: z.string() }) });
-    expect(await agent.generate("hi")).toMatchObject({ status: "completed", output: { answer: "ok" } });
+    const agent = new Agent({ id: randomUUID(), model: f.model });
+    expect(await agent.generate("hi", { outputSchema: z.object({ answer: z.string() }) })).toMatchObject({ status: "completed", output: { answer: "ok" } });
     expect(f.sent[0][key]).toEqual(
       api === "responses"
         ? { format: expect.objectContaining({ type: "json_schema", name: "output", strict: true }) }
@@ -295,8 +295,8 @@ for (const api of ["responses", "chat-completions"] as const) {
       ? responsesCompleted({ type: "refusal", refusal: REFUSAL })
       : chatChunks({ refusal: REFUSAL }, "stop");
     const typed = fixture(api, {}, refusal);
-    const agent = new Agent({ id: randomUUID(), model: typed.model, outputSchema: z.object({ answer: z.string() }) });
-    expect(await agent.generate("hi")).toMatchObject({
+    const agent = new Agent({ id: randomUUID(), model: typed.model });
+    expect(await agent.generate("hi", { outputSchema: z.object({ answer: z.string() }) })).toMatchObject({
       status: "failed",
       output: null,
       error: { code: "ProviderRefusal", source: "provider", message: expect.stringContaining(REFUSAL) },
@@ -328,8 +328,8 @@ for (const api of ["responses", "chat-completions"] as const) {
         ])
       : chatChunks({ content: '{"ans' }, reason);
     const typed = fixture(api, {}, reply);
-    const agent = new Agent({ id: randomUUID(), model: typed.model, outputSchema: z.object({ answer: z.string() }) });
-    expect(await agent.generate("hi")).toMatchObject({
+    const agent = new Agent({ id: randomUUID(), model: typed.model });
+    expect(await agent.generate("hi", { outputSchema: z.object({ answer: z.string() }) })).toMatchObject({
       status: "failed",
       output: null,
       error: { code: "ProviderIncomplete", source: "provider", message: expect.stringContaining(reason) },

@@ -44,7 +44,7 @@ const OUTPUT_KEY = {
 } as const;
 /** Responses keeps other `text` settings (such as verbosity) beside the output format. */
 const RESPONSES_FORMAT_KEY = "format";
-const OUTPUT_OWNED_MESSAGE = " is set from the Agent's outputSchema";
+const OUTPUT_OWNED_MESSAGE = " is set from the call's outputSchema";
 const OUTPUT_CHANGED_MESSAGE = "Provider request cannot change the structured output format";
 const STRICT_REQUIRED_MESSAGE =
   "Strict structured output needs every field required: use .nullable() instead of .optional() or .default(), or set strictOutput: false. Not required: ";

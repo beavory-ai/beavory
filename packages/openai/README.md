@@ -129,7 +129,7 @@ or credentials. Changing the endpoint or protocol under that ID is rejected.
 
 ## Structured output
 
-An Agent with an `outputSchema` sends its JSON Schema as the protocol's native
+A call with an `outputSchema` sends its JSON Schema as the protocol's native
 field: `text.format` (`{ type: "json_schema", name, schema, strict }`) for
 Responses and `response_format` (`{ type: "json_schema", json_schema: { name,
 schema, strict } }`) for Chat Completions. Tessar still parses and checks the
@@ -138,15 +138,13 @@ final answer with the schema.
 ```ts
 import { z } from "zod";
 
-const agent = new Agent({
-  id: "triage",
-  model,
+const agent = new Agent({ id: "triage", model });
+const { output } = await agent.generate("The export button does nothing", {
   outputSchema: z.object({
     category: z.enum(["bug", "question"]),
     assignee: z.string().nullable(),
   }),
 });
-const { output } = await agent.generate("The export button does nothing");
 ```
 
 Strict mode is on by default (`strictOutput: true` in the constructor or

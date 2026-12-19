@@ -1,4 +1,5 @@
 import type { Agent } from "../agent.js";
+import type { Tool } from "../tools/tool.js";
 import type { JsonObject } from "../helpers/json.js";
 import { DATA_TARGET, checkJson, invalid, parseData } from "../helpers/schema-data.js";
 
@@ -17,4 +18,10 @@ export function admitContext(agent: Agent<any>, value: unknown): JsonObject | nu
   if (value === undefined) return null;
   checkJson(value, DATA_TARGET.CONTEXT);
   return requireObject(value);
+}
+
+/** Fails with InvalidData when a tool's contextSchema does not accept the context, so the mismatch surfaces before any model call. */
+export function checkToolContexts(tools: readonly Tool[], context: JsonObject | null): void {
+  for (const tool of tools)
+    if (tool.contextSchema) parseData(tool.contextSchema, context, DATA_TARGET.CONTEXT, { tool: tool.name });
 }

@@ -51,6 +51,7 @@ function defineTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `name` (required) | `string` | | Tool name. The key in `AgentTools` overrides it. Must be unique across the Agent and plugins. |
 | `description` (required) | `string` | | Shown to the model. |
 | `inputSchema` (required) | `z.ZodType<I>` | | Validates the model's arguments. Converted to JSON Schema for the provider; a schema JSON Schema cannot represent (such as `z.date()`) throws `InvalidConfiguration` when the tool is created. |
+| `contextSchema` | `z.ZodType` | | Parses the execution's `context` for this tool. The parsed value is `context.context` in `execute` and `resume`; a tool without it has no `context` key. A context it rejects fails at admission with `InvalidData` (`details.target` `"context"`, `details.tool` the tool name), before any model call; a continuation without `context` is checked when the tool runs. Changing it does not change the tool's `configurationId`. |
 | `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `responseSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
@@ -162,6 +163,7 @@ The second argument of `execute` and the third of `resume`.
 | Name | Type | Description |
 | --- | --- | --- |
 | `signal` | `AbortSignal` | Aborted when the execution is cancelled. Pass it to I/O. |
+| `context` | the parsed `contextSchema` | The tool's part of the execution context. Present only when the tool declares `contextSchema`. |
 | `threadId` | `string` | Current Thread. |
 | `streamId` | `string` | Current execution. |
 | `turnId` | `string` | Current turn. |
@@ -211,7 +213,7 @@ type ReconcileResult =
 
 ## Tool properties
 
-A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
+A `Tool` exposes its configuration as read-only properties: `name`, `description`, `inputSchema`, `inputJsonSchema`, `contextSchema`, `contextJsonSchema`, `outputSchema`, `outputJsonSchema`, `execute`, `responseSchema`, `responseJsonSchema`, `resume`, `retry`, `exclusive`, `recovery` and `configurationId`. `resume` is set only when the definition has `resume` or `responseSchema`. `checkResult(value)` parses a result with `outputSchema` the way Tessar does (a suspension passes, no schema returns the value) and throws `InvalidToolResult` on a mismatch.
 
 ## Related
 

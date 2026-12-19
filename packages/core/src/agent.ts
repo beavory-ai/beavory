@@ -5,7 +5,7 @@ import {
 } from "./events/type.js";
 import { z } from "zod";
 import type { Controller } from "./controller.js";
-import { admitContext } from "./engine/execution-context.js";
+import { admitContext, checkToolContexts } from "./engine/execution-context.js";
 import type { Model } from "./models/profile.js";
 import type {
   ModelAdapter,
@@ -511,6 +511,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       try {
         // Checked before prepare, which may create the Thread for a new execution; execute() rules on Session inputs.
         if (!request.session && sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
+        // A continuation without context keeps the stored one, which tools check when they run.
+        if (request.context !== undefined) checkToolContexts(registry.list<Tool>("tool"), request.context);
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;

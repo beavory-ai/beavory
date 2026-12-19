@@ -355,6 +355,22 @@ The `maxToolCalls` limit (128 by default) counts calls across the execution. Whe
 
 Tessar saves progress between steps, but that does not make an outside side effect happen exactly once. If the process stops, or the execution is cancelled, while a tool is writing to another system, nobody knows whether the write happened. Make such tools idempotent, for example by sending an idempotency key to the other system, and add `recovery` so Tessar can find out after a restart what happened; see the [defineTool reference: recovery](../reference/define-tool.md#recovery) and [State and checkpoints](state-and-checkpoints.md).
 
+## Read request data in a tool
+
+Give the tool a `contextSchema` to read the `context` passed to `generate()`. The tool receives only the part its schema keeps, as `context.context`:
+
+```ts
+defineTool({
+  name: "list_orders",
+  description: "List the tenant's orders",
+  inputSchema: z.object({}),
+  contextSchema: z.object({ tenantId: z.string() }),
+  execute: (_input, { context }) => listOrders(context.tenantId),
+});
+```
+
+If the context does not satisfy a tool's `contextSchema`, `generate()` rejects with `InvalidData` before any model call. This covers tools plugins register too. See the [defineTool reference](../reference/define-tool.md).
+
 ## Stop work when the execution is cancelled
 
 `context.signal` is an `AbortSignal` that fires when the execution is cancelled. Pass it to every request your tool makes:

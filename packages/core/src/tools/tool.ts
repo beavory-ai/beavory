@@ -35,6 +35,8 @@ type Returns<S, Otherwise> = [S] extends [z.ZodType]
   : Otherwise;
 export interface ToolExecutionContext extends TrackedServices {
   readonly signal: AbortSignal;
+  /** The tool's contextSchema-parsed part of the execution context; absent when the tool declares none. */
+  readonly context?: unknown;
   readonly threadId: string;
   readonly streamId: string;
   readonly turnId: string;
@@ -67,6 +69,8 @@ export interface ToolDefinition<
   name: string;
   description: string;
   inputSchema: z.ZodType<I>;
+  /** Parses the Agent's execution context for this tool; a mismatch fails at admission. */
+  contextSchema?: z.ZodType;
   /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
   outputSchema?: S;
   execute(input: I, context: ToolExecutionContext): Returns<S, O>;
@@ -91,6 +95,8 @@ export class Tool<
   readonly description: string;
   readonly inputSchema: z.ZodType<I>;
   readonly inputJsonSchema: JsonObject;
+  readonly contextSchema?: z.ZodType;
+  readonly contextJsonSchema?: JsonObject;
   readonly outputSchema?: z.ZodType;
   readonly outputJsonSchema?: JsonObject;
   readonly execute: (
@@ -113,6 +119,8 @@ export class Tool<
     this.description = definition.description;
     this.inputSchema = definition.inputSchema;
     this.inputJsonSchema = jsonSchema(definition.inputSchema, "input");
+    this.contextSchema = definition.contextSchema;
+    this.contextJsonSchema = definition.contextSchema && jsonSchema(definition.contextSchema, "input");
     const outputSchema = definition.outputSchema;
     this.outputSchema = outputSchema;
     this.outputJsonSchema = outputSchema && jsonSchema(outputSchema, "output");

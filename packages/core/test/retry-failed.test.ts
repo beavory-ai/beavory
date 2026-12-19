@@ -1,0 +1,144 @@
+import { randomUUID } from "node:crypto";
+import { expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  Agent,
+  Controller,
+  AssistantMessage,
+  HumanMessage,
+  MessageCodec,
+  defineTool,
+  stream as streamHooks,
+  type StreamOutcome,
+} from "../src/index.js";
+import { normalizeUsage } from "../src/trace/usage.js";
+import { ScriptedProvider, type ModelScript } from "@tessar/core/testing";
+import { fixture } from "./test-fixture.js";
+import { AgentHarness } from "../src/testing/harness.js";
+
+const RATE_LIMITED: ModelScript = {
+  chunks: [{ type: "usage", usage: normalizeUsage({ inputTokens: 3 }) }],
+  error: Object.assign(new Error("429 Provider returned error"), { status: 429 }),
+};
+const ANSWER: ModelScript = { text: "answer", usage: { inputTokens: 4 } };
+
+function ended(session: import("../src/session.js").Session) {
+  return new Promise<{ type: string; payload: any }>((resolve) => {
+    const off = session.subscribe((event) => {
+      if (event.type === streamHooks.end || event.type === streamHooks.error) {
+        off();
+        resolve(event);
+      }
+    });
+  });
+}
+
+it("retries a failed Session execution from its stored position with recover", async () => {
+  const { controller, provider } = await fixture([RATE_LIMITED, ANSWER]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const failed = ended(session);
+    const first = await session.followUp("Hello");
+    expect((await failed).payload).toMatchObject({ status: "failed" });
+    const resumed: string[] = [];
+    session.subscribe((event) => {
+      if (event.type === streamHooks.resumed) resumed.push(event.payload.reason);
+    });
+    const done = ended(session);
+    const receipt = await session.recover({ streamId: first.streamId });
+    const outcome = (await done).payload as StreamOutcome;
+    expect(receipt.streamId).toBe(first.streamId);
+    expect(resumed).toEqual(["recovery"]);
+    expect(outcome).toMatchObject({ status: "completed", endedAt: expect.any(String), error: null });
+    expect(outcome.usage.metrics.inputTokens).toMatchObject({ knownTotal: 7, totalAttempts: 2 });
+    expect(provider.calls).toHaveLength(2);
+    expect(provider.calls[1]!.messages).toEqual(provider.calls[0]!.messages);
+    const history = await thread.getHistory();
+    expect(history.items.map((message) => message.role)).toEqual(["user", "assistant"]);
+    expect(await thread.getStream(first.streamId)).toMatchObject({ status: "completed", reason: null, error: null });
+  } finally { await controller.dispose(); }
+});
+
+it("retries a failed Controller-bound Agent execution with recover", async () => {
+  // A model instance, unlike the Session test's registered provider.
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([RATE_LIMITED, ANSWER]) });
+  const controller = new Controller({ id: randomUUID(), agent });
+  try {
+    await controller.initialize();
+    const failed = await agent.generate("Hello");
+    expect(failed.status).toBe("failed");
+    const outcome = await agent.generate({ recover: { threadId: failed.threadId, streamId: failed.streamId } });
+    expect(outcome).toMatchObject({ status: "completed", streamId: failed.streamId, error: null });
+    expect(outcome.messages.map((message) => message.role)).toEqual(["assistant"]);
+    expect(outcome.usage.metrics.inputTokens).toMatchObject({ knownTotal: 7, totalAttempts: 2 });
+    expect(await controller.queries.getRecord("streams", failed.threadId, failed.streamId))
+      .toMatchObject({ status: "completed" });
+  } finally { await controller.dispose(); }
+});
+
+it("retries a failure on a later turn without running its earlier tool again", async () => {
+  let runs = 0;
+  const call: ModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
+    { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+  ])) } };
+  const { controller, provider } = await fixture([call, RATE_LIMITED, ANSWER], [{
+    id: "lookup",
+    setup(tessar) {
+      tessar.tools.register(defineTool({
+        name: "lookup", description: "Lookup", inputSchema: z.object({}),
+        execute: () => { runs++; return "found"; },
+      }));
+    },
+  }]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const failed = ended(session);
+    const first = await session.followUp("Hello");
+    expect((await failed).payload).toMatchObject({ status: "failed" });
+    const done = ended(session);
+    await session.recover({ streamId: first.streamId });
+    expect((await done).payload).toMatchObject({ status: "completed" });
+    expect(runs).toBe(1);
+    expect(provider.calls).toHaveLength(3);
+    const history = await thread.getHistory();
+    expect(history.items.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+    const turns = await thread.listTurns();
+    expect(turns.items.map((turn) => turn.status)).toEqual(["completed", "completed"]);
+  } finally { await controller.dispose(); }
+});
+
+it("refuses to retry a failed execution once the Thread moved on, and cancel still refuses it", async () => {
+  const h = await AgentHarness.create({ modelScripts: [RATE_LIMITED, ANSWER] });
+  try {
+    const thread = await h.createThread();
+    const input = (text: string) => [MessageCodec.encode(new HumanMessage(text))];
+    const failed = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: input("Hello") });
+    await h.collect(failed);
+    expect((await h.records(failed.id!)).stream.status).toBe("failed");
+    await expect(h.agent.cancel(thread.id, failed.id!)).rejects.toMatchObject({ code: "AlreadyTerminal" });
+    await h.collect(h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: input("Again") }));
+    await expect(h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: failed.id! })))
+      .rejects.toMatchObject({ code: "InvalidTransition" });
+    expect((await h.records(failed.id!)).stream.status).toBe("failed");
+  } finally { await h.dispose(); }
+});
+
+it("still refuses to recover a completed or cancelled execution", async () => {
+  const h = await AgentHarness.create({ modelScripts: [ANSWER, { text: "never", gate: new Promise<void>(() => {}) }] });
+  try {
+    const thread = await h.createThread();
+    const input = [MessageCodec.encode(new HumanMessage("Hello"))];
+    const completed = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input });
+    await h.collect(completed);
+    const cancelled = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("Again"))] });
+    await vi.waitFor(() => expect(h.provider.calls).toHaveLength(2));
+    cancelled.abort("stop");
+    await h.collect(cancelled);
+    expect((await h.records(cancelled.id!)).stream.status).toBe("cancelled");
+    for (const stream of [completed, cancelled])
+      await expect(h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! })))
+        .rejects.toMatchObject({ code: "AlreadyTerminal" });
+  } finally { await h.dispose(); }
+});

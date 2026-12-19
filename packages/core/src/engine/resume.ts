@@ -27,6 +27,9 @@ import { ExecutionPhase, type ExecutionPosition, type InterruptRecord } from "..
 import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
+const TERMINAL_CAUSE = "Terminal";
+const FAILED_STATUS = "failed";
+const TERMINAL_STATUSES: readonly string[] = ["completed", FAILED_STATUS, "stopped", "cancelled"];
 
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
@@ -173,39 +176,52 @@ function continueWith(
     position.modelOptions = { ...position.modelOptions, ...request.modelOptions };
 }
 
+/**
+ * Load a recover target's frame. Recover also retries a failed execution from the last position it committed;
+ * cancel passes `recovering: false`, which neither checks the manifest nor accepts a failed execution.
+ */
 export async function restoreFrame(
   execution: ExecutionContext,
   request: Extract<ExecutionRequest, { kind: "recover" }>,
   sink: Attachment,
   registry: RegistryLease,
-  checkManifest = true,
+  recovering = true,
 ): Promise<ExecutionFrame> {
-  const head = await execution.runtime.backend.threads.get(request.threadId);
+  const { backend } = execution.runtime;
+  const head = await backend.threads.get(request.threadId);
   if (!head) fail("ThreadNotFound", "Thread not found");
-  const stored = await execution.runtime.backend.executions.get(
+  const stored = await backend.executions.get(
     "streams",
     request.streamId,
     { threadId: request.threadId },
   );
   if (!stored) fail("StreamNotFound", "Execution not found");
-  if (["completed", "failed", "stopped", "cancelled"].includes(stored.status))
+  const retry = recovering && stored.status === FAILED_STATUS;
+  if (!retry && TERMINAL_STATUSES.includes(stored.status))
     fail("AlreadyTerminal", "Execution already ended");
-  const cp = structuredClone(
-    (await execution.runtime.backend.checkpoints.get(
-      head.currentCheckpointId,
-    ))!,
-  );
-  if (cp.execution?.streamId !== request.streamId)
+  const cp = structuredClone((await backend.checkpoints.get(head.currentCheckpointId))!);
+  // A retry needs the Thread head to still be the failure's Terminal checkpoint, whose parent holds the position.
+  const position = !retry
+    ? cp
+    : cp.cause === TERMINAL_CAUSE && cp.parentCheckpointId
+      ? structuredClone(await backend.checkpoints.get(cp.parentCheckpointId))
+      : null;
+  if (position?.execution?.streamId !== request.streamId)
     fail("InvalidTransition", "Execution is not current thread work");
-  if (checkManifest)
-    validateManifest(cp.execution.registryManifest, registry, request.model);
-  const lease = await execution.runtime.backend.ownership.acquire({
+  // The next commit follows the head, carrying the position's history and state without the failure's closing.
+  cp.state = position.state;
+  cp.execution = position.execution;
+  if (recovering)
+    validateManifest(position.execution.registryManifest, registry, request.model);
+  const lease = await backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
     ttlMs: LEASE_TTL_MS,
   });
   try {
-    const records = await loadRecords(execution, request.threadId, request.streamId);
+    const records = await loadRecords(
+      execution, request.threadId, request.streamId, retry ? position.id : undefined,
+    );
     const stream = (
       records.get("streams:" + request.streamId) as { data: StreamRecord }
     ).data;
@@ -219,7 +235,9 @@ export async function restoreFrame(
       records,
       admitted: true,
     });
-    if (checkManifest)
+    // Rows rewound to the position differ from what storage holds: write them all with the next commit.
+    if (retry) frame.committedRecords.clear();
+    if (recovering)
       bindExecutionModel(
         registry,
         cp.execution!,
@@ -241,6 +259,7 @@ export async function prepareRecovery(
   registry: RegistryLease,
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
+  const retry = frame.stream.status === FAILED_STATUS;
   try {
     watchLease(execution, frame);
     // restoreFrame has bound the model, which drops stored options when the provider changes.
@@ -260,7 +279,8 @@ export async function prepareRecovery(
     frame.stream.status = "interrupted";
     if (plan.kind === "incompatible")
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Invalid recovery cursor");
-    if (plan.kind === "model") {
+    // A retried attempt keeps its recorded failure; the caller's retry is the recovery decision.
+    if (plan.kind === "model" && !retry) {
       plan.attempt.status = "interrupted";
       plan.attempt.endedAt = execution.clock.now();
       plan.attempt.error = {
@@ -280,12 +300,20 @@ export async function prepareRecovery(
           "RecoveryRequired",
           "Model retry requires an explicit recovery policy",
         );
-      frame.cp.execution!.phase = ExecutionPhase.BeforeModel;
     }
+    if (plan.kind === "model") frame.cp.execution!.phase = ExecutionPhase.BeforeModel;
     if (plan.kind === "tools" && !(await recoverTools(frame, execution)))
       return frame;
     frame.stream.status = "running";
     frame.stream.error = null;
+    if (retry) {
+      // The failure's end is replaced by the retry's own; its closing tool results were not restored.
+      frame.stream.reason = null;
+      frame.stream.endedAt = null;
+      frame.stream.durationMs = null;
+      frame.stream.outputMessageIds = frame.stream.outputMessageIds.filter((id) =>
+        frame.cp.state.messages.some((message) => message.id === id));
+    }
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {

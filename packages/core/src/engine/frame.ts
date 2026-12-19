@@ -102,10 +102,12 @@ export type ExecutionContext = Omit<LoopContext, "finish"> & {
   ): Promise<void>;
 };
 
+/** The stream record is always the stored one; `atCheckpointId` rewinds its execution rows to that checkpoint. */
 export async function loadRecords(
   execution: ExecutionContext,
   threadId: string,
   streamId: string,
+  atCheckpointId?: string,
 ): Promise<Map<string, RecordEntry>> {
   const records = new Map<string, RecordEntry>();
   const stream = await execution.runtime.backend.executions.get(
@@ -124,7 +126,9 @@ export async function loadRecords(
     let cursor: string | undefined;
     do {
       const page = await execution.runtime.backend.executions.page(
-        kind, threadId, { streamId, limit: 100, ...(cursor ? { cursor } : {}) },
+        kind, threadId, {
+          streamId, limit: 100, ...(cursor ? { cursor } : {}), ...(atCheckpointId ? { atCheckpointId } : {}),
+        },
       );
       for (const row of page.items)
         records.set(kind + ":" + row.id, {

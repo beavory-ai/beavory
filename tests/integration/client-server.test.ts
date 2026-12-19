@@ -113,6 +113,22 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   await session.dispose();
 });
 
+test("client retries a failed Session execution with recover over HTTP", async () => {
+  const model = new ScriptedProvider([{ error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) }, { text: "answer" }]);
+  const host = await start({ controllers: [new Controller({ id: "retry", agent: new Agent({ id: "retrying", model }) })] }); server = host.server;
+  const session = await new TessarClient({ baseURL: host.url }).getAgent("retrying").sessions.create();
+  const thread = await session.thread.create();
+  const failed = await session.state.stream({ signal: watch().signal });
+  const first = await session.followUp("Hello");
+  for await (const event of failed) if (event.payload.state.status === "failed") break;
+  const retried = await session.state.stream({ signal: watch().signal });
+  expect((await session.recover({ streamId: first.streamId })).streamId).toBe(first.streamId);
+  expect(JSON.stringify(await completed(retried))).toContain("answer");
+  expect((await thread.getHistory()).items.map(message => message.role)).toEqual(["user", "assistant"]);
+  expect((await thread.listStreams()).items).toMatchObject([{ id: first.streamId, status: "completed" }]);
+  await expect(session.recover({ streamId: first.streamId })).rejects.toMatchObject({ status: 409, remote: { code: "AlreadyTerminal" } });
+});
+
 test("disconnect and cancellation before iteration do not abort execution; viewers and selections stay independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });

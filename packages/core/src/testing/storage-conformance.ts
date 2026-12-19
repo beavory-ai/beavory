@@ -6,7 +6,9 @@ import type { RecordEntry } from "../state/schema.js";
 import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
 import { MessageCodec } from "../messages/codec.js";
-import { HumanMessage } from "../messages/message.js";
+import { AssistantMessage, HumanMessage } from "../messages/message.js";
+import { defineTool } from "../tools/tool.js";
+import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
 import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
@@ -58,6 +60,38 @@ export function storageConformance(
           }, previous.revision)).rejects.toMatchObject({ code: "ThreadNotFound" });
           expect(await backend.sessions.get(session.id)).toEqual(previous);
         }
+      } finally {
+        await harness.dispose();
+        await backend.close();
+      }
+    });
+    it("retries a failed execution from its last position, rewinding its rows from failed to running", async () => {
+      const backend = await factory();
+      let runs = 0;
+      const lookup = defineTool({
+        name: "lookup", description: "Lookup", inputSchema: z.object({}),
+        execute: () => { runs++; return "found"; },
+      });
+      const call = MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+      ]));
+      const harness = await AgentHarness.create({ backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
+        { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
+      ] });
+      try {
+        const thread = await harness.createThread();
+        const input = [MessageCodec.encode(new HumanMessage("ask"))];
+        const failed = harness.admit({ kind: "input", threadId: thread.id, model: harness.provider.ref, input });
+        await harness.collect(failed);
+        expect((await harness.records(failed.id!)).stream.status).toBe("failed");
+        await harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: failed.id! }));
+        const records = await harness.records(failed.id!);
+        expect(records.stream).toMatchObject({ status: "completed", endedAt: expect.any(String), error: null });
+        expect(records.turns.map((turn) => turn.status)).toEqual(["completed", "completed"]);
+        expect(records.tools.map((tool) => tool.status)).toEqual(["succeeded"]);
+        expect(records.attempts.map((attempt) => attempt.status).sort()).toEqual(["failed", "succeeded", "succeeded"]);
+        expect(records.messages.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+        expect(runs).toBe(1);
       } finally {
         await harness.dispose();
         await backend.close();

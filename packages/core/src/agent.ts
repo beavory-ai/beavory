@@ -163,6 +163,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   private readonly instructions: Instruction;
   private readonly jobs = new Set<Promise<void>>();
   private readonly outcomes = new WeakMap<Stream, Promise<StreamOutcome>>();
+  /** The cancel a suspended handle issued, so abort can wait for it. */
+  private readonly cancellations = new WeakMap<Stream, Promise<void>>();
   private readonly active = new Map<string, ExecutionFrame>();
   private readonly reservedStreamIds = new Set<string>();
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
@@ -287,9 +289,12 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (frame && frame.request.threadId === box.threadId) {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
       this.abortSessionStream(frame.sink.stream, reason);
-      // The cancel is committed once the outcome settles; how the run ended is not abort's to report.
-      // A hook cannot wait for the execution that is waiting for it (shortcut: any running hook skips the wait, a tool awaiting its own abort still deadlocks).
-      if (!frame.hooksRunning) await this.outcomes.get(frame.sink.stream)?.catch(() => undefined);
+      // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
+      // A handler of this execution's awaited hooks cannot wait for the end it delays (shortcut: any running hook skips the wait, so an abort from another caller then resolves once accepted).
+      if (!frame.hooksRunning) {
+        await this.outcomes.get(frame.sink.stream)?.catch(() => undefined);
+        await this.cancellations.get(frame.sink.stream);
+      }
       return;
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
@@ -445,7 +450,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       const stream = sink.stream,
         abort = stream.abort.bind(stream);
       stream.abort = (reason) => {
-        if (this.holds(stream)) this.cancelHeld(stream, cancelReasonOf(reason), environment);
+        if (this.holds(stream)) void this.cancelHeld(stream, cancelReasonOf(reason), environment);
         else {
           requested ??= cancelReasonOf(reason);
           abort(reason);
@@ -603,7 +608,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       detach: () => signal?.removeEventListener("abort", listener),
     });
     // Held first, so a cancel that waits for a pending continuation still finds this handle.
-    if (reason !== undefined) this.cancelHeld(stream, reason, runtime);
+    if (reason !== undefined) void this.cancelHeld(stream, reason, runtime);
   }
   /** Forget a suspended handle and detach it from its signal. */
   private releaseSuspended(streamId: string): void {
@@ -614,16 +619,17 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     return this.suspendedHandles.get(stream.id!)?.stream === stream && !this.active.has(stream.id!);
   }
   /** Cancel through a suspended handle once pending continuations settle: admitted, they took the handle over. */
-  private cancelHeld(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
+  private cancelHeld(stream: Stream, reason: string, runtime: ExecutionRuntime): Promise<void> {
     const pending = this.continuations.get(stream.threadId);
-    if (!pending) return this.cancelSuspended(stream, reason, runtime);
-    void Promise.all(pending).then(() => {
-      if (this.holds(stream)) this.cancelHeld(stream, reason, runtime);
-    });
+    const done = pending
+      ? Promise.all(pending).then(() => (this.holds(stream) ? this.cancelHeld(stream, reason, runtime) : undefined))
+      : this.cancelSuspended(stream, reason, runtime);
+    this.cancellations.set(stream, done);
+    return done;
   }
-  private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
+  private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): Promise<void> {
     this.releaseSuspended(stream.id!);
-    void this.cancel(stream.threadId, stream.id!, reason).catch((error) =>
+    return this.cancel(stream.threadId, stream.id!, reason).catch((error) =>
       runtime.report(errorInfo(error)),
     );
   }

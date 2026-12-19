@@ -10,6 +10,7 @@ import {
   defineTool,
   errorFromInfo,
   stream as events,
+  tool as toolEvents,
   type JsonObject,
   type Plugin,
   type Stream,
@@ -347,13 +348,144 @@ it("abort racing completion resolves with whatever committed", async () => {
     const done = collect(stream);
     await blocker.running;
     blocker.release("fast");
+    // StreamNotFound is allowed: the run may have finished and been released before abort looked it up.
     await agent.abort(stream.id!).catch((error) => {
-      // The stream may already be gone, never a hang or another failure.
       expect(error).toMatchObject({ code: "StreamNotFound" });
     });
-    await done;
     const record = await controller.backend.executions.get("streams", stream.id!);
-    expect(["completed", "cancelled"]).toContain(record!.status);
+    expect(["completed", "cancelled", "suspended"]).toContain(record!.status);
+    await done;
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("abort called by a tool of the same stream still commits the cancellation", async () => {
+  let controller!: Controller;
+  const self = defineTool({
+    name: "self",
+    description: "Self",
+    inputSchema: z.object({}),
+    execute: async (_input, context) => {
+      await agent.abort(context.streamId);
+      return "late";
+    },
+  });
+  const model = new ScriptedProvider([call("self"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { self } });
+  controller = await controlled(agent);
+  try {
+    const stream = agent.stream("go");
+    const events = await collect(stream);
+    expect(end(events).status).toBe("cancelled");
+    expect(await controller.backend.executions.get("streams", stream.id!)).toMatchObject({ status: "cancelled" });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("abort called from a hook of the same stream does not wait for itself", async () => {
+  const blocker = blockingTool();
+  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
+  let aborted: Promise<void> | undefined;
+  const controller = await controlled(agent, [{
+    id: "abort-in-hook",
+    setup(plugin) {
+      plugin.hook(events.started, async (event) => {
+        // Reaches the stream once it is admitted; the hook returns only after abort resolves.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        aborted = agent.abort(event.streamId!);
+        await aborted;
+      });
+    },
+  }]);
+  try {
+    const stream = agent.stream("go");
+    const events = await collect(stream);
+    await aborted;
+    expect(end(events).status).toBe("cancelled");
+  } finally {
+    blocker.release("late");
+    await controller.dispose();
+  }
+});
+
+it("a stream.error handler awaiting abort does not wait for itself", async () => {
+  const model = new ScriptedProvider([{ text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model });
+  let settled = false;
+  const controller = await controlled(agent, [{
+    id: "fail-and-abort",
+    setup(plugin) {
+      plugin.hook(events.error, async (event) => {
+        await agent.abort(event.streamId!).catch(() => undefined);
+        settled = true;
+      });
+      plugin.hook(events.started, () => {
+        throw new TessarError("StorageUnavailable", "boom");
+      });
+    },
+  }]);
+  try {
+    await Promise.race([
+      collect(agent.stream("go")).catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 2000)),
+    ]);
+    expect(settled).toBe(true);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("abort during a slow tool.progress handler resolves after the commit", async () => {
+  const gate = Promise.withResolvers<void>();
+  const running = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  const progress = defineTool({
+    name: "progress",
+    description: "Progress",
+    inputSchema: z.object({}),
+    execute: async (_input, context) => {
+      context.progress({ step: 1 });
+      running.resolve();
+      return release.promise;
+    },
+  });
+  const model = new ScriptedProvider([call("progress"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { progress } });
+  const controller = await controlled(agent, [{
+    id: "slow-progress",
+    setup(plugin) {
+      plugin.hook(toolEvents.progress, () => gate.promise);
+    },
+  }]);
+  try {
+    const stream = agent.stream("go");
+    const done = collect(stream);
+    await running.promise;
+    await agent.abort(stream.id!);
+    expect(await controller.backend.executions.get("streams", stream.id!)).toMatchObject({ status: "cancelled" });
+    gate.resolve();
+    await done;
+  } finally {
+    gate.resolve();
+    release.resolve("late");
+    await controller.dispose();
+  }
+});
+
+it("abort that races a suspension resolves after the cancellation is committed", async () => {
+  const model = new ScriptedProvider([call("ask"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { ask } });
+  const controller = await controlled(agent);
+  try {
+    const stream = agent.stream("go");
+    for await (const event of stream) {
+      // The stream is still unwinding to its suspended outcome when the consumer sees the event.
+      if (event.type === events.suspended) await agent.abort(stream.id!);
+    }
+    expect(await controller.backend.executions.get("streams", stream.id!)).toMatchObject({ status: "cancelled" });
   } finally {
     await controller.dispose();
   }

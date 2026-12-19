@@ -32,7 +32,7 @@ import {
   type ExecutionFrame,
   type ExecutionRequest,
 } from "./frame.js";
-import { eventContext } from "./hooks.js";
+import { awaitedHook, eventContext } from "./hooks.js";
 import { Suspension } from "./interrupt.js";
 import { streamOutcome } from "./outcome.js";
 import { prepareResume, prepareRecovery, restoreFrame } from "./resume.js";
@@ -322,8 +322,8 @@ export async function execute(
       endedAt: frame?.stream.endedAt ?? null,
     };
     execution.runtime.report(finalError, context);
-    await execution.runtime.hooks
-      .dispatch(streamHooks.error, payload, context, registry)
+    await awaitedHook(frame, execution.runtime.hooks
+      .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));
     sink.emit(streamHooks.error, payload, context);
     sink.rejected(finalError);

@@ -1,5 +1,5 @@
 import { ExecutionPhase } from "../state/schema.js";
-import { stream as streamHooks } from "../events/type.js";
+import { stream as streamHooks, tool as toolHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import {
@@ -38,6 +38,13 @@ export function eventContext(
       }
       : {}),
   };
+}
+
+/** Track a dispatch the execution awaits, so an abort requested from a handler does not wait for the end. */
+export function awaitedHook<T>(frame: ExecutionFrame | undefined, dispatch: Promise<T>): Promise<T> {
+  if (!frame) return dispatch;
+  frame.hooksRunning = (frame.hooksRunning ?? 0) + 1;
+  return dispatch.finally(() => frame.hooksRunning!--);
 }
 
 export async function hook<D extends AnyEvent>(
@@ -135,10 +142,9 @@ export async function hook<D extends AnyEvent>(
         }
         : undefined,
   };
-  frame.hooksRunning = (frame.hooksRunning ?? 0) + 1;
-  const value = await execution.runtime.hooks
-    .dispatch(definition, payload, context, frame.registry)
-    .finally(() => frame.hooksRunning!--);
+  // tool.progress is dispatched without being awaited, so nothing on the outcome's path waits for it.
+  const dispatch = execution.runtime.hooks.dispatch(definition, payload, context, frame.registry);
+  const value = await (definition === toolHooks.progress ? dispatch : awaitedHook(frame, dispatch));
   if (execution.runtime.hooks.kind(definition) === "decision") {
     if ((value as ControlDecision | undefined)?.decision === "suspend")
       await suspend(

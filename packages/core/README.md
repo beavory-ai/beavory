@@ -29,8 +29,9 @@ install the test runner automatically.
   `session.subscribe()` and queued `session.followUp()` inputs.
 - Core manages state and checkpoints, using memory storage by default.
 
-Tools can return `context.suspend(payload)` to wait for external input. Optional
-`responseSchema` validates the response; `resume(response, input, context)` can
+A tool that declares `responseSchema` can return `context.suspend()` to wait for external
+input (`context.suspend(payload)` when it also declares `payloadSchema`); `responseSchema`
+validates the response; `resume(response, input, context)` can
 continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
 `agent.stream({ resume: { interrupt, value } })` (or `agent.generate(...)`), which

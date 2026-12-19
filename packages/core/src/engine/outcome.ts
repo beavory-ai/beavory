@@ -7,6 +7,9 @@ import type { ExecutionFrame } from "./frame.js";
 
 const INVALID_TRANSITION = "InvalidTransition";
 const OUTCOME_STATUSES: readonly string[] = Object.values(STREAM_OUTCOME_STATUS);
+function isOutcomeStatus(status: StreamStatus): status is StreamStatus & StreamOutcomeStatus {
+  return OUTCOME_STATUSES.includes(status);
+}
 
 /** The one place an outcome is built, from the stream record and checkpoint the frame holds. */
 export function streamOutcome(
@@ -15,12 +18,12 @@ export function streamOutcome(
   status: StreamStatus = frame.stream.status,
 ): StreamOutcome {
   const { stream } = frame;
-  if (!OUTCOME_STATUSES.includes(status))
+  if (!isOutcomeStatus(status))
     fail(INVALID_TRANSITION, "A " + status + " stream has no outcome");
   return immutable({
     threadId: frame.cp.threadId,
     streamId: stream.id,
-    status: status as StreamOutcomeStatus,
+    status,
     reason: stream.reason,
     startedAt: stream.startedAt,
     endedAt: stream.endedAt,

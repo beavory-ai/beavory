@@ -18,7 +18,7 @@ import {
 } from "./events/definition.js";
 import { DISCARD_CAUSE, type DiscardCause } from "./events/payload-values.js";
 import type { ExecutionReceipt } from "./events/type.js";
-import { validateLimits, type AgentCallOptions, type StartInput } from "./agent.js";
+import { requireCallOptions, validateLimits, type AgentCallOptions, type StartInput } from "./agent.js";
 import type { SendSignalOptions } from "./signal.js";
 import type { StreamStatus } from "./trace/records.js";
 import {
@@ -706,6 +706,7 @@ export class Session {
   }
   async followUp(input: StartInput, options: SessionCallOptions = {}): Promise<ExecutionReceipt> {
     this.check();
+    requireCallOptions(options);
     if (this.controlPending)
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     if (!this.selection)
@@ -937,13 +938,15 @@ export class Session {
       }, false);
     });
   }
-  resume(options: SessionCallOptions & SessionResumeTarget): Promise<ExecutionReceipt> {
+  async resume(options: SessionCallOptions & SessionResumeTarget): Promise<ExecutionReceipt> {
+    requireCallOptions(options);
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },
       options,
     );
   }
-  recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionReceipt> {
+  async recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionReceipt> {
+    requireCallOptions(options);
     return this.continue({ recover: { streamId: options.streamId } }, options);
   }
   /** Send a signal to the selected Thread, like `agent.sendSignal({ threadId })`. */

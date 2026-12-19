@@ -153,6 +153,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
             calls.set(call.index, saved);
             // Chat may deliver id and name in separate chunks: start once both are known,
             // and after every lower index, so draft part order is the committed order.
+            // shortcut: a lower index whose first chunk arrives after a higher call started still drafts later; upgrade if a server streams calls out of index order.
             for (const [index, ready] of ordered(calls)) {
               if (!ready.id || !ready.function.name) break;
               yield* parts.start(

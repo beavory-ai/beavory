@@ -877,6 +877,7 @@ it("discards a follow-up whose signal aborts during its admission and keeps the 
     await vi.waitFor(() => expect(ends).toContain(c.streamId));
     expect(errors).toEqual([]);
     expect(statuses).not.toContain("failed");
+    expect(controller.diagnostics).toEqual([]);
     expect(discarded).toEqual([{ receipt: b, cause: "cancelled" }]);
     expect(await thread.getStream(b.streamId)).toBeNull();
     expect(userTexts(provider.calls).at(-1)).toEqual({ type: "text", text: "C" });
@@ -958,6 +959,7 @@ it("session.abort during a follow-up's admission cancels it and discards the que
     expect(discarded).toEqual([{ receipt: first, cause: "cancelled" }, { receipt: second, cause: "cancelled" }]);
     expect(errors).toEqual([]);
     expect(statuses).not.toContain("failed");
+    expect(controller.diagnostics).toEqual([]);
     expect(session.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
@@ -978,5 +980,19 @@ it("publishes a new execution as running without the previous execution's stream
     const b = await session.followUp("B");
     await vi.waitFor(() => expect(session.state.get()).toMatchObject({ status: "completed", streamId: b.streamId }));
     expect(running[0]).toEqual({ streamId: b.streamId, usage: aggregateUsage([]), reason: null });
+  } finally { await controller.dispose(); }
+});
+
+it("rejects null call options on followUp, resume and recover with InvalidConfiguration", async () => {
+  const { controller, provider } = await fixture();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
+    await expect(session.followUp("hi", null as never)).rejects.toEqual(invalid);
+    await expect(session.resume(null as never)).rejects.toEqual(invalid);
+    await expect(session.recover(null as never)).rejects.toEqual(invalid);
+    expect(session.queue.isEmpty()).toBe(true);
+    expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
 });

@@ -287,6 +287,9 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (frame && frame.request.threadId === box.threadId) {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
       this.abortSessionStream(frame.sink.stream, reason);
+      // The cancel is committed once the outcome settles; how the run ended is not abort's to report.
+      // A hook cannot wait for the execution that is waiting for it (shortcut: any running hook skips the wait, a tool awaiting its own abort still deadlocks).
+      if (!frame.hooksRunning) await this.outcomes.get(frame.sink.stream)?.catch(() => undefined);
       return;
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));

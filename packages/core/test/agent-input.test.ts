@@ -281,3 +281,80 @@ it("rejects malformed inputs synchronously", async () => {
     await agent.shutdown();
   }
 });
+
+/** A tool that blocks until released, so a stream can be aborted while it runs. */
+function blockingTool() {
+  const running = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<string>();
+  const tool = defineTool({
+    name: "block",
+    description: "Block",
+    inputSchema: z.object({}),
+    execute: async () => {
+      running.resolve();
+      return release.promise;
+    },
+  });
+  return { tool, running: running.promise, release: release.resolve };
+}
+
+it("abort resolves after the cancelled stream is committed", async () => {
+  const blocker = blockingTool();
+  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
+  const controller = await controlled(agent);
+  try {
+    const stream = agent.stream("go");
+    const done = collect(stream);
+    await blocker.running;
+    await agent.abort(stream.id!);
+    const record = await controller.backend.executions.get("streams", stream.id!);
+    expect(record).toMatchObject({ status: "cancelled" });
+    expect(end(await done).status).toBe("cancelled");
+  } finally {
+    blocker.release("late");
+    await controller.dispose();
+  }
+});
+
+it("abort resolves after a standalone stream delivered its cancelled end", async () => {
+  const blocker = blockingTool();
+  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
+  try {
+    const stream = agent.stream("go");
+    const events: StreamEvent[] = [];
+    const done = (async () => {
+      for await (const event of stream) events.push(event);
+    })();
+    await blocker.running;
+    await agent.abort(stream.id!);
+    expect(end(events).status).toBe("cancelled");
+    await done;
+  } finally {
+    blocker.release("late");
+    await agent.shutdown();
+  }
+});
+
+it("abort racing completion resolves with whatever committed", async () => {
+  const blocker = blockingTool();
+  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
+  const controller = await controlled(agent);
+  try {
+    const stream = agent.stream("go");
+    const done = collect(stream);
+    await blocker.running;
+    blocker.release("fast");
+    await agent.abort(stream.id!).catch((error) => {
+      // The stream may already be gone, never a hang or another failure.
+      expect(error).toMatchObject({ code: "StreamNotFound" });
+    });
+    await done;
+    const record = await controller.backend.executions.get("streams", stream.id!);
+    expect(["completed", "cancelled"]).toContain(record!.status);
+  } finally {
+    await controller.dispose();
+  }
+});

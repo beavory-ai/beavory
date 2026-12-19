@@ -68,6 +68,8 @@ export interface ExecutionFrame {
   heartbeat?: ReturnType<typeof setInterval>;
   ownershipError?: ErrorInfo;
   cancelReason?: string;
+  /** Hook dispatches in flight: an abort requested from one cannot wait for the execution to end. */
+  hooksRunning?: number;
   request: ExecutionRequest;
   sink: Attachment;
   registry: RegistryLease;

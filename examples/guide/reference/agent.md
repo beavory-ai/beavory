@@ -119,7 +119,7 @@ for await (const event of run) {
 abort(streamId: string, options?: { reason?: string; scope?: Scope }): Promise<void>
 ```
 
-Cancels a running or suspended execution started or continued by `stream()` or `generate()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)), and `InvalidTransition` before the execution is admitted. `stream.abort(reason)` on the handle does the same for one stream.
+Cancels a running or suspended execution started or continued by `stream()` or `generate()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)), and `InvalidTransition` before the execution is admitted. `stream.abort(reason)` on the handle does the same for one stream. Resolves once the cancellation is committed: the stored stream record and the `stream.end` event already show the final status, which is `completed` if the run finished first. Called from a hook while one of the execution's hooks is running, it resolves without waiting for the end. Do not `await` it from a tool of the same execution: the execution cannot end until the tool returns, so call it without awaiting.
 
 ### sendSignal()
 

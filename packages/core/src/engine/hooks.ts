@@ -135,12 +135,10 @@ export async function hook<D extends AnyEvent>(
         }
         : undefined,
   };
-  const value = await execution.runtime.hooks.dispatch(
-    definition,
-    payload,
-    context,
-    frame.registry,
-  );
+  frame.hooksRunning = (frame.hooksRunning ?? 0) + 1;
+  const value = await execution.runtime.hooks
+    .dispatch(definition, payload, context, frame.registry)
+    .finally(() => frame.hooksRunning!--);
   if (execution.runtime.hooks.kind(definition) === "decision") {
     if ((value as ControlDecision | undefined)?.decision === "suspend")
       await suspend(

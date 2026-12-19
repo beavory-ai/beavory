@@ -162,6 +162,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
   private readonly suspendedHandles = new Map<string, { stream: Stream; detach(): void }>();
   private readonly pendingModels = new Map<string, ModelAdapter>();
+  /** Controller continuations per Thread that are not yet admitted or rejected. */
+  private readonly continuations = new Map<string, Set<Promise<void>>>();
   private readonly signalCapacity = new InputCapacity();
   private closed = false;
   private readonly releaseId: () => void;
@@ -422,27 +424,36 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       const stream = sink.stream,
         abort = stream.abort.bind(stream);
       stream.abort = (reason) => {
-        if (this.suspendedHandles.get(stream.id!)?.stream === stream && !this.active.has(stream.id!))
-          this.cancelSuspended(stream, cancelReasonOf(reason), environment);
+        if (this.holds(stream)) this.cancelHeld(stream, cancelReasonOf(reason), environment);
         else {
           requested ??= cancelReasonOf(reason);
           abort(reason);
         }
       };
     }
+    if (request.kind === "input") this.reservedStreamIds.add(id!);
+    reserveSignals(this, request, environment);
+    let settle: (() => void) | undefined;
     if (handled && request.kind !== "input") {
-      // A continuation takes over from the suspended handle, which then lets go of its signal:
-      // from the call, so a stale handle cannot race the continuation for the Thread's lease.
-      for (const [streamId, held] of this.suspendedHandles)
-        if (held.stream.threadId === request.threadId) this.releaseSuspended(streamId);
+      // Until this continuation is admitted or rejected, the suspended handle's cancel waits for it.
+      const threadId = request.threadId,
+        settled = Promise.withResolvers<void>(),
+        pending = this.continuations.get(threadId) ?? new Set<Promise<void>>();
+      this.continuations.set(threadId, pending.add(settled.promise));
+      settle = () => {
+        settled.resolve();
+        pending.delete(settled.promise);
+        if (!pending.size && this.continuations.get(threadId) === pending)
+          this.continuations.delete(threadId);
+      };
+      // An admitted continuation takes over from the suspended handle, which then lets go of its signal.
       const notify = sink.admitted;
       sink.admitted = () => {
         this.releaseSuspended(sink.stream.id!);
+        settle!();
         notify();
       };
     }
-    if (request.kind === "input") this.reservedStreamIds.add(id!);
-    reserveSignals(this, request, environment);
     if (admitted) {
       const notify = sink.admitted;
       sink.admitted = () => {
@@ -498,6 +509,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         sink.close();
         throw error;
       } finally {
+        settle?.();
         if (sink.stream.id && (request.kind === "input" || result))
           releaseSignals(this, sink.stream.id, result);
         if (
@@ -559,18 +571,30 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (outcome.status !== SUSPENDED_STATUS || this.active.has(outcome.streamId)) return;
     // The delivery stops listening when it closes; the waiting handle keeps honouring the signal.
     const reason = requested ?? (signal?.aborted ? cancelReasonOf(signal.reason) : undefined);
-    if (reason !== undefined) return this.cancelSuspended(stream, reason, runtime);
     const listener = () => stream.abort(cancelReasonOf(signal!.reason));
-    signal?.addEventListener("abort", listener, { once: true });
+    if (reason === undefined) signal?.addEventListener("abort", listener, { once: true });
     this.suspendedHandles.set(outcome.streamId, {
       stream,
       detach: () => signal?.removeEventListener("abort", listener),
     });
+    // Held first, so a cancel that waits for a pending continuation still finds this handle.
+    if (reason !== undefined) this.cancelHeld(stream, reason, runtime);
   }
   /** Forget a suspended handle and detach it from its signal. */
   private releaseSuspended(streamId: string): void {
     this.suspendedHandles.get(streamId)?.detach();
     this.suspendedHandles.delete(streamId);
+  }
+  private holds(stream: Stream): boolean {
+    return this.suspendedHandles.get(stream.id!)?.stream === stream && !this.active.has(stream.id!);
+  }
+  /** Cancel through a suspended handle once pending continuations settle: admitted, they took the handle over. */
+  private cancelHeld(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
+    const pending = this.continuations.get(stream.threadId);
+    if (!pending) return this.cancelSuspended(stream, reason, runtime);
+    void Promise.all(pending).then(() => {
+      if (this.holds(stream)) this.cancelHeld(stream, reason, runtime);
+    });
   }
   private cancelSuspended(stream: Stream, reason: string, runtime: ExecutionRuntime): void {
     this.releaseSuspended(stream.id!);

@@ -322,6 +322,67 @@ it.each(["handle", "signal"])(
   },
 );
 
+it.each([
+  ["handle", "after"],
+  ["signal", "after"],
+  ["handle", "while"],
+  ["signal", "while"],
+] as const)(
+  "keeps the waiting Controller %s cancellable %s an invalid response is rejected",
+  async (method, timing) => {
+    const { agent } = fixture();
+    const controller = new Controller({ id: randomUUID(), agent });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      const question = (await collect(first)).find(
+        (e) => e.type === events.suspended,
+      )!.payload.interrupt!;
+      const invalid = collect(
+        agent.resume({ threadId: first.threadId, interruptId: question.id, value: false }),
+      );
+      const leave = () => (method === "handle" ? first.abort("leave") : control.abort("leave"));
+      // "while": the abort waits for the continuation's admission, which then fails.
+      if (timing === "while") leave();
+      await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+      if (timing === "after") leave();
+      await vi.waitFor(async () =>
+        expect(
+          await controller.queries.getRecord("streams", first.threadId, first.id!),
+        ).toMatchObject({ status: "cancelled", reason: "leave" }),
+      );
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it("cancels a Controller handle aborted while suspending once a pending invalid response is rejected", async () => {
+  const { agent } = fixture();
+  const controller = new Controller({ id: randomUUID(), agent });
+  try {
+    await controller.initialize();
+    const first = agent.stream("ask");
+    let invalid: Promise<unknown> | undefined;
+    for await (const event of first)
+      if (event.type === events.suspended) {
+        invalid = collect(agent.resume({
+          threadId: first.threadId, interruptId: event.payload.interrupt!.id, value: false,
+        }));
+        first.abort("leave");
+      }
+    await expect(invalid).rejects.toThrow();
+    await vi.waitFor(async () =>
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.id!),
+      ).toMatchObject({ status: "cancelled", reason: "leave" }),
+    );
+  } finally {
+    await controller.dispose();
+  }
+});
+
 it("releases a waiting standalone runtime after direct cancellation", async () => {
   const { agent } = fixture();
   try {

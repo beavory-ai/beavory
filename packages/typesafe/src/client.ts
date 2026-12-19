@@ -19,6 +19,11 @@ import type {
 } from "./types.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
+const DEFAULT_BASE_URL = "https://api.typesafe.ai";
+const DEFAULT_TIMEOUT_MS = 30_000;
+const DEFAULT_MAX_RETRIES = 3;
+/** Largest delay setTimeout accepts. */
+const MAX_TIMEOUT_MS = 2_147_483_647;
 
 export class TypeSafe {
   readonly #url: string;
@@ -41,7 +46,7 @@ export class TypeSafe {
     const baseURL =
       options.baseURL ??
       process.env.TYPESAFE_BASE_URL ??
-      "https://api.typesafe.ai";
+      DEFAULT_BASE_URL;
     let url: URL;
     try {
       url = new URL(baseURL);
@@ -65,12 +70,12 @@ export class TypeSafe {
     this.#headers.set("content-type", "application/json");
     this.#model = options.model;
     if (this.#model !== undefined) requireId(this.#model, "TypeSafe model");
-    this.#timeout = options.timeout ?? 30_000;
-    this.#maxRetries = options.maxRetries ?? 3;
+    this.#timeout = options.timeout ?? DEFAULT_TIMEOUT_MS;
+    this.#maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
     if (
       !Number.isSafeInteger(this.#timeout) ||
       this.#timeout < 1 ||
-      this.#timeout > 2_147_483_647
+      this.#timeout > MAX_TIMEOUT_MS
     )
       fail(
         INVALID_CONFIGURATION,

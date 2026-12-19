@@ -201,7 +201,8 @@ export async function execute(
         limits: { ...execution.agent.getLimits(), ...request.limits },
       },
       registryManifest: [
-        ...registry.values.map((r) => ({
+        // Records are independent of conversations, so continuing never needs their definitions.
+        ...registry.values.filter((r) => r.kind !== "record").map((r) => ({
           pluginId: r.pluginId,
           kind: r.kind,
           id: r.id,

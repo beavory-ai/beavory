@@ -238,7 +238,8 @@ export async function finish(
   frame.stream.status = status;
   frame.stream.reason = reason;
   frame.stream.error = error;
-  frame.stream.endedAt = execution.clock.now();
+  const endedAt = execution.clock.now();
+  frame.stream.endedAt = endedAt;
   await execution.updateUsage(frame);
   const outcome = streamOutcome(frame, null);
   const activeTurns = execution
@@ -248,7 +249,7 @@ export async function finish(
     turn.status = status;
     turn.reason = reason;
     turn.error = error;
-    turn.endedAt = execution.clock.now();
+    turn.endedAt = endedAt;
     turn.durationMs =
       frame.turnStartedAt === undefined
         ? null
@@ -292,7 +293,7 @@ export async function finish(
       turnId: turn.id,
       usage: turn.usage,
       startedAt: turn.startedAt,
-      endedAt: turn.endedAt!,
+      endedAt,
     });
   await execution.hook(frame, streamHooks.end, outcome);
 }

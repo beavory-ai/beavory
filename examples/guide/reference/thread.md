@@ -102,10 +102,10 @@ One execution record by Stream ID.
 ### Execution lists
 
 ```ts
-listStreams(options?: ExecutionListOptions): Promise<Page<StreamRecord>>
-listTurns(options?: ExecutionListOptions): Promise<Page<TurnRecord>>
-listModelAttempts(options?: ExecutionListOptions): Promise<Page<ModelAttemptRecord>>
-listToolExecutions(options?: ExecutionListOptions): Promise<Page<ToolExecutionRecord>>
+listStreams(options?: ExecutionListOptions<StreamStatus>): Promise<Page<StreamRecord>>
+listTurns(options?: ExecutionListOptions<TurnStatus>): Promise<Page<TurnRecord>>
+listModelAttempts(options?: ExecutionListOptions<ModelAttemptStatus>): Promise<Page<ModelAttemptRecord>>
+listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionRecord>>
 ```
 
 Execution records of this Thread, one list per record type.

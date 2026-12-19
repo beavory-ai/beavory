@@ -332,10 +332,11 @@ async function callModel(
           error: null,
           idempotencyKey: null,
         });
+    const endedAt = context.clock.now();
     await context.appendMessage(frame, message, () => {
       attempt.usage = complete.usage ?? attempt.usage;
       attempt.status = "succeeded";
-      attempt.endedAt = context.clock.now();
+      attempt.endedAt = endedAt;
       attempt.durationMs = Math.max(0, performance.now() - attemptStartedAt);
       attempt.finishReason = complete.finishReason ?? null;
       attempt.providerRequestId = complete.providerRequestId ?? null;
@@ -350,7 +351,7 @@ async function callModel(
       response,
       purpose: attempt.purpose,
       startedAt: attempt.startedAt,
-      endedAt: attempt.endedAt!,
+      endedAt,
     });
     return true;
   } catch (error) {

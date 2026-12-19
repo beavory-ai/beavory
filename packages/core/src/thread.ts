@@ -11,9 +11,9 @@ import type {
   StreamLimits,
   ThreadInfo,
   RecordKind,
+  InterruptStatus,
 } from "./state/schema.js";
 import type { HistoryOptions } from "./state/queries.js";
-import type { InterruptStatus } from "./state/schema.js";
 import type { ModelAttemptStatus, StreamStatus, ToolExecutionStatus, TurnStatus } from "./trace/records.js";
 
 import type { DeliveryTarget, Stream } from "./engine/delivery.js";

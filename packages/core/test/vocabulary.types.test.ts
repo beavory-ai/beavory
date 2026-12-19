@@ -94,6 +94,8 @@ test("stream, turn and model events carry required timestamps and the model", ()
   expectTypeOf<PayloadOf<"turn.end">["endedAt"]>().toEqualTypeOf<string>();
   expectTypeOf<PayloadOf<"model.start">["purpose"]>().toEqualTypeOf<"primary" | "auxiliary">();
   expectTypeOf<PayloadOf<"model.end">["endedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"turn.end">["startedAt"]>().toEqualTypeOf<string>();
+  expectTypeOf<PayloadOf<"model.end">["startedAt"]>().toEqualTypeOf<string>();
   expectTypeOf<PayloadOf<"model.error">["endedAt"]>().toEqualTypeOf<string>();
   expectTypeOf<PayloadOf<"model.usage">["purpose"]>().toEqualTypeOf<"primary" | "auxiliary">();
 });

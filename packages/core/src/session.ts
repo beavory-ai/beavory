@@ -76,9 +76,12 @@ const RECORD_KIND = {
 } as const;
 const HYDRATION_PAGE_SIZE = 200;
 const DISCARD_CAUSES: readonly string[] = Object.values(DISCARD_CAUSE);
+function isDiscardCause(status: StreamStatus): status is StreamStatus & DiscardCause {
+  return DISCARD_CAUSES.includes(status);
+}
 /** A discard cause is the status the foreground Stream ended with; anything else reads as failed. */
 function discardCause(status: StreamStatus): DiscardCause {
-  return DISCARD_CAUSES.includes(status) ? (status as DiscardCause) : DISCARD_CAUSE.FAILED;
+  return isDiscardCause(status) ? status : DISCARD_CAUSE.FAILED;
 }
 export interface SessionOptions {
   id?: string;
@@ -905,7 +908,9 @@ export class Session {
     });
   }
   private continue(
-    command: Pick<ThreadStreamOptions, "resume" | "recover">,
+    command:
+      | { resume: NonNullable<ThreadStreamOptions["resume"]> }
+      | { recover: NonNullable<ThreadStreamOptions["recover"]> },
     options: SessionCallOptions,
   ): Promise<ExecutionReceipt> {
     return this.control(async () => {
@@ -929,7 +934,7 @@ export class Session {
         context: options.context,
         limits: options.limits,
         signal: options.signal,
-      } as ThreadStreamOptions, false);
+      }, false);
     });
   }
   resume(options: SessionCallOptions & SessionResumeTarget): Promise<ExecutionReceipt> {

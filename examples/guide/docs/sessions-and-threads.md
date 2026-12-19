@@ -121,7 +121,7 @@ Content parts are in the [Messages reference](../reference/messages.md).
 
 `followUp()` returns a receipt `{ streamId, threadId }`. The stream id is reserved when the input is queued, so you can match the receipt to its `stream.started` and `stream.end` events and read the stored result later with `thread.getStream(receipt.streamId)`. When the answer ends, the last `session.state.get()` carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` would return.
 
-A second argument takes the same call options as `agent.generate()`, except `id`, `scope` and `outputSchema`, which the Session owns:
+A second argument takes the same call options as `agent.generate()`, except `id` and `scope`, which the Session owns:
 
 ```ts
 const controller = new AbortController();
@@ -201,7 +201,7 @@ declare function render(view: object): void;
 
 | Field | What it holds |
 | --- | --- |
-| `status` | `"idle"` before the first answer and right after a restore, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. `"closed"` after the Session is disposed. |
+| `status` | `"idle"` before the first answer, and after a restore or switch when nothing is in progress on the Thread, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. `"closed"` after the Session is disposed. |
 | `messages` | Every message of the Thread, plus the one being streamed, in order |
 | `currentMessage` | The assistant message being streamed, or `null` |
 | `tools` | Tool calls of the current answer with their status, progress and result |

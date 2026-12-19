@@ -114,7 +114,7 @@ The [HTTP API reference](../../reference/http-api.md) lists every route with its
 - **IDs are path segments.** An Agent's URL uses its `id`. Controllers never appear in URLs: their Sessions sit under their Agent.
 - **Bodies are strict JSON.** A body field or query parameter that the route does not know answers 400 `InvalidRequest`, so a typo fails loudly instead of being ignored.
 - **Results keep their SDK shape.** `generate` answers the same outcome as `agent.generate()`, a state route the same `RuntimeState` as `session.state.get()`, and lists a page of `{ items, nextCursor }`. Class instances such as a `Session` become plain descriptors with their `id`, `scope` and settings.
-- **Statuses follow the action.** Creating a Session, Thread or record answers 201. Queuing input with `follow-up`, `resume` or `recover` answers 202 with a receipt, because the work happens later. Commands that return nothing, such as `abort` and `close`, answer 204.
+- **Statuses follow the action.** Creating a Session, Thread or record answers 201. Queuing input with `follow-up`, `resume` or `recover` answers 202 with a receipt, because the work happens later. Commands that return nothing, such as `abort` and `dispose`, answer 204.
 - **The OpenAPI document** at `openapiPath` (default `/openapi.json`) describes these routes, their bodies and their error responses, as OpenAPI 3.1. It covers the Tessar routes only, not routes you add yourself, and `server.auth` does not protect it.
 
 Each registration is checked when you create the runtime. An Agent registered twice, or both directly and through a Controller, a graph without a store, or a runtime with nothing registered, throws `InvalidConfiguration` from `new Tessar()`. Subagents that a plugin creates are not registered, so they get no routes.
@@ -154,7 +154,7 @@ curl -N $BASE/$SESSION/state/stream
 curl -s -X POST $BASE/$SESSION/follow-up -H "content-type: application/json" -d '{"input":"Where is order 42?"}'
 ```
 
-The stream prints the current state at once, then a `state.changed` event for each change of the turn. The `follow-up` call prints a receipt, `{"id":"…","threadId":"…"}`. Reconnecting the stream never sends input again, and work that a restart cut off continues only when a client calls `POST .../resume` or `.../recover`. `POST .../abort` stops the running turn.
+The stream prints the current state at once, then a `state.changed` event for each change of the turn. The `follow-up` call prints a receipt, `{"streamId":"…","threadId":"…"}`. Reconnecting the stream never sends input again, and work that a restart cut off continues only when a client calls `POST .../resume` or `.../recover`. `POST .../recover` with `{"streamId":"…"}` also retries a turn that ended `failed`, while it is still the Thread's latest work. `POST .../abort` stops the running turn.
 
 ## Serve graphs
 

@@ -299,7 +299,7 @@ You can remove tools but not add them: a request that names a tool nobody regist
 const result = await agent.generate("Refund order 42.", { context: { plan: "free", userId: "u-7" } });
 ```
 
-Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. It is not stored with the conversation and is not available after a resume or recovery, where `execution.context` is `undefined`. Keep anything a resumed run needs in [plugin state](#keep-state-between-turns) instead.
+Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. It is not stored with the conversation: a resume or recovery sees only the `context` passed to that call, and `execution.context` is `undefined` without one. Keep anything a resumed run needs in [plugin state](#keep-state-between-turns) instead.
 
 ### What context.prepare does not change
 
@@ -369,7 +369,7 @@ The new arguments are stored on the call, then checked against the tool's `input
 | `ToolDecision.stop(reason)` | The whole execution ends with status `"stopped"`. `stream.end` carries `reason`; open tool calls are closed with an `Execution stopped` result. |
 | `execution.suspend(definition, payload)` | The execution pauses until a person answers. See the next section. |
 
-Write the `deny` reason for the model, not for a log: it reads it and decides what to say next. Say what happened and what it may do instead, as the quickstart does. `agent.generate()` returns the status but not the stop reason; read the reason from the `stream.end` event when you stream.
+Write the `deny` reason for the model, not for a log: it reads it and decides what to say next. Say what happened and what it may do instead, as the quickstart does. After a `stop`, `agent.generate()` resolves with `status: "stopped"` and the reason in `result.reason`; `stream.end` carries the same outcome when you stream.
 
 ### Rewrite results with tool.result
 

@@ -157,7 +157,7 @@ See [Tools: report progress](tools.md#report-progress-and-stream-tool-events) fo
 
 ## Handle the end of a run
 
-Every stream ends with exactly one of these events, and the loop finishes after it:
+Every stream ends with exactly one of these events, and the loop finishes after it and the final `state.changed` snapshot:
 
 | Last event | Meaning | `generate()` |
 | --- | --- | --- |

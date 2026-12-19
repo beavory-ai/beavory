@@ -219,7 +219,7 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 
 ## StreamOutcome
 
-`generate()` returns it, and the last event of a stream carries the same object: `stream.end`, or `stream.suspended` with an extra `checkpointId`.
+`generate()` returns it, and the event that ends a stream carries the same object: `stream.end`, or `stream.suspended` with an extra `checkpointId`. A final `state.changed` snapshot follows that event.
 
 | Name | Type | Description |
 | --- | --- | --- |

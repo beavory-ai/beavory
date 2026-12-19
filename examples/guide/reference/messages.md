@@ -101,7 +101,7 @@ MessageCodec.encode(message: Message): MessageData
 MessageCodec.decode(data: unknown): Message
 ```
 
-`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1` and `InvalidMessage` for an unknown role, invalid content or a tool message without `toolCallId`.
+`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1`, `InvalidMessage` for an unknown role or invalid content, and `InvalidConfiguration` for a missing `id` or a tool message without `toolCallId`.
 
 ## Related
 

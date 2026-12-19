@@ -192,7 +192,7 @@ OPENAI_MODEL=your-model-id
 
 - **Keep it out of version control.** Add `.env` to `.gitignore`. Commit a `.env.example` with the same names and empty values instead, so others know what to set. Projects made by `tessar new` do both.
 - **Load it when Node starts.** `node --env-file=.env main.ts` loads the file before your code runs. If the file does not exist, Node exits with `.env: not found`. Use `--env-file-if-exists=.env` when the variables may come from the environment instead, as in a container. In code, `process.loadEnvFile(".env")` does the same.
-- **Check the values.** `process.env.OPENAI_MODEL!` only silences TypeScript. If the variable is missing, `new Agent()` throws `model id must be a nonempty string`, which does not name the variable. Check required variables at startup, as `hello.ts` does, so a missing one fails with a message that says what to set.
+- **Check the values.** `process.env.OPENAI_MODEL!` only silences TypeScript. If the variable is missing, `new OpenAIChat()` throws `model id must be a nonempty string`, which does not name the variable. Check required variables at startup, as `hello.ts` does, so a missing one fails with a message that says what to set.
 - **Choose the model in the environment.** `OPENAI_MODEL` is any model ID your account can call. Keeping it out of code lets you change it per environment.
 
 ## Choose a model provider

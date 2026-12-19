@@ -134,7 +134,7 @@ Your answers add more:
 | Session | `src/sessions/chat.ts` with `createChatSession()`, and a `src/main.ts` that creates a Session and a Thread titled `First conversation`, sends your prompt with `followUp()` and streams the answer |
 | libSQL, PostgreSQL or MongoDB | `src/storage.ts`, which opens the connection and returns the storage plugin with a `close()` function; the backend package and its driver in `package.json`; the backend's variables in `.env.example`; a note in `README.md` |
 
-`src/main.ts` reads `OPENAI_API_KEY` and `OPENAI_MODEL`, and throws `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` when either is missing. It joins the command-line arguments into the prompt, so `npm start -- "What is Tessar?"` sends `What is Tessar?`. With a Session, it rejects a run that ends with status `failed` or `cancelled`, or that suspends to wait for an answer, so the process exits with an error instead of waiting.
+`src/main.ts` reads `OPENAI_API_KEY` and `OPENAI_MODEL`, and throws `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` when either is missing. It joins the command-line arguments into the prompt, so `npm start -- "What is Tessar?"` sends `What is Tessar?`. Without a Session, it calls `generate()` and throws when the outcome's `status` is not `completed`. With a Session, it rejects a run that ends with status `failed` or `cancelled`, or that suspends to wait for an answer, so the process exits with an error instead of waiting.
 
 Run `npm run typecheck` to check types without building, and `npm run build` to compile only.
 

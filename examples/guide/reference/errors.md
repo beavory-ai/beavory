@@ -88,6 +88,12 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 | `SessionsNotSupported` | The agent has no Controller, so sessions, threads and records are unavailable. |
 | `Unauthorized`, `Forbidden` | The auth provider or `authorize` callback rejected the request. |
 | `InvalidAuthResult` | An auth provider returned an unusable result. |
+| `InvalidRequest` | The request body, a query parameter or a route parameter is invalid. |
+| `NotFound` | No route or record matches the request. |
+| `PayloadTooLarge`, `UnsupportedMediaType` | The request body is too large or not JSON. See the table below. |
+| `GraphRunConflict` | A graph run abort targets a run this server is not executing. |
+| `Cancelled` | The reason a graph run abort or delete records on the run. |
+| `InvalidConfiguration` | Invalid options passed to the server API. |
 | `Disposed` | The runtime has shut down. |
 | `AlreadyListening` | `tessar.listen()` was called a second time on the same runtime. |
 
@@ -108,3 +114,5 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 | 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |
 
 A denied operation gate (`deny` from a `*.before-*` hook) surfaces as `OperationDenied` (409).
+
+Core codes outside the table give 500, among them `RecoveryUnsupported`, `AdmissionFailed`, `EffectKeyConflict`, `InvalidHookResult` and `InvalidToolResult`. So do codes of other packages and plugins that are not in the table, such as those of `@tessar/rag`, the sandbox or the workspace plugin, unless their `source` is `provider` (502) or `storage` (503).

@@ -350,7 +350,7 @@ export default new Tessar({
 });
 ```
 
-- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them.
+- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them. The declaration, like the `fastify` type imports on this page, needs `fastify` in your own dependencies, at the version `@tessar/server` depends on so that both resolve to one copy: with a strict package manager such as pnpm, `@tessar/server`'s copy is hidden from your code, TypeScript reports `Invalid module name in augmentation` and `request.tenant` does not exist.
 - A request decorator is set for Tessar routes too, because the hook runs for them. Tessar does not read your decorators; use them in your own hooks and routes.
 - Decorators follow encapsulation like everything else: one added inside a plain plugin exists only in that plugin's scope.
 

@@ -286,7 +286,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphRunsOptions` |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphStartOptions`, `GraphResumeOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
 | Inputs | `Input` (text, a message or messages), `ResumeInput`, `RecoverInput`, `AgentResumeInput`, `SignalInput`, `AppendRecordInput`, `GraphAnswers` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |

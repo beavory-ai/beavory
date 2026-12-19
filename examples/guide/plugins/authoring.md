@@ -150,9 +150,9 @@ Publish compiled JavaScript with the plugin instance as the default export. Decl
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
-  "peerDependencies": { "@tessar/core": "^0.1.0" },
+  "peerDependencies": { "@tessar/core": "^0.2.0" },
   "peerDependenciesMeta": { "@tessar/core": { "optional": true } },
-  "devDependencies": { "@tessar/core": "^0.1.0" }
+  "devDependencies": { "@tessar/core": "^0.2.0" }
 }
 ```
 

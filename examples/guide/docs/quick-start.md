@@ -120,7 +120,7 @@ Each message also has an `id` and a `schemaVersion`. Your question is not in `me
 
 The rest of the result:
 
-- `status` is `"completed"` when the model gave a final answer. It is `"stopped"` when a limit ended the run first (by default 32 turns or 128 tool calls), and `"suspended"` when a tool is waiting for a person.
+- `status` is `"completed"` when the model gave a final answer. It is `"stopped"` when a limit ended the run first (by default 32 turns, 64 model requests or 128 tool calls), and `"suspended"` when a tool is waiting for a person.
 - `usage` sums the token counts of every model request in the execution.
 - `threadId` and `streamId` identify the execution; you need them later for storage and resuming.
 
@@ -165,7 +165,7 @@ What the loop handles:
 
 - `tool.start` arrives when a tool begins to run, with the name the model used and the validated `arguments`. Its partner `tool.end` carries the result and a `status` of `succeeded` or `failed`.
 - `text.delta` carries the next piece of the answer in `payload.delta`. Write the pieces as they arrive; together they form the text of the last message.
-- `stream.end` is always the last event. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
+- `stream.end` ends the run; only the `state.changed` snapshot it produces follows it. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
 
 Both ways to call report a failure the same way. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, and `generate()` resolves with that same outcome, so check `result.status` before you use the answer. Only an error that keeps the execution from starting or being recorded arrives as a `stream.error` event, and makes `generate()` throw. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
 

@@ -74,7 +74,7 @@ followUp(input: string | MessageData | readonly MessageData[], options?: Session
 queue.count(): number
 queue.isEmpty(): boolean
 
-type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope" | "outputSchema">;
+type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope">;
 // { model?, modelOptions?, context?, limits?, signal? }
 ```
 

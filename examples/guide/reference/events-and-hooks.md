@@ -121,13 +121,13 @@ A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer
 | --- | --- | --- |
 | `message.prepare` | T | `MessageData` |
 | `message.committed` | N | `{ message, checkpointId }` |
-| `text.start`, `reasoning.start` | N | part identity and `startedAt` |
+| `text.start`, `reasoning.start` | N | part identity and timing |
 | `text.delta`, `reasoning.delta` | N | part identity and `delta` |
-| `text.end`, `reasoning.end` | N | part identity, `endedAt`, `status` (`completed` or `interrupted`), `text` |
-| `tool.call.start` | N | part identity, `toolCallId`, `toolName`. The model is writing a tool call; nothing has run yet. An adapter emits it once it knows both. |
-| `tool.call.end` | N | part identity, `endedAt`, `status`, `toolCallId`, `toolName`; when completed also `arguments` |
+| `text.end`, `reasoning.end` | N | part identity, timing, `endedAt`, `status` (`completed` or `interrupted`), `text` |
+| `tool.call.start` | N | part identity, timing, `toolCallId`, `toolName`. The model is writing a tool call; nothing has run yet. An adapter emits it once it knows both. |
+| `tool.call.end` | N | part identity, timing, `endedAt`, `status`, `toolCallId`, `toolName`; when completed also `arguments` |
 
-Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`). Reasoning events contain whatever reasoning the provider exposes, which may be none.
+Part identity is `messageId`, `partId` and `partIndex`; timing is `startedAt` and `boundary` (`"provider"` or `"observed"`). Every part event also carries `attemptId`, `purpose` and `parentToolExecutionId` (`string | null`). Reasoning events contain whatever reasoning the provider exposes, which may be none.
 
 ## Tools and checkpoints
 

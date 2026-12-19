@@ -152,7 +152,7 @@ if (result.status === "stopped") {
 
 - The execution stops at a boundary: before the next turn (`maxTurns`), before the next model request (`maxModelAttempts`) or before the next tool call (`maxToolCalls`). Work already done is kept. With `maxTurns: 1` and a tool call, `messages` ends with the tool's result and holds no answer at all.
 - Tool calls the model asked for that never ran get the result `Execution stopped`, so the history stays valid if you continue the conversation.
-- The `stream.end` event says why in `reason`: `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. A plugin can also stop an execution, with `ToolDecision.stop(reason)` or `TurnDecision.stop(reason)`; then `reason` is the plugin's. `generate()` doesn't return `reason`; stream the execution when you need it.
+- The `stream.end` event says why in `reason`: `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. A plugin can also stop an execution, with `ToolDecision.stop(reason)` or `TurnDecision.stop(reason)`; then `reason` is the plugin's. The `generate()` result carries the same `reason`.
 
 ## Handle a failed execution
 
@@ -329,7 +329,7 @@ All options are in the [Agent reference: sendSignal()](../reference/agent.md#sen
 
 Two more options carry your application's data into the execution:
 
-- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it, and it isn't saved: hooks that run after the execution is [resumed](tools.md#ask-the-user-before-continuing) don't receive it.
+- `context` is a JSON object that every plugin hook receives with the execution, for example the user's plan or a request ID for logging. The model never sees it, and it isn't saved: hooks that run after the execution is [resumed](tools.md#ask-the-user-before-continuing) or recovered receive the `context` of that resume or recover call instead, or none if it passes none.
 - `scope` is a set of key-value pairs saved with the new Thread, such as `{ tenantId: "acme" }`. Later queries, `abort()` and `sendSignal()` calls can pass a `scope` and only reach Threads that match it.
 
 ```ts

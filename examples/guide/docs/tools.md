@@ -502,7 +502,7 @@ import { tool } from "@tessar/core";
 
 for await (const event of shop.stream("Import the new supplier feed.")) {
   if (event.type === tool.call.end && event.payload.status === "completed")
-    console.log("model asked for", event.payload.name, event.payload.arguments);
+    console.log("model asked for", event.payload.toolName, event.payload.arguments);
   if (event.type === tool.start) console.log("running", event.payload.toolName);
   if (event.type === tool.progress) console.log("progress", event.payload.progress); // { imported: 1, total: 40 }
   if (event.type === tool.end) console.log("finished", event.payload.status, event.payload.error?.message);

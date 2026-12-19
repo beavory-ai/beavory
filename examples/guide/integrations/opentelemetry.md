@@ -127,5 +127,5 @@ Traces use `gen_ai.*` attributes (operation, provider, model, agent, conversatio
 
 ## Next steps
 
-- The [package README](../../../packages/opentelemetry/README.md) lists every constructor option and the migration from `@tessar/langfuse`.
+- The [package README](../../../packages/opentelemetry/README.md) lists every constructor option.
 - References: [GenAI conventions](https://opentelemetry.io/docs/specs/semconv/registry/attributes/gen-ai/), [Langfuse OTLP](https://langfuse.com/integrations/native/opentelemetry), [Laminar](https://laminar.sh/article/opentelemetry-for-ai-agents).

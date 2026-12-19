@@ -333,6 +333,7 @@ try {
 | `InvalidConfiguration` | `Tessar`, adapter constructors and `listen()` with invalid options | 400 |
 | `AgentNotFound`, `ControllerNotFound`, `GraphNotFound` | `getAgent()`, `getController()`, `getGraph()` | 404 |
 | `SessionsNotSupported` | Session, thread and record routes for an Agent without a Controller | 404 |
+| `GraphRunConflict` | The graph run abort route, for a run this server is not executing | 409 |
 | `AlreadyListening` | A second `listen()` | — |
 | `Disposed` | `listen()`, `init()` and requests after shutdown | 503 |
 | `Unauthorized`, `Forbidden`, `InvalidAuthResult` | Authentication, as above | 401, 403, 500 |

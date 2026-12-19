@@ -184,7 +184,7 @@ To restore a Session in a new process, three things must match the process that 
 
 | `session.state.get()` after restore | What happened | What to do |
 | --- | --- | --- |
-| `status: "idle"` | Nothing was running. | Send new input with `followUp()`. |
+| `status: "idle"` | Nothing was running. An answer that ended `failed` also shows as idle; `thread.listStreams({ status: "failed" })` finds it if you want to [retry it](executions.md#retry-a-failed-execution). | Send new input with `followUp()`. |
 | `status: "suspended"` with an `interrupt` | A tool or hook paused for input. | `session.resume({ interrupt, value })` |
 | Another status, such as `"running"` | The process stopped while the answer was running. The status is the last one saved. | `session.recover({ streamId })`, or `session.abort()` to drop the answer |
 

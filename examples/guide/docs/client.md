@@ -161,7 +161,7 @@ await agent.abort("summary-1", { reason: "User stopped" });
 
 - **Each event holds the full state** in `event.payload.state`: `status`, the committed `messages`, the `currentMessage` being written, `tools` with their progress, the pending `interrupt` and the `error`. Render it as it is; there are no deltas to merge. If your code reads slowly, the server skips snapshots in between and sends the latest, so you never fall behind.
 - **Events carry their context.** `event.streamId` and `event.threadId` tell you which run and Thread the state belongs to. You need `threadId` to resume a paused direct run.
-- **The stream ends after the run's last snapshot**, with `status` `completed`, `stopped`, `cancelled`, `suspended` or `failed`. A failed run's last snapshot carries `error`.
+- **The stream ends after the run's last snapshot**, with `status` `completed`, `stopped`, `cancelled`, `suspended`, `failed` or `interrupted`. A failed run's last snapshot carries `error`.
 - **Leaving the loop, or aborting a `signal` you passed, only stops viewing.** The run goes on until it ends or you call `abort()`.
 - **One loop per stream.** Iterating the same stream twice throws `ConsumerAlreadyAttached`.
 
@@ -292,7 +292,7 @@ if (state.status === "suspended" && state.interrupt) {
 
 `resume()` returns a receipt; the rest of the turn arrives on the state stream. For a direct run, `agent.resume({ threadId, interruptId, value })` returns a new state stream instead.
 
-`session.recover({ streamId })` restarts a turn that was cut off, for example by a server restart; it does not happen by itself. See [State and checkpoints](state-and-checkpoints.md) for when a turn needs it.
+`session.recover({ streamId })` continues a turn that was cut off, for example by a server restart, and retries one that ended `failed`, for a Retry button, as long as it is still the Thread's latest work; otherwise it fails with 409 `InvalidTransition`, or 409 `AlreadyTerminal` for a turn that completed, stopped or was cancelled. It takes `{ streamId, model? }`, returns a receipt and never happens by itself. See [Retry a failed execution](executions.md#retry-a-failed-execution) and [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
 
 ## Handle errors
 

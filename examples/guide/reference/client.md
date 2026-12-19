@@ -78,10 +78,10 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<AgentInfo>` | `GET` |
 | `listTools(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
-| `generate(input: AgentInput, options?: ExecutionOptions)` | `Promise<GenerateResult>` | `POST /generate` |
-| `stream(input: AgentInput, options?: ExecutionOptions)` | `Promise<StateStream>` | `POST /stream` (SSE) |
+| `generate<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<GenerateResult>` | `POST /generate` |
+| `stream<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<StateStream>` | `POST /stream` (SSE) |
 | `sendSignal(input: SignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
-| `abort(streamId: string, options?: AbortOptions)` | `Promise<void>` | `POST /streams/:streamId/abort` |
+| `abort(streamId: string, options?: AbortOptions & { scope?: Scope })` | `Promise<void>` | `POST /streams/:streamId/abort` |
 
 `generate()` resolves when the run ends, whatever its status: a failed run, including a model provider failure, resolves with `status: "failed"` and `error` set (its `message` is the server's generic one). It throws only when the server answers an error status because nothing ran or the outcome could not be stored. `stream()` resolves once the SSE response opens. Like `agent.generate()` in core, both take one of three inputs (`AgentInput`):
 
@@ -89,7 +89,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 - `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId }`; pass the outcome's `interrupt` as is, only those two fields are sent.
 - `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
 
-A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. Passing both `resume` and `recover` rejects with `TessarClientError` `InvalidConfiguration` before any request. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 `ExecutionOptions` extends `RequestOptions`:
 
@@ -102,7 +102,7 @@ A continuation the server rejects before it starts throws `TessarClientError` wi
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`. |
 
-`SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`. `AbortOptions` is `{ reason?, signal? }`.
+`SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`'s `scope`. `AbortOptions` is `{ reason?, signal? }`.
 
 ### sessions
 

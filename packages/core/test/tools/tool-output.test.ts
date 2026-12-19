@@ -45,14 +45,20 @@ it("stores the JSON value without outputSchema", async () => {
   const value = await run(defineTool({
     name: "t", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }),
   }));
-  await value.harness.dispose();
-  expect(value.record.output).toEqual({ a: 1 });
+  try {
+    expect(value.record.output).toEqual({ a: 1 });
+  } finally {
+    await value.harness.dispose();
+  }
   const message = await run(defineTool({
     name: "t", description: "d", inputSchema: z.object({}), execute: async () => new ToolMessage("x"),
   }));
-  await message.harness.dispose();
-  expect(message.record.output).toBeNull();
-  expect(message.end.output).toBeNull();
+  try {
+    expect(message.record.output).toBeNull();
+    expect(message.end.output).toBeNull();
+  } finally {
+    await message.harness.dispose();
+  }
 });
 
 it("reports outputSchema mismatches as InvalidData", async () => {
@@ -113,32 +119,44 @@ it.each([
 });
 
 it("restores output into a restored Session", async () => {
-  const backend = createMemoryBackend();
-  const harness = await AgentHarness.create({
-    backend,
-    tools: {
+  const memory = createMemoryBackend();
+  // Disposing a runtime closes its backend; keep the data open for the restart.
+  const backend = { ...memory, close: async () => {} } as typeof memory;
+  const tools = () => ({
       a: defineTool({ name: "a", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }) }),
       b: defineTool({
         name: "b", description: "d", inputSchema: z.object({}), responseSchema: z.string(),
         execute: (_input, context) => context.suspend(), resume: (response) => response,
       }),
-    },
+  });
+  const first = await AgentHarness.create({
+    backend,
+    tools: tools(),
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolName: "a", toolCallId: "call-a", arguments: {} },
       { type: "tool-call", toolName: "b", toolCallId: "call-b", arguments: {} },
     ])) } }],
   });
+  let threadId: string;
   try {
-    const thread = await harness.createThread();
-    await harness.collect(harness.admit({
-      kind: "input", threadId: thread.id, model: harness.provider.ref,
+    const thread = await first.createThread();
+    threadId = thread.id;
+    await first.collect(first.admit({
+      kind: "input", threadId, model: first.provider.ref,
       input: [MessageCodec.encode(new HumanMessage("go"))],
     }));
+  } finally {
+    await first.dispose();
+  }
+  // A restart: a new runtime over the same backend.
+  const harness = await AgentHarness.create({ backend, tools: tools() });
+  try {
     const session = await harness.controller.createSession();
-    await session.thread.switch(thread.id);
+    await session.thread.switch(threadId);
     const outputs = Object.fromEntries(session.state.get().tools.map((tool) => [tool.toolName, tool.output]));
     expect(outputs).toEqual({ a: { a: 1 }, b: null });
   } finally {
     await harness.dispose();
+    await memory.close();
   }
 });

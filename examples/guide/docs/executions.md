@@ -122,6 +122,7 @@ Limits stop a confused model from looping forever and cap what one execution can
 | `maxTurns` | Turns. A **turn** is one model response plus the tools it asked for. | 32 |
 | `maxModelAttempts` | Model requests, including retries after a failed request and model calls a tool makes through `context.models` | 64 |
 | `maxToolCalls` | Tool calls that ran | 128 |
+| `outputRetries` | Repair turns after a final answer fails the call's `outputSchema`; `0` turns repair off | 1 |
 
 ```ts
 const agent = new Agent({
@@ -183,6 +184,7 @@ How you learn about a failure depends on what failed:
 | The model provider, such as a rate limit or a network error | `model.error`, then `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set (`source: "provider"`, with the provider's error name, such as `RateLimitError`); it does not throw |
 | Something else inside the execution, such as a plugin error or an invalid model response | `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set; it does not throw |
 | A tool was running when the execution stopped, and its outcome is unknown | `stream.end` with status `"interrupted"`, `endedAt: null` and `error` set | Returns `status: "interrupted"`; it does not throw |
+| The final answer did not match the call's `outputSchema`, and no `outputRetries`, turn or model attempt is left for a repair turn | `stream.end` with status `"failed"` and `error` set (`InvalidData`, `details.target` `"output"`) | Returns `status: "failed"`; it does not throw. `recover` cannot retry it (`AlreadyTerminal`): send new input |
 | Tessar could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws that error |
 | A `signal` that was already aborted, so nothing ran | `stream.error` with `Cancelled`; no `stream.end` | Throws `Cancelled` |
 | An invalid option, such as `limits: { maxTurns: 0 }` | Nothing: `stream()` throws before returning | Throws |

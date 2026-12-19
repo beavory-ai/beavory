@@ -197,6 +197,7 @@ export async function execute(
         turns: 0,
         modelAttempts: 0,
         toolCalls: 0,
+        outputRetries: 0,
         limits: { ...execution.agent.getLimits(), ...request.limits },
       },
       registryManifest: [

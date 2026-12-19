@@ -278,12 +278,17 @@ export function requireSchema(schema: unknown, name: string): void {
   if (schema !== undefined && !(schema instanceof z.ZodType))
     fail(ERROR_CODE.INVALID_CONFIGURATION, name + " must be a Zod schema");
 }
-const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls"] as const;
+const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls", "outputRetries"] as const;
+// outputRetries 0 turns repair off; every other limit needs room for at least one unit of work.
+const limitMinimum = (key: string) => (key === "outputRetries" ? 0 : 1);
+const DEFAULT_OUTPUT_RETRIES = 1;
 /** @internal */
 export function validateLimits(limits: Partial<StreamLimits>): void {
   for (const [key, value] of Object.entries(limits))
-    if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) || value < 1)
-      fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be positive integers named " + STREAM_LIMIT_KEYS.join(", "));
+    if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) ||
+      value < limitMinimum(key))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be integers named " + STREAM_LIMIT_KEYS.join(", ") +
+        ", at least 1 (outputRetries at least 0)");
 }
 export class Agent<
   M extends ModelSelection = ModelSelection,
@@ -372,6 +377,7 @@ export class Agent<
       maxTurns: 32,
       maxModelAttempts: 64,
       maxToolCalls: 128,
+      outputRetries: DEFAULT_OUTPUT_RETRIES,
       ...options.limits,
     });
     validateLimits(this.configuredLimits);

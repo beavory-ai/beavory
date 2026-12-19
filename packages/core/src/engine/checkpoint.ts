@@ -6,8 +6,8 @@ import {
   tool as toolHooks,
   turn as turnHooks,
 } from "../events/type.js";
-import { fail, type ErrorInfo } from "../errors.js";
-import { immutable } from "../helpers/json.js";
+import { TessarError, fail, type ErrorInfo } from "../errors.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
@@ -30,7 +30,9 @@ import {
 } from "./frame.js";
 import { closeSignals } from "./signal-delivery.js";
 import { streamOutcome } from "./outcome.js";
-import { finalText, parseFinalOutput } from "./output.js";
+import { finalText, outputRepairMessage, parseFinalOutput } from "./output.js";
+
+const INVALID_DATA = "InvalidData";
 
 export function put(
   frame: ExecutionFrame,
@@ -185,16 +187,25 @@ export async function finish(
   reason: string | null,
   error: ErrorInfo | null = null,
 ): Promise<void> {
+  const schema = status === "completed" ? frame.request.outputSchema : undefined;
+  let output: JsonValue = null;
+  let invalidOutput: unknown;
+  if (schema) {
+    try {
+      output = parseFinalOutput(schema, finalText(frame.cp.state.messages.filter((message) =>
+        frame.stream.outputMessageIds.includes(message.id))), frame.cp.execution!.output!.wrapped);
+    } catch (failure) {
+      invalidOutput = failure;
+    }
+  }
+  // Checked before signals close: a repair turn continues the execution, and a pending signal rides along with it.
+  if (invalidOutput !== undefined && (await repairOutput(execution, frame, invalidOutput))) return;
   if (!(await closeSignals(frame, status === "completed"))) {
     frame.cp.execution!.phase = ExecutionPhase.BeforeTurn;
     return;
   }
-  // Parsed before anything changes: an InvalidData here reaches the execution's catch, which ends it failed with the messages kept.
-  const schema = frame.request.outputSchema;
-  const output = status === "completed" && schema
-    ? parseFinalOutput(schema, finalText(frame.cp.state.messages.filter((message) =>
-      frame.stream.outputMessageIds.includes(message.id))), frame.cp.execution!.output!.wrapped)
-    : null;
+  // Thrown before anything changes: it reaches the execution's catch, which ends it failed with the messages kept.
+  if (invalidOutput !== undefined) throw invalidOutput;
   const pending = new Set<string>();
   for (const message of frame.cp.state.messages) {
     for (const part of message.content)
@@ -306,4 +317,30 @@ export async function finish(
       endedAt,
     });
   await execution.hook(frame, streamHooks.end, outcome);
+}
+
+/** Asks the model again when an answer fails the outputSchema and the budgets allow another turn. The message commits with the used retry and the next turn's phase, so a crash after it recovers into that turn. */
+async function repairOutput(
+  execution: ExecutionContext,
+  frame: ExecutionFrame,
+  failure: unknown,
+): Promise<boolean> {
+  const position = frame.cp.execution!;
+  const { budgets } = position;
+  const issues = failure instanceof TessarError && failure.code === INVALID_DATA
+    ? failure.details?.issues
+    : undefined;
+  if (
+    !Array.isArray(issues) ||
+    budgets.outputRetries >= budgets.limits.outputRetries ||
+    budgets.turns >= budgets.limits.maxTurns ||
+    budgets.modelAttempts >= budgets.limits.maxModelAttempts
+  )
+    return false;
+  const message = await execution.prepareMessage(frame, outputRepairMessage(issues as string[]));
+  await execution.appendMessage(frame, message, () => {
+    budgets.outputRetries++;
+    position.phase = ExecutionPhase.BeforeTurn;
+  });
+  return true;
 }

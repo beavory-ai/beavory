@@ -43,11 +43,14 @@ export interface StreamLimits {
   maxTurns: number;
   maxModelAttempts: number;
   maxToolCalls: number;
+  /** Repair turns after a final answer fails the output schema; 0 turns repair off. */
+  outputRetries: number;
 }
 export interface StreamBudgetState {
   turns: number;
   modelAttempts: number;
   toolCalls: number;
+  outputRetries: number;
   limits: StreamLimits;
 }
 export interface RegistrationRequirement {
@@ -92,6 +95,8 @@ export interface ExecutionPosition {
 }
 /** The property that carries the answer when the outputSchema's root is not an object, which providers cannot take as a root. */
 export const OUTPUT_WRAPPER_KEY = "value";
+/** Message metadata key (value `true`) on the user message core adds to ask the model again after its answer failed the outputSchema, so a UI can hide it. */
+export const OUTPUT_REPAIR_METADATA_KEY = "tessarOutputRepair";
 /** How `stream.started`/`stream.resumed` describe the structured output: the model writes the schema itself, or `{ value: <schema> }` for a root that is not an object. */
 export const STRUCTURED_OUTPUT = { OBJECT: "object", WRAPPED: "wrapped" } as const;
 export type StructuredOutputMode = (typeof STRUCTURED_OUTPUT)[keyof typeof STRUCTURED_OUTPUT];

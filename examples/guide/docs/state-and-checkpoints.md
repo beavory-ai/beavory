@@ -337,6 +337,7 @@ This protects a paused answer from continuing under different rules than it star
 - Changing a tool's `responseSchema` while a question is pending makes that question unanswerable (`ResumeIncompatible`). Change it after pending questions are answered.
 - To move a paused answer to another model, pass `model` to `resume()` or `recover()`. The provider of that model must be registered.
 - The structured output schema must be the same: pass the call's `outputSchema` again to `resume` or `recover`, or none when the answer started without one. A different or missing schema makes the call `ResumeIncompatible`.
+- Output repair turns continue where they were. The repair message commits together with the used retry and the next turn's position, so a crash after it recovers into that turn without asking again, and the used `outputRetries` count is kept.
 
 ## Fork a conversation
 

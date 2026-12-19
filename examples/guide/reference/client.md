@@ -100,7 +100,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | `modelOptions` | `JsonObject` | Provider options for this run. |
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
-| `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`. |
+| `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
 
 `SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`'s `scope`. `AbortOptions` is `{ reason?, signal? }`.
 

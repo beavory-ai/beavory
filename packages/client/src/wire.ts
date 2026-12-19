@@ -298,6 +298,7 @@ export interface StreamLimits {
   maxTurns: number;
   maxModelAttempts: number;
   maxToolCalls: number;
+  outputRetries: number;
 }
 
 export interface Instruction {
@@ -384,6 +385,7 @@ export interface StreamBudgetState {
   turns: number;
   modelAttempts: number;
   toolCalls: number;
+  outputRetries: number;
   limits: StreamLimits;
 }
 

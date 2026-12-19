@@ -53,6 +53,7 @@ it("reads Agent defaults without initialization or changing them during executio
       maxTurns: 32,
       maxModelAttempts: 64,
       maxToolCalls: 128,
+      outputRetries: 1,
     });
     expect(Object.isFrozen(agent.getLimits())).toBe(true);
     expect(model.calls).toHaveLength(0);

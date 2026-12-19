@@ -79,7 +79,7 @@ it("fails with InvalidData when the final text is not JSON or breaks the schema"
   for (const { text, issues } of cases) {
     const h = await AgentHarness.create({ modelScripts: [{ text }] });
     try {
-      const outcome = await h.agent.generate("hi", { outputSchema: schema });
+      const outcome = await h.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } });
       expect(outcome).toMatchObject({
         status: "failed",
         output: null,
@@ -165,7 +165,7 @@ it("rejects at admission when the adapter does not support output", async () => 
 it("a z.date() output fails at completion", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ text: '{"at":"2026-12-19T00:00:00.000Z"}' }] });
   try {
-    const outcome = await h.agent.generate("hi", { outputSchema: z.object({ at: z.string().transform((value) => new Date(value)) }) });
+    const outcome = await h.agent.generate("hi", { outputSchema: z.object({ at: z.string().transform((value) => new Date(value)) }), limits: { outputRetries: 0 } });
     expect(outcome).toMatchObject({
       status: "failed",
       output: null,
@@ -214,7 +214,7 @@ it("parses the output of an input a plugin handles without a model call", async 
   } finally { await valid.dispose(); }
   const prose = await AgentHarness.create({ plugins: [handled("cached answer")] });
   try {
-    expect(await prose.agent.generate("hi", { outputSchema: schema })).toMatchObject({
+    expect(await prose.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } })).toMatchObject({
       status: "failed",
       output: null,
       error: { code: "InvalidData", details: { target: "output" } },
@@ -282,7 +282,7 @@ it("keeps partial output null for text that is not a JSON value", async () => {
   for (const textDeltas of [["Sure! ", '{"a"'], ["```json\n", '{"answer":"hi"}', "\n```"]]) {
     const h = await AgentHarness.create({ modelScripts: [{ textDeltas }] });
     try {
-      const { outputs, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema }));
+      const { outputs, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema, limits: { outputRetries: 0 } }));
       expect(outputs.every((value) => value.output === null)).toBe(true);
       expect(end).toMatchObject({
         status: "failed",
@@ -351,7 +351,7 @@ it("rejects a continuation whose output schema changed", async () => {
 it("rejects recover of an execution that failed on its output", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }] });
   try {
-    const failed = await h.agent.generate("hi", { outputSchema: schema });
+    const failed = await h.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } });
     expect(failed.error).toMatchObject({ code: "InvalidData", details: { target: "output" } });
     const target = { threadId: failed.threadId, streamId: failed.streamId };
     await expect(h.agent.generate({ recover: target }, { outputSchema: schema })).rejects.toMatchObject({
@@ -442,7 +442,7 @@ it("wraps a non-object output schema as { value } and unwraps the answer and the
   const e = await AgentHarness.create({ modelScripts: [{ text: '{"value":"a"}' }, { text: '{"other":"a"}' }] });
   try {
     expect((await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]) })).output).toBe("a");
-    expect(await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]) })).toMatchObject({
+    expect(await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]), limits: { outputRetries: 0 } })).toMatchObject({
       status: "failed", error: { code: "InvalidData", details: { target: "output" } },
     });
   } finally { await e.dispose(); }
@@ -510,5 +510,112 @@ it("keeps state.output null until the wrapper has a value", async () => {
     expect(states.slice(0, states.indexOf(["x"]) === -1 ? undefined : 0)).not.toContainEqual({ value: ["x"] });
     expect(states).toContainEqual(["x"]);
     expect(states).not.toContainEqual(expect.objectContaining({ val: expect.anything() }));
+  } finally { await h.dispose(); }
+});
+
+const REPAIR_KEY = "tessarOutputRepair";
+const isRepair = (message: { role: string; metadata?: Record<string, unknown> }) =>
+  message.role === "user" && message.metadata?.[REPAIR_KEY] === true;
+const textOf = (message: { content: readonly { type: string; text?: string }[] }) =>
+  message.content.map((part) => part.text ?? "").join("");
+
+it("sends the output issues back once and completes with the repaired answer", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi"}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema });
+    expect(outcome).toMatchObject({ status: "completed", output: { answer: "hi", n: 1 }, error: null });
+    expect(h.provider.calls).toHaveLength(2);
+    const { messages } = await h.records(outcome.streamId);
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(isRepair(messages[2]!)).toBe(true);
+    expect(textOf(messages[2]!)).toContain("answer: expected JSON text");
+    expect(h.provider.calls[1]!.messages.at(-1)).toMatchObject({ id: messages[2]!.id });
+    expect(h.provider.calls[1]!.output).toEqual(h.provider.calls[0]!.output);
+    expect((await h.checkpoint(outcome.threadId)).execution).toBeNull();
+  } finally { await h.dispose(); }
+});
+
+it("fails with InvalidData when the repaired answer is still invalid", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: "Still prose" }, { text: "unused" }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema });
+    expect(outcome).toMatchObject({ status: "failed", output: null, error: { code: "InvalidData", details: { target: "output" } } });
+    expect(h.provider.calls).toHaveLength(2);
+    const target = { threadId: outcome.threadId, streamId: outcome.streamId };
+    await expect(h.agent.generate({ recover: target }, { outputSchema: schema })).rejects.toMatchObject({ code: "AlreadyTerminal" });
+    expect(h.provider.calls).toHaveLength(2);
+  } finally { await h.dispose(); }
+});
+
+it("does not repair with outputRetries 0 or without a turn left", async () => {
+  const scripts = [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }];
+  for (const [limits, calls] of [[{ outputRetries: 0 }, 1], [{ outputRetries: 3, maxTurns: 2 }, 2]] as const) {
+    const h = await AgentHarness.create({ modelScripts: scripts });
+    try {
+      const outcome = await h.agent.generate("hi", { outputSchema: schema, limits });
+      expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output" } } });
+      expect(h.provider.calls).toHaveLength(calls);
+    } finally { await h.dispose(); }
+  }
+});
+
+it("repairs a refine failure the same way", async () => {
+  const positive = z.object({ n: z.number() }).refine((value) => value.n > 0);
+  const h = await AgentHarness.create({ modelScripts: [{ text: '{"n":-5}' }, { text: '{"n":2}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: positive });
+    expect(outcome).toMatchObject({ status: "completed", output: { n: 2 } });
+    expect(h.provider.calls).toHaveLength(2);
+  } finally { await h.dispose(); }
+});
+
+it("names the issue path in the repair message without the received value", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: '{"answer":98765}' }, { text: '{"answer":"ok"}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema });
+    expect(outcome.status).toBe("completed");
+    const repair = (await h.records(outcome.streamId)).messages.find(isRepair)!;
+    expect(textOf(repair)).toContain("answer: expected string");
+    expect(textOf(repair)).not.toContain("98765");
+  } finally { await h.dispose(); }
+});
+
+it("recovers after a crash past the repair message and keeps the used retry", async () => {
+  const backend = createMemoryBackend();
+  const stage = backend.commits.stage;
+  let failNext = false, crashed = false;
+  backend.commits.stage = async (batch) => {
+    if (failNext) {
+      failNext = false;
+      throw new TessarError("StorageUnavailable", "simulated crash");
+    }
+    await stage(batch);
+    // Crash on the commit right after the repair message, once.
+    if (!crashed && batch.checkpoint.cause === "MessageCommitted" && isRepair(batch.checkpoint.state.messages.at(-1)!))
+      failNext = crashed = true;
+  };
+  const h = await AgentHarness.create({ backend, modelScripts: [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }] });
+  try {
+    await expect(h.agent.generate("hi", { outputSchema: schema })).rejects.toMatchObject({ code: "StorageUnavailable" });
+    expect(h.provider.calls).toHaveLength(1);
+    const [thread] = await backend.threads.list();
+    const stored = (await h.checkpoint(thread!.id)).execution!;
+    expect(stored).toMatchObject({ phase: "BeforeTurn", budgets: { outputRetries: 1 } });
+    const target = { threadId: thread!.id, streamId: stored.streamId };
+    const outcome = await h.agent.generate({ recover: target }, { outputSchema: schema });
+    expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output" } } });
+    expect(h.provider.calls).toHaveLength(2);
+    expect((await h.records(outcome.streamId)).messages.filter(isRepair)).toHaveLength(1);
+  } finally { await h.dispose(); }
+});
+
+it("validates outputRetries as a non-negative integer", async () => {
+  expect(new Agent({ id: "retries-zero", model: new ScriptedProvider([]).ref, limits: { outputRetries: 0 } }).getLimits().outputRetries).toBe(0);
+  expect(() => new Agent({ id: "retries-negative", model: new ScriptedProvider([]).ref, limits: { outputRetries: -1 } }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  const h = await AgentHarness.create();
+  try {
+    expect(h.agent.getLimits().outputRetries).toBe(1);
+    await expect(h.agent.generate("hi", { limits: { outputRetries: 1.5 } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   } finally { await h.dispose(); }
 });

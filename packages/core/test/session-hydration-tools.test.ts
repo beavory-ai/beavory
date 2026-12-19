@@ -17,7 +17,7 @@ async function toolHistory() {
       streamId: "active", turnId: "active-turn", phase: ExecutionPhase.Suspended,
       model: h.provider.ref, baseInstructions: h.agent.getInstructions(),
       pendingToolExecutionIds: ["active-204"], pendingInterruptId: "question", handlerCursor: null,
-      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
+      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, outputRetries: 0, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
       registryManifest: [], context: null, output: null,
     },
   };

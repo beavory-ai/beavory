@@ -77,7 +77,8 @@ async function run(
   });
   await controller.initialize();
   try {
-    const result = await agent.generate("hello", { outputSchema });
+    // The fixture's text is not JSON: no repair turn, so the request count stays one primary and one auxiliary.
+    const result = await agent.generate("hello", { outputSchema, limits: { outputRetries: 0 } });
     return { error, status: result.status };
   } finally {
     await controller.dispose();

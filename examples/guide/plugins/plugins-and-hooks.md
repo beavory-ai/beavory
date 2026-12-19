@@ -281,7 +281,7 @@ const planTools: Plugin = {
   id: "plan-tools",
   setup(tessar) {
     tessar.hook(context.prepare, (event, execution) => {
-      const plan = (execution.context as { plan?: string } | undefined)?.plan;
+      const plan = (execution.context as { plan?: string } | null)?.plan;
       if (plan !== "free") return;
       return { ...event.payload, tools: event.payload.tools.filter(tool => tool.name !== "issue_refund") };
     });

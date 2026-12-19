@@ -298,8 +298,7 @@ const applyPatch = createApplyPatch({
 ```
 
 An incomplete path list leaves recovery unknown. Normal tool calls record their
-existing `toolExecutionId` as the recovery key. Older patch executions without
-that key continue to recover as unknown if the outcome was interrupted.
+existing `toolExecutionId` as the recovery key.
 
 ## `edit_file`
 
@@ -355,26 +354,3 @@ await session.recover({ streamId });
 ```
 
 The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.
-
-## Migrating from 0.2
-
-- `new WorkspacePlugin(root, options)` becomes `new WorkspacePlugin({ root, ...options })`.
-  The `configurationId` for the same root and tools is unchanged, so a
-  checkpoint interrupted while `exec_command` was off (the 0.2 default) still
-  resumes. A checkpoint interrupted while `exec_command` was enabled cannot
-  resume after the upgrade (`ResumeIncompatible`), because the tool's schema
-  changed. Likewise, a 0.3 checkpoint saved with the defaults cannot resume if
-  `exec_command` is disabled later, since the plugin's command hooks are part
-  of it.
-- `exec_command` (with `stop_command` and `command_output`) is now on by
-  default. Set `tools: { exec_command: false }` to keep the 0.2 behavior.
-  `exec_command: true` is still accepted.
-- `tools.exec_command.sandbox` is removed. Pass a sandbox to the plugin instead:
-  `sandbox: true` becomes `sandbox: new LocalSandbox({ root })`, and
-  `sandbox: { allowedDomains, denyRead }` becomes
-  `new LocalSandbox({ root, allowedDomains, denyRead })`. With a sandbox the
-  file tools are confined by default.
-- A background call returns `{ jobId }` without `outputPath`; the model reads the
-  output with `command_output({ jobId })` instead of `read_file`.
-- `createReadFile`, `createEditFile`, `createApplyPatch` and `createExecCommand`
-  take exactly one of `root` or `sandbox`.

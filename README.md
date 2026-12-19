@@ -65,9 +65,9 @@ for (const message of result.messages) {
 node --env-file=.env agent.ts
 ```
 
-Agent runs directly, without Controller initialization. `generate()` returns the
-result when execution completes or suspends; it can include multiple model requests
-and tool calls. Use `stream()` to consume events as they arrive:
+Agent runs directly, without Controller initialization. `generate()` resolves with
+the outcome when execution ends or suspends, including a failed run, so check
+`result.status`; it can include multiple model requests and tool calls. Use `stream()` to consume events as they arrive:
 
 ```ts
 import { text, stream } from "@tessar/core";

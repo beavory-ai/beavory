@@ -74,7 +74,9 @@ for silently restarting a stream that has already emitted output.
 Unconfigured settings stay absent: Tessar does not inject temperature, reasoning,
 output limits, store/include, or SDK retry/timeout defaults. The SDK applies its
 own defaults. Configure `maxRetries` and `timeout` in the provider constructor
-when needed. `generate()` preserves native provider exceptions on failure.
+when needed. A provider failure ends the execution as `failed`: `generate()` resolves
+with `status: "failed"` and an `ErrorInfo` in `result.error` (`source: "provider"`,
+native `status`/`requestID` copied into `details`).
 
 Ordered instruction sections are joined with `\n\n`: Responses receives one
 `instructions` string; Chat Completions receives one leading system message.
@@ -186,11 +188,6 @@ the incompatible connection. Separate instances using the same endpoint share an
 identity, and rotating an API key does not change it. The ref cannot detect
 changed weights or routing behind an unchanged endpoint/model name.
 
-Existing collections using the default OpenAI endpoint keep their identity.
-Older collections made with a custom endpoint lack its connection identity and
-are rejected rather than adopted automatically. Keep their data and use a new
-collection for new ingestion. Tessar does not migrate or re-embed stored data.
-
 | Constructor option | Behavior |
 | --- | --- |
 | `model` | Required model ID; choose an embedding model supported by the endpoint |
@@ -296,15 +293,7 @@ earlier answer sends the edited content.
 
 Endpoints containing URL userinfo, a query or a fragment are stored as a SHA-256
 fingerprint in connection descriptors and Responses continuity. HTTP still uses
-the original SDK URL; ordinary endpoints retain their existing representation.
-Existing checkpoints containing a raw URL with userinfo, a query or a fragment
-are not rewritten and no longer match the new fingerprint. Handle that saved
-binding explicitly when restoring it, and rotate any credentials previously
-stored there; Tessar does not migrate or erase it.
-
-Legacy native state has only its old connection ID. An application may explicitly
-reuse that saved ID after verifying the original endpoint/protocol itself; Tessar
-cannot infer or attest that binding during SQLite migration. Neither the
+the original SDK URL; ordinary endpoints are stored as they are. Neither the
 connection ID nor its descriptor is forwarded as a native request parameter.
 
 ## Rerank candidates

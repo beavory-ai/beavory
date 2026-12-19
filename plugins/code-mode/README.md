@@ -127,10 +127,9 @@ script can catch. Input that fails a tool's schema rejects with the validation
 message and the tool's declaration; a result that fails the tool's
 `outputSchema` rejects with the name `InvalidToolResult`.
 
-While a script runs, `codemode` reports progress through its `progress` (core's
-`tool.progress`) for each inner call that runs:
-
-`tool` is the call's path.
+While a script runs, `codemode` reports progress through `context.progress()`
+(core's `tool.progress` event) for each inner call that runs; `tool` is the
+call's path:
 
 - `{ tool, seq, status: "started" }` before the tool runs;
 - `{ tool, seq, progress }` for each progress value the inner tool emits;

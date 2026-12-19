@@ -145,16 +145,13 @@ serve your runtime over HTTP/SSE, start it from your own code with
 with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
 A future `tessar dev` will open a playground for looking at agents and runs.
 
-**0.x change:** `tessar dev` used to start the standalone server. Start it from
-your code instead.
-
 ## Source organization
 
 `src/bin.ts` is the executable entry; `src/cli.ts` parses arguments and dispatches
 commands. `commands/` contains the new and generate handlers, and `runner.ts`,
 which starts the child runner. `development/` owns that runner, `graph-runner.ts`,
 and `project.ts`, which loads the project's default `Tessar` export.
-`scaffolding/` owns project options,
+`graph/command.ts` parses and runs the `tessar graph` subcommands. `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
 

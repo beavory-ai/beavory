@@ -82,12 +82,6 @@ to built-in endpoints below that scope. Registered plugins use Fastify's own
 encapsulation rules. Install the Fastify plugins your project uses. `listen()`
 owns listening; the `shutdown()` it returns closes it. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
 
-Move old self-host `server.routes` and `server.middlewares` into `configure`,
-using Fastify route and hook signatures. Existing applications register custom
-routes and middleware with their framework. Move `server.hostname` and
-`server.port` to `tessar.listen(port, hostname)`; the `@tessar/server/self-host`
-entry and `startSelfHost` are removed.
-
 ## Existing applications
 
 Fastify, Express and Hono adapters expose the same built-in API and OpenAPI JSON document.

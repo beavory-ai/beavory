@@ -147,22 +147,5 @@ using background batching by default; export failures do not fail agent executio
 not a durable event journal. Await Controller disposal to drain buffered spans.
 Requests and application metadata are sent to the chosen destinations.
 
-## Migration
-
-`ArizeAdapter` and `ArizeOptions` have been removed. Replace them with
-`LaminarAdapter` / `LaminarOptions` and configure `LMNR_PROJECT_API_KEY`.
-Existing traces on other destinations are not moved or deleted.
-
-This package replaces `@tessar/langfuse` in this repository. Replace
-`new LangfusePlugin(options)` with
-`new OpenTelemetryPlugin({ adapters: [new LangfuseAdapter(platformOptions)], ...sharedOptions })`.
-Move `publicKey`, `secretKey`, `baseURL` and `prompt` to the adapter; keep
-`traceName` and `tags` on the plugin. Existing `langfuse` checkpoint markers are
-not migrated to the new plugin identity; continuing such a Thread does not
-preserve its previous Turn counter. Use a new Thread when adopting this package.
-
 See the [developer guide](../../examples/guide/integrations/opentelemetry.md) for complete
 Agent and Session examples and links to platform documentation.
-
-
-

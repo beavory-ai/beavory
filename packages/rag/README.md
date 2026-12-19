@@ -463,5 +463,4 @@ native URL error as cause. HTTP response failures keep source `provider`;
 inheritance does not imply a framework-origin fault. Native external exceptions
 are not wrapped solely to join this hierarchy.
 
-See the [RAG guide](../../examples/guide/docs/rag.md) and
-[shared RAG specification](../../docs/superpowers/specs/2026-10-29-rag-design.md).
+See the [RAG guide](../../examples/guide/docs/rag.md).

@@ -83,7 +83,6 @@ failed transport is reported through diagnostics without preventing other
 transports from receiving the entry. Custom transport implementations choose
 their authentication, payload format and destination. See the
 [custom transport example](../../examples/guide/plugins/logger.md#send-logs-somewhere-else).
-`LoggerOptions.write` has been removed; provide a transport instead.
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for usage and contracts.

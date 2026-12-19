@@ -39,7 +39,7 @@ async function drive(plugin: Plugin, code: string, responses: JsonValue[] = []) 
       const collected = await harness.collect(stream);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
       if (!interrupt) break;
-      stream = harness.agent.resume({ threadId: thread.id, interruptId: interrupt.id, value: responses[pending++]! });
+      stream = harness.agent.stream({ resume: { interrupt, value: responses[pending++]! } });
     }
     const message = harness.provider.calls[1]!.messages.findLast((m) => m.role === "tool")!;
     return (message.content[0] as { data: unknown }).data;

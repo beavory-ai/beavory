@@ -559,9 +559,7 @@ it("gives a direct Agent resume a separate trace without requiring a Session", a
   try {
     const pending = await harness.agent.generate("ask");
     expect(pending.status).toBe("suspended");
-    await harness.collect(harness.agent.resume({
-      threadId: pending.threadId, interruptId: pending.interrupt!.id, value: "yes",
-    }));
+    await harness.collect(harness.agent.stream({ resume: { interrupt: pending.interrupt!, value: "yes" } }));
   } finally { await harness.dispose(); }
   const roots = captured.spans[start]!.filter((span) => type(span) === "agent");
   expect(roots).toHaveLength(2);

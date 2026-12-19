@@ -50,10 +50,8 @@ the model to approve its own action.
 Pass the real user's decision to the existing continuation API:
 
 ```ts
-const continuation = agent.resume({
-  threadId,
-  interruptId,
-  value: { approved: approvedByUser },
+const continuation = agent.stream({
+  resume: { interrupt, value: { approved: approvedByUser } },
 });
 ```
 

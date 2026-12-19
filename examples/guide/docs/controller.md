@@ -324,7 +324,7 @@ Adding a Controller changes what Tessar does for you. Everything on the left sti
 | Messages that arrive while the model is answering | Start a second, unrelated execution | Wait in the Session's queue |
 | Plugins (logger, workspace tools, Code Mode, your hooks) | Not available | Attached to the Controller |
 | Storage | Private in-memory Thread per call, dropped afterwards | One backend for every Session, Thread and direct call |
-| Pause for approval, resume days later | In the same process only, with `agent.resume()` | From any process, after a restart, with storage |
+| Pause for approval, resume days later | In the same process only, with `agent.generate({ resume })` | From any process, after a restart, with storage |
 | Serve conversations over HTTP | Agent routes only | Agent, Session, Thread and record routes |
 
 Start with the Agent alone. Add a Controller the moment you need any row in the right column.

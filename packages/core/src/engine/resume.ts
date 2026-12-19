@@ -230,6 +230,8 @@ export async function prepareRecovery(
   const frame = await restoreFrame(execution, request, sink, registry);
   try {
     watchLease(execution, frame);
+    if (request.limits)
+      frame.cp.execution!.budgets.limits = { ...frame.cp.execution!.budgets.limits, ...request.limits };
     if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
       frame.cp.execution!.handlerCursor ??= INITIAL_STREAM_CURSOR;
     const plan = planRecovery(
@@ -380,6 +382,8 @@ async function prepareResumeFrame(
     });
     const position = cp.execution!,
       cursor = position.handlerCursor;
+    if (request.limits)
+      position.budgets.limits = { ...position.budgets.limits, ...request.limits };
     bindExecutionModel(
       registry,
       position,

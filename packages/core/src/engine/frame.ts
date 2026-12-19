@@ -38,8 +38,6 @@ export type ExecutionRequest = (
     threadId: string;
     input: readonly MessageData[];
     model: ModelRef;
-    context?: JsonObject;
-    limits?: Partial<StreamLimits>;
     initialSignal?: { persist: boolean };
   }
   | {
@@ -51,6 +49,8 @@ export type ExecutionRequest = (
   }
   | { kind: "recover"; threadId: string; streamId: string; model?: ModelRef }
 ) & {
+  context?: JsonObject;
+  limits?: Partial<StreamLimits>;
   scope?: Scope;
   signal?: AbortSignal;
   adapter?: ModelAdapter;

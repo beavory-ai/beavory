@@ -32,8 +32,8 @@ Tools can return `context.suspend(payload)` to wait for external input. Optional
 `responseSchema` validates the response; `resume(response, input, context)` can
 continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
-`agent.resume({ threadId, interruptId, value })`, which returns a new event stream
-for the same execution. Session callers use `session.resume()` and their existing
+`agent.stream({ resume: { interrupt, value } })` (or `agent.generate(...)`), which
+returns a new event stream for the same execution. Session callers use `session.resume()` and their existing
 subscription. See the [tool guide](../../examples/guide/docs/tools.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 

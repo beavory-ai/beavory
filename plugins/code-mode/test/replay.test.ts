@@ -112,7 +112,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
       }
       pending.push(interrupt.payload);
       if (pending.length > responses.length) throw new Error(`Unexpected suspension ${JSON.stringify(interrupt.payload)}`);
-      stream = harness.agent.resume({ threadId: thread.id, interruptId: interrupt.id, value: responses[pending.length - 1]! });
+      stream = harness.agent.stream({ resume: { interrupt, value: responses[pending.length - 1]! } });
     }
     expect(pending).toHaveLength(responses.length);
     const data = harness.provider.calls.slice(1).map((request) => {

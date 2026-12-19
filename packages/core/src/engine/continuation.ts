@@ -1,12 +1,16 @@
-import type { Agent, AgentResumeOptions } from "../agent.js";
+import type { Agent, AgentCallOptions, RecoverTarget } from "../agent.js";
 import type { StreamOutcome } from "../events/type.js";
 import type { Controller } from "../controller.js";
 import { fail, errorInfo } from "../errors.js";
 import type { Stream } from "./delivery.js";
 import type { ExecutionRuntime } from "./runtime.js";
+import type { JsonValue } from "../helpers/json.js";
 import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./abort.js";
 
 const CANCELLED_CODE = "Cancelled";
+const RECOVERY_UNSUPPORTED = "RecoveryUnsupported";
+
+type ContinuationOptions = Omit<AgentCallOptions, "id" | "model" | "modelOptions">;
 
 interface AttachmentState {
   done: Promise<void>;
@@ -165,7 +169,7 @@ export function retainStandalone(
 
 export function resumeAgent(
   agent: Agent,
-  options: AgentResumeOptions,
+  options: ContinuationOptions & { threadId: string; interruptId: string; value: JsonValue },
   controller?: Controller,
 ): Stream {
   controller?.requireReady();
@@ -186,6 +190,8 @@ export function resumeAgent(
         threadId: options.threadId,
         interruptId: options.interruptId,
         value: options.value,
+        context: options.context,
+        limits: options.limits,
         signal: options.signal,
       },
       { kind: "iterator" },
@@ -208,6 +214,33 @@ export function resumeAgent(
       .catch((cause) => runtime.report(errorInfo(cause)));
     throw error;
   }
+}
+
+/** Recovery reads the Thread from storage, so only a Controller-bound Agent can recover. */
+export function recoverAgent(
+  agent: Agent,
+  target: RecoverTarget,
+  options: ContinuationOptions,
+  controller?: Controller,
+): Stream {
+  if (!controller)
+    fail(RECOVERY_UNSUPPORTED, "Recovery requires an Agent bound to a Controller");
+  controller.requireReady();
+  return agent.admit(
+    {
+      kind: "recover",
+      threadId: target.threadId,
+      streamId: target.streamId,
+      context: options.context,
+      limits: options.limits,
+      signal: options.signal,
+    },
+    { kind: "iterator" },
+    async () => {
+      await controller.queries.requireThread(target.threadId, { scope: options.scope });
+    },
+    controller,
+  );
 }
 
 export async function closeStandalone(agent: Agent): Promise<void> {

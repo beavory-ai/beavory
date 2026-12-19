@@ -218,7 +218,7 @@ it("checks a resumed value of a tool without resume or responseSchema", async ()
     try {
       const first = await harness.agent.generate("use t");
       expect(first.status).toBe("suspended");
-      await harness.collect(harness.agent.resume({ threadId: first.threadId, interruptId: first.interrupt!.id, value: value as never }));
+      await harness.collect(harness.agent.stream({ resume: { interrupt: first.interrupt!, value: value as never } }));
       return harness.provider.calls[1]!.messages.find((message) => message.role === "tool")!.content;
     } finally {
       await harness.dispose();

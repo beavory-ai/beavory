@@ -434,11 +434,7 @@ Then answer it from your app:
 const outcome = await agent.generate("Please refund $250 on order 42.");
 if (outcome.status === "suspended" && outcome.interrupt) {
   console.log(outcome.interrupt.payload); // { orderId: "42", amount: 250 }
-  for await (const event of agent.resume({
-    threadId: outcome.threadId,
-    interruptId: outcome.interrupt.id,
-    value: { approved: true },
-  })) {
+  for await (const event of agent.stream({ resume: { interrupt: outcome.interrupt, value: { approved: true } } })) {
     if (event.type === "stream.end") console.log(event.payload.status); // "completed"
   }
 }
@@ -447,7 +443,7 @@ if (outcome.status === "suspended" && outcome.interrupt) {
 What happens:
 
 1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it. The interrupt also carries `responseJsonSchema`, the JSON Schema of the answer, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
-2. `resume()` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the refund and `deny` gives the model the reason.
+2. `{ resume }` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the refund and `deny` gives the model the reason.
 3. The decision chain continues with the next handler. The handler that suspended does not run again for this call.
 
 Things to know:

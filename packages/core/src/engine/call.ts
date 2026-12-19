@@ -1,8 +1,8 @@
 import type { Controller } from "../controller.js";
 import type {
   Agent,
-  AgentStreamOptions,
-  AgentInput,
+  AgentCallOptions,
+  StartInput,
   ModelSelection,
 } from "../agent.js";
 import { HumanMessage } from "../messages/message.js";
@@ -66,8 +66,8 @@ function chooseModel(
 
 export function callAgent(
   agent: Agent<any>,
-  input: AgentInput,
-  options: AgentStreamOptions<any>,
+  input: StartInput,
+  options: AgentCallOptions<any>,
   controller?: Controller,
 ): Stream {
   const selected = chooseModel(agent, options.model ?? agent.getModel());

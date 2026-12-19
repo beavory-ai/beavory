@@ -189,7 +189,7 @@ const publishReport = defineTool({
 });
 ```
 
-Answer with [`agent.resume()`](agent.md#resume) or [`session.resume()`](session.md#resume). An answer that fails `responseSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
+Answer with [`agent.generate({ resume })`](agent.md#generate) or [`session.resume()`](session.md#resume). An answer that fails `responseSchema` is rejected and the request stays pending. If a waiting tool's name, schemas or owner changed, resuming fails with `ResumeIncompatible`.
 
 ## Recovery
 

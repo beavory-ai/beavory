@@ -76,6 +76,7 @@ import {
 } from "./engine/signal-delivery.js";
 import {
   resumeAgent,
+  recoverAgent,
   cancelRetained,
   closeStandalone,
   abortStandalone,
@@ -93,7 +94,19 @@ const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 
 export type ModelSelection = ModelAdapter | Model | ModelRef;
-export type AgentInput = string | MessageData | readonly MessageData[];
+export type StartInput = string | MessageData | readonly MessageData[];
+export interface ResumeTarget {
+  interrupt: { id: string; threadId: string };
+  value: JsonValue;
+}
+export interface RecoverTarget {
+  threadId: string;
+  streamId: string;
+}
+export type AgentInput =
+  | StartInput
+  | { resume: ResumeTarget }
+  | { recover: RecoverTarget };
 export interface AgentOptions<M extends ModelSelection = ModelSelection> {
   id: string;
   model: M;
@@ -103,30 +116,24 @@ export interface AgentOptions<M extends ModelSelection = ModelSelection> {
   toolConcurrency?: number;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
-export interface AgentExecutionOptions<M = ModelAdapter> {
+export interface AgentCallOptions<M = ModelAdapter> {
+  /** New executions only. */
+  id?: string;
   model?: M | Model | ModelRef | string;
   modelOptions?: ModelOptions<M>;
-  scope?: Scope;
   context?: JsonObject;
-  signal?: AbortSignal;
   limits?: Partial<StreamLimits>;
-}
-export interface AgentStreamOptions<
-  M = ModelAdapter,
-> extends AgentExecutionOptions<M> {
-  id?: string;
-}
-export interface AgentResumeOptions {
-  threadId: string;
-  interruptId: string;
-  value: JsonValue;
+  /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
   signal?: AbortSignal;
 }
+export type CallOptionsFor<I extends AgentInput, M = ModelAdapter> =
+  I extends StartInput ? AgentCallOptions<M> : Omit<AgentCallOptions<M>, "id">;
+const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls"] as const;
 function validateLimits(limits: Partial<StreamLimits>): void {
-  for (const value of Object.values(limits))
-    if (!Number.isInteger(value) || value < 1)
-      fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be positive integers");
+  for (const [key, value] of Object.entries(limits))
+    if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) || value < 1)
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be positive integers named " + STREAM_LIMIT_KEYS.join(", "));
 }
 export class Agent<M extends ModelSelection = ModelSelection> {
   readonly id: string;
@@ -227,28 +234,45 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   getLimits(): StreamLimits {
     return this.configuredLimits;
   }
-  stream<T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter>(
-    input: AgentInput,
-    options: AgentStreamOptions<T> = {},
-  ): Stream {
-    return callAgent(this, input, options, this.controller);
+  stream<
+    I extends AgentInput,
+    T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
+  >(input: I, options: CallOptionsFor<I, T> = {}): Stream {
+    const value = input as AgentInput;
+    if (typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
+      return callAgent(this, value as StartInput, options, this.controller);
+    if ("resume" in value && "recover" in value)
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
+    if ((options as AgentCallOptions).id !== undefined)
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
+    if (options.model !== undefined || options.modelOptions !== undefined)
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "model and modelOptions apply only to new executions");
+    if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
+    const threadId = requireId(
+      "resume" in value ? value.resume?.interrupt?.threadId : value.recover?.threadId,
+      "thread id",
+    );
+    // Same rule as abort(): Session-owned work is continued through its Session.
+    if (findSignalTarget(this, { threadId })?.sessionOwned)
+      fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
+    if ("recover" in value) {
+      requireId(value.recover.streamId, "stream id");
+      return recoverAgent(this, value.recover, options, this.controller);
+    }
+    const { interrupt, value: answer } = value.resume;
+    return resumeAgent(
+      this,
+      { threadId, interruptId: requireId(interrupt.id, "interrupt id"), value: answer, ...options },
+      this.controller,
+    );
   }
   async generate<
+    I extends AgentInput,
     T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(
-    input: AgentInput,
-    options: AgentExecutionOptions<T> = {},
-  ): Promise<StreamOutcome> {
+  >(input: I, options?: CallOptionsFor<I, T>): Promise<StreamOutcome> {
     const stream = this.stream(input, options);
     for await (const _event of stream);
     return this.outcomes.get(stream)!;
-  }
-  resume(options: AgentResumeOptions): Stream {
-    if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
-    // Same rule as abort(): Session-owned work is continued through its Session.
-    if (findSignalTarget(this, { threadId: options.threadId })?.sessionOwned)
-      fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
-    return resumeAgent(this, options, this.controller);
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
     const box = findSignalTarget(this, { streamId });
@@ -360,8 +384,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     const environment = runtime ?? this.runtime();
     if (environment === this.controller) this.controller!.requireReady();
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
-    if (request.kind === "input")
-      validateLimits({ ...this.configuredLimits, ...request.limits });
+    validateLimits(request.limits ?? {});
     const id =
       request.kind === "input"
         ? requireId(request.id ?? this.ids.next("stream"), "stream id")

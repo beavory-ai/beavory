@@ -334,7 +334,7 @@ All three run the same Agent. They differ in who keeps the history and who decid
 | Messages that arrive while busy | Start an unrelated execution | Queue in order | Not applicable |
 | Needs a Controller | No | Yes | No; nodes call Agents |
 | Survives a restart | No | With a storage plugin | With a graph store |
-| Pause for a person | `agent.resume()` in the same process | `session.resume()`, from any process with storage | A node waits for input |
+| Pause for a person | `agent.generate({ resume })` in the same process | `session.resume()`, from any process with storage | A node waits for input |
 | Typical use | A script, a classifier, one request in a handler | A chat, a support ticket, a long-running task a user follows | Research, then summarize, then approve |
 
 You can mix them: a Graph node can call `agent.generate()` on an Agent that also serves Sessions through its Controller.

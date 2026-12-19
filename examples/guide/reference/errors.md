@@ -35,6 +35,8 @@ The guard returns false for null, primitives, JSON data and a class loaded from 
 
 An execution does not throw its failures: `agent.generate()` resolves with `status: "failed"` and the failure as `result.error`, an `ErrorInfo`, including when the model provider fails (its `source` is `"provider"` and its `name` is the SDK's class name, such as `RateLimitError`). `generate()` rejects only when nothing ran or the outcome couldn't be recorded, for example an invalid option, an already aborted `signal` (`Cancelled`) or `StorageUnavailable`; pass those to a function like `handle()`.
 
+`generate()` and `stream()` with `{ recover }` on an Agent without a [Controller](controller.md) throw `RecoveryUnsupported`: recovery reads the execution back from storage, which a standalone Agent does not keep.
+
 ## Define your own
 
 ```ts

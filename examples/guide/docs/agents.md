@@ -75,7 +75,7 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 | --- | --- | --- |
 | `"completed"` | The model answered without asking for more tools | The answer is the last message in `messages` |
 | `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, by default 32 turns, 64 model requests or 128 tool calls, or a plugin stopped it | The work so far; `messages` may end without an answer |
-| `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.resume()` |
+| `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.generate({ resume: { interrupt, value } })` |
 | `"cancelled"` | Someone [cancelled](executions.md#cancel-an-execution) the execution | The work done before the cancel |
 | `"failed"` | The model provider failed (for example a rate limit), a plugin failed, or the model sent an invalid response | `result.error` describes it |
 | `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](state-and-checkpoints.md#recover-after-a-crash) or abort the execution |

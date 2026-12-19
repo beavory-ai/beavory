@@ -111,7 +111,7 @@ Because `context.prepare` runs before each request and never writes to the store
 await session.resume({ interruptId, value: { approved: approvedByUser } });
 ```
 
-Without a Session, use `agent.resume({ threadId, interruptId, value: { approved } })` and read the returned stream to the end.
+Without a Session, pass the interrupt from the outcome back with `agent.generate({ resume: { interrupt, value: { approved } } })`.
 
 What happens next:
 

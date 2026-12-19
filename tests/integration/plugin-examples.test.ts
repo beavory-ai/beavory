@@ -49,10 +49,10 @@ test.each([true, false])("sensitive tool waits for a validated human decision (a
     expect(pending.status).toBe("suspended");
     expect(pending.interrupt!.payload).toMatchObject({ toolName: "send_email", arguments: { to: "person@example.test" } });
     expect(send).not.toHaveBeenCalled();
-    const target = { threadId: pending.threadId, interruptId: pending.interrupt!.id };
-    await expect(h.collect(h.agent.resume({ ...target, value: { approved: "yes" } }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    const interrupt = pending.interrupt!;
+    await expect(h.collect(h.agent.stream({ resume: { interrupt, value: { approved: "yes" } } }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
     expect(send).not.toHaveBeenCalled();
-    await h.collect(h.agent.resume({ ...target, value: { approved } }));
+    await h.collect(h.agent.stream({ resume: { interrupt, value: { approved } } }));
     expect(send).toHaveBeenCalledTimes(approved ? 1 : 0);
     expect(h.provider.calls).toHaveLength(2);
   } finally { await h.dispose(); }

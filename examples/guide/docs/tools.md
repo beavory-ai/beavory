@@ -401,7 +401,7 @@ const result = await shop.generate("Please cancel order 42.");
 if (result.status === "suspended" && result.interrupt) {
   console.log(result.interrupt.payload); // { question: "Cancel order 42?" }
   const confirmed = true; // from your UI
-  const continued = shop.resume({ threadId: result.threadId, interruptId: result.interrupt.id, value: confirmed });
+  const continued = shop.stream({ resume: { interrupt: result.interrupt, value: confirmed } });
   for await (const event of continued) {
     if (event.type === stream.end) console.log(event.payload.status); // "completed"
   }
@@ -411,12 +411,12 @@ if (result.status === "suspended" && result.interrupt) {
 What happens:
 
 1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
-2. `shop.resume()` checks the answer with `responseSchema` and returns a new stream for the same execution. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
+2. `shop.stream({ resume })` checks the answer with `responseSchema` and returns a new stream for the same execution. `shop.generate({ resume })` does the same and returns the outcome. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 
 The final `stream.end` carries the messages of the whole execution, including the messages from before the pause.
 
-- **An invalid answer** is rejected without changing anything: the stream from `resume()` emits `stream.error` with the code `InvalidResumeResponse`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
+- **An invalid answer** is rejected without changing anything: the stream from `stream({ resume })` emits `stream.error` with the code `InvalidResumeResponse`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
 - **Ask again** by returning `context.suspend(...)` from `resume`, for example when the answer is empty. A new interrupt with a new ID replaces the old one.
 - **Without `resume`**, the checked answer itself is the tool result, and it is checked against `outputSchema` if you declared one.
 - **Where the wait lives.** A standalone Agent keeps the waiting execution in memory: it survives as long as the process, and `agent.abort(streamId)` or `agent.shutdown()` cancels it. To wait across a restart, use a [Controller](controller.md) with [storage](../integrations/storage.md) and answer with `session.resume({ interruptId, value })`; see [State and checkpoints](state-and-checkpoints.md). If you change the tool's name or schemas while an interrupt is pending, resuming fails with `ResumeIncompatible`.

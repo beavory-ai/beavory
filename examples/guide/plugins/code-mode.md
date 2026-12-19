@@ -390,11 +390,7 @@ Show the payload to a person and resume with `{ approved: boolean }`:
 
 ```ts
 if (outcome.status === "suspended" && outcome.interrupt) {
-  for await (const event of agent.resume({
-    threadId: outcome.threadId,
-    interruptId: outcome.interrupt.id,
-    value: { approved: true },
-  })) {
+  for await (const event of agent.stream({ resume: { interrupt: outcome.interrupt, value: { approved: true } } })) {
     // Handle events as usual.
   }
 }

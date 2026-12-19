@@ -73,7 +73,7 @@ export async function hook<D extends AnyEvent>(
       }
       : {}),
     signal: frame.sink.controller.signal,
-    context: frame.request.kind === "input" ? frame.request.context : undefined,
+    context: frame.request.context,
     turnId: frame.cp.execution?.turnId,
     streamId: frame.stream.id,
     threadId: frame.cp.threadId,

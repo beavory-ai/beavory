@@ -318,7 +318,7 @@ An interruption lets a decision hook pause an execution until someone answers. D
 The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseJsonSchema`.
 
 - `suspend()` throws `ResumeIncompatible` if the interruption is not registered with the same version.
-- The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or `agent.resume()`.
+- The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or [`agent.generate({ resume: { interrupt, value } })`](agent.md#generate).
 - An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidResumeResponse`. The interrupt stays pending.
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.

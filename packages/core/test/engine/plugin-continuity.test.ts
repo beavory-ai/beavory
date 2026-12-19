@@ -35,9 +35,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
     const pending = await harness.agent.generate("work");
     await harness.controller.plugins.detach("work");
     await harness.controller.plugins.attach(plugin(true));
-    await expect(harness.collect(harness.agent.resume({
-      threadId: pending.threadId, interruptId: pending.interrupt!.id, value: {},
-    }))).rejects.toMatchObject({ code: "ResumeIncompatible" });
+    await expect(harness.collect(harness.agent.stream({ resume: { interrupt: pending.interrupt!, value: {} } }))).rejects.toMatchObject({ code: "ResumeIncompatible" });
   } finally { await harness.dispose(); }
 });
 

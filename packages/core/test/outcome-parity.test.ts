@@ -272,11 +272,7 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
     try {
       const suspended = await agent.generate("question");
       expect(suspended.usage.metrics.inputTokens.knownTotal).toBe(3);
-      const events = await collect(agent.resume({
-        threadId: suspended.threadId,
-        interruptId: suspended.interrupt!.id,
-        value: { a: 1 },
-      }));
+      const events = await collect(agent.stream({ resume: { interrupt: suspended.interrupt!, value: { a: 1 } } }));
       const firstUsage = events.findIndex((event) => event.type === modelEvents.usage);
       expect(states(events.slice(firstUsage))[0]!.usage.metrics.inputTokens.knownTotal).toBe(7);
       expect(lastEnd(events).payload).toMatchObject({ status: "completed", streamId: suspended.streamId });
@@ -285,6 +281,30 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
       await dispose();
     }
   });
+
+  it.each(mode === "controller" ? ["resume", "recover"] as const : ["resume"] as const)(
+    "generate equals stream for %s inputs",
+    async (kind) => {
+      const fixture = () => (kind === "resume" ? setup(mode, "suspended") : start(mode, [call("write")]));
+      const first = await fixture(), second = await fixture();
+      try {
+        const continuation = async (agent: Agent) => {
+          const outcome = await agent.generate("question");
+          return kind === "resume"
+            ? { resume: { interrupt: outcome.interrupt!, value: { a: 1 } } }
+            : { recover: { threadId: outcome.threadId, streamId: outcome.streamId } };
+        };
+        const generated = await first.agent.generate(await continuation(first.agent));
+        const events = await collect(second.agent.stream(await continuation(second.agent)));
+        expect(generated.status).toBe(kind === "resume" ? "completed" : "cancelled");
+        expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+        expectStateMirrors(events);
+      } finally {
+        await first.dispose();
+        await second.dispose();
+      }
+    },
+  );
 
   it("generate resolves a failed outcome when the provider fails", async () => {
     const scripts = () => [{ error: new Error("provider failed") }];
@@ -443,11 +463,7 @@ describe("a stream that ends with stream.error after admission", () => {
     const h = await failingHarness(streamEvents.resumed);
     try {
       const suspended = await h.agent.generate("question");
-      const events = await drain(h.agent.resume({
-        threadId: suspended.threadId,
-        interruptId: suspended.interrupt!.id,
-        value: { a: 1 },
-      }));
+      const events = await drain(h.agent.stream({ resume: { interrupt: suspended.interrupt!, value: { a: 1 } } }));
       expect(events.find((event) => event.type === streamEvents.error)).toMatchObject({ payload: { error: { code: "CommitConflict" } } });
       expect(h.controller.diagnostics.map((error) => error.code)).not.toContain("AdmissionFailed");
       await expect(h.agent.sendSignal({ streamId: suspended.streamId, content: "late" })).rejects.toMatchObject({

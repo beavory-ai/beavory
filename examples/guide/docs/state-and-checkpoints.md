@@ -230,6 +230,8 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 
 `recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that already ended, `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
 
+Executions you started with `agent.generate()` or `agent.stream()` on a Controller-bound Agent, without a Session, recover the same way through the Agent: `await agent.generate({ recover: { threadId, streamId } })` resolves with the outcome, and `agent.stream({ recover: { threadId, streamId } })` returns its events. A standalone Agent keeps nothing to recover from and throws `RecoveryUnsupported`.
+
 A graceful shutdown is different from a crash. `controller.dispose()` cancels running answers (they end with `status: "cancelled"`) and leaves paused ones pending, so there is nothing to recover afterwards.
 
 ### Model calls: RecoveryRequired and model.recover

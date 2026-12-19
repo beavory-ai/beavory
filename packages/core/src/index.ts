@@ -119,11 +119,13 @@ export {
   Agent,
   type ModelSelection,
   type AgentInput,
+  type StartInput,
+  type ResumeTarget,
+  type RecoverTarget,
+  type AgentCallOptions,
+  type CallOptionsFor,
   type AgentOptions,
   type AgentTools,
-  type AgentExecutionOptions,
-  type AgentStreamOptions,
-  type AgentResumeOptions,
   type Stream,
 } from "./agent.js";
 export * from "./controller.js";

@@ -64,8 +64,8 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
     const value = await body(c, ["threadId", "interruptId", "value", "scope"]);
     if (!value.threadId || !value.interruptId || !("value" in value)) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
     const agent = getAgent(c);
-    value.scope = scoped(c.scope, value.scope);
-    const stream = agent.resume(value as Parameters<typeof agent.resume>[0]);
+    const resume = { interrupt: { id: value.interruptId, threadId: value.threadId }, value: value.value };
+    const stream = agent.stream({ resume }, { scope: scoped(c.scope, value.scope) });
     const iterator = stream[Symbol.asyncIterator]();
     const first = await iterator.next();
     if (!first.done && first.value.type === streamEvents.error) {

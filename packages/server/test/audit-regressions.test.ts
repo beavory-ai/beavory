@@ -39,7 +39,7 @@ test.each([false, true])("direct Agent resume updates shared Session state (dela
     await viewer.thread.switch(initial.threadId!); hub.attach(controller.id, viewer);
     const oldHandle = pending[0]?.event.handleId;
     let status: string | undefined;
-    for await (const event of agent.resume({ threadId: initial.threadId!, interruptId: initial.interrupt!.id, value: true }))
+    for await (const event of agent.stream({ resume: { interrupt: initial.interrupt!, value: true } }))
       if (event.type === stream.end) status = event.payload.status;
     expect(status).toBe("completed");
     for (const item of pending.filter(item => item.event.handleId === oldHandle)) item.release();

@@ -70,20 +70,38 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 ### generate()
 
 ```ts
-generate(input: AgentInput, options?: AgentExecutionOptions): Promise<StreamOutcome>
+generate(input: AgentInput, options?: AgentCallOptions): Promise<StreamOutcome>
 ```
 
-Runs one execution until it ends or suspends, and resolves with the outcome, the same object as the stream's last `stream.end` or `stream.suspended` event, whatever its status: a provider failure resolves with `status: "failed"` and `error` set (`source: "provider"`), a cancel with `"cancelled"`, and a tool whose outcome is unknown with `"interrupted"`. Rejects only when the execution has no outcome: invalid options, a `signal` already aborted before admission (`Cancelled`), or a `stream.error` such as `StorageUnavailable` or `OwnershipLost`, with that event's error. Check `status` as well as catching. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
+Runs one execution until it ends or suspends, and resolves with the outcome, the same object as the stream's last `stream.end` or `stream.suspended` event, whatever its status: a provider failure resolves with `status: "failed"` and `error` set (`source: "provider"`), a cancel with `"cancelled"`, and a tool whose outcome is unknown with `"interrupted"`. Rejects only when the execution has no outcome: invalid options, a `signal` already aborted before admission (`Cancelled`), or a `stream.error` such as `StorageUnavailable` or `OwnershipLost`, with that event's error. Check `status` as well as catching.
 
-Each call starts a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
+The first argument says what to run:
+
+| Input | Runs |
+| --- | --- |
+| `string \| MessageData \| readonly MessageData[]` (`StartInput`) | A new execution on a new Thread. A string becomes a [`HumanMessage`](messages.md). |
+| `{ resume: { interrupt, value } }` (`ResumeTarget`) | Answers a pending interrupt, such as a suspended tool, and continues the same execution. `interrupt` is `outcome.interrupt` or `event.payload.interrupt` from `stream.suspended` (only its `id` and `threadId` are read); a tool validates `value` with its `responseSchema`. |
+| `{ recover: { threadId, streamId } }` (`RecoverTarget`) | Continues an execution that stopped without an outcome, such as an `"interrupted"` one or one left running by a crashed process. Needs a [Controller](controller.md): a standalone Agent throws `RecoveryUnsupported`. |
+
+```ts
+const first = await agent.generate("Delete the old branch.");
+if (first.status === "suspended") {
+  const done = await agent.generate({ resume: { interrupt: first.interrupt!, value: true } });
+  console.log(done.status);
+}
+```
+
+A start input begins a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
+
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, or `id`, `model` or `modelOptions` with either, throws `InvalidConfiguration` before anything runs.
 
 ### stream()
 
 ```ts
-stream(input: AgentInput, options?: AgentStreamOptions): Stream
+stream(input: AgentInput, options?: AgentCallOptions): Stream
 ```
 
-Starts the same execution and returns a [`Stream`](#stream-handle) of events. See [streaming](../docs/streaming.md) for the event order.
+Runs the same input as `generate()` and returns a [`Stream`](#stream-handle) of events. A continuation keeps the stream ID of the execution it continues. See [streaming](../docs/streaming.md) for the event order.
 
 ```ts
 import { stream, text } from "@tessar/core";
@@ -95,31 +113,13 @@ for await (const event of run) {
 }
 ```
 
-### resume()
-
-```ts
-resume(options: AgentResumeOptions): Stream
-```
-
-Answers a pending interrupt, such as a suspended tool, and continues the same execution. Returns a new `Stream` for the continuation.
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `threadId` (required) | `string` | | Thread of the suspended execution (`stream.threadId`). |
-| `interruptId` (required) | `string` | | `event.payload.interrupt.id` from `stream.suspended`. |
-| `value` (required) | `JsonValue` | | The answer. A tool validates it with its `responseSchema`. |
-| `scope` | `Scope` | | Only resume if the Thread matches this scope. |
-| `signal` | `AbortSignal` | | Aborts the continuation. |
-
-Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound`, like `abort()`: resume it with [`session.resume()`](session.md#resume) so the Session's state and queue stay current.
-
 ### abort()
 
 ```ts
 abort(streamId: string, options?: { reason?: string; scope?: Scope }): Promise<void>
 ```
 
-Cancels a running or suspended execution started by `stream()`, `generate()` or `resume()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)), and `InvalidTransition` before the execution is admitted. `stream.abort(reason)` on the handle does the same for one stream.
+Cancels a running or suspended execution started or continued by `stream()` or `generate()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)), and `InvalidTransition` before the execution is admitted. `stream.abort(reason)` on the handle does the same for one stream.
 
 ### sendSignal()
 
@@ -190,28 +190,23 @@ Closes the Agent: aborts running executions, cancels retained standalone executi
 
 ## Execution options
 
-### AgentExecutionOptions
+### AgentCallOptions
 
-Options for `generate()`. `stream()` accepts the same options plus `id`.
+Options for `generate()` and `stream()`.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution only. A string is a model ID on the default connection. |
-| `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. |
-| `scope` | `Scope` | `{}` | Scope stored on the new Thread. `Scope` is `Record<string, string \| number \| boolean>`. |
-| `context` | `JsonObject` | | Execution data passed to hooks as `context.context`. |
+| `id` | `string` | generated | Stream ID of a new execution. Must not be in use by this Agent. Not accepted with `{ resume }` or `{ recover }`, where it is a type error. |
+| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for a new execution only. A string is a model ID on the default connection. |
+| `modelOptions` | `ModelOptions` | adapter options | Provider options for a new execution only. Top-level keys replace the adapter's values; nothing is deep-merged. |
+| `scope` | `Scope` | `{}` | On a new execution, the scope stored on its Thread; on a continuation, a filter: it continues only when the Thread matches (`ThreadNotFound` otherwise). `Scope` is `Record<string, string \| number \| boolean>`. |
+| `context` | `JsonObject` | | Execution data passed to hooks as `context.context`. A continuation passes its own; it is not kept from the earlier segment. |
 | `signal` | `AbortSignal` | | Aborts the execution. |
-| `limits` | `Partial<StreamLimits>` | Agent limits | Overrides limits for this execution. |
-
-### AgentStreamOptions
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `id` | `string` | generated | Stream ID. Must not be in use by this Agent. |
+| `limits` | `Partial<StreamLimits>` | Agent limits | Overrides `maxTurns`, `maxModelAttempts` or `maxToolCalls` (integers of at least 1) for this execution. On a continuation, the given keys replace the stored limits for the rest of the execution. Any other key throws `InvalidConfiguration`. |
 
 ## Stream handle
 
-`stream()` and `resume()` return a `Stream`: an `AsyncIterable<StreamEvent>` with one consumer.
+`stream()` returns a `Stream`: an `AsyncIterable<StreamEvent>` with one consumer.
 
 | Name | Type | Description |
 | --- | --- | --- |

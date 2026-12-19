@@ -1,0 +1,203 @@
+import { randomUUID } from "node:crypto";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import {
+  Agent,
+  AssistantMessage,
+  Controller,
+  MessageCodec,
+  TessarError,
+  defineTool,
+  errorFromInfo,
+  stream as events,
+  type JsonObject,
+  type Plugin,
+  type Stream,
+  type StreamEvent,
+} from "../src/index.js";
+import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
+
+const ask = defineTool({
+  name: "ask",
+  description: "Ask",
+  inputSchema: z.object({}),
+  responseSchema: z.string(),
+  execute: (_input, context) => context.suspend({ question: "Choose" }),
+});
+/** A tool whose external acknowledgement is lost, so its outcome is unknown. */
+const write = defineTool({
+  name: "write",
+  description: "Write",
+  inputSchema: z.object({}),
+  execute: () => {
+    throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+  },
+});
+function call(name: string): ModelScript {
+  return {
+    response: {
+      message: MessageCodec.encode(
+        new AssistantMessage([{ type: "tool-call", name, toolCallId: "call", arguments: {} }]),
+      ),
+    },
+  };
+}
+function agentWith(scripts: ModelScript[] = [call("ask"), { text: "done" }]) {
+  const model = new ScriptedProvider(scripts);
+  return { model, agent: new Agent({ id: randomUUID(), model, tools: { ask, write } }) };
+}
+async function controlled(agent: Agent, plugins: Plugin[] = []) {
+  const controller = new Controller({ id: randomUUID(), agent, plugins });
+  await controller.initialize();
+  return controller;
+}
+async function collect(stream: Stream): Promise<StreamEvent[]> {
+  const result: StreamEvent[] = [];
+  for await (const event of stream) {
+    if (event.type === events.error) throw errorFromInfo(event.payload.error);
+    result.push(event);
+  }
+  return result;
+}
+function end(list: readonly StreamEvent[]) {
+  const last = list.findLast((event) => event.type === events.end);
+  if (last?.type !== events.end) throw new Error("No stream.end");
+  return last.payload;
+}
+function toolText(model: ScriptedProvider) {
+  return model.calls.at(-1)!.messages.find((message) => message.role === "tool")!.content;
+}
+
+it("resumes through stream({ resume })", async () => {
+  const { agent, model } = agentWith();
+  try {
+    const first = agent.stream("ask");
+    const suspended = (await collect(first)).find((event) => event.type === events.suspended);
+    if (suspended?.type !== events.suspended) throw new Error("No suspension");
+    const interrupt = suspended.payload.interrupt!;
+    const resumed = agent.stream({ resume: { interrupt, value: "chosen" } });
+    expect(end(await collect(resumed)).status).toBe("completed");
+    expect(resumed.id).toBe(first.id);
+    expect(toolText(model)).toEqual([{ type: "text", text: "chosen" }]);
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it("resumes through generate({ resume })", async () => {
+  const { agent, model } = agentWith();
+  try {
+    const suspended = await agent.generate("ask");
+    const outcome = await agent.generate({ resume: { interrupt: suspended.interrupt!, value: "chosen" } });
+    expect(outcome).toMatchObject({ status: "completed", streamId: suspended.streamId });
+    expect(toolText(model)).toEqual([{ type: "text", text: "chosen" }]);
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it("recovers through generate({ recover }) on a Controller-bound Agent", async () => {
+  const { agent } = agentWith([call("write")]);
+  const controller = await controlled(agent);
+  try {
+    const interrupted = await agent.generate("write");
+    expect(interrupted.status).toBe("interrupted");
+    const outcome = await agent.generate({
+      recover: { threadId: interrupted.threadId, streamId: interrupted.streamId },
+    });
+    expect(outcome).toMatchObject({
+      status: "cancelled",
+      reason: "ToolOutcomeUnknown",
+      streamId: interrupted.streamId,
+    });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("rejects recover on a standalone Agent", async () => {
+  const { agent } = agentWith();
+  try {
+    expect(() => agent.stream({ recover: { threadId: "t", streamId: "s" } })).toThrow(
+      expect.objectContaining({ code: "RecoveryUnsupported" }),
+    );
+    await expect(agent.generate({ recover: { threadId: "t", streamId: "s" } })).rejects.toMatchObject({
+      code: "RecoveryUnsupported",
+    });
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it("rejects id with a continuation and a continuation with both keys", async () => {
+  const { agent } = agentWith();
+  const controller = await controlled(agent);
+  try {
+    const suspended = await agent.generate("ask");
+    const resume = { interrupt: suspended.interrupt!, value: "chosen" };
+    const recover = { threadId: suspended.threadId, streamId: suspended.streamId };
+    expect(() => agent.stream({ resume }, { id: "new" } as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+    expect(() => agent.stream({ recover }, { id: "new" } as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+    expect(() => agent.stream({ resume, recover } as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+    const streams = await controller.backend.executions.listRecords("streams", suspended.threadId);
+    expect(streams.map((stream) => [stream.id, stream.status])).toEqual([[suspended.streamId, "suspended"]]);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("rejects unknown limit keys", async () => {
+  const { agent } = agentWith();
+  try {
+    expect(() => agent.stream("ask", { limits: { maxTurn: 3 } as never })).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+    const suspended = await agent.generate("ask");
+    expect(() =>
+      agent.stream({ resume: { interrupt: suspended.interrupt!, value: "chosen" } }, { limits: { maxTurn: 3 } as never }),
+    ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it("passes context to hooks on a resumed segment", async () => {
+  const { agent } = agentWith();
+  const seen: unknown[] = [];
+  const controller = await controlled(agent, [{
+    id: "context-observer",
+    setup(plugin) {
+      plugin.hook(events.resumed, (_event, context) => { seen.push(context.context); });
+    },
+  }]);
+  try {
+    const suspended = await agent.generate("ask", { context: { tenant: "start" } });
+    const context: JsonObject = { tenant: "resumed" };
+    const outcome = await agent.generate({ resume: { interrupt: suspended.interrupt!, value: "chosen" } }, { context });
+    expect(outcome.status).toBe("completed");
+    expect(seen).toEqual([context]);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("applies limits given on a continuation", async () => {
+  const { agent, model } = agentWith();
+  try {
+    const suspended = await agent.generate("ask");
+    const outcome = await agent.generate(
+      { resume: { interrupt: suspended.interrupt!, value: "chosen" } },
+      { limits: { maxTurns: 1 } },
+    );
+    expect(outcome).toMatchObject({ status: "stopped", reason: "MaxTurns" });
+    expect(model.calls).toHaveLength(1);
+  } finally {
+    await agent.shutdown();
+  }
+});

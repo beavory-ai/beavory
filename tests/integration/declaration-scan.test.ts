@@ -40,8 +40,9 @@ const ALLOWED: readonly { file: RegExp; pattern: RegExp; reason: string }[] = [
 ];
 
 it("published declarations use the wave 2 vocabulary", () => {
-  const files = DECLARATION_GLOBS.flatMap(glob => globSync(glob, { cwd: ROOT }));
-  expect(files.length).toBeGreaterThan(0);
+  const matches = DECLARATION_GLOBS.map(glob => ({ glob, found: globSync(glob, { cwd: ROOT }) }));
+  for (const { glob, found } of matches) expect(found.length, `no declarations match ${glob}`).toBeGreaterThan(0);
+  const files = matches.flatMap(match => match.found);
   const hits: string[] = [];
   for (const file of files) {
     const normalized = file.replaceAll("\\", "/");

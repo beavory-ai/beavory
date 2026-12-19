@@ -1,5 +1,6 @@
 import type { JsonValue } from "./json.js";
 
+const MAX_DEPTH = 256;
 const WHITESPACE = " \t\n\r";
 const UNICODE_ESCAPE = "u";
 const UNICODE_DIGITS = 4;
@@ -33,6 +34,7 @@ export function parsePartialJson(text: string): JsonValue | undefined {
   let i = 0;
   // Set once the text ends or turns malformed; everything still open is closed.
   let stopped = false;
+  let depth = 0;
 
   const skipSpace = (): void => {
     while (i < text.length && WHITESPACE.includes(text[i]!)) i++;
@@ -83,8 +85,9 @@ export function parsePartialJson(text: string): JsonValue | undefined {
       : NUMBER.test(token)
         ? Number(token)
         : undefined;
-    if (value === undefined) stopped = true;
-    else i = end;
+    if (value === undefined || value === Infinity || value === -Infinity)
+      return void (stopped = true);
+    i = end;
     return value;
   };
 
@@ -92,7 +95,9 @@ export function parsePartialJson(text: string): JsonValue | undefined {
     close: string,
     item: (items: T[]) => void,
     build: (items: T[]) => JsonValue,
-  ): JsonValue => {
+  ): JsonValue | undefined => {
+    if (depth >= MAX_DEPTH) return void (stopped = true);
+    depth++;
     i++;
     const items: T[] = [];
     while (!stopped) {
@@ -109,6 +114,7 @@ export function parsePartialJson(text: string): JsonValue | undefined {
         else if (text[i] !== close) stopped = true;
       }
     }
+    depth--;
     return build(items);
   };
 

@@ -21,6 +21,7 @@ describe("parsePartialJson", () => {
     ['{"s": "\\u00', { s: "" }],
     ['  {"n": -', {}],
     ['{"n": 1e', {}],
+    ['{"n": 1e999', {}],
     ['{"n": 12.5}', { n: 12.5 }],
     ['{"__proto__": 1}', JSON.parse('{"__proto__": 1}')],
     [DOCUMENT, JSON.parse(DOCUMENT)],
@@ -41,4 +42,11 @@ describe("parsePartialJson", () => {
       expect(() => parsePartialJson(DOCUMENT.slice(0, end))).not.toThrow();
     expect(parsePartialJson(DOCUMENT)).toEqual(JSON.parse(DOCUMENT));
   });
+
+  it.each(["[".repeat(100_000), '{"a":'.repeat(100_000)])(
+    "does not throw on extreme nesting",
+    (text) => {
+      expect(() => parsePartialJson(text)).not.toThrow();
+    },
+  );
 });

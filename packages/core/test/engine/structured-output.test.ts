@@ -11,7 +11,7 @@ import type { RuntimeState } from "../../src/runtime-state.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { getThread } from "../../src/state/thread-operations.js";
 import { defineTool } from "../../src/tools/tool.js";
-import { InputDecision, context as contextHooks, input as inputHooks, stream as streamHooks, type StreamOutcome } from "../../src/events/type.js";
+import { InputDecision, context as contextHooks, input as inputHooks, stream as streamHooks, turn as turnHooks, type StreamOutcome } from "../../src/events/type.js";
 import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
 import type { Plugin } from "../../src/plugins/context.js";
 
@@ -33,6 +33,11 @@ const ask = defineTool({
   responseSchema: z.json(),
   execute: (_input, context) => context.suspend("question"),
 });
+const REPAIR_KEY = "tessarOutputRepair";
+const isRepair = (message: { role: string; metadata?: Record<string, unknown> }) =>
+  message.role === "user" && message.metadata?.[REPAIR_KEY] === true;
+const textOf = (message: { content: readonly { type: string; text?: string }[] }) =>
+  message.content.map((part) => part.text ?? "").join("");
 const noop = defineTool({ name: "noop", description: "Noop", inputSchema: z.object({}), execute: () => "done" });
 
 it("sends the JSON Schema to the provider", async () => {
@@ -163,14 +168,18 @@ it("rejects at admission when the adapter does not support output", async () => 
 });
 
 it("a z.date() output fails at completion", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"at":"2026-12-19T00:00:00.000Z"}' }] });
+  const answer = { text: '{"at":"2026-12-19T00:00:00.000Z"}' };
+  const h = await AgentHarness.create({ modelScripts: [answer, answer] });
   try {
-    const outcome = await h.agent.generate("hi", { outputSchema: z.object({ at: z.string().transform((value) => new Date(value)) }), limits: { outputRetries: 0 } });
+    const outcome = await h.agent.generate("hi", { outputSchema: z.object({ at: z.string().transform((value) => new Date(value)) }) });
     expect(outcome).toMatchObject({
       status: "failed",
       output: null,
       error: { code: "InvalidData", details: { target: "output" } },
     });
+    // A schema whose output is not JSON is a developer error another answer cannot fix: no repair turn.
+    expect(h.provider.calls).toHaveLength(1);
+    expect((await h.records(outcome.streamId)).messages.filter(isRepair)).toHaveLength(0);
   } finally { await h.dispose(); }
 });
 
@@ -214,11 +223,13 @@ it("parses the output of an input a plugin handles without a model call", async 
   } finally { await valid.dispose(); }
   const prose = await AgentHarness.create({ plugins: [handled("cached answer")] });
   try {
-    expect(await prose.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } })).toMatchObject({
+    expect(await prose.agent.generate("hi", { outputSchema: schema })).toMatchObject({
       status: "failed",
       output: null,
       error: { code: "InvalidData", details: { target: "output" } },
     });
+    // The answer came from the plugin, not a model turn: no repair, no model call.
+    expect(prose.provider.calls).toHaveLength(0);
   } finally { await prose.dispose(); }
 });
 
@@ -513,12 +524,6 @@ it("keeps state.output null until the wrapper has a value", async () => {
   } finally { await h.dispose(); }
 });
 
-const REPAIR_KEY = "tessarOutputRepair";
-const isRepair = (message: { role: string; metadata?: Record<string, unknown> }) =>
-  message.role === "user" && message.metadata?.[REPAIR_KEY] === true;
-const textOf = (message: { content: readonly { type: string; text?: string }[] }) =>
-  message.content.map((part) => part.text ?? "").join("");
-
 it("sends the output issues back once and completes with the repaired answer", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi"}' }] });
   try {
@@ -617,5 +622,69 @@ it("validates outputRetries as a non-negative integer", async () => {
   try {
     expect(h.agent.getLimits().outputRetries).toBe(1);
     await expect(h.agent.generate("hi", { limits: { outputRetries: 1.5 } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  } finally { await h.dispose(); }
+});
+
+it("does not repair when no model attempt is left", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"late"}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema, limits: { maxModelAttempts: 1 } });
+    expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output" } } });
+    expect(h.provider.calls).toHaveLength(1);
+  } finally { await h.dispose(); }
+});
+
+it("sums usage across the answer and its repair turn", async () => {
+  const h = await AgentHarness.create({ modelScripts: [
+    { text: "Sure!", usage: { inputTokens: 5, outputTokens: 2 } },
+    { text: '{"answer":"hi"}', usage: { inputTokens: 7, outputTokens: 3 } },
+  ] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema });
+    expect(outcome.status).toBe("completed");
+    expect(outcome.usage).toMatchObject({ metrics: { inputTokens: { knownTotal: 12, knownAttempts: 2 }, outputTokens: { knownTotal: 5 } } });
+  } finally { await h.dispose(); }
+});
+
+it("resets partial output at the repair turn's model.start", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":', '1}'] }, { text: '{"answer":"ok"}' }] });
+  try {
+    let starts = 0;
+    let beforeRepair: unknown;
+    const atRepairStart: unknown[] = [];
+    for await (const event of h.agent.stream("hi", { outputSchema: schema })) {
+      if (event.type === "model.start") starts++;
+      if (event.type !== "state.changed") continue;
+      if (starts === 1) beforeRepair = event.payload.state.output;
+      if (starts === 2 && atRepairStart.length === 0) atRepairStart.push(event.payload.state.output);
+    }
+    expect(beforeRepair).toEqual({ answer: 1 });
+    expect(atRepairStart).toEqual([null]);
+  } finally { await h.dispose(); }
+});
+
+it("delivers a signal pending at a failed answer in the repair turn", async () => {
+  let sent = false;
+  let agent!: Agent;
+  const plugin: Plugin = {
+    id: "signal-at-decision",
+    setup: (tessar) => tessar.hook(turnHooks.decision, async (_event, context) => {
+      if (sent) return;
+      sent = true;
+      await agent.sendSignal({ streamId: context.streamId!, content: "also add n" });
+    }),
+  };
+  const h = await AgentHarness.create({ plugins: [plugin], modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi","n":2}' }] });
+  agent = h.agent;
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: schema });
+    expect(outcome).toMatchObject({ status: "completed", output: { answer: "hi", n: 2 } });
+    expect(h.provider.calls).toHaveLength(2);
+    const { messages } = await h.records(outcome.streamId);
+    expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "user", "user", "assistant"]);
+    // The repair is spent, and the signal follows the repair message in the same turn.
+    expect(isRepair(messages[2]!)).toBe(true);
+    expect(textOf(messages[3]!)).toBe("also add n");
+    expect(h.provider.calls[1]!.messages.slice(-2).map((message) => message.id)).toEqual([messages[2]!.id, messages[3]!.id]);
   } finally { await h.dispose(); }
 });

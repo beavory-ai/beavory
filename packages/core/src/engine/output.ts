@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { immutable, type JsonObject, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
+import { DATA_TARGET, checkJson, formatIssues } from "../helpers/schema-data.js";
 import type { Instruction } from "../instructions/instruction.js";
 import { MessageCodec } from "../messages/codec.js";
 import { HumanMessage, type MessageData } from "../messages/message.js";
@@ -76,18 +76,24 @@ export function checkOutputSupport(
   }));
 }
 
-/** The final assistant text parsed as JSON, then by the schema. Throws InvalidData (target "output") without the received text. */
-export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boolean): JsonValue {
+/**
+ * The final assistant text parsed as JSON, then by the schema. Text that is not JSON or fails the schema returns its
+ * `issues` (paths and expectations, never the received text), which another answer can fix. A schema whose output is
+ * not JSON is a developer error: it throws InvalidData (target "output").
+ */
+export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boolean): { output: JsonValue } | { issues: string[] } {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    invalid(DATA_TARGET.OUTPUT, [NOT_JSON_TEXT_ISSUE]);
+    return { issues: [NOT_JSON_TEXT_ISSUE] };
   }
-  if (!wrapped) return parseData(schema, value, DATA_TARGET.OUTPUT) as JsonValue;
-  const parsed = parseData(z.object({ [OUTPUT_WRAPPER_KEY]: schema }), value, DATA_TARGET.OUTPUT);
+  const root = wrapped ? z.object({ [OUTPUT_WRAPPER_KEY]: schema }) : schema;
+  const parsed = root.safeParse(value);
+  if (!parsed.success) return { issues: formatIssues(root, parsed.error.issues) };
+  checkJson(parsed.data, DATA_TARGET.OUTPUT);
   // An optional root can parse to undefined, which is not JSON.
-  return (parsed as Record<string, JsonValue | undefined>)[OUTPUT_WRAPPER_KEY] ?? null;
+  return { output: wrapped ? (parsed.data as Record<string, JsonValue | undefined>)[OUTPUT_WRAPPER_KEY] ?? null : parsed.data as JsonValue };
 }
 
 /** The user message that asks the model to answer again; `issues` are paths and expectations only, never the received values. */

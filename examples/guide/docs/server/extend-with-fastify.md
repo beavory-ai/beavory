@@ -15,6 +15,8 @@ The standalone host is a [Fastify](https://fastify.dev) server, and Tessar hands
 import { Tessar } from "@tessar/server";
 import { assistant } from "./agents/assistant.js";
 
+const HTTP_BAD_GATEWAY = 502;
+
 const tessar = new Tessar({
   agents: [assistant],
   server: {
@@ -22,8 +24,12 @@ const tessar = new Tessar({
     configure(app) {
       app.get("/health", async () => ({ ok: true }));
 
-      app.post<{ Body: { text: string } }>("/summaries", async (request) => {
+      app.post<{ Body: { text: string } }>("/summaries", async (request, reply) => {
         const result = await tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`);
+        if (result.status !== "completed") {
+          request.log.error(result.error, `summary ${result.status}`); // provider failures arrive here; keep details out of the response
+          return reply.code(HTTP_BAD_GATEWAY).send({ error: `The summary ${result.status}.` });
+        }
         const answer = result.messages.at(-1);
         const summary = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
         return { status: result.status, summary };
@@ -44,7 +50,7 @@ curl -X POST http://127.0.0.1:8080/summaries \
   -d '{"text":"Solid-state batteries replace the liquid electrolyte with a solid one."}'
 ```
 
-The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
+The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary, or a 502 with `{"error":"The summary failed."}` when the run does not complete. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
 
 - **`configure` runs once**, when `listen()` starts and after the Controllers have initialized. Using `tessar` inside it is fine, because the variable is assigned long before `listen()` is called.
 - **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call. `getController(id)` and `getGraph(id)` return the other registrations. An unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`, so a typo fails on the first request.

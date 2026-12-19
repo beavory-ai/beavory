@@ -8,6 +8,7 @@ import {
 export const PROVIDER_INCOMPLETE = "ProviderIncomplete";
 /** The model declined to give the structured output it was asked for. */
 export const PROVIDER_REFUSAL = "ProviderRefusal";
+export const REFUSAL_MESSAGE = "OpenAI model refused: ";
 
 export function responseError(
   ref: ModelRef,

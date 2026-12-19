@@ -137,6 +137,10 @@ for (const api of ["responses", "chat-completions"] as const) {
         either: { anyOf: [open({ d: { type: "string" } }), { type: "null" }] },
         ref: { $ref: "#/$defs/Item" },
         closed: { ...open({ e: { type: "string" } }), additionalProperties: false },
+        tuple: { type: "array", prefixItems: [open({ g: { type: "string" } })] },
+        map: { type: "object", additionalProperties: open({ h: { type: "string" } }) },
+        negated: { not: open({ i: { type: "string" } }) },
+        both: { allOf: [open({ j: { type: "string" } })] },
       }),
       $defs: { Item: open({ f: { type: "string" } }) },
     };
@@ -151,6 +155,11 @@ for (const api of ["responses", "chat-completions"] as const) {
         either: { anyOf: [closed({ d: { type: "string" } }), { type: "null" }] },
         ref: { $ref: "#/$defs/Item" },
         closed: closed({ e: { type: "string" } }),
+        tuple: { type: "array", prefixItems: [closed({ g: { type: "string" } })] },
+        map: { type: "object", additionalProperties: closed({ h: { type: "string" } }) },
+        // Subtrees under not and allOf are left as they are.
+        negated: { not: open({ i: { type: "string" } }) },
+        both: { allOf: [open({ j: { type: "string" } })] },
       }),
       $defs: { Item: closed({ f: { type: "string" } }) },
     };
@@ -203,6 +212,17 @@ for (const api of ["responses", "chat-completions"] as const) {
     expect(() => f.model.validate({ ...f.request, options: native, output })).toThrow(
       expect.objectContaining({ code: "UnsupportedOption" }),
     );
+    if (api === "responses") {
+      // A developer text without format merges with the output format.
+      const merged = fixture(api);
+      await consume(merged.model, { ...merged.request, options: { text: { verbosity: "low" } }, output });
+      expect(merged.sent[0].text).toEqual({ verbosity: "low", ...nativeField(api, true) });
+    } else {
+      // Chat response_format is fully reserved.
+      expect(() => f.model.validate({ ...f.request, options: { response_format: { type: "text" } }, output })).toThrow(
+        expect.objectContaining({ code: "UnsupportedOption" }),
+      );
+    }
     // Without output the option passes through unchanged.
     await consume(f.model, { ...f.request, options: native });
     expect(f.sent[0][key]).toEqual(native[key]);
@@ -235,6 +255,28 @@ for (const api of ["responses", "chat-completions"] as const) {
       prepareRequest: async (_protocol, body) => ({ ...body, [key]: { type: "json_object" } }),
     });
     expect(f.sent[0][key]).toEqual({ type: "json_object" });
+
+    // Without output a hook may rewrite a developer field.
+    const developer: JsonObject = api === "responses"
+      ? { text: { verbosity: "low" } }
+      : { response_format: { type: "text" } };
+    const rewritten: JsonObject = api === "responses"
+      ? { text: { verbosity: "high" } }
+      : { response_format: { type: "json_object" } };
+    const rewrite = fixture(api);
+    await consume(rewrite.model, { ...rewrite.request, options: developer }, {
+      signal: new AbortController().signal,
+      prepareRequest: async (_protocol, body) => ({ ...body, ...rewritten }),
+    });
+    expect(rewrite.sent[0][key]).toEqual(rewritten[key]);
+
+    // A hook that leaves the body as it is (a JSON round trip) still sends with output.
+    const same = fixture(api);
+    await consume(same.model, { ...same.request, output }, {
+      signal: new AbortController().signal,
+      prepareRequest: async (_protocol, body) => JSON.parse(JSON.stringify(body)),
+    });
+    expect(same.sent[0][key]).toEqual(nativeField(api, true));
   });
 
   it(`${api} parses a streamed JSON answer into the Agent's output`, async () => {

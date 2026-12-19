@@ -127,9 +127,6 @@ reopening a Session handle. After restart, recreate/register the original bindin
 with a stable `connectionId`; stored references do not contain executable clients
 or credentials. Changing the endpoint or protocol under that ID is rejected.
 
-This is an early 0.x release. See the
-[repository](https://github.com/tessar-ai/tessar) for complete contracts.
-
 ## Structured output
 
 An Agent with an `outputSchema` sends its JSON Schema as the protocol's native
@@ -154,8 +151,9 @@ const { output } = await agent.generate("The export button does nothing");
 
 Strict mode is on by default (`strictOutput: true` in the constructor or
 plugin options), so the provider constrains the answer to the schema. For
-strict mode the adapter sends a copy of the schema with every object closed
-(`additionalProperties: false`, harmless since a Zod object drops unknown keys)
+strict mode the adapter sends a copy of the schema with every object outside
+`not` and `allOf` closed (`additionalProperties: false`, harmless since a Zod
+object drops unknown keys)
 and without the root `$schema`, so a plain `z.object()` works. Strict mode also
 needs every field required: a field made optional with `.optional()` or
 `.default()` rejects the call with `UnsupportedOption` before a Thread is
@@ -175,9 +173,14 @@ source `"provider"`, when the model gives no complete answer:
 | Chat `finish_reason` `length` or `content_filter` | `ProviderIncomplete` |
 
 Without an `outputSchema`, a refusal is ordinary text and a Chat answer cut at
-`length` completes as before. `text` (Responses) and `response_format` (Chat)
-in `modelOptions` or the constructor are rejected with `UnsupportedOption` when
-the Agent has an `outputSchema`; without one they pass through unchanged.
+`length` completes as before. With an `outputSchema`, `text.format`
+(Responses) and `response_format` (Chat) in `modelOptions` or the constructor
+are rejected with `UnsupportedOption`; other `text` settings, such as
+`verbosity`, are kept beside the format. Without one they pass through
+unchanged.
+
+This is an early 0.x release. See the
+[repository](https://github.com/tessar-ai/tessar) for complete contracts.
 
 ## Embeddings
 

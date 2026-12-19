@@ -17,6 +17,7 @@ import {
   responseError,
   PROVIDER_INCOMPLETE,
   PROVIDER_REFUSAL,
+  REFUSAL_MESSAGE,
 } from "./response-error.js";
 import {
   decodeChatMessage,
@@ -88,6 +89,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
         },
         OPENAI_API.CHAT_COMPLETIONS,
         context,
+        request.output !== undefined,
       );
       const stream = await this.client.chat.completions.create(
         body as unknown as ChatCompletionCreateParamsStreaming,
@@ -219,7 +221,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
       if (request.output && refusal)
         throw responseError(
           this.ref,
-          "OpenAI model refused: " + refusal,
+          REFUSAL_MESSAGE + refusal,
           PROVIDER_REFUSAL,
         );
       if (request.output && INCOMPLETE_FINISH_REASONS.includes(finishReason))

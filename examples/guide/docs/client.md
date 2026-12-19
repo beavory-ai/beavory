@@ -136,7 +136,7 @@ console.log(result.status, result.threadId);
 - **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
-The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, or `suspended` when a tool waits for an answer. A run that fails, for example because the model provider is down, throws a [`TessarClientError`](#handle-errors) instead.
+The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`TessarClientError`](#handle-errors) only when nothing ran, such as an invalid request or unavailable storage.
 
 `agent.info()` returns the Agent's descriptor, and `agent.listTools()` its tools with their JSON Schemas, for example to show them in a UI.
 
@@ -326,7 +326,7 @@ What to do depends on the status:
 | 404 | `NotFound`, `SessionsNotSupported` | The ID is wrong, belongs to another user, or the Agent has no Controller. |
 | 409 | `ThreadNotSelected`, `SessionBusy`, `ThreadBusy` | The Session is not in a state for this. Read its state, then act. |
 | 429 | `InputQueueFull` | Too much input is waiting. Wait for the queue to drain. |
-| 502, 503 | provider errors, `StorageUnavailable`, `Disposed` | The model, storage or server is unavailable. Retry later. |
+| 502, 503 | `StorageUnavailable`, `Disposed`, a provider error outside a run | Storage, the server or a provider call made outside a run is unavailable. Retry later. A provider failure inside a run is a `failed` outcome, not an error status. |
 
 The client never retries. After a failed request, read the state, the queue (`session.queue.info()`) or the history before you send input again, so the same message is not queued twice. A request that succeeds can still carry a failed run: check `status` and `error` in the outcome or the state. The full mapping of codes to statuses is in [Errors](../reference/errors.md#http-status-mapping).
 

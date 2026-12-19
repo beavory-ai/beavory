@@ -10,6 +10,8 @@ const metadata: ScaffoldMetadata = {
   driverVersions: { libsql: "0.5.29", pg: "^8.16.3", mongodb: "^6.21.0", pgTypes: "^8.15.5" },
   hooks: { "ready": "notification", "context.prepare": "transformation", "turn.before": "decision" },
 };
+/** `generate()` resolves provider failures, so a generated script must check the outcome itself. */
+const REPORTS_FAILED_OUTCOME = 'if (result.status !== "completed") throw new Error(result.error?.message ?? `Execution ${result.status}`);';
 
 describe("scaffold templates", () => {
   const configurations: ProjectOptions[] = [
@@ -49,7 +51,7 @@ describe("scaffold templates", () => {
       expect(files["src/main.ts"]).toContain("session.followUp(");
       for (const terminal of ["end", "error", "suspended"]) expect(files["src/main.ts"]).toContain(`stream.${terminal}`);
       expect(files["src/main.ts"]).toContain("unsubscribe()");
-    }
+    } else expect(files["src/main.ts"]).toContain(REPORTS_FAILED_OUTCOME);
     expect(Object.values(files).join("\n")).not.toMatch(/\{\{\w+\}\}/);
   });
 
@@ -84,6 +86,7 @@ describe("scaffold templates", () => {
     expect(manifest.scripts.start).toContain("dist/main.js");
     expect(files["src/main.ts"]).toContain('"./agents/assistant.js"');
     expect(files["src/main.ts"]).toContain("if (!apiKey || !model)");
+    expect(files["src/main.ts"]).toContain(REPORTS_FAILED_OUTCOME);
     expect(files[".gitignore"]).toContain("!.env.example");
     expect(Object.values(files).join("\n")).not.toMatch(/\{\{\w+\}\}/);
   });

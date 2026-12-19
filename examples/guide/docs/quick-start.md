@@ -66,6 +66,7 @@ const agent = new Agent({
 
 const result = await agent.generate("What's the weather like in Paris?");
 console.log(result.status);
+if (result.error) console.error(result.error.message); // for example, a wrong API key
 for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
@@ -166,7 +167,7 @@ What the loop handles:
 - `text.delta` carries the next piece of the answer in `payload.delta`. Write the pieces as they arrive; together they form the text of the last message.
 - `stream.end` is always the last event. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
 
-The two ways to call differ in how they report a failure. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, while `generate()` throws the error. An error that keeps the execution from starting at all arrives as a `stream.error` event instead. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
+Both ways to call report a failure the same way. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, and `generate()` resolves with that same outcome, so check `result.status` before you use the answer. Only an error that keeps the execution from starting or being recorded arrives as a `stream.error` event, and makes `generate()` throw. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
 
 ## 5. Keep a conversation
 
@@ -181,6 +182,7 @@ import { HumanMessage } from "@tessar/core";
 
 const question = new HumanMessage("What's the weather like in Paris?");
 const first = await agent.generate(question);
+if (first.status !== "completed") throw new Error(`First answer ${first.status}`);
 const second = await agent.generate([
   question,
   ...first.messages,
@@ -244,7 +246,7 @@ How the pieces work together:
 | `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` | The env file was not loaded or is missing a value. Run from the project folder with `--env-file=.env`. |
 | `.env: not found` | Node cannot find the env file. Run the command in the folder that contains `.env`. |
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` | The file runs as CommonJS. Set `"type": "module"` in `package.json`. |
-| An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` throws it; `stream()` ends with status `failed`. |
+| An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` resolves and `stream()` ends with status `failed`; `result.error` holds the provider's error. |
 | The model answers without calling the tool | Make the tool's `description` and the Agent's `instructions` say when to use it. |
 | Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Control executions](executions.md). |
 

@@ -459,3 +459,18 @@ describe("a stream that ends with stream.error after admission", () => {
     }
   });
 });
+
+it("delivers stream.error when preparation rejects with undefined", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "unused" }] });
+  try {
+    const thread = await h.createThread();
+    const events = await drain(h.agent.admit(
+      { kind: "input", threadId: thread.id, model: h.provider.ref, input: [] },
+      { kind: "iterator" },
+      () => Promise.reject(undefined),
+    ));
+    expect(events.some((event) => event.type === streamEvents.error)).toBe(true);
+  } finally {
+    await h.dispose();
+  }
+});

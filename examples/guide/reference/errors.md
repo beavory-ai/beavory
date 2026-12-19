@@ -89,7 +89,7 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 
 ## HTTP status mapping
 
-The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/agents/:agentId/generate` answers 200 with the outcome for a `"failed"`, `"cancelled"` or `"interrupted"` execution, provider failures included; it uses the mapping below only when `generate()` rejects. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
+The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/agents/:agentId/generate` answers 200 with the outcome for a `"failed"`, `"cancelled"` or `"interrupted"` execution, provider failures included; it uses the mapping below only when `generate()` rejects. Like every error the server sends, the outcome's `error` keeps `source`, `name`, `code`, `retryable`, origin fields and safe `details` such as `status`, but its `message` is the generic `Runtime request failed`. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
 
 | Status | Codes |
 | --- | --- |

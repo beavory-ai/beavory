@@ -481,7 +481,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         return result;
       } catch (error) {
         // execute() already delivered its failure as `stream.error`.
-        if (error === failure) throw error;
+        if (failure !== undefined && error === failure) throw error;
         environment.report(errorInfo(error));
         const context = {
           controllerId: environment.id,

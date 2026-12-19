@@ -233,14 +233,14 @@ Every error answers with a JSON envelope:
 The status comes from the error:
 
 - A Tessar error maps its `code` to a status: 400 for invalid requests, 401 and 403 from authentication, 404 for missing resources, 409 for state conflicts such as `ThreadNotSelected` or `SessionBusy`, 413 for bodies over the limit, 415 `UnsupportedMediaType` for a `POST`, `PUT` or `PATCH` without a JSON `content-type`, 429 when a Session's input queue is full and 503 when the runtime or storage is unavailable.
-- A model provider error answers 502 and a storage error 503.
+- A model provider error thrown by a route answers 502 and a storage error 503. A provider failure inside a run is not thrown: it is the run's outcome (see below).
 - Anything else answers 500.
 
 For 4xx answers the message tells the caller what was wrong. For 5xx answers the message is always `Runtime request failed`, so stack traces, connection strings and provider responses never reach a client. The server logs the original error with `console.error`. The same safe form applies to errors inside a streamed state, a `generate` outcome and stored execution records.
 
 When a run fails, how the caller learns of it depends on the route:
 
-- **`generate`** answers the run's error with its status. A model provider that fails gives 502 with the generic message above. A run that ends another way still answers 200, so check `status`: `failed`, with `error`, when it failed for another reason (a plugin, a tool policy or Tessar itself), `stopped` when a limit or a hook ended it, `cancelled` when it was aborted, `suspended` when it waits for an answer.
+- **`generate`** answers 200 with the outcome whenever the run ran, so check `status`: `failed`, with `error`, when the model provider, a plugin, a tool policy or Tessar itself failed it; `stopped` when a limit or a hook ended it; `cancelled` when it was aborted; `suspended` when it waits for an answer; `interrupted` when a tool's outcome is unknown. The outcome's `error.message` is always `Runtime request failed`; read `source`, `name`, `code` and `details.status` instead (for example `source: "provider"`, `details.status: 401` for a wrong API key). An error status (4xx or 5xx) means nothing ran or the outcome could not be stored: an invalid body, a denied request, `StorageUnavailable`.
 - **State streams** have already answered 200 when the run fails. The last snapshot carries `status: "failed"` and the safe `error`.
 - **Graph runs** answer 200 with `status: "failed"` and `error`: a failed run is stored like any other.
 

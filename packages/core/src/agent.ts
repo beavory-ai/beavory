@@ -60,7 +60,7 @@ import {
   finish,
 } from "./engine/checkpoint.js";
 import { services } from "./engine/services.js";
-import { callAgent, refOf } from "./engine/call.js";
+import { callAgent, continuationModel, refOf } from "./engine/call.js";
 import type { ExecutionRuntime } from "./engine/runtime.js";
 import { isModelAdapter } from "./models/stream.js";
 import { reserveId } from "./helpers/identity.js";
@@ -105,8 +105,8 @@ export interface RecoverTarget {
 }
 export type AgentInput =
   | StartInput
-  | { resume: ResumeTarget }
-  | { recover: RecoverTarget };
+  | { resume: ResumeTarget; recover?: never }
+  | { recover: RecoverTarget; resume?: never };
 export interface AgentOptions<M extends ModelSelection = ModelSelection> {
   id: string;
   model: M;
@@ -239,30 +239,28 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
   >(input: I, options: CallOptionsFor<I, T> = {}): Stream {
     const value = input as AgentInput;
-    if (typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
+    if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
       return callAgent(this, value as StartInput, options, this.controller);
-    if ("resume" in value && "recover" in value)
+    const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
+    if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
     if ((options as AgentCallOptions).id !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
-    if (options.model !== undefined || options.modelOptions !== undefined)
-      fail(ERROR_CODE.INVALID_CONFIGURATION, "model and modelOptions apply only to new executions");
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
-    const threadId = requireId(
-      "resume" in value ? value.resume?.interrupt?.threadId : value.recover?.threadId,
-      "thread id",
-    );
+    const threadId = requireId(recover ? recover.threadId : resume?.interrupt?.threadId!, "thread id");
+    if (recover) requireId(recover.streamId, "stream id");
+    else {
+      requireId(resume!.interrupt.id, "interrupt id");
+      if (!("value" in resume!)) fail(ERROR_CODE.INVALID_CONFIGURATION, "A resume needs a value");
+    }
     // Same rule as abort(): Session-owned work is continued through its Session.
     if (findSignalTarget(this, { threadId })?.sessionOwned)
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
-    if ("recover" in value) {
-      requireId(value.recover.streamId, "stream id");
-      return recoverAgent(this, value.recover, options, this.controller);
-    }
-    const { interrupt, value: answer } = value.resume;
+    const continuation = { ...options, ...continuationModel(this, options, this.controller) };
+    if (recover) return recoverAgent(this, recover, continuation, this.controller);
     return resumeAgent(
       this,
-      { threadId, interruptId: requireId(interrupt.id, "interrupt id"), value: answer, ...options },
+      { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
     );
   }

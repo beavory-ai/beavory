@@ -8,7 +8,7 @@ import type {
 import { HumanMessage } from "../messages/message.js";
 import { inputMessages } from "../messages/codec.js";
 import { fail, requireId, errorInfo } from "../errors.js";
-import { immutable } from "../helpers/json.js";
+import { immutable, type JsonObject } from "../helpers/json.js";
 import { isModelAdapter, matchingAdapter } from "../models/stream.js";
 import { mergeModelOptions } from "../models/options.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
@@ -18,6 +18,9 @@ import { standaloneRuntime } from "./runtime.js";
 import type { Stream } from "./delivery.js";
 import { retainStandalone } from "./continuation.js";
 import { normalizeScope } from "../state/scope.js";
+
+const MISSING_PROVIDER = "MissingProvider";
+const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
 
 export function refOf(model: ModelSelection): ModelRef {
   return "ref" in model ? model.ref : model;
@@ -64,6 +67,22 @@ function chooseModel(
   return { ref };
 }
 
+/** A continuation's model override, resolved like a start input's but without the Agent default. */
+export function continuationModel(
+  agent: Agent<any>,
+  options: Pick<AgentCallOptions<any>, "model" | "modelOptions">,
+  controller?: Controller,
+): { model?: ModelRef; adapter?: ModelAdapter; modelOptions?: JsonObject } {
+  const modelOptions = mergeModelOptions(undefined, options.modelOptions);
+  if (options.model === undefined) return { modelOptions };
+  const selected = chooseModel(agent, options.model);
+  if (!controller && !selected.adapter) fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
+  const model = immutable(
+    selected.adapter ? selected.ref : controller!.resolveModel(selected.ref).ref,
+  );
+  return { model, adapter: selected.adapter, modelOptions };
+}
+
 export function callAgent(
   agent: Agent<any>,
   input: StartInput,
@@ -76,10 +95,7 @@ export function callAgent(
   try {
     controller?.requireReady();
     if (!controller && !selected.adapter)
-      fail(
-        "MissingProvider",
-        "Standalone execution requires an executable model instance",
-      );
+      fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
     const ref = immutable(
       selected.adapter
         ? selected.ref

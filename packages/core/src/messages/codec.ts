@@ -18,9 +18,11 @@ export function inputMessages(
   input: MessageData | readonly MessageData[],
 ): readonly MessageData[] {
   const values = Array.isArray(input) ? input : [input];
-  return values.map((value) =>
-    freezeSnapshot(messageData(MessageCodec.decode(MessageCodec.encode(value))), true),
-  );
+  return values.map((value) => {
+    // encode() reads fields before decode() validates, so reject non-objects first.
+    if (!value || typeof value !== "object") fail(INVALID_MESSAGE, "Expected message object");
+    return freezeSnapshot(messageData(MessageCodec.decode(MessageCodec.encode(value))), true);
+  });
 }
 function messageData(message: Message): MessageData {
   if (message.role === ROLE.TOOL) requireId(message.toolCallId!, "toolCallId");

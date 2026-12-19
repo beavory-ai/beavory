@@ -93,7 +93,7 @@ if (first.status === "suspended") {
 
 A start input begins a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 
-Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, or `id`, `model` or `modelOptions` with either, throws `InvalidConfiguration` before anything runs.
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, `id` with either, or a `resume` without `value` throws `InvalidConfiguration` before anything runs.
 
 ### stream()
 
@@ -197,8 +197,8 @@ Options for `generate()` and `stream()`.
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | generated | Stream ID of a new execution. Must not be in use by this Agent. Not accepted with `{ resume }` or `{ recover }`, where it is a type error. |
-| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for a new execution only. A string is a model ID on the default connection. |
-| `modelOptions` | `ModelOptions` | adapter options | Provider options for a new execution only. Top-level keys replace the adapter's values; nothing is deep-merged. |
+| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution. A string is a model ID on the default connection. On a continuation, the execution keeps using it for the rest of its turns; without one, a continuation keeps the model it had. A standalone Agent needs an adapter instance or a model ID its adapter can switch to (`MissingProvider` otherwise). |
+| `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. On a continuation, the given keys replace the stored options for the rest of the execution; switching to another provider or connection first drops the stored options. |
 | `scope` | `Scope` | `{}` | On a new execution, the scope stored on its Thread; on a continuation, a filter: it continues only when the Thread matches (`ThreadNotFound` otherwise). `Scope` is `Record<string, string \| number \| boolean>`. |
 | `context` | `JsonObject` | | Execution data passed to hooks as `context.context`. A continuation passes its own; it is not kept from the earlier segment. |
 | `signal` | `AbortSignal` | | Aborts the execution. |

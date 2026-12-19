@@ -4,13 +4,19 @@ import type { Controller } from "../controller.js";
 import { fail, errorInfo } from "../errors.js";
 import type { Stream } from "./delivery.js";
 import type { ExecutionRuntime } from "./runtime.js";
-import type { JsonValue } from "../helpers/json.js";
+import type { JsonObject, JsonValue } from "../helpers/json.js";
+import type { ModelAdapter, ModelRef } from "../models/contract.js";
 import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./abort.js";
 
 const CANCELLED_CODE = "Cancelled";
 const RECOVERY_UNSUPPORTED = "RecoveryUnsupported";
 
-type ContinuationOptions = Omit<AgentCallOptions, "id" | "model" | "modelOptions">;
+/** Call options with the model override already resolved by `continuationModel`. */
+type ContinuationOptions = Omit<AgentCallOptions, "id" | "model" | "modelOptions"> & {
+  model?: ModelRef;
+  adapter?: ModelAdapter;
+  modelOptions?: JsonObject;
+};
 
 interface AttachmentState {
   done: Promise<void>;
@@ -190,6 +196,9 @@ export function resumeAgent(
         threadId: options.threadId,
         interruptId: options.interruptId,
         value: options.value,
+        model: options.model,
+        adapter: options.adapter,
+        modelOptions: options.modelOptions,
         context: options.context,
         limits: options.limits,
         signal: options.signal,
@@ -231,6 +240,9 @@ export function recoverAgent(
       kind: "recover",
       threadId: target.threadId,
       streamId: target.streamId,
+      model: options.model,
+      adapter: options.adapter,
+      modelOptions: options.modelOptions,
       context: options.context,
       limits: options.limits,
       signal: options.signal,

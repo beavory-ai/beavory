@@ -33,11 +33,11 @@ const write = defineTool({
     throw new TessarError("StorageUnavailable", "lost external acknowledgement");
   },
 });
-function call(name: string): ModelScript {
+function call(name: string, toolCallId = "call"): ModelScript {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", name, toolCallId: "call", arguments: {} }]),
+        new AssistantMessage([{ type: "tool-call", name, toolCallId, arguments: {} }]),
       ),
     },
   };
@@ -197,6 +197,86 @@ it("applies limits given on a continuation", async () => {
     );
     expect(outcome).toMatchObject({ status: "stopped", reason: "MaxTurns" });
     expect(model.calls).toHaveLength(1);
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it.each([false, true])("applies model and modelOptions given on a resume and keeps them (Controller: %s)", async (bound) => {
+  const { agent, model } = agentWith([call("ask", "one"), call("ask", "two"), { text: "done" }]);
+  const controller = bound ? await controlled(agent) : undefined;
+  try {
+    const first = await agent.generate("ask");
+    const second = await agent.generate(
+      { resume: { interrupt: first.interrupt!, value: "one" } },
+      { model: "alternate", modelOptions: { temperature: 0.5 } },
+    );
+    expect(second.status).toBe("suspended");
+    const done = await agent.generate({ resume: { interrupt: second.interrupt!, value: "two" } });
+    expect(done.status).toBe("completed");
+    expect(model.calls.map((request) => request.model.modelId)).toEqual(["test", "alternate", "alternate"]);
+    expect(model.calls.map((request) => request.options)).toEqual([{}, { temperature: 0.5 }, { temperature: 0.5 }]);
+  } finally {
+    await (controller ? controller.dispose() : agent.shutdown());
+  }
+});
+
+it("applies a model given on a recover of a waiting execution", async () => {
+  const { agent, model } = agentWith();
+  const controller = await controlled(agent);
+  try {
+    const first = await agent.generate("ask");
+    const recovered = await agent.generate(
+      { recover: { threadId: first.threadId, streamId: first.streamId } },
+      { model: "alternate" },
+    );
+    expect(recovered.status).toBe("suspended");
+    expect((await agent.generate({ resume: { interrupt: recovered.interrupt!, value: "chosen" } })).status).toBe("completed");
+    expect(model.calls.map((request) => request.model.modelId)).toEqual(["test", "alternate"]);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("keeps limits given on a recover of a waiting execution", async () => {
+  const { agent, model } = agentWith();
+  const controller = await controlled(agent);
+  try {
+    const first = await agent.generate("ask");
+    const recovered = await agent.generate(
+      { recover: { threadId: first.threadId, streamId: first.streamId } },
+      { limits: { maxTurns: 1 } },
+    );
+    const outcome = await agent.generate({ resume: { interrupt: recovered.interrupt!, value: "chosen" } });
+    expect(outcome).toMatchObject({ status: "stopped", reason: "MaxTurns" });
+    expect(model.calls).toHaveLength(1);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("rejects a standalone continuation model without an executable instance", async () => {
+  const { agent } = agentWith();
+  try {
+    const first = await agent.generate("ask");
+    expect(() =>
+      agent.stream(
+        { resume: { interrupt: first.interrupt!, value: "chosen" } },
+        { model: { providerId: "scripted", connectionId: "other", modelId: "x" } },
+      ),
+    ).toThrow(expect.objectContaining({ code: "MissingProvider" }));
+  } finally {
+    await agent.shutdown();
+  }
+});
+
+it("rejects malformed inputs synchronously", async () => {
+  const { agent } = agentWith();
+  try {
+    expect(() => agent.stream(null as never)).toThrow(expect.objectContaining({ code: "InvalidMessage" }));
+    expect(() => agent.stream({ resume: { interrupt: { id: "i", threadId: "t" } } } as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
   } finally {
     await agent.shutdown();
   }

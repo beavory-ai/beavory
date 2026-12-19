@@ -23,7 +23,7 @@ import type { RegistryLease } from "../plugins/registry.js";
 import type { InterruptionDefinition } from "./interrupt.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
-import { ExecutionPhase, type InterruptRecord } from "../state/schema.js";
+import { ExecutionPhase, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
@@ -160,6 +160,17 @@ export async function validateResume(
   return { interrupt, decision: immutable(decision) };
 }
 
+/** Overrides given on a continuation replace the stored values for the rest of the execution. */
+function continueWith(
+  position: ExecutionPosition,
+  request: Pick<ExecutionRequest, "limits" | "modelOptions">,
+): void {
+  if (request.limits)
+    position.budgets.limits = { ...position.budgets.limits, ...request.limits };
+  if (request.modelOptions)
+    position.modelOptions = { ...position.modelOptions, ...request.modelOptions };
+}
+
 export async function restoreFrame(
   execution: ExecutionContext,
   request: Extract<ExecutionRequest, { kind: "recover" }>,
@@ -230,8 +241,8 @@ export async function prepareRecovery(
   const frame = await restoreFrame(execution, request, sink, registry);
   try {
     watchLease(execution, frame);
-    if (request.limits)
-      frame.cp.execution!.budgets.limits = { ...frame.cp.execution!.budgets.limits, ...request.limits };
+    // restoreFrame has bound the model, which drops stored options when the provider changes.
+    continueWith(frame.cp.execution!, request);
     if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
       frame.cp.execution!.handlerCursor ??= INITIAL_STREAM_CURSOR;
     const plan = planRecovery(
@@ -240,7 +251,8 @@ export async function prepareRecovery(
       execution.rows(frame, "tool_executions"),
     );
     if (plan.kind === "pending-interrupt") {
-      if (request.model) await execution.commit(frame, EXECUTION_TRANSITION);
+      if (request.model || request.modelOptions || request.limits)
+        await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }
     frame.stream.status = "interrupted";
@@ -382,14 +394,13 @@ async function prepareResumeFrame(
     });
     const position = cp.execution!,
       cursor = position.handlerCursor;
-    if (request.limits)
-      position.budgets.limits = { ...position.budgets.limits, ...request.limits };
     bindExecutionModel(
       registry,
       position,
       frame.request.adapter,
       request.model,
     );
+    continueWith(position, request);
     let resolved = decision;
     if (interrupt.kind === "tool-result") {
       if (!waitingTool || waitingTool.status !== "suspended")
@@ -417,17 +428,20 @@ async function prepareResumeFrame(
       const provider = registry.values.find(
         (r) => r.kind === "provider" && r.id === request.model!.providerId,
       );
-      if (!provider) fail("MissingProvider", "Override model provider missing");
-      position.registryManifest = [
-        ...position.registryManifest,
-        {
-          pluginId: provider.pluginId,
-          kind: provider.kind,
-          id: provider.id,
-          version: provider.version,
-          requiredForContinuation: true,
-        },
-      ];
+      // A direct adapter (a standalone Agent's) carries its own provider.
+      if (!provider && !frame.request.adapter)
+        fail("MissingProvider", "Override model provider missing");
+      if (provider)
+        position.registryManifest = [
+          ...position.registryManifest,
+          {
+            pluginId: provider.pluginId,
+            kind: provider.kind,
+            id: provider.id,
+            version: provider.version,
+            requiredForContinuation: true,
+          },
+        ];
     }
     stream.status = "running";
     execution.put(frame, "interrupts", {

@@ -30,4 +30,7 @@ test("the operation is the first argument of generate and stream", () => {
   const agent = {} as Agent;
   // @ts-expect-error id is only for new executions
   void (() => agent.stream({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { id: "s" }));
+  void (() =>
+    // @ts-expect-error resume and recover are separate inputs
+    agent.stream({ resume: { interrupt: { id: "i", threadId: "t" }, value: true }, recover: { threadId: "t", streamId: "s" } }));
 });

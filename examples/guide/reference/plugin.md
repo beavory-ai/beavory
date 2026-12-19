@@ -111,7 +111,7 @@ The `tessar` argument of `setup()`.
 | `tools.register(tool)` | Adds a [tool](define-tool.md) under `tool.name`. |
 | `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
 | `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
-| `storage.records` | A `RecordStore` on the selected backend. See [records](#storagerecords). |
+| `storage.records` | Typed independent records (`Records`) on the selected backend. See [records](#storagerecords). |
 | `agent.register(agent)` | Registers another Agent this plugin owns. |
 | `state.define(definition)` | Defines checkpointed plugin state. See [plugin state](#plugin-state). |
 | `effects.register(definition)` | Registers a tracked effect. See [effects](#effects). |
@@ -134,18 +134,32 @@ A Controller has one backend. Register it during `initialize()`; after that it t
 ### storage.records
 
 ```ts
-storage.records: RecordStore
+storage.records: Records
 ```
 
-Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Use them after `initialize()`; before that every call throws `ControllerNotReady`.
+Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Each namespace is typed by a definition from `defineRecord`, registered with `define()` here or with the Controller's [`records`](controller.md#constructor) option. Define in `setup()`; `append`, `get` and `list` need an initialized Controller and throw `ControllerNotReady` before.
+
+```ts
+const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string() }) });
+tessar.storage.records.define(audit);
+// after ready:
+const row = await tessar.storage.records.append(audit, { data: { action: "login" } }); // row.data: { action: string }
+```
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `append({ id?, namespace, scope?, data })` | `Promise<StoredRecord>` | Stores one record. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. `data` must be JSON. |
-| `get(namespace, id, { scope? })` | `Promise<StoredRecord \| null>` | One record, or `null` when it is missing or outside `scope`. |
-| `list(query: RecordsQuery)` | `Promise<Page<StoredRecord>>` | Records of one namespace, oldest first. |
+| `define(definition)` | `RecordDefinition<S>` | Registers a namespace. The same schema again does nothing; another schema for a registered namespace throws `RegistrationConflict`. |
+| `definition(namespace)` | `RecordDefinition \| undefined` | The registered definition of a namespace. |
+| `append(definition, { id?, scope?, data })` | `Promise<StoredRecord<z.output<S>>>` | Parses `data` (`z.input<S>`) with the schema and stores the output, which must be JSON. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. |
+| `get(definition, id, { scope? })` | `Promise<StoredRecord<z.output<S>> \| null>` | One record, or `null` when it is missing or outside `scope`. |
+| `list(definition, { scope?, limit?, cursor? })` | `Promise<Page<StoredRecord<z.output<S>>>>` | Records of one namespace, oldest first. |
 
-`RecordsQuery` is `{ namespace, scope?, limit?, cursor? }`; `append()` takes `AppendRecordOptions`. A `StoredRecord` has `id`, `namespace`, `scope`, `data` and `createdAt`.
+- A definition that is not registered throws `RegistrationConflict`.
+- Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`; nothing is stored.
+- Reads parse every stored row again. A row that no longer matches (written by an older schema or through the backend's untyped port) fails `get` and `list` with `InvalidData`, `details.namespace` and `details.id`, and stays unchanged.
+- Because rows are parsed again, the schema must accept its own output: no transforms that change the type. Otherwise `append` throws `InvalidConfiguration`.
+
+A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords(backend.records)` gives the same methods over a backend; see [Storage](storage.md).
 
 ### agent.register()
 
@@ -214,7 +228,7 @@ The second argument of a hook handler. Which one an event gets is part of its co
 | Member | Type | Description |
 | --- | --- | --- |
 | `registry.get(kind, id)` | `CapabilityOf<K> \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
-| `registry.list(kind)` | `readonly CapabilityOf<K>[]` | All captured capabilities of one kind. `CapabilityOf<K>` is the kind's `CapabilityMap` entry (core declares `tool`, `state` and `agent`), or `unknown` without one. |
+| `registry.list(kind)` | `readonly CapabilityOf<K>[]` | All captured capabilities of one kind. `CapabilityOf<K>` is the kind's `CapabilityMap` entry (core declares `tool`, `state`, `agent` and `record`), or `unknown` without one. |
 | `session` | `SessionHookHandle` | `id`, `scope`, `model`, `thread`, `followUp`, `state`, `isIdle` and `isDisposed` of the Session. Present when the work started through a Session. |
 | `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
 | `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |

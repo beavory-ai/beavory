@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createMemoryBackend, type RecordStore } from "@tessar/core";
+import { createMemoryBackend, createRecords, type RecordStore } from "@tessar/core";
 import {
   TypeSafe,
   TypeSafeAPIError,
   TypeSafeResponseError,
+  typesafeCalls,
 } from "../src/index.js";
 
 const request = {
@@ -32,7 +33,8 @@ const client = (options = {}) =>
 it("sends native context/questions and keeps record options outside the HTTP payload", async () => {
   const backend = createMemoryBackend();
   try {
-    const api = client({ records: backend.records });
+    const records = createRecords(backend.records);
+    const api = client({ records });
     const result = await api.generate(request, {
       id: "call-1",
       scope: { userId: "u" },
@@ -48,9 +50,10 @@ it("sends native context/questions and keeps record options outside the HTTP pay
       model: "jev-latest",
       ...request,
     });
-    const record = await backend.records.get("typesafe.calls", "call-1", {
+    const record = await records.get(typesafeCalls, "call-1", {
       scope: { userId: "u" },
     });
+    expect(await backend.records.get("typesafe.calls", "call-1")).toEqual(record);
     expect(record?.data).toMatchObject({
       request: { model: "jev-latest", ...request },
       response,
@@ -189,7 +192,7 @@ it("retries HTTP overloads and retains one logical-call record", async () => {
     .mockResolvedValueOnce(Response.json(response));
   const backend = createMemoryBackend();
   try {
-    await client({ records: backend.records }).generate(request);
+    await client({ records: createRecords(backend.records) }).generate(request);
     expect(fetcher).toHaveBeenCalledTimes(3);
     const rows = await backend.records.list({ namespace: "typesafe.calls" });
     expect(rows.items).toHaveLength(1);
@@ -227,7 +230,7 @@ it("never retries client HTTP errors and saves their details", async () => {
   const backend = createMemoryBackend();
   try {
     await expect(
-      client({ records: backend.records }).generate(request, { id: "bad" }),
+      client({ records: createRecords(backend.records) }).generate(request, { id: "bad" }),
     ).rejects.toMatchObject({ status: 422 });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(
@@ -310,7 +313,7 @@ it("snapshots per-call state and metadata before asynchronous work", async () =>
   const state = { text: "original" },
     metadata = { threadId: "original" };
   try {
-    const pending = client({ records: backend.records }).generate(
+    const pending = client({ records: createRecords(backend.records) }).generate(
       { ...request, state },
       { id: "snapshot", metadata },
     );
@@ -403,7 +406,7 @@ it("persists an already-cancelled call without making an HTTP attempt", async ()
   const reason = Error("No longer needed");
   try {
     await expect(
-      client({ records: backend.records }).generate(request, {
+      client({ records: createRecords(backend.records) }).generate(request, {
         id: "cancelled",
         signal: AbortSignal.abort(reason),
       }),
@@ -427,7 +430,7 @@ it("keeps raw malformed-success data in the failure record without retry", async
   fetcher.mockResolvedValue(new Response("invalid JSON", { status: 200 }));
   try {
     await expect(
-      client({ records: backend.records }).generate(request, {
+      client({ records: createRecords(backend.records) }).generate(request, {
         id: "malformed",
       }),
     ).rejects.toBeInstanceOf(TypeSafeResponseError);
@@ -458,14 +461,14 @@ it("does not retry the provider on storage failure and retains both errors when 
     },
   };
   try {
-    await expect(client({ records }).generate(request)).rejects.toBe(
+    await expect(client({ records: createRecords(records) }).generate(request)).rejects.toBe(
       storageError,
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
     fetcher
       .mockReset()
       .mockResolvedValue(new Response("forbidden", { status: 403 }));
-    const failed = client({ records }).generate(request);
+    const failed = client({ records: createRecords(records) }).generate(request);
     await expect(failed).rejects.toBeInstanceOf(AggregateError);
     await expect(failed).rejects.toMatchObject({
       errors: [expect.any(TypeSafeAPIError), storageError],

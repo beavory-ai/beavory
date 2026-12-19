@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { Agent, Controller, defineTool, AssistantMessage, MessageCodec, TessarError, type ModelAdapter } from "@tessar/core";
+import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageCodec, TessarError, type ModelAdapter } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient, TessarClientError, type StateEvent, type StateStream } from "@tessar/client";
 import { z } from "zod";
@@ -68,7 +68,8 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
   const model = new ScriptedProvider([{ text: "first" }, { text: "second" }]);
   const owned = new Agent({ id: "owned", model });
   const direct = new Agent({ id: "independent", model: new ScriptedProvider([]) });
-  const host = await start({ agents: [direct], controllers: [new Controller({ id: "main", agent: owned })] }); server = host.server;
+  const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
+  const host = await start({ agents: [direct], controllers: [new Controller({ id: "main", agent: owned, records: [notes] })] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
   expect((await client.getAgent("owned").info()).links).toEqual({ sessions: "/api/agents/owned/sessions" });
   const agent = client.getAgent("owned");

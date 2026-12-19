@@ -72,8 +72,9 @@ implement leases, history and paging; `backend.ts` wires the storage contract.
 It follows the same logical storage rules as libSQL/PostgreSQL;
 native collections and transactions implement those rules.
 
-Use `backend.records.append/get/list` for independent JSON entries, or
-`tessar.storage.records` in a plugin after Controller initialization. One
+Use the typed `createRecords(backend.records)` facade for independent JSON entries
+described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
+Controller initialization. One
 `tessar_records` collection stores entries separately from conversation versions
 and checkpoints; initialization adds it and its indexes to existing databases.
 Each append is an atomic document insert. See

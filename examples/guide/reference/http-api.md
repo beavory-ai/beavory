@@ -88,6 +88,8 @@ All paths start with `/api/agents/:agentId/sessions/:sessionId`.
 | GET | `/api/agents/:agentId/records/:namespace` | 200 | Page. Query `scope`, `limit`, `cursor`. |
 | GET | `/api/agents/:agentId/records/:namespace/:recordId` | 200 | Query `scope`. |
 
+`:namespace` must be registered with a [`defineRecord`](plugin.md#storagerecords) definition, in the Controller's `records` option or by a plugin; any other namespace answers 404 `NotFound` on every records route. `data` is parsed with the definition's schema: a mismatch answers 400 `InvalidData`, and the stored record holds the parsed output (defaults filled in). A stored row that no longer matches its schema also answers 400 `InvalidData` on reads.
+
 ## Graphs
 
 Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay on the server: no response or event contains one.

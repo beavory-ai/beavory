@@ -12,7 +12,7 @@ import type { EffectDefinition } from "../engine/tracked-effects.js";
 import type { Tool } from "../tools/tool.js";
 import type { ModelProviderRegistration } from "../models/contract.js";
 import type { StorageBackend } from "../state/storage-ports.js";
-import type { RecordStore } from "../state/records.js";
+import type { RecordDefinition, Records } from "../state/records.js";
 import type { PluginStateDefinition } from "../state/plugin-state.js";
 import type { PluginStateContext } from "../state/plugin-state.js";
 import type { JsonObject } from "../helpers/json.js";
@@ -28,6 +28,7 @@ export interface CapabilityMap {
   tool: Tool;
   state: PluginStateDefinition<any>;
   agent: Agent;
+  record: RecordDefinition<any>;
 }
 /** The capability type of a kind: its `CapabilityMap` entry, or `unknown` when no package declares one. */
 export type CapabilityOf<K extends string> = K extends keyof CapabilityMap ? CapabilityMap[K] : unknown;
@@ -96,8 +97,8 @@ export interface PluginContext {
   };
   readonly storage: {
     register(backend: StorageBackend): void;
-    /** Independent records on the selected backend; available after initialization. */
-    readonly records: RecordStore;
+    /** Typed independent records on the selected backend: `define` during setup, read and write after initialization. */
+    readonly records: Records;
   };
   readonly tools: { register(tool: Tool): void };
   readonly models: {

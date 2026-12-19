@@ -265,20 +265,22 @@ Attach it to a Controller like any plugin: `new Controller({ id, agent, plugins:
 - **`deny` skips one call.** The model receives the reason as the tool's result and the run continues, so it can explain or try something else. `ToolDecision.stop(reason)` ends the whole run instead.
 - **Decide what an outage means.** If the hook throws, for example because `generate()` failed after its retries, the run fails. The `catch` above denies the call instead. Allowing it is also a choice; make it on purpose.
 - **Every tool call waits for TypeSafe.** Check only the tools that can do harm, by testing `event.payload.tool.name` first, to keep other calls fast.
-- **Records.** `records: tessar.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
+- **Records.** `records: tessar.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). The client registers its `typesafeCalls` definition on that facade when it is built, so build it in `setup()`. In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
 
 ## Record calls
 
-Pass a `RecordStore` as `records` and every call writes one record in the `typesafe.calls` namespace. Outside a plugin, use the `records` of any storage backend:
+Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. Inside a plugin, that is `tessar.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
 
 ```ts
+import { createRecords } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
 import Database from "libsql";
 
 const database = new Database("./state.db");
 const backend = await createLibsqlBackend({ database });
-const typesafe = new TypeSafe({ model: "jev-latest", records: backend.records });
+const records = createRecords(backend.records);
+const typesafe = new TypeSafe({ model: "jev-latest", records });
 
 const scope = { userId: "user-1" };
 const id = crypto.randomUUID();
@@ -286,7 +288,7 @@ await typesafe.generate(
   { state: "I was charged twice.", questions: { billing: { type: "noul", instructions: "Is this about billing?" } } },
   { id, scope, metadata: { channel: "email" } },
 );
-const record = await backend.records.get("typesafe.calls", id, { scope });
+const record = await records.get(typesafeCalls, id, { scope }); // record.data.status: "completed" | "failed" | "cancelled"
 
 await backend.close();
 database.close();
@@ -312,7 +314,7 @@ database.close();
 - **One record per call**, written after the call ends, with retries counted in `attemptCount`. `status` is `completed`, `failed` or `cancelled`. A failed call has `response: null` and the error in `error`, with the HTTP status, body and request ID in `error.details`.
 - **Never recorded:** the API key and headers. Requests rejected locally are not sent and not recorded.
 - **IDs.** `id` defaults to a new UUID. Pass your own to look the record up later; it must be unique in the namespace.
-- **Reading.** `records.get("typesafe.calls", id, { scope })` returns one record, or `null` outside its scope. `records.list({ namespace: "typesafe.calls", scope })` pages through them.
+- **Reading.** `records.get(typesafeCalls, id, { scope })` returns one record typed by the definition, or `null` outside its scope. `records.list(typesafeCalls, { scope })` pages through them. A facade that no TypeSafe client was built with needs `records.define(typesafeCalls)` first.
 - **A failed write.** If the record cannot be saved, `generate()` throws the storage error, even though TypeSafe answered. If the call and the write both fail, it throws an `AggregateError` with both. The client never calls TypeSafe again because of a storage error.
 
 ## Handle failures

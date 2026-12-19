@@ -369,7 +369,7 @@ const page = await agent.records.list({ namespace: "notes", limit: 20 });
 const saved = await agent.records.get("notes", record.id);
 ```
 
-Records are append-only through the client, and the server's `scope` applies to them like to Sessions. See [`records`](../reference/client.md#records).
+The server serves only namespaces registered with a [`defineRecord`](state-and-checkpoints.md#store-independent-records) definition (for example `new Controller({ records: [notes] })`): any other namespace answers 404, and `data` that does not match the schema answers 400 `InvalidData`. Records are append-only through the client, and the server's `scope` applies to them like to Sessions. See [`records`](../reference/client.md#records).
 
 ## Run a graph
 

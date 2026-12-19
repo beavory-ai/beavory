@@ -1,13 +1,13 @@
 import {
-  assertJson,
   errorInfo,
   fail,
   immutable,
   normalizeScope,
   requireId,
   type JsonObject,
-  type RecordStore,
+  type Records,
 } from "@tessar/core";
+import { typesafeCalls } from "./records.js";
 import { prepareRequest, validateResponse } from "./validation.js";
 import { sendRequest } from "./transport.js";
 import type {
@@ -31,7 +31,7 @@ export class TypeSafe {
   readonly #model?: string;
   readonly #timeout: number;
   readonly #maxRetries: number;
-  readonly #records?: RecordStore;
+  readonly #records?: Records;
 
   constructor(options: TypeSafeOptions = {}) {
     if ("state" in options || "questions" in options)
@@ -84,6 +84,7 @@ export class TypeSafe {
     if (!Number.isSafeInteger(this.#maxRetries) || this.#maxRetries < 0)
       fail(INVALID_CONFIGURATION, "maxRetries must be a nonnegative integer");
     this.#records = options.records;
+    this.#records?.define(typesafeCalls);
   }
 
   async generate<const Q extends Questions>(
@@ -127,38 +128,35 @@ export class TypeSafe {
       failure = error;
     }
     if (this.#records) {
-      const data = {
-        request,
-        response: response ?? null,
-        status: failed
-          ? options.signal?.aborted
-            ? "cancelled"
-            : "failed"
-          : "completed",
-        error: failed
-          ? errorInfo(
-            failure,
-            options.signal?.aborted
-              ? { source: "application" }
-              : {
-                source: "provider",
-                providerId: "typesafe",
-                modelId: request.model,
-              },
-          )
-          : null,
-        startedAt,
-        endedAt: new Date().toISOString(),
-        attemptCount: call.attemptCount,
-        ...(metadata !== undefined ? { metadata } : {}),
-      };
       try {
-        assertJson(data);
-        await this.#records.append({
+        await this.#records.append(typesafeCalls, {
           id,
-          namespace: "typesafe.calls",
           scope,
-          data,
+          data: {
+            request,
+            response: response ?? null,
+            status: failed
+              ? options.signal?.aborted
+                ? "cancelled"
+                : "failed"
+              : "completed",
+            error: failed
+              ? errorInfo(
+                failure,
+                options.signal?.aborted
+                  ? { source: "application" }
+                  : {
+                    source: "provider",
+                    providerId: "typesafe",
+                    modelId: request.model,
+                  },
+              )
+              : null,
+            startedAt,
+            endedAt: new Date().toISOString(),
+            attemptCount: call.attemptCount,
+            ...(metadata !== undefined ? { metadata } : {}),
+          },
         });
       } catch (storageError) {
         if (failed)

@@ -68,8 +68,9 @@ State and vector stores reuse connection/transaction helpers. `ownership.ts` man
 leases, `versions.ts` stores history, `queries.ts` implements paging, and `backend.ts`
 wires the storage contract.
 
-Use `backend.records.append/get/list` for independent JSON entries, or
-`tessar.storage.records` in a plugin after Controller initialization. One
+Use the typed `createRecords(backend.records)` facade for independent JSON entries
+described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
+Controller initialization. One
 `tessar_records` table in the configured schema stores these entries separately
 from checkpoints. Initialization adds the table/indexes to existing stores.
 See [independent records](../../../examples/guide/integrations/storage.md)

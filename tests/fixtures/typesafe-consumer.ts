@@ -5,8 +5,8 @@ import { createServer } from "node:http";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
-import { TypeSafe, TypeSafeAPIError } from "@tessar/typesafe";
-import { TessarError, errorInfo } from "@tessar/core";
+import { TypeSafe, TypeSafeAPIError, typesafeCalls } from "@tessar/typesafe";
+import { TessarError, createRecords, errorInfo } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 
 const directory = await mkdtemp(join(tmpdir(), "tessar-typesafe-"));
@@ -75,7 +75,7 @@ try {
       baseURL: `http://127.0.0.1:${address.port}`,
       model: "jev-guard",
       maxRetries: 0,
-      records: backend.records,
+      records: createRecords(backend.records),
     });
     const guard = await client.generate(
       {
@@ -138,28 +138,27 @@ try {
   const reopenedDatabase = new Database(filename);
   const reopened = await createLibsqlBackend({ database: reopenedDatabase });
   try {
-    const stored = await reopened.records.get("typesafe.calls", "guard-1", {
+    const records = createRecords(reopened.records);
+    records.define(typesafeCalls);
+    const stored = await records.get(typesafeCalls, "guard-1", {
       scope: { userId: "u" },
     });
     assert.ok(stored);
-    const data = stored.data as Record<string, any>;
+    const data = stored.data;
     assert.deepEqual(data.metadata, { toolExecutionId: "execution-1" });
     assert.equal(data.status, "completed");
     assert.equal(data.attemptCount, 1);
-    assert.equal(data.response.answers.allowed.noul, 0.1);
+    assert.equal(data.response?.answers.allowed?.type, "noul");
+    assert.deepEqual(data.response?.answers.allowed, { type: "noul", noul: 0.1 });
     assert.equal(
-      await reopened.records.get("typesafe.calls", "guard-1", {
+      await records.get(typesafeCalls, "guard-1", {
         scope: { userId: "other" },
       }),
       null,
     );
     assert.equal(
-      (
-        await reopened.records.list({
-          namespace: "typesafe.calls",
-          scope: { userId: "u" },
-        })
-      ).items.length,
+      (await records.list(typesafeCalls, { scope: { userId: "u" } })).items
+        .length,
       2,
     );
   } finally {

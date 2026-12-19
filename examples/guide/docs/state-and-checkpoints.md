@@ -436,17 +436,27 @@ If another writer changed the value since your `read()`, `update()` throws `Comm
 
 Some data has nothing to do with a conversation's position: an audit log entry, a classifier's input and decision, a usage report. Store it as an **independent record**: an append-only JSON document in a namespace, tagged with a scope, in the same database. Records are not part of checkpoints, so they do not rewind, fork or disappear with a Thread.
 
-Inside a plugin, use `tessar.storage.records` once the Controller is ready:
+Each namespace is described by a definition with a Zod schema. Register it with the Controller, or from a plugin with `tessar.storage.records.define()`, then pass the definition to every call:
 
 ```ts
-import { stream, type Plugin, type Scope } from "@tessar/core";
+import { z } from "zod";
+import { Controller, defineRecord, stream, type Plugin, type Scope } from "@tessar/core";
 
-export const answerAudit: Plugin = {
+export const answerAudit = defineRecord({
+  namespace: "answer-audit",
+  schema: z.object({
+    threadId: z.string().nullable(),
+    status: z.string(),
+    reason: z.string().nullable().default(null),
+  }),
+});
+
+export const answerAuditPlugin: Plugin = {
   id: "answer-audit",
   setup(tessar) {
+    tessar.storage.records.define(answerAudit); // or new Controller({ ..., records: [answerAudit] })
     tessar.hook(stream.end, async event => {
-      await tessar.storage.records.append({
-        namespace: "answer-audit",
+      await tessar.storage.records.append(answerAudit, {
         scope: (event.scope ?? {}) as Scope, // the Thread's scope, such as { userId: "u1" }
         data: { threadId: event.threadId ?? null, status: event.payload.status, reason: event.payload.reason },
       });
@@ -454,17 +464,19 @@ export const answerAudit: Plugin = {
   },
 };
 
-// Later, for one user:
-// await backend.records.list({ namespace: "answer-audit", scope: { userId: "u1" } })
-// → items like { id, namespace, scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
+// Later, for one user, from a plugin:
+// await tessar.storage.records.list(answerAudit, { scope: { userId: "u1" } })
+// → items like { id, namespace: "answer-audit", scope: { userId: "u1" }, data: { threadId: "t", status: "completed", reason: null }, createdAt }
 ```
 
-- `append({ namespace, scope, data, id? })` stores one record and returns it with `id` and `createdAt`. Records are never updated; an `id` already used in the namespace throws `RegistrationConflict`.
-- `get(namespace, id, { scope })` returns one record, or `null` when it is missing or outside `scope`.
-- `list({ namespace, scope, limit, cursor })` pages through a namespace, oldest first, 50 per page by default. Omitting `scope` lists every scope, so pass the caller's scope.
-- Before the Controller is ready, every call throws `ControllerNotReady`. Use records from hooks that run after `initialize()`, such as `ready`, execution hooks or your own code.
+- `define(definition)` registers a namespace. Defining it again with the same schema does nothing; another schema for a registered namespace throws `RegistrationConflict`, and so does using a definition that is not registered. `new Controller({ records: [...] })` registers definitions that every plugin and the [HTTP server](server/index.md) can use.
+- `append(definition, { data, scope?, id? })` parses `data` with the schema and stores the parsed value (with defaults filled in), which must be JSON. It returns the record with `id` and `createdAt`, and `data` typed by the schema's output. Records are never updated; an `id` already used in the namespace throws `RegistrationConflict`.
+- `get(definition, id, { scope })` returns one record, or `null` when it is missing or outside `scope`.
+- `list(definition, { scope, limit, cursor })` pages through a namespace, oldest first, 50 per page by default. Omitting `scope` lists every scope, so pass the caller's scope.
+- **Validation.** Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`, and nothing is stored. Reads parse every stored row too, so a row written by an older schema or straight through the backend fails `get` and `list` with `InvalidData` naming `details.namespace` and `details.id`; the row itself is left as it was. A record schema must therefore accept its own output: `.trim()` and `.default()` are fine, a transform that changes the type is not and throws `InvalidConfiguration` on `append`.
+- Before the Controller is ready, `append`, `get` and `list` throw `ControllerNotReady`. Define records in `setup` and use them from hooks that run after `initialize()`, such as `ready`, execution hooks or your own code.
 
-Outside a Controller, for example in a batch job, call the backend directly: `createLibsqlBackend({ database })` and its equivalents return a backend whose `records` has the same methods. [Storage](../integrations/storage.md#store-independent-records) shows a complete example. For job queues, claims or indexed queries, a plugin should own its own tables instead.
+Outside a Controller, for example in a batch job, wrap a backend's untyped record port: `createRecords(backend.records)` returns the same `define`, `append`, `get` and `list`. The backend port itself (`backend.records`) takes a namespace string and JSON data with no schema. [Storage](../integrations/storage.md#store-independent-records) shows a complete example. For job queues, claims or indexed queries, a plugin should own its own tables instead.
 
 ## What each backend guarantees
 
@@ -489,7 +501,7 @@ To use another database, implement `StorageBackend` and run `storageConformance`
 | Plugin data about one conversation: counters, summaries, flags | Thread plugin state, `tessar.state.define()` | Yes, per the `fork` rule | Saved with checkpoints |
 | Scratch data for one answer or turn | `context.state.withOwner({ type: "stream", id })` | Dropped when the answer ends | |
 | Settings for a user's Session or for the Agent | `context.state.owned({ type: "session", id })` | No | Compare-and-set; not atomic with checkpoints |
-| Logs, audits, classifier results | Independent records, `storage.records` | No | Append-only, listed by namespace and scope |
+| Logs, audits, classifier results | Independent records, `defineRecord` and `storage.records` | No | Append-only, typed by a schema, listed by namespace and scope |
 | Queues, claims, data you query by many fields | Your plugin's own tables | No | You own the schema and migrations |
 
 ## Related

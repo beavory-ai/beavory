@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue, RecordStore, Scope } from "@tessar/core";
+import type { JsonObject, JsonValue, Records, Scope } from "@tessar/core";
 
 export type TypeSafeState = string | JsonObject | readonly JsonValue[];
 export type QuestionContent = TypeSafeState | null;
@@ -47,7 +47,7 @@ export interface TypeSafeOptions {
   model?: string;
   timeout?: number;
   maxRetries?: number;
-  records?: RecordStore;
+  records?: Records;
   headers?: Readonly<Record<string, string>>;
 }
 export interface TypeSafeGenerateOptions {

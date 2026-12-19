@@ -99,7 +99,7 @@ The Controller has a short lifecycle with four steps:
 
 | Step | Call | What happens |
 | --- | --- | --- |
-| Build | `new Controller({ id, agent, plugins })` | Checks the options, reserves the ID and binds the Agent. No I/O. |
+| Build | `new Controller({ id, agent, plugins, records })` | Checks the options, reserves the ID and binds the Agent. No I/O. |
 | Start | `await controller.initialize()` | Sets up plugins in order, selects the storage backend, then emits the `ready` event. |
 | Check | `controller.isReady()` | `true` from a successful `initialize()` until `dispose()` starts. |
 | Stop | `await controller.dispose()` | Closes live Sessions, shuts down the Agent, emits `shutdown`, then disposes plugins and the default backend. |
@@ -199,6 +199,22 @@ Tessar ships three database backends. They store the same data and pass the same
 | MongoDB | [`@tessar/mongodb`](../integrations/mongodb.md) | Teams already on MongoDB. Needs a replica set or sharded cluster for transactions. |
 
 [Storage](../integrations/storage.md) shows a Session surviving a restart with each of them. To use another database, implement the `StorageBackend` interface, register it from your own plugin with `tessar.storage.register()`, and run `storageConformance` from `@tessar/core/testing/storage-conformance` against it. The [Storage reference](../reference/storage.md) describes the contract. What each backend guarantees across processes is in [State and checkpoints](state-and-checkpoints.md#what-each-backend-guarantees).
+
+### Register record schemas
+
+[Independent records](state-and-checkpoints.md#store-independent-records), such as an audit log, are typed by a `defineRecord` definition. Pass the definitions your application owns in `records`, so every plugin and the [HTTP server](server/index.md) can use them:
+
+```ts
+import { z } from "zod";
+import { Agent, Controller, defineRecord } from "@tessar/core";
+
+declare const supportAgent: Agent;
+
+const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string(), userId: z.string() }) });
+const app = new Controller({ id: "support-app", agent: supportAgent, records: [audit] });
+```
+
+Two definitions of one namespace with different schemas throw `RegistrationConflict` from the constructor. Over HTTP, only registered namespaces are served; any other answers 404.
 
 ## Create, restore and list Sessions
 

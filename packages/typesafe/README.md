@@ -67,7 +67,7 @@ belong to the application.
 | `model?: string` | Default model; each request may override it |
 | `timeout?: number` | Default 30000 ms per HTTP attempt, including reading the body |
 | `maxRetries?: number` | Default 3 additional attempts; 0 disables retry |
-| `records?: RecordStore` | `backend.records` or a ready plugin's `tessar.storage.records` |
+| `records?: Records` | `createRecords(backend.records)` or a plugin's `tessar.storage.records`; the client registers its `typesafeCalls` record definition on it |
 | `headers?: Readonly<Record<string,string>>` | Additional provider headers; API key and JSON content type remain authoritative |
 
 Base URL is the service root (optionally a proxy path prefix); the client appends
@@ -112,14 +112,16 @@ Install `@tessar/libsql` and `libsql@0.5.29`. The application owns and closes th
 native database; backend cleanup leaves it open.
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { createRecords } from "@tessar/core";
+import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
 import Database from "libsql";
 import { createLibsqlBackend } from "@tessar/libsql";
 
 const database = new Database("./state.db");
 try {
   const backend = await createLibsqlBackend({ database });
-  const typesafe = new TypeSafe({ model: "jev-latest", records: backend.records });
+  const records = createRecords(backend.records);
+  const typesafe = new TypeSafe({ model: "jev-latest", records });
   try {
     const scope = { userId: "user-1" };
     const id = crypto.randomUUID(); // optional: omit it to let Tessar generate one
@@ -128,8 +130,8 @@ try {
       questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
     }, { id, scope, metadata: { channel: "support", policyVersion: "v2" } });
 
-    console.log(await backend.records.get("typesafe.calls", id, { scope }));
-    console.log(await backend.records.list({ namespace: "typesafe.calls", scope, limit: 20 }));
+    console.log(await records.get(typesafeCalls, id, { scope })); // data typed by typesafeCalls
+    console.log(await records.list(typesafeCalls, { scope, limit: 20 }));
   } finally {
     await backend.close();
   }

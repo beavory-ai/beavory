@@ -39,7 +39,7 @@ try {
 ## Constructor
 
 ```ts
-new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[] })
+new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[]; records?: readonly RecordDefinition[] })
 ```
 
 | Name | Type | Default | Description |
@@ -47,6 +47,7 @@ new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[] 
 | `id` (required) | `string` | | Non-empty ID. Only one live Controller per ID is allowed in a process; a duplicate throws `RegistrationConflict` until the first is disposed. |
 | `agent` (required) | `Agent` | | The Agent this Controller owns. Throws `AgentAlreadyBound` if another Controller owns it. The Controller and its Sessions carry this Agent's types ([Types from your Agent](agent.md#types-from-your-agent)), inferred without type arguments. |
 | `plugins` | `readonly Plugin[]` | `[]` | Plugins set up by `initialize()`, in array order. See [Plugin](plugin.md). |
+| `records` | `readonly RecordDefinition[]` | `[]` | Record definitions from `defineRecord`, usable by every plugin's [`storage.records`](plugin.md#storagerecords) and served over HTTP. Two definitions of one namespace with different schemas throw `RegistrationConflict`. |
 
 ## Properties
 

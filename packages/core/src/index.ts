@@ -75,7 +75,18 @@ export type {
 } from "./trace/records.js";
 export * from "./state/schema.js";
 export * from "./state/storage-ports.js";
-export * from "./state/records.js";
+export {
+  defineRecord,
+  createRecords,
+  prepareStoredRecord,
+  type RecordDefinition,
+  type Records,
+  type AppendTypedRecordOptions,
+  type StoredRecord,
+  type AppendRecordOptions,
+  type RecordsQuery,
+  type RecordStore,
+} from "./state/records.js";
 export * from "./state/memory-backend.js";
 export {
   buildThreadInfo,

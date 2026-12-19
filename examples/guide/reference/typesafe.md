@@ -38,7 +38,7 @@ new TypeSafe(options?: TypeSafeOptions)
 | `model` | `string` | | Default model. A request's `model` overrides it for that call. Without either, `generate()` throws. |
 | `timeout` | `number` | `30000` | Milliseconds per HTTP attempt, including reading the body. |
 | `maxRetries` | `number` | `3` | Additional attempts. `0` disables retry. |
-| `records` | `RecordStore` | | Saves one record per call. Pass `backend.records` or a plugin's `tessar.storage.records`. |
+| `records` | `Records` | | Saves one record per call with the `typesafeCalls` definition, which the constructor registers on it. Pass a plugin's `tessar.storage.records` or `createRecords(backend.records)`. |
 | `headers` | `Record<string, string>` | | Extra HTTP headers. The API key and JSON content type cannot be overridden. |
 
 `state` and `questions` are not constructor options; passing them throws `InvalidConfiguration`. The client has no `initialize()` or `dispose()` and never closes a backend you pass in.
@@ -80,7 +80,7 @@ The request and response follow [TypeSafe's OpenAPI](https://api.typesafe.ai/ope
 
 ## Records
 
-With `records`, each call appends one record in the `typesafe.calls` namespace:
+With `records`, each call appends one record with the exported `typesafeCalls` definition (`defineRecord`, namespace `typesafe.calls`), whose schema types `data`:
 
 | `data` field | Description |
 | --- | --- |
@@ -94,7 +94,7 @@ With `records`, each call appends one record in the `typesafe.calls` namespace:
 
 API keys and headers are never recorded. Input rejected locally is not sent and not recorded. The record is written after the call. If the write fails, the provider is not called again: a successful call throws the storage error, and when both fail an `AggregateError` holds both.
 
-Read records with `records.get("typesafe.calls", id, { scope })` or `records.list({ namespace: "typesafe.calls", scope })`. See [Storage](../integrations/storage.md#store-independent-records).
+Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`; the `data` is typed by the definition. See [State and checkpoints](../docs/state-and-checkpoints.md#store-independent-records).
 
 ## Retries and errors
 

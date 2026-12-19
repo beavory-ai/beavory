@@ -11,6 +11,7 @@ export const DATA_TARGET = {
   RESPONSE: "response",
   OUTPUT: "output",
   STATE: "state",
+  RECORD: "record",
 } as const;
 export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
 

@@ -5,7 +5,7 @@ import type { Server } from "node:http";
 import Database from "libsql";
 import { appendFileSync } from "node:fs";
 import { z } from "zod";
-import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, defineInterruption, ToolDecision, turn } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineRecord, defineTool, defineInterruption, ToolDecision, turn } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { Tessar } from "@tessar/server";
@@ -18,7 +18,8 @@ const approval = defineInterruption({ id: "continue", version: 1,
   responseSchema: z.boolean(),
   resolve: () => ToolDecision.allow(),
 });
-const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assistant", model }),
+const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
+const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assistant", model }), records: [notes],
   plugins: process.env.TESSAR_FIXTURE_FAIL ? [{ id: "failure", setup() { throw new Error("fixture initialization failure"); } }] :
     [...(database ? [new LibsqlStoragePlugin({ database })] : []), ...(process.env.TESSAR_FIXTURE_SUSPEND ? [{
       id: "approval", setup(context: import("@tessar/core").PluginContext) {

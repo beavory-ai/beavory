@@ -181,7 +181,7 @@ Everything goes through the `tessar` argument of `setup()`:
 | `tessar.effects.register(definition)` | External work that runs at most once per key within a Thread, even across restarts | [Run external work once](#run-external-work-once) |
 | `tessar.models.register(provider)` | A model provider the Agent or a hook can select | [Model provider](../reference/model-provider.md) |
 | `tessar.storage.register(backend)` | The Controller's storage backend. Only one per Controller. | [Storage](../integrations/storage.md) |
-| `tessar.storage.records` | Independent JSON records on that backend, outside conversation history | [Plugin reference](../reference/plugin.md#storagerecords) |
+| `tessar.storage.records` | Independent JSON records on that backend, outside conversation history, typed by `defineRecord` definitions | [Plugin reference](../reference/plugin.md#storagerecords) |
 | `tessar.agent.register(agent)` | Another Agent the plugin owns, for example a subagent | [Plugin reference](../reference/plugin.md#agentregister) |
 | `tessar.emit(event, payload)` | Dispatches an event, including your own custom events | [Custom events](../reference/plugin.md#custom-events) |
 | `tessar.defer(cleanup)` | Work to run when the plugin is disposed | Above |

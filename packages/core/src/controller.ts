@@ -26,6 +26,7 @@ import { ModelRegistry } from "./models/registry.js";
 import { createMemoryBackend } from "./state/memory-backend.js";
 import { guardStorage } from "./state/storage-errors.js";
 import type { StorageBackend } from "./state/storage-ports.js";
+import { registerRecord, type RecordDefinition } from "./state/records.js";
 import { StateQueries } from "./state/queries.js";
 import type { PageOptions, StateQuery } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -126,10 +127,18 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     id: string;
     agent: A;
     plugins?: readonly Plugin[];
+    /** Record definitions every plugin and the server can use; plugins add theirs with `storage.records.define`. */
+    records?: readonly RecordDefinition[];
   }) {
     this.id = requireId(options.id, "controller id");
     this.agent = options.agent;
     const model = this.agent.getModel();
+    const records = new Map<string, RecordDefinition>();
+    for (const definition of options.records ?? [])
+      registerRecord({
+        find: (namespace) => records.get(namespace),
+        add: (value) => records.set(value.namespace, value),
+      }, definition);
     this.hooks = new PluginHost({
       diagnostics: this.report,
       storage: () => {
@@ -147,6 +156,15 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
           configurationId: null,
         },
         ...toolRegistrations(this.agent.id, this.agent.listTools()),
+        ...[...records.values()].map((definition) => ({
+          kind: "record",
+          id: definition.namespace,
+          value: definition,
+          version: 1,
+          pluginId: this.agent.id,
+          pluginVersion: 1,
+          configurationId: null,
+        })),
         ...(isModelAdapter(model)
           ? [
             {

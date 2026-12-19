@@ -24,6 +24,7 @@ import { definePluginState } from "../state/plugin-state.js";
 import { EFFECT_STATE_SCHEMA } from "../engine/tracked-effects.js";
 import { systemClock } from "../helpers/json.js";
 import { guardStorage } from "../state/storage-errors.js";
+import { recordAccess, type RecordDefinition } from "../state/records.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 
 const REGISTRATION_CONFLICT = "RegistrationConflict";
@@ -209,11 +210,12 @@ export class PluginHost {
           register: (provider) => register("provider", provider.id, provider),
         },
         storage: {
-          records: {
-            append: async (options) => this.recordStore().append(options),
-            get: async (namespace, id, query) => this.recordStore().get(namespace, id, query),
-            list: async (query) => this.recordStore().list(query),
-          },
+          records: recordAccess(() => this.recordStore(), {
+            // This plugin's own registrations join the registry only once its setup succeeds.
+            find: (namespace) => this.recordDefinition(namespace, slot.values),
+            add: (definition) =>
+              register("record", plugin.id + ":" + definition.namespace, definition),
+          }),
           register: (backend) => {
             const storage = guardStorage(backend);
             register("storage", "primary", storage);
@@ -331,6 +333,14 @@ export class PluginHost {
       ...this.values,
       ...this.slots.filter((s) => !s.detached).flatMap((s) => s.values),
     ];
+  }
+  private recordDefinition(
+    namespace: string,
+    pending: readonly ValueRegistration[],
+  ): RecordDefinition | undefined {
+    return [...this.registrations(), ...pending].find(
+      (r) => r.kind === "record" && (r.value as RecordDefinition).namespace === namespace,
+    )?.value as RecordDefinition | undefined;
   }
   private recordStore() {
     if (this.closed || !this.storage)

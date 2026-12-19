@@ -12,7 +12,9 @@ import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
 import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
+import { createRecords, defineRecord } from "../state/records.js";
 
+const DECISION_RECORD = defineRecord({ namespace: "decisions", schema: z.object({ answer: z.string(), score: z.number().optional() }) });
 const NOTES_STATE = definePluginState({ pluginId: "conformance", namespace: "notes", version: 1, schema: z.string().nullable(), initial: null });
 export function initialBatch(threadId = "t1"): CommitBatch {
   return {
@@ -265,6 +267,20 @@ export function storageConformance(
         await new ThreadService(backend).delete(thread.id);
         await backend.threads.purge(thread.id);
         expect(await backend.records.get("audit", record.id)).toEqual(record);
+      } finally { await backend.close(); }
+    });
+    it("reads records the same through the typed facade and the raw port", async () => {
+      const backend = await factory();
+      try {
+        const records = createRecords(backend.records);
+        records.define(DECISION_RECORD);
+        const typed = await records.append(DECISION_RECORD, { id: "typed", scope: { userId: "a" }, data: { answer: "allow" } });
+        expect(await backend.records.get("decisions", "typed")).toEqual(typed);
+        const raw = await backend.records.append({ namespace: "decisions", id: "raw", scope: { userId: "a" }, data: { answer: "deny", score: 0.5 } });
+        expect(await records.get(DECISION_RECORD, "raw")).toEqual(raw);
+        expect((await records.list(DECISION_RECORD, { scope: { userId: "a" } })).items).toEqual(
+          (await backend.records.list({ namespace: "decisions", scope: { userId: "a" } })).items,
+        );
       } finally { await backend.close(); }
     });
     it("validates standalone record identities, JSON and scope before writing", async () => {

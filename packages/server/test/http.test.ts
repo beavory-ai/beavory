@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
 import { Tessar } from "../src/index.js";
-import { Agent, Controller } from "@tessar/core";
+import { Agent, Controller, defineRecord } from "@tessar/core";
+import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Graph, MemoryGraphStore, last } from "@tessar/graph";
 let server: { shutdown(): Promise<void> };
@@ -61,16 +62,25 @@ test("Session and Thread routes retain SDK shapes and selection across HTTP requ
   expect((await request(c + "/sessions", "POST", { unknown: true })).status).toBe(400);
 });
 
-test("records append/get/list through the selected public store", async () => {
-  const host = await start(); server = host.server;
+test("records append/get/list through registered definitions; unregistered namespaces answer 404", async () => {
+  const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string(), pinned: z.boolean().default(false) }) });
+  const agent = new Agent({ id: "notes-agent", model: new ScriptedProvider([]) });
+  const host = await start({ controllers: [new Controller({ id: "notes-controller", agent, records: [notes] })] }); server = host.server;
   const { request } = host;
-  const { data: [agent] } = await request("/api/agents");
   const path = `/api/agents/${agent.id}/records/notes`;
   const created = await request(path, "POST", { data: { text: "note" } });
   expect(created.status).toBe(201);
+  expect(created.data.data).toEqual({ text: "note", pinned: false });
   expect((await request(path + "/" + created.data.id)).data).toEqual(created.data);
   expect((await request(path)).data.items).toEqual([created.data]);
   expect((await request(path + "/missing")).status).toBe(404);
+  expect(await request(path, "POST", { data: { text: 1 } })).toMatchObject({
+    status: 400, data: { error: { code: "InvalidData", message: "record does not match its schema: text: expected string" } },
+  });
+  const unregistered = `/api/agents/${agent.id}/records/other`;
+  for (const [url, method, body] of [[unregistered, "POST", { data: {} }], [unregistered, "GET"], [unregistered + "/x", "GET"]] as const)
+    expect(await request(url, method, body)).toMatchObject({ status: 404, data: { error: { code: "NotFound" } } });
+  expect((await request(path)).data.items).toHaveLength(1);
 });
 
 test("malformed wire fields return 400 before persisting or executing", async () => {

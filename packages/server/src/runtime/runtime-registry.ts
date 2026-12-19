@@ -1,4 +1,4 @@
-import { Agent, Controller, type RecordStore } from "@tessar/core";
+import { Agent, Controller, type Records } from "@tessar/core";
 import { invalid, isDotSegment } from "./validation.js";
 import type { GraphRegistration, TessarOptions } from "../types.js";
 
@@ -10,7 +10,7 @@ export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();
   readonly controllers = new Map<string, Controller>();
   readonly agentControllers = new Map<string, string>();
-  readonly records = new Map<string, RecordStore>();
+  readonly records = new Map<string, Records>();
   readonly graphs = new Map<string, GraphRegistration>();
   private readonly independentAgents: readonly Agent[];
 

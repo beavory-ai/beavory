@@ -188,7 +188,7 @@ reconnect restores the current handle without replaying failed input.
 | Session `/threads` | GET list; POST create; `/:threadId` descriptor |
 | Thread suffix | PATCH Thread `{ title }` (rename); DELETE Thread, `?permanent=true` purges an already deleted Thread; POST `/fork`; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |
-| `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId` |
+| `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId`. Only namespaces registered with `defineRecord` (Controller `records` or a plugin) are served; others answer 404 |
 | `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream`; GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/resume`, `/resume/stream`, `/abort` |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept

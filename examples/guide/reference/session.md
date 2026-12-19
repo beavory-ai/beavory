@@ -5,7 +5,7 @@ description: A Session holds one conversation's selected Thread and model, queue
 
 # Session
 
-A `Session` is one conversation handle. It selects a [Thread](thread.md) and a model, queues input with `followUp()`, runs one foreground execution at a time and delivers events to subscribers. Get one from a [Controller](controller.md) with `createSession()` or `getSession()`; there is no public constructor.
+A `Session` is one conversation handle. It selects a [Thread](thread.md) and a model, queues input with `followUp()`, runs one foreground execution at a time and delivers events to subscribers. Get one from a [Controller](controller.md) with `createSession()` or `getSession()`; there is no public constructor. A Session carries its Agent's types ([Types from your Agent](agent.md#types-from-your-agent)): call options take `ContextInput<typeof agent>`, `state.get()` returns `AgentState<typeof agent>` and subscribers receive `AgentEvent<typeof agent>`.
 
 ## Usage example
 
@@ -47,7 +47,7 @@ await session.followUp("What is my name?");
 | `id` | `string` | Session ID. |
 | `agent` | `Agent` | The Controller's Agent. |
 | `controller` | `Controller` | The owning Controller. |
-| `state` | `{ get(): RuntimeState }` | Latest render snapshot. See [state.get()](#stateget). |
+| `state` | `{ get(): AgentState<typeof agent> }` | Latest render snapshot. See [state.get()](#stateget). |
 | `queue` | `{ count(): number; isEmpty(): boolean }` | Length of the follow-up queue. |
 | `model` | object | Model selection. See [model](#model). |
 | `thread` | object | Thread selection and management. See [thread](#thread). |
@@ -70,18 +70,18 @@ Control operations run one at a time: Thread create, switch, rename, fork, delet
 ### followUp()
 
 ```ts
-followUp(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions): Promise<ExecutionReceipt>
+followUp(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions<typeof agent>): Promise<ExecutionReceipt>
 queue.count(): number
 queue.isEmpty(): boolean
 
-type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope">;
+type SessionCallOptions<A> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
 // { model?, modelOptions?, context?, limits?, signal? }
 ```
 
 Queues input on the selected Thread and resolves with `{ streamId, threadId }` once queued, not when the model answers. The stream id is reserved at queue time: the execution the input starts has that id, so `thread.getStream(receipt.streamId)` reads its record once it has started, and the last `state.get()` after it ends carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` returns. Queued input starts after the current execution and uses the model selected when it was queued. Emits `session.input.queued`.
 
 - `model` applies to this input only and does not change the selected model. A string is read like `model.switch()` reads it (`"model"` or `"provider/model"`); a model object is used as is.
-- `modelOptions` are merged over the options of the model this input runs with. `context` is checked by the Agent's `contextSchema` when `followUp()` is called, so an invalid value rejects with `InvalidData` and nothing is queued; hooks read it. `limits` replace the Agent's limits for this execution.
+- `modelOptions` are merged over the options of the model this input runs with. When the Agent's `contextSchema` has a required key, `context` and so `options` are required (a type error otherwise). `context` is checked by the Agent's `contextSchema` when `followUp()` is called, so an invalid value rejects with `InvalidData` and nothing is queued; hooks read it. `limits` replace the Agent's limits for this execution.
 - `signal`: aborted while the input waits, the input is removed and `session.input.discarded` fires with cause `"cancelled"`; aborted once it runs, the execution is cancelled with the signal's reason and the inputs queued behind it still run (unlike `abort()`, which discards the queue). An input whose signal aborts while it is being admitted is discarded the same way, without starting. A signal that is already aborted throws `Cancelled`.
 
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
@@ -103,8 +103,8 @@ Sends a signal to the selected Thread, like `agent.sendSignal({ threadId })` wit
 ### subscribe()
 
 ```ts
-subscribe(observer: (event: StreamEvent) => unknown): () => void
-subscribe<N extends AnyEvent>(name: N, observer: (event: EventEnvelope<PayloadOf<N>, N>) => unknown): () => void
+subscribe(observer: (event: AgentEvent<typeof agent>) => unknown): () => void
+subscribe<N extends AnyEvent>(name: N, observer: (event: AgentEvent<typeof agent, N>) => unknown): () => void
 ```
 
 Receives every Session, Thread and stream event, or only events named `name` with a narrowed payload. Returns an unsubscribe function. Observer errors are reported as diagnostics and do not stop delivery. Subscribers observe; they are not awaited like plugin hooks.
@@ -120,7 +120,7 @@ const off = session.subscribe(stream.end, event => {
 ### state.get()
 
 ```ts
-state.get(): RuntimeState
+state.get(): AgentState<typeof agent>
 ```
 
 The latest render snapshot. It never reads storage: it is restored once when the Session is created, restored or switches Thread, then updated from events. Every update is also sent as a `state.changed` event (the `stateChanged` constant). See [render from snapshots](../docs/streaming.md#render-from-snapshots).
@@ -144,7 +144,9 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 ### resume()
 
 ```ts
-resume(options: SessionCallOptions & { interrupt: { id: string }; value: JsonValue }): Promise<ExecutionReceipt>
+resume(options: SessionContinuationOptions<typeof agent> & { interrupt: { id: string }; value: JsonValue }): Promise<ExecutionReceipt>
+
+type SessionContinuationOptions<A> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
 ```
 
 Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`, or `{ id }`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
@@ -152,7 +154,7 @@ Answers a pending interrupt on the selected Thread and continues the execution. 
 ### recover()
 
 ```ts
-recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionReceipt>
+recover(options: SessionContinuationOptions<typeof agent> & { streamId: string }): Promise<ExecutionReceipt>
 ```
 
 Call options apply as for `resume()`.

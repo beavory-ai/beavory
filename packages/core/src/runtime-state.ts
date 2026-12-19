@@ -34,26 +34,27 @@ import { addAttemptUsage, aggregateUsage, normalizeUsage, type ModelUsage, type 
 /** What an attempt counts before it reports usage, as its record starts. */
 const NO_USAGE = normalizeUsage({});
 
-export interface StateTool {
+/** `Output` types the tool's validated output once state records it. */
+export interface StateTool<Name = string, Progress = JsonValue, Output = JsonValue> {
   readonly id: string;
   readonly toolCallId: string;
-  readonly toolName: string;
+  readonly toolName: Name;
   readonly status: ToolExecutionStatus;
-  readonly progress: JsonValue | null;
+  readonly progress: Progress | null;
   readonly result: MessageData | null;
   readonly error: ErrorInfo | null;
 }
 
-/** An immutable rendering snapshot, separate from durable checkpoint state. */
-export interface RuntimeState {
+/** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types structured output once state carries it. */
+export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {
   readonly status: StreamStatus | "idle" | "closed";
   readonly threadId: string | null;
   readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
-  readonly tools: readonly StateTool[];
-  readonly interrupt: InterruptRecord | null;
+  readonly tools: readonly Tool[];
+  readonly interrupt: Interrupt | null;
   /** Cumulative for the current execution, updated after each model call. */
   readonly usage: UsageSummary;
   /** Set when the execution ends or suspends. */

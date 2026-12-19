@@ -21,7 +21,7 @@ const MAX_BUFFERED_EVENTS = 512;
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 
-export interface Stream extends AsyncIterable<StreamEvent> {
+export interface Stream<Event = StreamEvent> extends AsyncIterable<Event> {
   readonly id: string | null;
   readonly threadId: string;
   readonly handleId: string;

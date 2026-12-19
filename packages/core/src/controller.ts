@@ -36,7 +36,8 @@ import { reserveId } from "./helpers/identity.js";
 
 const MAX_DIAGNOSTICS = 100;
 
-export class Controller {
+/** Carries its Agent's types, inferred from `new Controller({ agent })`, to its Sessions. */
+export class Controller<A extends Agent<any, any, any> = Agent> {
   private readonly liveSessions = new Set<Session>();
   /** @internal */ forgetSession(session: Session): void {
     this.liveSessions.delete(session);
@@ -61,7 +62,7 @@ export class Controller {
     return sessions[0];
   }
   readonly id: string;
-  readonly agent: Agent;
+  readonly agent: A;
   private readonly modelRegistry = new ModelRegistry();
   /** @internal */ readonly diagnostics: ErrorInfo[] = [];
   /** @internal */ readonly report = (
@@ -123,7 +124,7 @@ export class Controller {
   };
   constructor(options: {
     id: string;
-    agent: Agent;
+    agent: A;
     plugins?: readonly Plugin[];
   }) {
     this.id = requireId(options.id, "controller id");
@@ -295,7 +296,7 @@ export class Controller {
     });
     return { stored, adapter };
   }
-  async createSession(options: SessionOptions = {}): Promise<Session> {
+  async createSession(options: SessionOptions = {}): Promise<Session<A>> {
     this.requireReady();
     if (options.threadId !== undefined) {
       requireId(options.threadId, "thread id");
@@ -347,7 +348,7 @@ export class Controller {
   async getSession(
     id: string,
     query: StateQuery = {},
-  ): Promise<Session | null> {
+  ): Promise<Session<A> | null> {
     this.requireReady();
     const record = await this.backend.sessions.get(id, query);
     if (!record) return null;

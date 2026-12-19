@@ -18,7 +18,18 @@ import {
 } from "./events/definition.js";
 import { DISCARD_CAUSE, type DiscardCause } from "./events/payload-values.js";
 import type { ExecutionReceipt } from "./events/type.js";
-import { requireCallOptions, validateLimits, type AgentCallOptions, type StartInput } from "./agent.js";
+import {
+  requireCallOptions,
+  validateLimits,
+  type Agent,
+  type AgentCallOptions,
+  type AgentEvent,
+  type AgentState,
+  type CallArguments,
+  type ContextInput,
+  type ContinuationCallOptions,
+  type StartInput,
+} from "./agent.js";
 import type { SendSignalOptions } from "./signal.js";
 import type { StreamStatus } from "./trace/records.js";
 import {
@@ -105,7 +116,9 @@ export interface ThreadTarget {
   threadId?: string;
 }
 /** The Agent's call options without those a Session owns: its stream ids and scope. */
-export type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope">;
+export type SessionCallOptions<A = Agent> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
+/** Options of a Session resume or recover: `context` stays optional because the stored one is kept unless given. */
+export type SessionContinuationOptions<A = Agent> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
 export interface SessionResumeTarget {
   interrupt: { id: string };
   value: JsonValue;
@@ -137,9 +150,10 @@ interface Foreground {
   abortedBySession?: boolean;
 }
 
-export class Session {
+/** Carries its Controller's Agent types: call options, state and events. */
+export class Session<A extends Agent<any, any, any> = Agent> {
   private readonly view = new StateView();
-  readonly state = Object.freeze({ get: (): RuntimeState => this.view.get() });
+  readonly state = Object.freeze({ get: (): AgentState<A> => this.view.get() as AgentState<A> });
   isIdle(): boolean {
     return !this.busy && this.queued.length === 0 && !this.controlPending
       && !this.signalAdmission && this.pendingAdmissions === 0;
@@ -199,7 +213,7 @@ export class Session {
       state: this.view.update({ ...patch, queuedInputs: this.queued.length }),
     });
   }
-  readonly agent;
+  readonly agent: A;
   private readonly sessionScope: Scope;
   readonly id: string;
   metadata(): JsonObject {
@@ -291,17 +305,17 @@ export class Session {
   }
 
   /** @internal */
-  static create(
-    controller: Controller,
+  static create<A extends Agent<any, any, any>>(
+    controller: Controller<A>,
     record: SessionRecord,
     model: Model,
     modelCatalog: ModelRegistry,
     thread: Thread | null = null,
-  ): Session {
+  ): Session<A> {
     return new Session(controller, record, model, modelCatalog, thread);
   }
   private constructor(
-    readonly controller: Controller,
+    readonly controller: Controller<A>,
     private record: SessionRecord,
     model: Model,
     private readonly modelCatalog: ModelRegistry,
@@ -498,13 +512,13 @@ export class Session {
     this.selectedModel = next;
     this.notify(sessionHooks.model.changed, payload);
   }
-  subscribe(observer: Observer): () => void;
+  subscribe(observer: (event: AgentEvent<A>) => unknown): () => void;
   subscribe<N extends AnyEvent>(
     name: N,
-    observer: (event: EventEnvelope<PayloadOf<N>, N>) => unknown,
+    observer: (event: AgentEvent<A, N>) => unknown,
   ): () => void;
   subscribe(
-    nameOrObserver: AnyEvent | Observer,
+    nameOrObserver: AnyEvent | ((event: any) => unknown),
     observer?: (event: any) => unknown,
   ): () => void {
     this.check();
@@ -712,7 +726,8 @@ export class Session {
       );
     });
   }
-  async followUp(input: StartInput, options: SessionCallOptions = {}): Promise<ExecutionReceipt> {
+  async followUp(input: StartInput, ...args: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
+    const [options = {}] = args as [SessionCallOptions?];
     this.check();
     requireCallOptions(options);
     if (this.controlPending)
@@ -955,14 +970,14 @@ export class Session {
       }, false);
     });
   }
-  async resume(options: SessionCallOptions & SessionResumeTarget): Promise<ExecutionReceipt> {
+  async resume(options: SessionContinuationOptions<A> & SessionResumeTarget): Promise<ExecutionReceipt> {
     requireCallOptions(options);
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },
       options,
     );
   }
-  async recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionReceipt> {
+  async recover(options: SessionContinuationOptions<A> & { streamId: string }): Promise<ExecutionReceipt> {
     requireCallOptions(options);
     return this.continue({ recover: { streamId: options.streamId } }, options);
   }

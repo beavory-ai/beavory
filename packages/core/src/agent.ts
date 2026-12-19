@@ -12,7 +12,7 @@ import type {
   ModelOptions,
   ModelRef,
 } from "./models/contract.js";
-import type { Scope, StreamLimits } from "./state/schema.js";
+import type { InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import type { PluginHost } from "./plugins/host.js";
@@ -43,6 +43,8 @@ import {
 } from "./instructions/instruction.js";
 
 import type { MessageData } from "./messages/message.js";
+import type { AnyEvent, EventEnvelope, PayloadOf } from "./events/definition.js";
+import type { RuntimeState, StateTool } from "./runtime-state.js";
 import { Tool } from "./tools/tool.js";
 import { execute, cancel } from "./engine/execution.js";
 import type {
@@ -110,30 +112,81 @@ export type AgentInput =
   | StartInput
   | { resume: ResumeTarget; recover?: never }
   | { recover: RecoverTarget; resume?: never };
-export interface AgentOptions<M extends ModelSelection = ModelSelection> {
+export interface AgentOptions<
+  M extends ModelSelection = ModelSelection,
+  T extends AgentTools = AgentTools,
+  C extends z.ZodType | undefined = undefined,
+> {
   id: string;
   model: M;
   instructions?: string | Instruction;
   limits?: Partial<StreamLimits>;
-  tools?: AgentTools;
+  tools?: T & NoInfer<ContextCheckedTools<T, C>>;
   toolConcurrency?: number;
   /** Validates every execution's `context` at admission; the parsed value is stored with the execution. */
-  contextSchema?: z.ZodType;
+  contextSchema?: C;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
-export interface AgentCallOptions<M = ModelAdapter> {
+/** A tool's contextSchema, `undefined` when it reads no context. */
+type ToolContextSchema<X> = X extends Tool<any, any, any, any, infer S> ? S : undefined;
+type ToolContextError<K> = { error: `tool ${K & string} needs context the Agent does not provide` };
+/** Each tool whose contextSchema the Agent's context output cannot satisfy becomes a compile error naming its alias. */
+export type ContextCheckedTools<T, C> = {
+  [K in keyof T]: ToolContextSchema<T[K]> extends z.ZodType
+    ? [C] extends [z.ZodType]
+      ? [z.output<C>] extends [z.input<ToolContextSchema<T[K]>>] ? T[K] : ToolContextError<K>
+      : ToolContextError<K>
+    : T[K];
+};
+type ContextSchemaOf<A> = A extends Agent<any, any, infer C> ? C : undefined;
+/** What callers pass as `context`: the Agent's contextSchema input, any JSON object without one. */
+export type ContextInput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.input<ContextSchemaOf<A>> : JsonObject;
+/** What hooks and tools read as the execution context: the Agent's contextSchema output, any JSON object without one. */
+export type ContextOutput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.output<ContextSchemaOf<A>> : JsonObject;
+/** The Agent's tool aliases. */
+export type ToolNameOf<A> = A extends Agent<any, infer T, any> ? keyof T & string : string;
+/** The Agent's interrupt type; every interrupt is an InterruptRecord until tools type theirs. */
+export type InterruptOf<A> = InterruptRecord;
+/** What one execution of the Agent produced: `generate`'s result and the `stream.end` payload. */
+export type AgentOutcome<A> = StreamOutcome<JsonValue, InterruptOf<A>>;
+/** The rendering state of the Agent's executions. */
+export type AgentState<A> = RuntimeState<JsonValue, StateTool<ToolNameOf<A>>, InterruptOf<A>>;
+type ToolNamed<P, A> = Omit<P, "toolName"> & { toolName: ToolNameOf<A> };
+/** Event payloads narrowed for one Agent; every other event keeps its global payload. */
+interface AgentPayloads<A> {
+  "tool.progress": ToolNamed<PayloadOf<"tool.progress">, A>;
+  "tool.end": ToolNamed<PayloadOf<"tool.end">, A>;
+  "stream.end": AgentOutcome<A>;
+  "stream.suspended": AgentOutcome<A> & { checkpointId: string };
+  "state.changed": { state: AgentState<A> };
+}
+type AgentPayload<A, N extends AnyEvent> = N extends keyof AgentPayloads<A> ? AgentPayloads<A>[N] : PayloadOf<N>;
+/** A stream event of the Agent (of event `N` when given), typed with its tools, outcome and state. */
+export type AgentEvent<A, N extends AnyEvent = AnyEvent> = {
+  [K in N]: EventEnvelope<AgentPayload<A, K>, K>;
+}[N];
+/** The Agent's Stream: iterates AgentEvent. */
+export type AgentStream<A> = Stream<AgentEvent<A>>;
+interface BaseCallOptions<M> {
   /** New executions only. */
   id?: string;
   model?: M | Model | ModelRef | string;
   modelOptions?: ModelOptions<M>;
-  context?: JsonObject;
   limits?: Partial<StreamLimits>;
   /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
   signal?: AbortSignal;
 }
-export type CallOptionsFor<I extends AgentInput, M = ModelAdapter> =
-  I extends StartInput ? AgentCallOptions<M> : Omit<AgentCallOptions<M>, "id">;
+/** `context` is required when the Agent's contextSchema has a required key. */
+export type ContextOption<Context> = {} extends Context ? { context?: Context } : { context: Context };
+/** Options of a new execution. */
+export type AgentCallOptions<M = ModelAdapter, Context = JsonObject> = BaseCallOptions<M> & ContextOption<Context>;
+/** Options of a continuation: no `id`, and `context` stays optional because the stored one is kept unless given. */
+export type ContinuationCallOptions<M = ModelAdapter, Context = JsonObject> = Omit<BaseCallOptions<M>, "id"> & { context?: Context };
+export type CallOptionsFor<I extends AgentInput, M = ModelAdapter, Context = JsonObject> =
+  I extends StartInput ? AgentCallOptions<M, Context> : ContinuationCallOptions<M, Context>;
+/** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
+export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
 /** @internal Plain JS may pass null or a non-object for call options. */
 export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
@@ -146,7 +199,11 @@ export function validateLimits(limits: Partial<StreamLimits>): void {
     if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) || value < 1)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be positive integers named " + STREAM_LIMIT_KEYS.join(", "));
 }
-export class Agent<M extends ModelSelection = ModelSelection> {
+export class Agent<
+  M extends ModelSelection = ModelSelection,
+  T extends AgentTools = AgentTools,
+  C extends z.ZodType | undefined = undefined,
+> {
   readonly id: string;
   private readonly tools: readonly Tool[];
   /** @internal */ readonly toolConcurrency: number;
@@ -191,10 +248,10 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     string,
     Promise<ExecutionFrame>
   >();
-  constructor(options: AgentOptions<M>) {
+  constructor(options: AgentOptions<M, T, C>) {
     this.id = requireId(options.id, "agent id");
     if (!options.model) fail("MissingModel", "Agent requires a default model");
-    const tools = options.tools ?? {};
+    const tools: AgentTools = options.tools ?? {};
     const { toolConcurrency } = options;
     if (
       toolConcurrency !== undefined &&
@@ -253,12 +310,13 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   }
   stream<
     I extends AgentInput,
-    T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, options: CallOptionsFor<I, T> = {}): Stream {
+    A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
+  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInput<this>>>): AgentStream<this> {
+    const [options = {}] = args as [CallOptionsFor<AgentInput>?];
     requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
-      return callAgent(this, value as StartInput, options, this.controller);
+      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<this>;
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
@@ -274,19 +332,21 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     // Same rule as abort(): Session-owned work is continued through its Session.
     if (findSignalTarget(this, { threadId })?.sessionOwned)
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
-    const continuation = { ...options, ...continuationModel(this, options, this.controller) };
-    if (recover) return recoverAgent(this, recover, continuation, this.controller);
+    // The resolved model replaces the requested one.
+    const requested = options as Omit<ContinuationCallOptions, "model" | "modelOptions">;
+    const continuation = { ...requested, ...continuationModel(this, options, this.controller) };
+    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<this>;
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
-    );
+    ) as AgentStream<this>;
   }
   async generate<
     I extends AgentInput,
-    T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, options?: CallOptionsFor<I, T>): Promise<StreamOutcome> {
-    const stream = this.stream(input, options);
+    A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
+  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInput<this>>>): Promise<AgentOutcome<this>> {
+    const stream = this.stream<I, A>(input, ...args);
     for await (const _event of stream);
     return this.outcomes.get(stream)!;
   }

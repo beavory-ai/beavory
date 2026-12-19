@@ -75,7 +75,7 @@ export interface ToolPreparation {
   arguments: JsonObject;
 }
 /** What one execution produced: returned by `generate`, carried by `stream.end` and `stream.suspended`. */
-export interface StreamOutcome {
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
   threadId: string;
   streamId: string;
   status: StreamOutcomeStatus;
@@ -86,10 +86,10 @@ export interface StreamOutcome {
   /** Messages this execution added to the Thread. */
   messages: readonly MessageData[];
   /** Structured output; always null until structured output is supported. */
-  output: JsonValue | null;
+  output: Output | null;
   usage: UsageSummary;
   /** The pending interrupt while suspended. */
-  interrupt: InterruptRecord | null;
+  interrupt: Interrupt | null;
   error: ErrorInfo | null;
 }
 export const ready = "ready";

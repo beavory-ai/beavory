@@ -42,9 +42,9 @@ new Agent(options: AgentOptions)
 | `model` (required) | `ModelAdapter \| Model \| ModelRef` | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) is resolved by the Controller's providers. |
 | `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128 }` | Per-execution loop limits. Values must be positive integers. |
-| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). |
+| `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). A tool with a `contextSchema` must be satisfied by this Agent's `contextSchema` output; otherwise its entry is a type error naming it (`tool <alias> needs context the Agent does not provide`), including on an Agent without `contextSchema`. |
 | `toolConcurrency` | `number` | `3` | Positive integer. Limits concurrent tool calls in one turn. |
-| `contextSchema` | Zod schema | | Checks every execution's `context` when it is admitted. The parsed value (defaults applied) is what hooks see and the checkpoint stores. Read it back as `agent.contextSchema`, `undefined` when not set. |
+| `contextSchema` | Zod schema | | Checks every execution's `context` when it is admitted. The parsed value (defaults applied) is what hooks see and the checkpoint stores. Read it back as `agent.contextSchema`, `undefined` when not set. It also types `context` in calls: see [Types from your Agent](#types-from-your-agent). |
 
 The constructor throws `InvalidConfiguration` for invalid limits, tool values, `toolConcurrency` or a `contextSchema` that is not a Zod schema, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
@@ -71,7 +71,7 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 ### generate()
 
 ```ts
-generate(input: AgentInput, options?: AgentCallOptions): Promise<StreamOutcome>
+generate(input: AgentInput, options?: AgentCallOptions): Promise<AgentOutcome<typeof agent>>
 ```
 
 Runs one execution until it ends or suspends, and resolves with the outcome, the same object as the stream's last `stream.end` or `stream.suspended` event, whatever its status: a provider failure resolves with `status: "failed"` and `error` set (`source: "provider"`), a cancel with `"cancelled"`, and a tool whose outcome is unknown with `"interrupted"`. Rejects only when the execution has no outcome: invalid options, a `signal` already aborted before admission (`Cancelled`), or a `stream.error` such as `StorageUnavailable` or `OwnershipLost`, with that event's error. Check `status` as well as catching.
@@ -99,7 +99,7 @@ Without a Controller, only executions this Agent still holds in memory can be re
 ### stream()
 
 ```ts
-stream(input: AgentInput, options?: AgentCallOptions): Stream
+stream(input: AgentInput, options?: AgentCallOptions): AgentStream<typeof agent>
 ```
 
 Runs the same input as `generate()` and returns a [`Stream`](#stream-handle) of events. A continuation keeps the stream ID of the execution it continues. See [streaming](../docs/streaming.md) for the event order.
@@ -201,13 +201,56 @@ Options for `generate()` and `stream()`.
 | `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution. A string is a model ID on the default connection. On a continuation, the execution keeps using it for the rest of its turns; without one, a continuation keeps the model it had. A standalone Agent needs an adapter instance or a model ID its adapter can switch to (`MissingProvider` otherwise). |
 | `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. On a continuation, the given keys replace the stored options for the rest of the execution; switching to another provider or connection first drops the stored options. |
 | `scope` | `Scope` | `{}` | On a new execution, the scope stored on its Thread; on a continuation, a filter: it continues only when the Thread matches (`ThreadNotFound` otherwise). `Scope` is `Record<string, string \| number \| boolean>`. |
-| `context` | `JsonObject` | | Execution data, checked by the Agent's `contextSchema` (or as a plain JSON object without one) before any Thread is touched; an invalid value rejects with `InvalidData` and `details.target` `"context"`. Hooks read it as `context.context`. It is stored in the checkpoint while the execution lives, so a continuation without `context` keeps it, and one with `context` replaces it. It is gone once the execution ends. |
+| `context` | `ContextInput<typeof agent>` | | Required on a new execution when the Agent's `contextSchema` has a required key; then the options argument itself is required. Execution data, checked by the Agent's `contextSchema` (or as a plain JSON object without one) before any Thread is touched; an invalid value rejects with `InvalidData` and `details.target` `"context"`. Hooks read it as `context.context`. It is stored in the checkpoint while the execution lives, so a continuation without `context` keeps it, and one with `context` replaces it. It is gone once the execution ends. |
 | `signal` | `AbortSignal` | | Aborts the execution. |
 | `limits` | `Partial<StreamLimits>` | Agent limits | Overrides `maxTurns`, `maxModelAttempts` or `maxToolCalls` (integers of at least 1) for this execution. On a continuation, the given keys replace the stored limits for the rest of the execution. Any other key throws `InvalidConfiguration`. |
 
+`options` is a type error when omitted while `context` is required. On `{ resume }` and `{ recover }`, the options take no `id` and `context` stays optional (`ContinuationCallOptions`).
+
+## Types from your Agent
+
+An Agent's types come from the schemas you give it; you never write a type argument. Name them with these aliases over `typeof agent`:
+
+| Alias | Type |
+| --- | --- |
+| `ContextInput<typeof agent>` | What calls pass as `context`: the `contextSchema` input, `JsonObject` without one. |
+| `ContextOutput<typeof agent>` | What hooks and tools read: the `contextSchema` output (defaults applied), `JsonObject` without one. |
+| `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools`. |
+| `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. |
+| `AgentState<typeof agent>` | The render state, with `tools[number].toolName` narrowed to `ToolNameOf`. |
+| `AgentEvent<typeof agent>` | A stream event: `tool.progress` and `tool.end` carry `ToolNameOf`, `stream.end` and `stream.suspended` carry `AgentOutcome`, `state.changed` carries `AgentState`. Every other event is unchanged. |
+| `AgentStream<typeof agent>` | The `Stream` returned by `stream()`, iterating `AgentEvent`. |
+| `InterruptOf<typeof agent>` | The interrupt in an outcome or state; `InterruptRecord` for now. |
+
+```ts
+import { Agent, defineTool, type AgentOutcome, type ContextInput } from "@tessar/core";
+import { z } from "zod";
+
+const lookup = defineTool({
+  name: "lookup",
+  description: "Find the tenant's orders.",
+  inputSchema: z.object({ query: z.string() }),
+  contextSchema: z.object({ tenantId: z.string() }),
+  execute: async ({ query }, ctx) => `${ctx.context.tenantId}: ${query}`, // ctx.context is { tenantId: string }
+});
+
+const agent = new Agent({
+  id: "support",
+  model,
+  contextSchema: z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") }),
+  tools: { lookup },
+});
+
+const context: ContextInput<typeof agent> = { tenantId: "t-1" }; // plan is optional: it has a default
+const outcome: AgentOutcome<typeof agent> = await agent.generate("Where is order 42?", { context });
+// agent.generate("Where is order 42?") is a type error: tenantId is required.
+```
+
+A tool without `contextSchema` has no `ctx.context`. These types are compile-time only: a plugin tool registered at run time can still appear in events with a name outside `ToolNameOf`, and plugins see the global `StreamEvent` and `StreamOutcome`. A [Controller](controller.md) and its [Sessions](session.md) carry the same types.
+
 ## Stream handle
 
-`stream()` returns a `Stream`: an `AsyncIterable<StreamEvent>` with one consumer.
+`stream()` returns a `Stream`: an `AsyncIterable<AgentEvent<typeof agent>>` with one consumer.
 
 | Name | Type | Description |
 | --- | --- | --- |

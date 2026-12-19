@@ -33,10 +33,9 @@ type SchemaReturn<T> = T | ToolSuspension | Promise<T | ToolSuspension>;
 type Returns<S, Otherwise> = [S] extends [z.ZodType]
   ? SchemaReturn<z.input<S>>
   : Otherwise;
-export interface ToolExecutionContext extends TrackedServices {
+/** What every tool execution receives; a tool with a contextSchema also reads `context` (see ToolExecutionContext). */
+export interface ToolRunContext extends TrackedServices {
   readonly signal: AbortSignal;
-  /** The tool's contextSchema-parsed part of the execution context; absent when the tool declares none. */
-  readonly context?: unknown;
   readonly threadId: string;
   readonly streamId: string;
   readonly turnId: string;
@@ -44,6 +43,10 @@ export interface ToolExecutionContext extends TrackedServices {
   progress(value: JsonValue): void;
   suspend(payload: JsonValue): ToolSuspension;
 }
+/** Without arguments, the untyped context plugins handle; with a tool's contextSchema, its parsed part of the execution context too. */
+export type ToolExecutionContext<C = undefined> = [C] extends [z.ZodType]
+  ? ToolRunContext & { readonly context: z.output<C> }
+  : ToolRunContext;
 export type ReconcileResult =
   | { status: "completed"; output: ToolOutput }
   | { status: "safeToRetry" }
@@ -65,20 +68,21 @@ export interface ToolDefinition<
   R = JsonValue,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
+  C extends z.ZodType | undefined = undefined,
 > {
   name: string;
   description: string;
   inputSchema: z.ZodType<I>;
   /** Parses the Agent's execution context for this tool; a mismatch fails at admission. */
-  contextSchema?: z.ZodType;
+  contextSchema?: C;
   /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
   outputSchema?: S;
-  execute(input: I, context: ToolExecutionContext): Returns<S, O>;
+  execute(input: I, context: ToolExecutionContext<C>): Returns<S, O>;
   responseSchema?: z.ZodType<R>;
   resume?(
     response: R,
     input: I,
-    context: ToolExecutionContext,
+    context: ToolExecutionContext<C>,
   ): Returns<S, ToolResult | Promise<ToolResult>>;
   recovery?: ToolRecovery<I>;
   retry?: ToolRetryOptions;
@@ -90,6 +94,7 @@ export class Tool<
   R = any,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
+  C extends z.ZodType | undefined = undefined,
 > {
   readonly name: string;
   readonly description: string;
@@ -114,7 +119,7 @@ export class Tool<
   readonly recovery?: ToolRecovery<I>;
   readonly retry?: Readonly<Required<ToolRetryOptions>>;
   readonly exclusive: boolean;
-  constructor(definition: ToolDefinition<I, R, O, S>) {
+  constructor(definition: ToolDefinition<I, R, O, S, C>) {
     this.name = requireId(definition.name, "tool name");
     this.description = definition.description;
     this.inputSchema = definition.inputSchema;
@@ -129,6 +134,7 @@ export class Tool<
       ? jsonSchema(definition.responseSchema, "input")
       : {};
     const check = (result: unknown) => this.checkResult(result);
+    // The engine hands every function the untyped context; it holds `context` exactly when contextSchema is set.
     const resume = (definition.resume && raw(definition.resume)) as Tool<I, R>["resume"];
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
     // responseSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
@@ -148,7 +154,7 @@ export class Tool<
           }
         : this.inputJsonSchema,
     );
-    const execute = raw(definition.execute);
+    const execute = raw(definition.execute) as (input: I, context: ToolExecutionContext) => Returns<S, O>;
     this.execute = async (input, context) => {
       const result = await check(await execute(input, context));
       return (
@@ -184,7 +190,8 @@ export function defineTool<
   R = JsonValue,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
->(definition: ToolDefinition<I, R, O, S>): Tool<I, R, O, S> {
+  C extends z.ZodType | undefined = undefined,
+>(definition: ToolDefinition<I, R, O, S, C>): Tool<I, R, O, S, C> {
   return new Tool(definition);
 }
 /** Parse a non-suspension result; issues name paths and expectations, never received values. */

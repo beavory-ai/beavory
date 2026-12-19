@@ -23,7 +23,7 @@ import type { RegistryLease } from "../plugins/registry.js";
 import type { InterruptionDefinition } from "./interrupt.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
-import { ExecutionPhase, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
+import { ExecutionPhase, type Checkpoint, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
@@ -175,6 +175,15 @@ function continueWith(
 }
 
 /**
+ * The position a failed execution can be retried from: the Thread head must still be the failure's
+ * Terminal checkpoint, whose parent holds the position; null once anything else ran.
+ */
+export async function retryPosition(backend: StorageBackend, head: Checkpoint): Promise<Checkpoint | null> {
+  if (head.cause !== TERMINAL_CAUSE || !head.parentCheckpointId) return null;
+  return structuredClone(await backend.checkpoints.get(head.parentCheckpointId));
+}
+
+/**
  * Load a recover target's frame. Recover also retries a failed execution from the last position it committed;
  * cancel passes `recovering: false`, which neither checks the manifest nor accepts a failed execution.
  */
@@ -198,12 +207,7 @@ export async function restoreFrame(
   if (!retry && TERMINAL_STREAM_STATUSES.includes(stored.status))
     fail("AlreadyTerminal", "Execution already ended");
   const cp = structuredClone((await backend.checkpoints.get(head.currentCheckpointId))!);
-  // A retry needs the Thread head to still be the failure's Terminal checkpoint, whose parent holds the position.
-  const position = !retry
-    ? cp
-    : cp.cause === TERMINAL_CAUSE && cp.parentCheckpointId
-      ? structuredClone(await backend.checkpoints.get(cp.parentCheckpointId))
-      : null;
+  const position = retry ? await retryPosition(backend, cp) : cp;
   if (position?.execution?.streamId !== request.streamId)
     fail("InvalidTransition", "Execution is not current thread work");
   // The next commit follows the head, carrying the position's history and state without the failure's closing.

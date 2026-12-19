@@ -201,7 +201,7 @@ declare function render(view: object): void;
 
 | Field | What it holds |
 | --- | --- |
-| `status` | `"idle"` before the first answer, and after a restore or switch when nothing is in progress on the Thread, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. `"closed"` after the Session is disposed. |
+| `status` | `"idle"` before the first answer, and after a restore or switch when nothing is in progress on the Thread, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. A restore or switch shows `"failed"`, with that answer's `streamId`, `error`, `reason` and `usage`, while a failed answer is still the Thread's latest work and can be [retried](executions.md#retry-a-failed-execution). `"closed"` after the Session is disposed. |
 | `messages` | Every message of the Thread, plus the one being streamed, in order |
 | `currentMessage` | The assistant message being streamed, or `null` |
 | `tools` | Tool calls of the current answer with their status, progress and result |
@@ -296,7 +296,7 @@ session.subscribe(text.delta, event => process.stdout.write(event.payload.delta)
 console.log(session.thread.getId(), session.model.get(), session.state.get().status);
 ```
 
-The restored Session has its scope, metadata, selected Thread and model. Its snapshot is rebuilt from storage, with `status: "idle"` if nothing was in progress. What is not restored: your subscribers (subscribe again) and input that was queued but not started (it was in memory).
+The restored Session has its scope, metadata, selected Thread and model. Its snapshot is rebuilt from storage, with `status: "idle"` if nothing was in progress, or `"failed"` if the last answer failed and nothing ran after it. What is not restored: your subscribers (subscribe again) and input that was queued but not started (it was in memory).
 
 A restored Session never continues unfinished work by itself. If the process stopped while an answer was paused for approval, `session.state.get().interrupt` holds the question; answer it with `resume()`. If it stopped in the middle of an answer, the Thread still shows that answer as active, and new input waits in the queue until you `recover()` or `abort()` it. [State and checkpoints](state-and-checkpoints.md#restore-a-session-after-a-restart) walks through each case, and [Storage](../integrations/storage.md) has a complete restore example.
 

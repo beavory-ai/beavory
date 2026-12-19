@@ -50,9 +50,10 @@ import type { CreateThreadOptions } from "./state/threads.js";
 import type { ForkOptions } from "./state/fork.js";
 import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
-import { TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
 import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { retryPosition } from "./engine/resume.js";
 import {
   createThread,
   prepareThread,
@@ -154,9 +155,14 @@ export class Session {
     }
     const snapshot = await this.selection.readSnapshot();
     const records = { threadId: this.selection.id, atCheckpointId: snapshot.currentCheckpointId };
-    const stream = snapshot.activeStreamId
-      ? await this.controller.backend.executions.get(RECORD_KIND.STREAMS, snapshot.activeStreamId, records)
+    // Without active work, a failed execution stays visible while recover can still retry it.
+    const streamId = snapshot.activeStreamId
+      ?? (await retryPosition(this.controller.backend, snapshot))?.execution?.streamId;
+    const found = streamId
+      ? await this.controller.backend.executions.get(RECORD_KIND.STREAMS, streamId, records)
       : null;
+    const failed = !snapshot.activeStreamId && found?.status === STREAM_STATUS.FAILED;
+    const stream = snapshot.activeStreamId || failed ? found : null;
     const interruptId = snapshot.execution?.pendingInterruptId;
     const tools: StateTool[] = [];
     if (stream) {
@@ -173,8 +179,9 @@ export class Session {
     this.view.update({
       ...empty,
       threadId: this.selection.id,
-      streamId: snapshot.activeStreamId,
+      streamId: failed ? stream!.id : snapshot.activeStreamId,
       usage: stream?.directUsage ?? empty.usage,
+      ...(failed ? { error: stream!.error, reason: stream!.reason } : {}),
       messages: snapshot.state.messages,
       status: stream?.status ?? "idle",
       interrupt: interruptId

@@ -179,3 +179,53 @@ it("clears the failure's end when a retry ends at a tool whose outcome is unknow
         .toMatchObject({ status: "interrupted", endedAt: null, reason: null });
   } finally { await h.dispose(); }
 });
+
+it("restores a failed execution as failed until the Thread moves on, and the restored Session retries it", async () => {
+  const { controller } = await fixture([RATE_LIMITED, ANSWER, ANSWER]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const failed = ended(session);
+    const first = await session.followUp("Hello");
+    await failed;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const record = (await thread.getStream(first.streamId))!;
+    const restored = (await controller.getSession(session.id))!;
+    expect(restored.state.get()).toMatchObject({
+      status: "failed",
+      streamId: first.streamId,
+      error: record.error,
+      reason: record.reason,
+      usage: record.directUsage,
+    });
+    expect(record.error).not.toBeNull();
+    expect(restored.state.get().messages.map((message) => message.role)).toEqual(["user"]);
+    // A Session switching to the Thread reads the same view.
+    const other = await controller.createSession();
+    await other.thread.switch(thread.id);
+    expect(other.state.get()).toMatchObject({ status: "failed", streamId: first.streamId });
+    await other.dispose();
+    await session.dispose();
+    const done = ended(restored);
+    await restored.recover({ streamId: first.streamId });
+    expect((await done).payload).toMatchObject({ status: "completed", streamId: first.streamId });
+    await vi.waitFor(() => expect(restored.isIdle()).toBe(true));
+    expect((await controller.getSession(session.id))!.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
+  } finally { await controller.dispose(); }
+});
+
+it("restores a failed execution as idle once a follow-up ran", async () => {
+  const { controller } = await fixture([RATE_LIMITED, ANSWER]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const failed = ended(session);
+    await session.followUp("Hello");
+    await failed;
+    const done = ended(session);
+    await session.followUp("Again");
+    expect((await done).payload).toMatchObject({ status: "completed" });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect((await controller.getSession(session.id))!.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
+  } finally { await controller.dispose(); }
+});

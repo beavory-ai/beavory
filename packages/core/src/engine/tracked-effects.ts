@@ -88,6 +88,8 @@ export interface TrackedServices {
   };
 }
 export interface ExecutionHookContext extends HookContext, TrackedServices {
+  /** The execution's parsed context, `null` when it has none. */
+  readonly context: JsonObject | null;
   readonly state: PluginStateContext;
   readonly signal: AbortSignal;
   readonly threadId: string;

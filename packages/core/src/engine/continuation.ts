@@ -33,17 +33,17 @@ interface Continuation {
   canceling?: Promise<void>;
   disposal?: Promise<void>;
 }
-const runtimes = new WeakMap<Agent, Map<string, Continuation>>();
+const runtimes = new WeakMap<Agent<any, any, any>, Map<string, Continuation>>();
 
 export function standaloneFor(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
 ): ExecutionRuntime | undefined {
   return runtimes.get(agent)?.get(threadId)?.runtime;
 }
 
 async function dispose(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   entry: Continuation,
 ): Promise<void> {
@@ -62,7 +62,7 @@ async function dispose(
 }
 
 export async function cancelRetained(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   reason: string,
   action: (runtime?: ExecutionRuntime) => Promise<void>,
@@ -74,7 +74,7 @@ export async function cancelRetained(
 }
 
 async function cancelWaiting(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   entry: Continuation,
   reason: string,
@@ -93,13 +93,13 @@ async function cancelWaiting(
   return entry.canceling;
 }
 
-export function abortStandalone(agent: Agent, threadId: string, reason: string): Promise<void> | undefined {
+export function abortStandalone(agent: Agent<any, any, any>, threadId: string, reason: string): Promise<void> | undefined {
   const entry = runtimes.get(agent)?.get(threadId);
   return entry && cancelWaiting(agent, threadId, entry, reason);
 }
 
 export function retainStandalone(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   runtime: ExecutionRuntime,
 ) {
@@ -174,7 +174,7 @@ export function retainStandalone(
 }
 
 export function resumeAgent(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   options: ContinuationOptions & { threadId: string; interruptId: string; value: JsonValue },
   controller?: Controller,
 ): Stream {
@@ -227,7 +227,7 @@ export function resumeAgent(
 
 /** Recovery reads the Thread from storage, so only a Controller-bound Agent can recover. */
 export function recoverAgent(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   target: RecoverTarget,
   options: ContinuationOptions,
   controller?: Controller,
@@ -255,7 +255,7 @@ export function recoverAgent(
   );
 }
 
-export async function closeStandalone(agent: Agent): Promise<void> {
+export async function closeStandalone(agent: Agent<any, any, any>): Promise<void> {
   await Promise.all(
     [...(runtimes.get(agent) ?? [])].map(([id, entry]) =>
       cancelWaiting(agent, id, entry, "Agent shut down"),

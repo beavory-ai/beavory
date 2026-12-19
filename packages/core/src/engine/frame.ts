@@ -88,7 +88,7 @@ export interface ExecutionFrame {
 
 // Per-Agent bookkeeping and callbacks shared by execution functions.
 export type ExecutionContext = Omit<LoopContext, "finish"> & {
-  agent: Agent;
+  agent: Agent<any, any, any>;
   runtime: ExecutionRuntime;
   active: Map<string, ExecutionFrame>;
   pendingModels: Map<string, ModelAdapter>;

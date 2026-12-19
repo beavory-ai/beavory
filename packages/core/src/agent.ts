@@ -139,8 +139,10 @@ export type ContextCheckedTools<T, C> = {
     : T[K];
 };
 type ContextSchemaOf<A> = A extends Agent<any, any, infer C> ? C : undefined;
+/** What callers pass as `context` for a contextSchema `C`: its input, any JSON object without one. */
+export type ContextInputOf<C> = [C] extends [z.ZodType] ? z.input<C> : JsonObject;
 /** What callers pass as `context`: the Agent's contextSchema input, any JSON object without one. */
-export type ContextInput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.input<ContextSchemaOf<A>> : JsonObject;
+export type ContextInput<A> = ContextInputOf<ContextSchemaOf<A>>;
 /** What hooks and tools read as the execution context: the Agent's contextSchema output, any JSON object without one. */
 export type ContextOutput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.output<ContextSchemaOf<A>> : JsonObject;
 /** The Agent's tool aliases. */
@@ -311,12 +313,12 @@ export class Agent<
   stream<
     I extends AgentInput,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInput<this>>>): AgentStream<this> {
+  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): AgentStream<Agent<M, T, C>> {
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
     requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
-      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<this>;
+      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<Agent<M, T, C>>;
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
@@ -335,17 +337,17 @@ export class Agent<
     // The resolved model replaces the requested one.
     const requested = options as Omit<ContinuationCallOptions, "model" | "modelOptions">;
     const continuation = { ...requested, ...continuationModel(this, options, this.controller) };
-    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<this>;
+    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<Agent<M, T, C>>;
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
-    ) as AgentStream<this>;
+    ) as AgentStream<Agent<M, T, C>>;
   }
   async generate<
     I extends AgentInput,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInput<this>>>): Promise<AgentOutcome<this>> {
+  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): Promise<AgentOutcome<Agent<M, T, C>>> {
     const stream = this.stream<I, A>(input, ...args);
     for await (const _event of stream);
     return this.outcomes.get(stream)!;

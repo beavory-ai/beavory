@@ -9,6 +9,7 @@ import {
   type AgentState,
   type ContextInput,
   type ContextOutput,
+  type ExecutionHookContext,
   type HookContext,
   type JsonObject,
   type ModelRef,
@@ -51,7 +52,7 @@ type Typed = ReturnType<typeof typed>;
 test("calls take the context schema's input and require it when a key is required", () => {
   void (() => {
     const agent = typed();
-    expectTypeOf<Parameters<typeof agent.generate<"hi">>[1]["context"]>().toEqualTypeOf<{ tenantId: string; plan?: "free" | "pro" | undefined }>();
+    expectTypeOf<NonNullable<NonNullable<Parameters<typeof agent.generate>[1]>["context"]>>().toEqualTypeOf<{ tenantId: string; plan?: "free" | "pro" | undefined }>();
     void agent.generate("hi", { context: { tenantId: "t" } });
     // @ts-expect-error context has a required key, so the options are required
     void agent.generate("hi");
@@ -98,9 +99,9 @@ test("outcome, events and state carry the Agent's types", () => {
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "state.changed" }>["payload"]["state"]>().toEqualTypeOf<AgentState<Typed>>();
     for await (const event of agent.stream("hi", { context: { tenantId: "t" } }))
       if (event.type === "tool.progress") expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund">();
-    expectTypeOf<Parameters<typeof agent.generate<"hi">>>().toEqualTypeOf<Parameters<typeof agent.stream<"hi">>>();
-    type Resume = { resume: { interrupt: { id: string; threadId: string }; value: true } };
-    expectTypeOf<Parameters<typeof agent.generate<Resume>>>().toEqualTypeOf<Parameters<typeof agent.stream<Resume>>>();
+    // Uninstantiated, the parameters cover start and continuation inputs alike.
+    expectTypeOf<Parameters<typeof agent.generate>>().toExtend<Parameters<typeof agent.stream>>();
+    expectTypeOf<Parameters<typeof agent.stream>>().toExtend<Parameters<typeof agent.generate>>();
     // A typed Agent is still an Agent.
     const bare: Agent = agent;
     void bare;
@@ -132,6 +133,43 @@ test("a Controller's Sessions take the Agent's context", () => {
 });
 
 test("hooks read the execution context as JSON", () => {
+  expectTypeOf<ExecutionHookContext["context"]>().toEqualTypeOf<JsonObject | null>();
+  // Hooks outside an execution, such as thread.started, have no context.
   expectTypeOf<HookContext["context"]>().toEqualTypeOf<JsonObject | null | undefined>();
   expectTypeOf<PayloadOf<"stream.end">>().toEqualTypeOf<AgentOutcome<Agent>>();
+});
+
+const schema = z.object({ tenantId: z.string() });
+class Plain extends Agent {}
+class WithModel extends Agent<ModelRef> {}
+class Support extends Agent<ModelRef, { refund: typeof refund }, typeof schema> {}
+
+test("subclasses keep their call, outcome and Session types", () => {
+  void (async () => {
+    const plain = new Plain({ id: "plain-sub", model });
+    void plain.generate("hi");
+    void plain.stream("hi", { context: { any: 1 } });
+    const withModel = new WithModel({ id: "model-sub", model });
+    void withModel.stream("hi");
+    expectTypeOf(withModel.getModel()).toEqualTypeOf<ModelRef>();
+    const support = new Support({ id: "typed-sub", model, contextSchema: schema, tools: { refund } });
+    void support.generate("hi", { context: { tenantId: "t" } });
+    // @ts-expect-error context has a required key
+    void support.generate("hi");
+    // @ts-expect-error unknown context key
+    void support.generate("hi", { context: { tenant: "x" } });
+    expectTypeOf<ContextInput<Support>>().toEqualTypeOf<{ tenantId: string }>();
+    expectTypeOf<Awaited<ReturnType<typeof support.generate>>>().toEqualTypeOf<AgentOutcome<Support>>();
+    const bare: Agent = support;
+    void bare;
+    const session = await new Controller({ id: "typed-sub", agent: support }).createSession();
+    void session.followUp("hi", { context: { tenantId: "t" } });
+    // @ts-expect-error context has a required key
+    void session.followUp("hi");
+    expectTypeOf(session.state.get()).toEqualTypeOf<AgentState<Support>>();
+    expectTypeOf<AgentState<Support>["tools"][number]["toolName"]>().toEqualTypeOf<"refund">();
+    const plainSession = await new Controller({ id: "plain-sub", agent: plain }).createSession();
+    void plainSession.followUp("hi");
+    expectTypeOf(plainSession.state.get()).toEqualTypeOf<AgentState<Plain>>();
+  });
 });

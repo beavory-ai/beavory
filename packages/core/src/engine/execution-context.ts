@@ -12,7 +12,7 @@ function requireObject(value: unknown): JsonObject {
 }
 
 /** The context an execution stores: parsed by the Agent's contextSchema, or checked as a plain JSON object without one. */
-export function admitContext(agent: Agent<any>, value: unknown): JsonObject | null {
+export function admitContext(agent: Agent<any, any, any>, value: unknown): JsonObject | null {
   const schema = agent.contextSchema;
   if (schema) return requireObject(parseData(schema, value, DATA_TARGET.CONTEXT));
   if (value === undefined) return null;

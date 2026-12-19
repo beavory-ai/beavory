@@ -131,6 +131,7 @@ export {
   type AgentTools,
   type ContextCheckedTools,
   type ContextInput,
+  type ContextInputOf,
   type ContextOutput,
   type ToolNameOf,
   type InterruptOf,

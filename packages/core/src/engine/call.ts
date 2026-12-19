@@ -27,7 +27,7 @@ export function refOf(model: ModelSelection): ModelRef {
 }
 
 function chooseModel(
-  agent: Agent<any>,
+  agent: Agent<any, any, any>,
   selection: ModelSelection | string,
 ): { ref: ModelRef; adapter?: ModelAdapter } {
   const model = agent.getModel();
@@ -69,7 +69,7 @@ function chooseModel(
 
 /** A continuation's model override, resolved like a start input's but without the Agent default. */
 export function continuationModel(
-  agent: Agent<any>,
+  agent: Agent<any, any, any>,
   options: Pick<AgentCallOptions<any>, "model" | "modelOptions">,
   controller?: Controller,
 ): { model?: ModelRef; adapter?: ModelAdapter; modelOptions?: JsonObject } {
@@ -84,7 +84,7 @@ export function continuationModel(
 }
 
 export function callAgent(
-  agent: Agent<any>,
+  agent: Agent<any, any, any>,
   input: StartInput,
   options: AgentCallOptions<any>,
   controller?: Controller,

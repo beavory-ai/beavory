@@ -44,10 +44,10 @@ interface Mailbox {
   detaching?: Promise<void>;
   failure?: unknown;
 }
-const mailboxes = new WeakMap<Agent, Map<string, Mailbox>>();
+const mailboxes = new WeakMap<Agent<any, any, any>, Map<string, Mailbox>>();
 
 export function reserveSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   request: ExecutionRequest,
   runtime: ExecutionRuntime,
 ): void {
@@ -58,7 +58,7 @@ export function reserveSignals(
 }
 
 function reserveTarget(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
   threadId: string,
   runtime: ExecutionRuntime,
@@ -89,7 +89,7 @@ function reserveTarget(
 }
 
 export function retainedSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
   threadId: string,
   runtime: ExecutionRuntime,
@@ -125,7 +125,7 @@ export function bindSignals(
 }
 
 export function releaseSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
   outcome?: { status: StreamStatus },
   error?: unknown,
@@ -147,7 +147,7 @@ export function releaseSignals(
 }
 
 export function findSignalTarget(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   target: { streamId?: string; threadId?: string },
 ): Mailbox | undefined {
   const entries = mailboxes.get(agent);
@@ -417,7 +417,7 @@ export async function closeSignals(
   return true;
 }
 
-export async function clearSignals(agent: Agent): Promise<void> {
+export async function clearSignals(agent: Agent<any, any, any>): Promise<void> {
   const entries = [...(mailboxes.get(agent)?.values() ?? [])];
   for (const box of entries) box.accepting = false;
   await Promise.allSettled(entries.map(settled));

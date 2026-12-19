@@ -205,7 +205,7 @@ Options for `generate()` and `stream()`.
 | `signal` | `AbortSignal` | | Aborts the execution. |
 | `limits` | `Partial<StreamLimits>` | Agent limits | Overrides `maxTurns`, `maxModelAttempts` or `maxToolCalls` (integers of at least 1) for this execution. On a continuation, the given keys replace the stored limits for the rest of the execution. Any other key throws `InvalidConfiguration`. |
 
-`options` is a type error when omitted while `context` is required. On `{ resume }` and `{ recover }`, the options take no `id` and `context` stays optional (`ContinuationCallOptions`).
+`options` is a type error when omitted while `context` is required. On `{ resume }` and `{ recover }`, the options take no `id` and `context` stays optional (`ContinuationCallOptions`). With an input typed as the wide `AgentInput` (a start or a continuation), the required-context check cannot apply at compile time, and a start input without `context` fails at run time with `InvalidData`.
 
 ## Types from your Agent
 

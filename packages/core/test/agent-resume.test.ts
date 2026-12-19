@@ -208,7 +208,7 @@ it("consumes competing standalone responses once and ignores stale abort handles
 });
 
 it("isolates simultaneous standalone questions and releases retained runtimes on completion and shutdown", async () => {
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

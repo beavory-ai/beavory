@@ -392,7 +392,7 @@ When the execution is cancelled while your tool runs, Tessar stops waiting for i
 
 ## Ask the user before continuing
 
-A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer; a tool with `resume` must declare `responseSchema`, or `defineTool` throws `InvalidConfiguration`. `context.suspend` takes the `payloadSchema` input. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload is a type error and fails the tool with `InvalidData`:
+A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer. A tool must declare `responseSchema` to suspend: without it, `context.suspend` does not exist, a suspension returned anyway fails the call with `InvalidConfiguration`, and a tool with `resume` makes `defineTool` throw `InvalidConfiguration`. `context.suspend` takes the `payloadSchema` input. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload is a type error and fails the tool with `InvalidData`:
 
 ```ts
 const cancelOrder = defineTool({

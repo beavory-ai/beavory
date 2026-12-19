@@ -260,7 +260,7 @@ it("keeps an inner InvalidData's name on a journaled call", async () => {
 
 it("checks a response to a tool without resume against its outputSchema", async () => {
   const { send } = fixture();
-  const typed = defineTool({ payloadSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
+  const typed = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
   const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
   const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
   expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidData", logs: [] });

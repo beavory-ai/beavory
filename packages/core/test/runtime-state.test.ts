@@ -279,7 +279,7 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
 });
 
 it("restores suspended tools and resumes the same conversation without duplicate messages", async () => {
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

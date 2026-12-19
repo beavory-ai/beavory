@@ -17,7 +17,8 @@ test.each([false, true])("direct Agent resume updates shared Session state (dela
     id: "approve", version: 1,
     responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "direct answer" }]) });
+  // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "direct answer" }]) });
   controller = new Controller({
     id: crypto.randomUUID(), agent,
     plugins: [{

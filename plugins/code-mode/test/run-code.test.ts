@@ -213,7 +213,7 @@ describe("createRunCode", () => {
   });
 
   it("rejects a suspending inner tool without CodeModePlugin", async () => {
-    const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+    const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
     const code = "try { await t.ask({}); } catch (e) { return e.message; }";
     expect(await run({ t: [ask] }, code)).toMatchObject({ result: expect.stringContaining("CodeModePlugin") });
   });

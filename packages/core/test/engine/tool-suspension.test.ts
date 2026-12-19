@@ -210,7 +210,7 @@ it("continues approval through the tool resume callback without re-executing its
 it("preserves completed siblings and two independently waiting tool requests in call order", async () => {
   let executions = 0,
     finished = 0;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -278,7 +278,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
 
 it("keeps queued siblings undispatched until the waiting call is answered", async () => {
   let work = 0;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -393,7 +393,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   let asks = 0,
     writes = 0,
     known = false;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

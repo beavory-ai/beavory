@@ -1,4 +1,4 @@
-import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, type JsonValue, type Plugin } from "@tessar/core";
+import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonValue, type Plugin } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import type { Sandbox } from "@tessar/sandbox";
 import { expect, it, vi } from "vitest";
@@ -89,7 +89,8 @@ it("approves through the plugin", async () => {
 });
 
 it("says a suspending tool without resume cannot continue in a script", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+  // Without responseSchema, ctx.suspend fails; a suspension built by hand still reaches the script.
+  const ask = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
   const data = await drive(new CodeModePlugin({ tools: { mail: [ask] } }), "try { await mail.ask({}); } catch (e) { return e.message; }");
   expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
   expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });

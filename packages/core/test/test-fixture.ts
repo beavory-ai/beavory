@@ -6,7 +6,9 @@ export async function fixture(
   plugins: readonly Plugin[] = [],
 ) {
   const provider = new ScriptedProvider(scripts);
-  const agent = new Agent({ id: "agent", model: fixtureRef });
+  // Plugins in these tests register tools and interruptions without ToolMap or InterruptionMap entries,
+  // so they resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: "agent", model: fixtureRef });
   const controller = new Controller({
     id: "runtime",
     agent,

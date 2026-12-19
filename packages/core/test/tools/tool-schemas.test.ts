@@ -176,6 +176,18 @@ it("blocks resume after payloadSchema changed", async () => {
   } finally { await h.dispose(); }
 });
 
+it("fails a suspend from a tool without responseSchema", async () => {
+  const viaContext = await start(defineTool({ ...base, execute: (_i, ctx) => (ctx as unknown as { suspend(): ToolSuspension }).suspend() }));
+  try {
+    expect(viaContext.end).toMatchObject({ status: "failed", error: { code: "InvalidConfiguration" } });
+    expect(viaContext.pending).toBeUndefined();
+  } finally { await viaContext.h.dispose(); }
+  const returned = await start(defineTool({ ...base, execute: () => new ToolSuspension(null) }));
+  try {
+    expect(returned.end).toMatchObject({ status: "failed", error: { code: "InvalidConfiguration" } });
+  } finally { await returned.h.dispose(); }
+});
+
 it("requires responseSchema for a resumable tool", () => {
   expect(() => defineTool({ ...base, execute: () => "ok", resume: () => "ok" } as never)).toThrowError(
     expect.objectContaining({ code: "InvalidConfiguration" }),

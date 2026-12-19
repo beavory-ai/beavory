@@ -215,7 +215,7 @@ An Agent's types come from the schemas you give it; you never write a type argum
 | --- | --- |
 | `ContextInput<typeof agent>` | What calls pass as `context`: the `contextSchema` input, `JsonObject` without one. |
 | `ContextOutput<typeof agent>` | What hooks and tools read: the `contextSchema` output (defaults applied), `JsonObject` without one. |
-| `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools`. |
+| `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools` and the tools declared in `ToolMap`. An Agent created without `tools` has none of its own and still lists `ToolMap`'s. |
 | `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. |
 | `AgentState<typeof agent>` | The render state. `tools` is a union with one member per tool, discriminated by `toolName`: `progress` is the `progressSchema` output (always `null` without one) and `output` the `outputSchema` output (`JsonValue` without one). |
 | `AgentEvent<typeof agent>` | A stream event: `tool.start`, `tool.progress` and `tool.end` are narrowed by `toolName` like the state's tools, `stream.end` and `stream.suspended` carry `AgentOutcome`, `state.changed` carries `AgentState`. Every other event is unchanged. |

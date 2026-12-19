@@ -114,7 +114,7 @@ it("infers parsed resume responses and original tool arguments", () => {
 });
 
 it("accepts a conditional suspension alongside an asynchronous result", async () => {
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({ approval: z.boolean() }),

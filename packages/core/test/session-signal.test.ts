@@ -86,7 +86,7 @@ it("receives a closing Thread's next message without making its hook wait", asyn
 
 it("coordinates suspended signal writes with an in-flight resume", async () => {
   const backend = createMemoryBackend();
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -109,7 +109,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
     },
     { text: "done" },
   ]);
-  // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+  // Resumes by interrupt id alone, read from untyped events: through the untyped Agent.
   const agent: Agent = new Agent({
     id: "signal-resume-race",
     model: provider,
@@ -218,7 +218,7 @@ it("starts an idle selected thread through its Session subscription and model op
 
 it("accepts signals while suspended without resuming and delivers after the waiting tool result", async () => {
   let executions = 0;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -244,7 +244,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
     },
     { text: "done" },
   ]);
-  // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+  // Resumes by interrupt id alone, read from untyped events: through the untyped Agent.
   const agent: Agent = new Agent({
     id: "session-signal-waiting",
     model: provider,
@@ -449,7 +449,8 @@ it("finishes handled transient initial input without calling the provider", asyn
 
 it("retains transient stream.before input only in memory when resuming later handlers", async () => {
   const provider = new ScriptedProvider([{ text: "done" }]);
-  const agent = new Agent({ id: "signal-transient-before", model: provider });
+  // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: "signal-transient-before", model: provider });
   const approval = defineInterruption({
     id: "approval",
     version: 1,
@@ -537,11 +538,12 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   const gate = Promise.withResolvers<void>();
   const first = new ScriptedProvider([{ gate: gate.promise, text: "second" }, { text: "third" }]);
   const second = new ScriptedProvider([{ text: "done elsewhere" }]);
-  const agent = new Agent({ id: "signal-stale", model: first });
+  // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: "signal-stale", model: first });
   // Simulate another process: the same Agent ID is reserved once per process.
   (agent as unknown as { releaseId(): void }).releaseId();
   const a = new Controller({ id: "signal-stale-a", agent, plugins });
-  const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }), plugins });
+  const b = new Controller({ id: "signal-stale-b", agent: new Agent({ id: "signal-stale", model: second }) as Agent, plugins });
   await a.initialize();
   await b.initialize();
   try {

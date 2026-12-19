@@ -130,6 +130,11 @@ export interface AgentOptions<
   contextSchema?: C;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
+/**
+ * The tools of an Agent given none: `new Agent({ id, model })` infers its model, so it has no tools of its own and
+ * still lists ToolMap's; the bare `Agent` type (model ModelSelection) stays untyped.
+ */
+export type DefaultTools<M> = [ModelSelection] extends [M] ? AgentTools : {};
 /** A tool's contextSchema, `undefined` when it reads no context. */
 type ToolContextSchema<X> = X extends Tool<any, any, any, any, infer S, any, any> ? S : undefined;
 type ToolContextError<K> = { error: `tool ${K & string} needs context the Agent does not provide` };
@@ -148,8 +153,8 @@ export type ContextInputOf<C> = [C] extends [z.ZodType] ? z.input<C> : JsonObjec
 export type ContextInput<A> = ContextInputOf<ContextSchemaOf<A>>;
 /** What hooks and tools read as the execution context: the Agent's contextSchema output, any JSON object without one. */
 export type ContextOutput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.output<ContextSchemaOf<A>> : JsonObject;
-/** The Agent's tool aliases. */
-export type ToolNameOf<A> = A extends Agent<any, infer T, any> ? keyof T & string : string;
+/** The names of the tools the Agent runs: its aliases and the tools plugins declare in ToolMap. */
+export type ToolNameOf<A> = A extends Agent<any, infer T, any> ? (keyof T | keyof ToolMap) & string : string;
 type ToolsOf<A> = A extends Agent<any, infer T, any> ? T : {};
 /** Each tool a typed Agent runs as [alias, Tool]: its own and those plugins declare in ToolMap. */
 type ToolEntry<A> =
@@ -174,7 +179,8 @@ interface Waiting<View, Answer> {
 }
 /** A resumable tool (one with a responseSchema) waits as a `tool-result` interrupt named by its alias. */
 type ToolWaiting<E> = E extends [infer K extends string, Tool<any, infer R, any, any, any, any, infer Y>]
-  ? [R] extends [z.ZodType] ? Waiting<InterruptView<"tool-result", K, SchemaOutput<Y, never>, z.output<R>>, z.input<R>> : never
+  // A bare Tool (R is any) declares no responseSchema the types can see.
+  ? 0 extends 1 & R ? never : [R] extends [z.ZodType] ? Waiting<InterruptView<"tool-result", K, SchemaOutput<Y, never>, z.output<R>>, z.input<R>> : never
   : never;
 type DecisionWaiting<K extends string, D> = D extends InterruptionDefinition<infer R, any, infer P>
   ? Waiting<InterruptView<"decision", K, SchemaOutput<P, never>, z.output<R>>, z.input<R>>
@@ -273,7 +279,7 @@ export function validateLimits(limits: Partial<StreamLimits>): void {
 }
 export class Agent<
   M extends ModelSelection = ModelSelection,
-  T extends AgentTools = AgentTools,
+  T extends AgentTools = DefaultTools<M>,
   C extends z.ZodType | undefined = undefined,
 > {
   readonly id: string;

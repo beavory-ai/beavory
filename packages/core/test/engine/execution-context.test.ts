@@ -8,7 +8,7 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { Plugin } from "../../src/plugins/context.js";
 
 const schema = z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") });
-const ask = defineTool({ payloadSchema: z.json(),
+const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),

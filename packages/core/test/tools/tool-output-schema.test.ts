@@ -100,7 +100,7 @@ it("rejects a ToolMessage", async () => {
 });
 
 it("does not validate a suspension", async () => {
-  const tool = defineTool({ payloadSchema: z.json(),
+  const tool = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -196,16 +196,15 @@ it("reports an invalid result to the model as a tool failure without retrying", 
   }
 });
 
-it("checks a resumed value of a tool without resume or responseSchema", async () => {
+it("checks a resumed value of a tool without resume", async () => {
   const resumed = async (value: unknown) => {
-    const t = defineTool({ payloadSchema: z.json(),
+    const t = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
       name: "t",
       description: "d",
       inputSchema: z.object({}),
       outputSchema: z.object({ n: z.number().default(1) }),
       execute: (_input, context) => context.suspend({}),
     });
-    expect(t.resume).toBeUndefined();
     const harness = await AgentHarness.create({
       tools: { t },
       modelScripts: [

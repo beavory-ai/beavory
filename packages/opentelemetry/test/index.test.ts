@@ -455,7 +455,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     }),
   );
   const filename = join(directory, "state.db");
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Wait",
     inputSchema: z.object({}),
@@ -553,7 +553,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
 
 it("gives a direct Agent resume a separate trace without requiring a Session", async () => {
   const start = captured.spans.length;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
@@ -989,7 +989,7 @@ it("saves Turn counters with the engine's own checkpoints instead of committing 
 });
 
 it("keeps a resumed Session run alive when tracing cannot read its checkpoint", async () => {
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });

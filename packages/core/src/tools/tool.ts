@@ -19,6 +19,7 @@ const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const NO_PROGRESS_SCHEMA_ISSUE = "no progressSchema is declared, so there is no progress";
+const NO_RESPONSE_SCHEMA_MESSAGE = "Tool suspend requires a responseSchema: a tool without one is not resumable";
 const INVALID_TOOL_RESULT = "InvalidToolResult";
 // Each wrapper a Tool builds maps to the definition function it wraps (undefined for a responseSchema-only resume),
 // so a Tool built from a spread of another Tool (an alias) wraps the raw functions, not the wrappers.
@@ -43,22 +44,24 @@ interface ToolCallContext extends TrackedServices {
   readonly turnId: string;
   readonly toolExecutionId: string;
 }
-/** The untyped context the engine builds and plugins handle: `context` is set exactly when the tool declares contextSchema. */
+/** The untyped `progress` and `suspend` a plugin handling any tool sees (see ToolExecutionContext). */
 export interface ToolRunContext extends ToolCallContext {
   progress(value: JsonValue): void;
   suspend(payload?: JsonValue): ToolSuspension;
 }
 /**
  * A tool's context typed from its schemas: `context` with contextSchema `C`, `progress` only with progressSchema `P`,
- * `suspend(payload)` with payloadSchema `Y` and `suspend()` without. Without `P` and `Y` given, the untyped
- * `progress` and `suspend` plugins handle.
+ * and `suspend` only with responseSchema `R`: `suspend(payload)` with payloadSchema `Y`, `suspend()` without.
+ * Without `P`, `Y` and `R` given, the untyped `progress` and `suspend` plugins handle.
  */
-export type ToolExecutionContext<C = undefined, P = unknown, Y = unknown> = ToolCallContext
+export type ToolExecutionContext<C = undefined, P = unknown, Y = unknown, R = unknown> = ToolCallContext
   & ([C] extends [z.ZodType] ? { readonly context: z.output<C> } : unknown)
   & (unknown extends P ? Pick<ToolRunContext, "progress"> : [P] extends [z.ZodType] ? { progress(value: z.input<P>): void } : unknown)
-  & (unknown extends Y
+  & (unknown extends R
     ? Pick<ToolRunContext, "suspend">
-    : [Y] extends [z.ZodType] ? { suspend(payload: z.input<Y>): ToolSuspension } : { suspend(): ToolSuspension });
+    : [R] extends [z.ZodType]
+      ? [Y] extends [z.ZodType] ? { suspend(payload: z.input<Y>): ToolSuspension } : { suspend(): ToolSuspension }
+      : unknown);
 /** A schema's output, `Otherwise` without a schema. */
 export type SchemaOutput<S, Otherwise> = [S] extends [z.ZodType] ? z.output<S> : Otherwise;
 export type ReconcileResult =
@@ -94,7 +97,7 @@ export interface ToolDefinition<
   contextSchema?: C;
   /** Validates every non-suspension result; a mismatch fails with InvalidData (target "toolOutput"). */
   outputSchema?: S;
-  execute(input: I, context: ToolExecutionContext<C, P, Y>): Returns<S, O>;
+  execute(input: I, context: ToolExecutionContext<C, P, Y, R>): Returns<S, O>;
   /** Validates each `progress` value; `progress` exists only on a tool that declares it. */
   progressSchema?: P;
   /** Validates the payload given to `suspend`; without it `suspend()` takes no payload and stores null. */
@@ -104,7 +107,7 @@ export interface ToolDefinition<
   resume?(
     response: SchemaOutput<R, JsonValue>,
     input: I,
-    context: ToolExecutionContext<C, P, Y>,
+    context: ToolExecutionContext<C, P, Y, R>,
   ): Returns<S, ToolResult | Promise<ToolResult>>;
   recovery?: ToolRecovery<I>;
   retry?: ToolRetryOptions;
@@ -215,8 +218,13 @@ export class Tool<
     if (!this.progressSchema) invalid(DATA_TARGET.PROGRESS, [NO_PROGRESS_SCHEMA_ISSUE], { tool: this.name });
     return parseData(this.progressSchema, value, DATA_TARGET.PROGRESS, { tool: this.name }) as JsonValue;
   }
-  /** The parsed suspend payload, or null for no payload without a payloadSchema; anything else throws InvalidData (target "payload"). */
+  /**
+   * The parsed suspend payload, or null for no payload without a payloadSchema; anything else throws InvalidData
+   * (target "payload"). A tool without a responseSchema cannot suspend: InvalidConfiguration.
+   */
   checkPayload(value: unknown): JsonValue {
+    // A suspension without a responseSchema could never be answered.
+    if (!this.responseSchema) fail(INVALID_CONFIGURATION, NO_RESPONSE_SCHEMA_MESSAGE);
     return parsePayload(this.payloadSchema, value, { tool: this.name });
   }
   /** The parsed result under outputSchema (a suspension passes); the result itself without one. Also checks a resume response that is the result. */

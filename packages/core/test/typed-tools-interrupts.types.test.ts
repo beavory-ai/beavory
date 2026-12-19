@@ -12,7 +12,10 @@ import {
   type JsonValue,
   type ModelRef,
   type ResumeTarget,
+  type Tool,
   type ToolExecutionContext,
+  type ToolMap,
+  type ToolNameOf,
 } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
@@ -30,7 +33,14 @@ const search = defineTool({
   inputSchema: z.object({}),
   outputSchema: z.object({ hits: z.number() }),
   responseSchema: z.object({ query: z.string() }),
-  execute: () => ({ hits: 0 }),
+  execute: (_input, ctx) => {
+    expectTypeOf(ctx.suspend).parameters.toEqualTypeOf<[]>();
+    if (false) {
+      // @ts-expect-error search declares no payloadSchema, so suspend takes no payload
+      ctx.suspend({});
+    }
+    return { hits: 0 };
+  },
 });
 // Declaration merging is global to the program: every typed Agent compiled with this file lists these entries.
 declare module "@tessar/core" {
@@ -49,11 +59,8 @@ const lookup = defineTool({
   outputSchema: z.object({ n: z.number() }),
   execute: (_input, ctx) => {
     expectTypeOf(ctx.progress).parameter(0).toEqualTypeOf<{ pct: number }>();
-    expectTypeOf(ctx.suspend).parameters.toEqualTypeOf<[]>();
-    if (false) {
-      // @ts-expect-error lookup declares no payloadSchema, so suspend takes no payload
-      ctx.suspend({});
-    }
+    // @ts-expect-error lookup declares no responseSchema, so it cannot suspend
+    void ctx.suspend;
     return { n: 1 };
   },
 });
@@ -102,6 +109,17 @@ test("InterruptOf lists each resumable tool and each declared interruption", () 
   });
   // An untyped Agent keeps the stored record.
   expectTypeOf<InterruptOf<Agent>>().toEqualTypeOf<InterruptRecord>();
+});
+
+test("an Agent without tools lists the declared ones; a bare Tool is not resumable", () => {
+  void (() => {
+    const plain = new Agent({ id: "plain", model });
+    expectTypeOf<ToolNameOf<typeof plain>>().toEqualTypeOf<keyof ToolMap>();
+    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | "approval">();
+    const bare: Tool = refund;
+    const wrapped = new Agent({ id: "wrapped", model, tools: { bare } });
+    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | "approval">();
+  });
 });
 
 test("a resume answers the interrupt it names", () => {

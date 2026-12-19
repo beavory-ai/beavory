@@ -40,7 +40,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const directory = await mkdtemp(join(tmpdir(), "tessar-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -70,7 +70,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
           },
         ],
     );
-    // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+    // Resumes by interrupt id alone, read from untyped events: through the untyped Agent.
     const agent: Agent = new Agent({
       id: "signal-persistence",
       model: provider,

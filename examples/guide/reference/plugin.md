@@ -148,7 +148,7 @@ const row = await tessar.storage.records.append(audit, { data: { action: "login"
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `define(definition)` | `RecordDefinition<S>` | Registers a namespace. The same schema again does nothing; another schema for a registered namespace throws `RegistrationConflict`. |
+| `define(definition)` | `RecordDefinition<S>` | Registers a namespace for this plugin. Defining a namespace that another owner registered with the same schema adds this plugin's own claim; another schema throws `RegistrationConflict`. |
 | `definition(namespace)` | `RecordDefinition \| undefined` | The registered definition of a namespace. |
 | `append(definition, { id?, scope?, data })` | `Promise<StoredRecord<z.output<S>>>` | Parses `data` (`z.input<S>`) with the schema and stores the output, which must be JSON. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. |
 | `get(definition, id, { scope? })` | `Promise<StoredRecord<z.output<S>> \| null>` | One record, or `null` when it is missing or outside `scope`. |
@@ -158,6 +158,8 @@ const row = await tessar.storage.records.append(audit, { data: { action: "login"
 - Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`; nothing is stored.
 - Reads parse every stored row again. A row that no longer matches (written by an older schema or through the backend's untyped port) fails `get` and `list` with `InvalidData`, `details.namespace` and `details.id`, and stays unchanged.
 - Because rows are parsed again, the schema must accept its own output: no transforms that change the type. Otherwise `append` throws `InvalidConfiguration`.
+
+Definitions are registered as capabilities of kind `"record"`, one per owner: the Controller's under the namespace, each plugin's under `pluginId:namespace`, so a namespace stays registered while any owner that defined it is attached. Find a definition with `records.definition(namespace)` or hooks' `registry.list("record")`, not `registry.get("record", namespace)`.
 
 A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords(backend.records)` gives the same methods over a backend; see [Storage](storage.md).
 

@@ -86,21 +86,33 @@ export function parseRecord<S extends z.ZodType>(
 /** @internal Where registered record definitions are kept, by namespace. */
 export interface RecordRegistry {
   find(namespace: string): RecordDefinition | undefined;
+  /** Claims the namespace for this registry's owner; a no-op when the owner already holds it. */
   add(definition: RecordDefinition): void;
 }
-/** @internal Adds a definition once; another schema for a registered namespace is RegistrationConflict. */
+/** @internal Claims a definition for the registry's owner; another schema for a registered namespace is RegistrationConflict. */
 export function registerRecord<S extends z.ZodType>(
   registry: RecordRegistry,
   definition: RecordDefinition<S>,
 ): RecordDefinition<S> {
+  requireId(definition.namespace, "record namespace");
   const existing = registry.find(definition.namespace);
   if (existing && existing.schema !== definition.schema)
     fail(REGISTRATION_CONFLICT, "Record namespace already defined with another schema");
-  if (!existing) {
-    requireId(definition.namespace, "record namespace");
-    registry.add(definition);
-  }
+  // Each owner keeps its own claim, so the namespace stays registered when another owner detaches.
+  registry.add(definition);
   return definition;
+}
+/** @internal A registry of one owner, kept in a Map. */
+export function recordMap(definitions = new Map<string, RecordDefinition>()): RecordRegistry & {
+  values(): Iterable<RecordDefinition>;
+} {
+  return {
+    find: (namespace) => definitions.get(namespace),
+    add: (definition) => {
+      if (!definitions.has(definition.namespace)) definitions.set(definition.namespace, definition);
+    },
+    values: () => definitions.values(),
+  };
 }
 
 /** @internal Typed records over a port, with definitions kept by `registry`. */
@@ -142,11 +154,7 @@ export function recordAccess(port: () => RecordStore, registry: RecordRegistry):
 
 /** Typed records over a backend's record port, outside a Controller; register each definition with `define`. */
 export function createRecords(port: RecordStore): Records {
-  const definitions = new Map<string, RecordDefinition>();
-  return recordAccess(() => port, {
-    find: (namespace) => definitions.get(namespace),
-    add: (definition) => definitions.set(definition.namespace, definition),
-  });
+  return recordAccess(() => port, recordMap());
 }
 
 /** Shared validation and identity generation for storage implementors. */

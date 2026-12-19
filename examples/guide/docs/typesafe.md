@@ -269,7 +269,7 @@ Attach it to a Controller like any plugin: `new Controller({ id, agent, plugins:
 
 ## Record calls
 
-Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. Inside a plugin, that is `tessar.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
+Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `tessar.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
 
 ```ts
 import { createRecords } from "@tessar/core";
@@ -288,7 +288,7 @@ await typesafe.generate(
   { state: "I was charged twice.", questions: { billing: { type: "noul", instructions: "Is this about billing?" } } },
   { id, scope, metadata: { channel: "email" } },
 );
-const record = await records.get(typesafeCalls, id, { scope }); // record.data.status: "completed" | "failed" | "cancelled"
+const record = await records.get(typesafeCalls, id, { scope });
 
 await backend.close();
 database.close();
@@ -314,7 +314,7 @@ database.close();
 - **One record per call**, written after the call ends, with retries counted in `attemptCount`. `status` is `completed`, `failed` or `cancelled`. A failed call has `response: null` and the error in `error`, with the HTTP status, body and request ID in `error.details`.
 - **Never recorded:** the API key and headers. Requests rejected locally are not sent and not recorded.
 - **IDs.** `id` defaults to a new UUID. Pass your own to look the record up later; it must be unique in the namespace.
-- **Reading.** `records.get(typesafeCalls, id, { scope })` returns one record typed by the definition, or `null` outside its scope. `records.list(typesafeCalls, { scope })` pages through them. A facade that no TypeSafe client was built with needs `records.define(typesafeCalls)` first.
+- **Reading.** `records.get(typesafeCalls, id, { scope })` returns one record, or `null` outside its scope. `records.list(typesafeCalls, { scope })` pages through them. A facade that no TypeSafe client was built with needs `records.define(typesafeCalls)` first.
 - **A failed write.** If the record cannot be saved, `generate()` throws the storage error, even though TypeSafe answered. If the call and the write both fail, it throws an `AggregateError` with both. The client never calls TypeSafe again because of a storage error.
 
 ## Handle failures

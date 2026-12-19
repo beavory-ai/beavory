@@ -138,3 +138,26 @@ it("lets plugins define records and use Controller-registered ones after readine
   }
   await expect(storage.records.list(notes)).rejects.toMatchObject({ code: "ControllerNotReady" });
 });
+
+it("keeps a namespace registered for every plugin that defined it when another plugin detaches", async () => {
+  const storages: PluginContext["storage"][] = [];
+  const definer = (id: string) => ({
+    id,
+    setup(tessar: PluginContext) {
+      tessar.storage.records.define(audit);
+      storages.push(tessar.storage);
+    },
+  });
+  const controller = controllerWith({ plugins: [definer("first"), definer("second")] });
+  try {
+    await controller.initialize();
+    await controller.plugins.detach("first");
+    const second = storages[1]!;
+    const row = await second.records.append(audit, { id: "kept", data: { action: "login" } });
+    expect(await second.records.get(audit, "kept")).toEqual(row);
+    expect((await second.records.list(audit)).items).toEqual([row]);
+    expect(second.records.definition("audit")).toBe(audit);
+  } finally {
+    await controller.dispose();
+  }
+});

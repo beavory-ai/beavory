@@ -213,8 +213,10 @@ export class PluginHost {
           records: recordAccess(() => this.recordStore(), {
             // This plugin's own registrations join the registry only once its setup succeeds.
             find: (namespace) => this.recordDefinition(namespace, slot.values),
-            add: (definition) =>
-              register("record", plugin.id + ":" + definition.namespace, definition),
+            add: (definition) => {
+              if (!slot.values.some((v) => v.kind === "record" && (v.value as RecordDefinition).namespace === definition.namespace))
+                register("record", plugin.id + ":" + definition.namespace, definition);
+            },
           }),
           register: (backend) => {
             const storage = guardStorage(backend);

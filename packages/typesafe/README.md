@@ -130,7 +130,7 @@ try {
       questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
     }, { id, scope, metadata: { channel: "support", policyVersion: "v2" } });
 
-    console.log(await records.get(typesafeCalls, id, { scope })); // data typed by typesafeCalls
+    console.log(await records.get(typesafeCalls, id, { scope }));
     console.log(await records.list(typesafeCalls, { scope, limit: 20 }));
   } finally {
     await backend.close();

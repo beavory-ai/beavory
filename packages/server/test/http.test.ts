@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
 import { Tessar } from "../src/index.js";
-import { Agent, Controller, defineRecord } from "@tessar/core";
+import { Agent, Controller, createMemoryBackend, defineRecord, type PluginContext } from "@tessar/core";
 import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Graph, MemoryGraphStore, last } from "@tessar/graph";
@@ -81,6 +81,30 @@ test("records append/get/list through registered definitions; unregistered names
   for (const [url, method, body] of [[unregistered, "POST", { data: {} }], [unregistered, "GET"], [unregistered + "/x", "GET"]] as const)
     expect(await request(url, method, body)).toMatchObject({ status: 404, data: { error: { code: "NotFound" } } });
   expect((await request(path)).data.items).toHaveLength(1);
+});
+
+test("records stay served after a defining plugin detaches; drifted stored rows answer 500", async () => {
+  const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string() }) });
+  const backend = createMemoryBackend();
+  const definer = (id: string) => ({ id, setup(tessar: PluginContext) { tessar.storage.records.define(notes); } });
+  const agent = new Agent({ id: "drift-agent", model: new ScriptedProvider([]) });
+  const controller = new Controller({ id: "drift-controller", agent, plugins: [
+    { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }, definer("first"), definer("second"),
+  ] });
+  const host = await start({ controllers: [controller] }); server = host.server;
+  const path = `/api/agents/${agent.id}/records/notes`;
+  await controller.plugins.detach("first");
+  const created = await host.request(path, "POST", { data: { text: "kept" } });
+  expect(created.status).toBe(201);
+  expect((await host.request(path + "/" + created.data.id)).data).toEqual(created.data);
+  await backend.records.append({ namespace: "notes", id: "drifted", data: { text: 7 } });
+  const logged = vi.spyOn(console, "error").mockImplementation(() => { });
+  try {
+    for (const url of [path, path + "/drifted"])
+      expect(await host.request(url)).toMatchObject({ status: 500, data: { error: { message: "Runtime request failed" } } });
+    expect(logged).toHaveBeenCalledTimes(2);
+  } finally { logged.mockRestore(); }
+  expect((await backend.records.get("notes", "drifted"))?.data).toEqual({ text: 7 });
 });
 
 test("malformed wire fields return 400 before persisting or executing", async () => {

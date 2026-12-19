@@ -80,7 +80,7 @@ The request and response follow [TypeSafe's OpenAPI](https://api.typesafe.ai/ope
 
 ## Records
 
-With `records`, each call appends one record with the exported `typesafeCalls` definition (`defineRecord`, namespace `typesafe.calls`), whose schema types `data`:
+With `records`, each call appends one record with the exported `typesafeCalls` definition (`defineRecord`, namespace `typesafe.calls`), whose schema checks `data` loosely (`request`, `response`, `error` and `metadata` only as plain JSON objects):
 
 | `data` field | Description |
 | --- | --- |
@@ -94,7 +94,7 @@ With `records`, each call appends one record with the exported `typesafeCalls` d
 
 API keys and headers are never recorded. Input rejected locally is not sent and not recorded. The record is written after the call. If the write fails, the provider is not called again: a successful call throws the storage error, and when both fail an `AggregateError` holds both.
 
-Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`; the `data` is typed by the definition. See [State and checkpoints](../docs/state-and-checkpoints.md#store-independent-records).
+Read records with `records.get(typesafeCalls, id, { scope })` or `records.list(typesafeCalls, { scope })`. See [State and checkpoints](../docs/state-and-checkpoints.md#store-independent-records).
 
 ## Retries and errors
 

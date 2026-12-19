@@ -88,7 +88,7 @@ All paths start with `/api/agents/:agentId/sessions/:sessionId`.
 | GET | `/api/agents/:agentId/records/:namespace` | 200 | Page. Query `scope`, `limit`, `cursor`. |
 | GET | `/api/agents/:agentId/records/:namespace/:recordId` | 200 | Query `scope`. |
 
-`:namespace` must be registered with a [`defineRecord`](plugin.md#storagerecords) definition, in the Controller's `records` option or by a plugin; any other namespace answers 404 `NotFound` on every records route. `data` is parsed with the definition's schema: a mismatch answers 400 `InvalidData`, and the stored record holds the parsed output (defaults filled in). A stored row that no longer matches its schema also answers 400 `InvalidData` on reads.
+`:namespace` must be registered with a [`defineRecord`](plugin.md#storagerecords) definition, in the Controller's `records` option or by a plugin; any other namespace answers 404 `NotFound` on every records route. `data` is parsed with the definition's schema: a mismatch answers 400 `InvalidData`, and the stored record holds the parsed output (defaults filled in). A stored row that no longer matches its schema (written by an older schema or straight through the backend) is a server-side problem, not a client error: the list and get routes answer 500 with the safe `Runtime request failed` message, and the server logs the `InvalidData` error.
 
 ## Graphs
 

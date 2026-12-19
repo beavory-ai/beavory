@@ -26,7 +26,7 @@ import { ModelRegistry } from "./models/registry.js";
 import { createMemoryBackend } from "./state/memory-backend.js";
 import { guardStorage } from "./state/storage-errors.js";
 import type { StorageBackend } from "./state/storage-ports.js";
-import { registerRecord, type RecordDefinition } from "./state/records.js";
+import { recordMap, registerRecord, type RecordDefinition } from "./state/records.js";
 import { StateQueries } from "./state/queries.js";
 import type { PageOptions, StateQuery } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -133,12 +133,8 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     this.id = requireId(options.id, "controller id");
     this.agent = options.agent;
     const model = this.agent.getModel();
-    const records = new Map<string, RecordDefinition>();
-    for (const definition of options.records ?? [])
-      registerRecord({
-        find: (namespace) => records.get(namespace),
-        add: (value) => records.set(value.namespace, value),
-      }, definition);
+    const records = recordMap();
+    for (const definition of options.records ?? []) registerRecord(records, definition);
     this.hooks = new PluginHost({
       diagnostics: this.report,
       storage: () => {

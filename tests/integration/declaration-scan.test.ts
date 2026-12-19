@@ -28,16 +28,21 @@ const BANNED = [
   { pattern: /\b(payload|data|progress|output|response|result)\??: unknown\b/, reason: "public payloads are typed" },
 ] as const;
 
-const ALLOWED: readonly { file: RegExp; pattern: RegExp; reason: string }[] = [
-  { file: /^packages\/core\/dist\/state\/schema\.d\.ts$/, pattern: /status\?: string/, reason: "RecordQuery filters every record kind, so no single status union applies" },
-  { file: /^packages\/core\/dist\/tools\/tool\.d\.ts$/, pattern: /checkResult\(result: unknown\)/, reason: "untrusted tool output validated at the boundary" },
-  { file: /^packages\/core\/dist\/messages\/codec\.d\.ts$/, pattern: /decode\(data: unknown\)/, reason: "untrusted input validated at the boundary" },
-  { file: /^packages\/core\/dist\/events\/decision\.d\.ts$/, pattern: /result: unknown/, reason: "hook decision values are plugin-defined" },
-  { file: /^packages\/opentelemetry\/dist\/types\.d\.ts$/, pattern: /output\?: unknown/, reason: "free-form telemetry value" },
-  { file: /^packages\/server\/dist\/http\/endpoint\.d\.ts$/, pattern: /payload: unknown/, reason: "HTTP body serialised as JSON as-is" },
-  { file: /^plugins\/logger\/dist\/logger\.d\.ts$/, pattern: /payload: unknown/, reason: "log entry payload is event-specific and serialised as-is" },
-  { file: /^plugins\/database\/postgresql\/dist\/versions\.d\.ts$/, pattern: /data: unknown/, reason: "internal row data written as JSONB" },
+/** Each exception names the declaration that owns the hit, so a new hit elsewhere in the file still fails. */
+const ALLOWED: readonly { file: RegExp; owner: string; pattern: RegExp; reason: string }[] = [
+  { file: /^packages\/core\/dist\/state\/schema\.d\.ts$/, owner: "RecordQuery", pattern: /status\?: string/, reason: "RecordQuery filters every record kind, so no single status union applies" },
+  { file: /^packages\/core\/dist\/tools\/tool\.d\.ts$/, owner: "Tool", pattern: /checkResult\(result: unknown\)/, reason: "untrusted tool output validated at the boundary" },
+  { file: /^packages\/core\/dist\/messages\/codec\.d\.ts$/, owner: "MessageCodec", pattern: /decode\(data: unknown\)/, reason: "untrusted input validated at the boundary" },
+  { file: /^packages\/core\/dist\/events\/decision\.d\.ts$/, owner: "mergeDecision", pattern: /result: unknown/, reason: "hook decision values are plugin-defined" },
+  { file: /^packages\/core\/dist\/events\/decision\.d\.ts$/, owner: "validateDecision", pattern: /result: unknown/, reason: "hook decision values are plugin-defined" },
+  { file: /^packages\/opentelemetry\/dist\/types\.d\.ts$/, owner: "ObservationAttributes", pattern: /output\?: unknown/, reason: "free-form telemetry value" },
+  { file: /^packages\/server\/dist\/http\/endpoint\.d\.ts$/, owner: "EndpointResult", pattern: /payload: unknown/, reason: "HTTP body serialised as JSON as-is" },
+  { file: /^packages\/server\/dist\/http\/endpoint\.d\.ts$/, owner: "json", pattern: /payload: unknown/, reason: "HTTP body serialised as JSON as-is" },
+  { file: /^plugins\/logger\/dist\/logger\.d\.ts$/, owner: "LogEntry", pattern: /payload: unknown/, reason: "event-specific payload serialised as-is; typed by the LogEntry union in slice 6 (plugin data)" },
+  { file: /^plugins\/database\/postgresql\/dist\/versions\.d\.ts$/, owner: "writeVersions", pattern: /data: unknown/, reason: "internal row data written as JSONB" },
 ];
+/** The top-level declaration a line belongs to. */
+const DECLARATION = /^(?:export )?(?:declare )?(?:abstract )?(?:interface|type|class|function|const) (\w+)/;
 
 it("published declarations use the wave 2 vocabulary", () => {
   const matches = DECLARATION_GLOBS.map(glob => ({ glob, found: globSync(glob, { cwd: ROOT }) }));
@@ -46,10 +51,12 @@ it("published declarations use the wave 2 vocabulary", () => {
   const hits: string[] = [];
   for (const file of files) {
     const normalized = file.replaceAll("\\", "/");
+    let owner = "";
     readFileSync(resolve(ROOT, file), "utf8").split("\n").forEach((line, index) => {
+      owner = DECLARATION.exec(line)?.[1] ?? owner;
       for (const banned of BANNED) {
         if (!banned.pattern.test(line)) continue;
-        if (ALLOWED.some(rule => rule.file.test(normalized) && rule.pattern.test(line))) continue;
+        if (ALLOWED.some(rule => rule.file.test(normalized) && rule.owner === owner && rule.pattern.test(line))) continue;
         hits.push(`${normalized}:${index + 1}: ${banned.pattern} (${banned.reason}) ${line.trim()}`);
       }
     });

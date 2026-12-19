@@ -78,26 +78,31 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<AgentInfo>` | `GET` |
 | `listTools(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
-| `generate(input: Input, options?: ExecutionOptions)` | `Promise<GenerateResult>` | `POST /generate` |
-| `stream(input: Input, options?: ExecutionOptions)` | `Promise<StateStream>` | `POST /stream` (SSE) |
-| `resume(input: AgentResumeInput, options?: RequestOptions)` | `Promise<StateStream>` | `POST /resume` (SSE) |
+| `generate<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<GenerateResult>` | `POST /generate` |
+| `stream<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<StateStream>` | `POST /stream` (SSE) |
 | `sendSignal(input: SignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
-| `abort(streamId: string, options?: AbortOptions)` | `Promise<void>` | `POST /streams/:streamId/abort` |
+| `abort(streamId: string, options?: AbortOptions & { scope?: Scope })` | `Promise<void>` | `POST /streams/:streamId/abort` |
 
-`generate()` resolves when the run ends, whatever its status: a failed run, including a model provider failure, resolves with `status: "failed"` and `error` set (its `message` is the server's generic one). It throws only when the server answers an error status because nothing ran or the outcome could not be stored. `stream()` and `resume()` resolve once the SSE response opens. `generate()` and `stream()` start a new Thread on each call; `resume()` continues the Thread it names. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`generate()` resolves when the run ends, whatever its status: a failed run, including a model provider failure, resolves with `status: "failed"` and `error` set (its `message` is the server's generic one). It throws only when the server answers an error status because nothing ran or the outcome could not be stored. `stream()` resolves once the SSE response opens. Like `agent.generate()` in core, both take one of three inputs (`AgentInput`):
+
+- `Input`, text, a message or messages, starts a new Thread.
+- `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId }`; pass the outcome's `interrupt` as is, only those two fields are sent.
+- `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
+
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. Passing both `resume` and `recover` rejects with `TessarClientError` `InvalidConfiguration` before any request. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 `ExecutionOptions` extends `RequestOptions`:
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `id` | `string` | Stream ID. The server generates one when it is left out. |
+| `id` | `string` | Stream ID of a new execution; a `resume` or `recover` does not take it. The server generates one when it is left out. |
 | `model` | `string \| ModelRef` | A model ID, or `{ providerId, modelId, connectionId? }`. |
 | `modelOptions` | `JsonObject` | Provider options for this run. |
-| `scope` | `Scope` | Scope stored on the new Thread. The server adds its auth scope. |
+| `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`. |
 
-`AgentResumeInput` is `{ threadId, interruptId, value, scope? }`. `SignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`. `AbortOptions` is `{ reason?, signal? }`.
+`SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`'s `scope`. `AbortOptions` is `{ reason?, signal? }`.
 
 ### sessions
 
@@ -131,9 +136,10 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
 | `dispose(options?: RequestOptions)` | `Promise<void>` | `POST /dispose` |
-| `followUp(input: Input, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
-| `resume(input: ResumeInput, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
-| `recover(input: RecoverInput, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
+| `followUp(input: Input, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
+| `resume(input: ResumeInput, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
+| `recover(input: RecoverInput, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
+| `sendSignal(input: SessionSignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
 | `abort(options?: AbortOptions)` | `Promise<void>` | `POST /abort` |
 | `queue.info(options?: RequestOptions)` | `Promise<{ count: number; isEmpty: boolean }>` | `GET /queue` |
 | `model.info(options?: RequestOptions)` | `Promise<ModelInfo>` | `GET /model` |
@@ -143,7 +149,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
 | `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
+`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionCallOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits` and `signal`. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
 
 ### thread
 
@@ -286,8 +292,8 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphStartOptions`, `GraphResumeOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
-| Inputs | `Input` (text, a message or messages), `ResumeInput`, `RecoverInput`, `AgentResumeInput`, `SignalInput`, `AppendRecordInput`, `GraphAnswers` |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `SessionCallOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphStartOptions`, `GraphResumeOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
+| Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphAnswers` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |

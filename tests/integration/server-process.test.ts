@@ -108,7 +108,7 @@ test("explicit HTTP resume after restart does not repeat a completed tool effect
     host = launch({ ...env, TESSAR_FIXTURE_RESUMED: "1" }); url = await host.url();
     expect((await request(s + "/state")).data.status).toBe("suspended");
     expect((await request("/calls")).data.count).toBe(0);
-    expect((await request(s + "/resume", "POST", { interruptId: interrupt.id, value: true })).status).toBe(202);
+    expect((await request(s + "/resume", "POST", { interrupt: { id: interrupt.id }, value: true })).status).toBe(202);
     await expect.poll(async () => (await request(s + "/state")).data.status, { timeout: PROCESS_WAIT_TIMEOUT_MS }).toBe("completed");
     expect((await request("/calls")).data.count).toBe(1);
     expect(await readFile(env.TESSAR_FIXTURE_EFFECT, "utf8")).toBe("effect\n");

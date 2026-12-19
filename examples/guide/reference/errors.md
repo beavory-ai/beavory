@@ -107,12 +107,14 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 | 401 | `Unauthorized` |
 | 403 | `Forbidden` |
 | 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `GraphNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
-| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict`, `GraphStepLimit` |
+| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict`, `GraphStepLimit`, `EffectKeyConflict`, `RecoveryUnsupported` |
 | 413 | `PayloadTooLarge` (body over 16 MiB on Tessar routes; the Fastify adapter uses your app's `bodyLimit`) |
 | 415 | `UnsupportedMediaType` (a `POST`, `PUT` or `PATCH` without a JSON `content-type`) |
 | 429 | `InputQueueFull` |
+| 500 | `AdmissionFailed`, `InvalidHookResult`, `InvalidToolResult` (developer errors: a hook or tool returned an invalid result, or an engine invariant broke) |
+| 502 | `InvalidModelStream` (a provider adapter yielded an invalid part sequence) |
 | 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |
 
 A denied operation gate (`deny` from a `*.before-*` hook) surfaces as `OperationDenied` (409).
 
-Core codes outside the table give 500, among them `RecoveryUnsupported`, `AdmissionFailed`, `EffectKeyConflict`, `InvalidHookResult` and `InvalidToolResult`. So do codes of other packages and plugins that are not in the table, such as those of `@tessar/rag`, the sandbox or the workspace plugin, unless their `source` is `provider` (502) or `storage` (503).
+`RecoveryUnsupported` is 409 because the request is valid but the Agent is not registered through a Controller, so it keeps no execution to recover. Codes outside the table give 500, among them codes of other packages and plugins that are not in the table, such as those of `@tessar/rag`, the sandbox or the workspace plugin, unless their `source` is `provider` (502) or `storage` (503).

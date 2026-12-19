@@ -105,8 +105,8 @@ Every route lives under `/api`, behind an optional `prefix`. What appears depend
 
 | You register | Routes you get |
 | --- | --- |
-| `agents: [agent]` | `/api/agents/:agentId`: describe the Agent, list its tools, `generate`, `stream`, `resume` a paused direct run, send a signal and abort a run |
-| `controllers: [controller]` | Everything above for the Controller's Agent, plus Sessions, Threads, history, execution records and JSON records under `/api/agents/:agentId/sessions` and `/records` |
+| `agents: [agent]` | `/api/agents/:agentId`: describe the Agent, list its tools, `generate` and `stream` (new input, or a `resume` of a paused direct run), send a signal and abort a run |
+| `controllers: [controller]` | Everything above for the Controller's Agent, including `recover` of a direct run, plus Sessions, Threads, history, execution records and JSON records under `/api/agents/:agentId/sessions` and `/records` |
 | `graphs: [{ graph, store }]` | `/api/graphs/:graphId`: run, stream, list, inspect, resume and delete runs |
 
 The [HTTP API reference](../../reference/http-api.md) lists every route with its body and status codes. A few rules hold for all of them:
@@ -194,7 +194,7 @@ Because authentication happens in step 4, a hook in step 1 sees requests that wi
 
 Streaming routes answer `text/event-stream`. Two kinds of stream exist, and they behave differently.
 
-**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, `POST .../resume` and `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../streaming.md): status, messages, the message being written, tools, the pending interrupt, token usage, the outcome's reason and the error. A sample frame:
+**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, for new input, a `resume` or a `recover`, and from `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../streaming.md): status, messages, the message being written, tools, the pending interrupt, token usage, the outcome's reason and the error. A sample frame:
 
 ```text
 event: state.changed
@@ -232,8 +232,8 @@ Every error answers with a JSON envelope:
 
 The status comes from the error:
 
-- A Tessar error maps its `code` to a status: 400 for invalid requests, 401 and 403 from authentication, 404 for missing resources, 409 for state conflicts such as `ThreadNotSelected` or `SessionBusy`, 413 for bodies over the limit, 415 `UnsupportedMediaType` for a `POST`, `PUT` or `PATCH` without a JSON `content-type`, 429 when a Session's input queue is full and 503 when the runtime or storage is unavailable.
-- A model provider error thrown by a route answers 502 and a storage error 503. A provider failure inside a run is not thrown: it is the run's outcome (see below).
+- A Tessar error maps its `code` to a status: 400 for invalid requests, 401 and 403 from authentication, 404 for missing resources, 409 for state conflicts such as `ThreadNotSelected` or `SessionBusy`, or a `recover` on an Agent without a Controller (`RecoveryUnsupported`), 413 for bodies over the limit, 415 `UnsupportedMediaType` for a `POST`, `PUT` or `PATCH` without a JSON `content-type`, 429 when a Session's input queue is full and 503 when the runtime or storage is unavailable.
+- A model provider error thrown by a route answers 502, like `InvalidModelStream` when a provider adapter yields an invalid stream, and a storage error 503. A provider failure inside a run is not thrown: it is the run's outcome (see below).
 - Anything else answers 500.
 
 For 4xx answers the message tells the caller what was wrong. For 5xx answers the message is always `Runtime request failed`, so stack traces, connection strings and provider responses never reach a client. The server logs the original error with `console.error`. The same safe form applies to errors inside a streamed state, a `generate` outcome and stored execution records.

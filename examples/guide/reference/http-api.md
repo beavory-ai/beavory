@@ -16,13 +16,19 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `/api/agents` | 200 | Agent descriptors; `links.sessions` appears only for agents with a Controller. |
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
 | GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema? }` per tool; `outputJsonSchema` only when the tool declares one. |
-| POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`. Returns the outcome. |
-| POST | `/api/agents/:agentId/stream` | 200 SSE | Body `{ input, options? }`. |
-| POST | `/api/agents/:agentId/resume` | 200 SSE | Body `{ threadId, interruptId, value, scope? }`. |
-| POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, persist?, tagName?, attributes?, metadata? }`. |
-| POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason? }`. |
+| POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`, `{ resume, options? }` or `{ recover, options? }`. Returns the outcome. |
+| POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. |
+| POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |
+| POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. |
 
-`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context` and `limits`.
+`generate` and `stream` take exactly one of `input` (text, a message or messages), `resume` or `recover`, the same three inputs as `agent.generate()`:
+
+- `resume` is `{ interrupt: { id, threadId }, value }` and answers a pending interrupt.
+- `recover` is `{ threadId, streamId }` and continues an unfinished execution or retries a failed one. Only an Agent registered through a Controller can recover; otherwise it answers 409 `RecoveryUnsupported`.
+
+`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context` and `limits`. `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
+
+`signals` takes exactly one of `streamId` or `threadId`; `scope` filters the target like abort, and with `auth` it must agree with the authenticated scope.
 
 ## Sessions
 
@@ -32,9 +38,10 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
 | GET | `.../sessions/:sessionId` | 200 | Session descriptor. |
 | POST | `.../sessions/:sessionId/dispose` | 204 | |
-| POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
-| POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. Answers `{ streamId, threadId }`. |
-| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. Answers `{ streamId, threadId }`. Also retries a failed execution that is still the Thread's latest work; otherwise 409 `InvalidTransition`, and 409 `AlreadyTerminal` for one that completed, stopped or was cancelled. |
+| POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input, options? }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
+| POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interrupt: { id }, value, options? }`. Answers `{ streamId, threadId }`. |
+| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, options? }`. Answers `{ streamId, threadId }`. Also retries a failed execution that is still the Thread's latest work; otherwise 409 `InvalidTransition`, and 409 `AlreadyTerminal` for one that completed, stopped or was cancelled. |
+| POST | `.../sessions/:sessionId/signals` | 204 | Body `{ content, persist?, tagName?, attributes?, metadata? }`. Signals the selected Thread like `session.sendSignal()`; 409 `ThreadNotSelected` without one. |
 | POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason? }`. |
 | GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
 | GET | `.../sessions/:sessionId/model` | 200 | Current model. |
@@ -44,7 +51,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. |
 | GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Disconnecting detaches the viewer and does not abort execution. |
 
-Paths marked `...` start with `/api/agents/:agentId`.
+Paths marked `...` start with `/api/agents/:agentId`. Session `options` accepts `model`, `modelOptions`, `context` and `limits`; the Session owns the execution id and scope.
 
 Open `state/stream` before sending input: `follow-up` answers with a receipt, and the answer arrives as state. Reconnecting the stream never resubmits input. Persisted unfinished work continues only through an explicit `resume` or `recover`.
 

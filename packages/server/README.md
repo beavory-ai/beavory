@@ -182,9 +182,9 @@ reconnect restores the current handle without replaying failed input.
 
 | Namespace | Operations |
 | --- | --- |
-| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream`, `/resume`, `/signals`; POST `/streams/:streamId/abort` |
+| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream` (body `{ input }`, `{ resume }` or `{ recover }`, plus `options`), `/signals`; POST `/streams/:streamId/abort` |
 | `/api/agents/:agentId/sessions` | GET list; POST create; `/:sessionId` descriptor |
-| Session suffix | POST `/dispose`, `/follow-up`, `/resume`, `/recover`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
+| Session suffix | POST `/dispose`, `/follow-up`, `/resume`, `/recover`, `/signals`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
 | Session `/threads` | GET list; POST create; `/:threadId` descriptor |
 | Thread suffix | PATCH Thread `{ title }` (rename); DELETE Thread, `?permanent=true` purges an already deleted Thread; POST `/fork`; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |

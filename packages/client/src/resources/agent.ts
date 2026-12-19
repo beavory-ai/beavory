@@ -2,33 +2,31 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { stateStream, type StateStream } from "../sse.js";
 import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
+import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
-import type { AgentInfo, ToolInfo, Input, ExecutionOptions, GenerateResult, SignalInput, AbortOptions, AgentResumeInput, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentInfo, ToolInfo, AgentInput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 export class AgentClient {
   private readonly path: readonly string[];
   constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.AGENTS, id]; }
   info(options?: RequestOptions): Promise<AgentInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   listTools(options?: RequestOptions): Promise<readonly ToolInfo[]> { return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.TOOLS], options); }
-  generate(input: Input, options: ExecutionOptions = {}): Promise<GenerateResult> {
-    const { signal, ...execution } = options;
-    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal, body: { input, options: execution } });
+  async generate<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>): Promise<GenerateResult> {
+    const { signal, ...execution }: ExecutionOptions = options ?? {};
+    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal, body: { ...executionInput(input), options: execution } });
   }
-  async stream(input: Input, options: ExecutionOptions = {}): Promise<StateStream> {
-    const { signal, ...execution } = options;
-    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal, body: { input, options: execution } }, MIME.SSE);
+  async stream<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>): Promise<StateStream> {
+    const { signal, ...execution }: ExecutionOptions = options ?? {};
+    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal, body: { ...executionInput(input), options: execution } }, MIME.SSE);
     return stateStream(response, signal);
-  }
-  async resume(input: AgentResumeInput, options?: RequestOptions): Promise<StateStream> {
-    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME], { ...options, body: input }, MIME.SSE);
-    return stateStream(response, options?.signal);
   }
   sendSignal(input: SignalInput, options?: RequestOptions): Promise<void> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.SIGNALS], { ...options, body: input });
   }
-  abort(streamId: string, options: AbortOptions = {}): Promise<void> {
-    const { signal, reason } = options;
-    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAMS, streamId, RESOURCE.ABORT], { signal, body: { reason } });
+  /** `scope` filters the stream like `sendSignal`. */
+  abort(streamId: string, options: AbortOptions & { scope?: Scope } = {}): Promise<void> {
+    const { signal, reason, scope } = options;
+    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAMS, streamId, RESOURCE.ABORT], { signal, body: { reason, scope } });
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {
@@ -57,4 +55,17 @@ export class AgentClient {
       return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.RECORDS, namespace], { signal, query });
     },
   };
+}
+
+/** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */
+function executionInput(input: AgentInput): object {
+  if (typeof input !== "object" || !("resume" in input || "recover" in input)) return { input };
+  if (input.resume !== undefined && input.recover !== undefined)
+    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
+  if (input.resume) {
+    const { interrupt: { id, threadId }, value } = input.resume;
+    return { resume: { interrupt: { id, threadId }, value } };
+  }
+  const { threadId, streamId } = input.recover!;
+  return { recover: { threadId, streamId } };
 }

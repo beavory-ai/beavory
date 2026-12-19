@@ -41,10 +41,10 @@ test("suspended independent Agent retains owner scope across resume", async () =
   const path = `/api/agents/${agent.id}`;
   const event = last(await (await post("alice", path + "/stream", { input: "choose" })).text());
   expect(event.scope).toEqual({ userId: "alice" });
-  const continuation = { threadId: event.threadId, interruptId: event.payload.state.interrupt.id, value: "yes" };
-  expect((await post("bob", path + "/resume", continuation)).status).toBe(404);
+  const continuation = { resume: { interrupt: { id: event.payload.state.interrupt.id, threadId: event.threadId }, value: "yes" } };
+  expect((await post("bob", path + "/stream", continuation)).status).toBe(404);
   expect(model.calls).toHaveLength(1);
-  const resumed = await post("alice", path + "/resume", continuation);
+  const resumed = await post("alice", path + "/stream", continuation);
   expect(resumed.status).toBe(200);
   expect(last(await resumed.text()).payload.state.status).toBe("completed");
 });
@@ -71,8 +71,8 @@ test.each([
   expect((await post("alice", abort, {})).status).toBe(404);
   if (controlled) {
     expect(model.calls).toHaveLength(1);
-    const response = await post("alice", path + "/resume", {
-      threadId: result.threadId, interruptId: state.interrupt.id, value: "yes",
+    const response = await post("alice", path + "/stream", {
+      resume: { interrupt: { id: state.interrupt.id, threadId: result.threadId }, value: "yes" },
     });
     expect(response.ok).toBe(false);
   }
@@ -88,10 +88,10 @@ test("persisted Agent continuation checks scope before SSE without a selected Se
   host = await start({ controllers: [controller], server: { auth } });
   const restore = vi.spyOn(controller, "getSession");
   const path = `/api/agents/${agent.id}`;
-  const continuation = { threadId: result.threadId, interruptId: result.interrupt!.id, value: "yes" };
-  expect((await post("bob", path + "/resume", continuation)).status).toBe(404);
+  const continuation = { resume: { interrupt: { id: result.interrupt!.id, threadId: result.threadId }, value: "yes" } };
+  expect((await post("bob", path + "/stream", continuation)).status).toBe(404);
   expect(model.calls).toHaveLength(1);
-  const response = await post("alice", path + "/resume", continuation);
+  const response = await post("alice", path + "/stream", continuation);
   expect(response.status).toBe(200);
   expect(last(await response.text()).payload.state.status).toBe("completed");
   expect(restore).not.toHaveBeenCalled();

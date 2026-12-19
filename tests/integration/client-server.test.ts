@@ -154,16 +154,63 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
   expect((await a.info()).selectedThreadId).toBe(other.id);
 });
 
-test("independent Agent suspension/resume uses existing interrupt contract", async () => {
+test("independent Agent resumes through generate and stream with core's resume input", async () => {
   const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
-  const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } }, { text: "resumed" }]);
+  const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
+  const model = new ScriptedProvider([call, { text: "resumed" }, call, { text: "resumed again" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
   const suspended = await last(await agent.stream("ask"));
   expect(suspended.payload.state.status).toBe("suspended");
-  const resumed = await last(await agent.resume({ threadId: suspended.threadId!, interruptId: suspended.payload.state.interrupt!.id, value: "yes" }));
+  const interrupt = { id: suspended.payload.state.interrupt!.id, threadId: suspended.threadId! };
+  const resumed = await last(await agent.stream({ resume: { interrupt, value: "yes" } }, { modelOptions: { temperature: 0.4 } }));
   expect(resumed.payload.state.status).toBe("completed");
-  expect(model.calls).toHaveLength(2);
+  expect(model.calls[1]!.options).toEqual({ temperature: 0.4 });
+  const outcome = await agent.generate("ask again");
+  expect(outcome.status).toBe("suspended");
+  expect(await agent.generate({ resume: { interrupt: outcome.interrupt!, value: "yes" } })).toMatchObject({ status: "completed" });
+  expect(model.calls).toHaveLength(4);
+  await expect(agent.generate({ recover: { threadId: outcome.threadId, streamId: outcome.streamId } }))
+    .rejects.toMatchObject({ status: 409, remote: { code: "RecoveryUnsupported" } });
+});
+
+test("client recovers a failed Agent execution through generate and stream", async () => {
+  const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
+  const model = new ScriptedProvider([failure, { text: "answer" }, failure, { text: "streamed answer" }]);
+  const host = await start({ controllers: [new Controller({ id: "recovering", agent: new Agent({ id: "recoverable", model }) })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("recoverable");
+  const failed = await agent.generate("Hello");
+  expect(failed.status).toBe("failed");
+  const recover = { recover: { threadId: failed.threadId, streamId: failed.streamId } };
+  expect(await agent.generate(recover, { limits: { maxModelAttempts: 4 } })).toMatchObject({ status: "completed", streamId: failed.streamId });
+  await expect(agent.generate(recover)).rejects.toMatchObject({ status: 409, remote: { code: "AlreadyTerminal" } });
+  const streamed = await last(await agent.stream("Again"));
+  expect(streamed.payload.state.status).toBe("failed");
+  const recovered = await last(await agent.stream({ recover: { threadId: streamed.threadId!, streamId: streamed.streamId! } }));
+  expect(recovered.payload.state.status).toBe("completed");
+  expect(JSON.stringify(recovered)).toContain("streamed answer");
+});
+
+test("Session follow-up, resume and recover send call options and signals reach the selected Thread over HTTP", async () => {
+  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
+  const model = new ScriptedProvider([call, { text: "resumed" }, { text: "noted" }]);
+  const host = await start({ controllers: [new Controller({ id: "options", agent: new Agent({ id: "options-agent", model, tools: { ask } }) })] }); server = host.server;
+  const session = await new TessarClient({ baseURL: host.url }).getAgent("options-agent").sessions.create();
+  await session.thread.create();
+  const receipt = await session.followUp("ask", { modelOptions: { temperature: 0.1 }, context: { tenant: "a" }, limits: { maxTurns: 4 } });
+  await expect.poll(async () => (await session.state.get()).status).toBe("suspended");
+  expect(model.calls[0]!.options).toEqual({ temperature: 0.1 });
+  const { interrupt } = await session.state.get();
+  expect((await session.resume({ interrupt: interrupt!, value: "yes" }, { modelOptions: { temperature: 0.2 } })).streamId).toBe(receipt.streamId);
+  await expect.poll(async () => (await session.state.get()).status).toBe("completed");
+  expect(model.calls[1]!.options).toEqual({ temperature: 0.2 });
+  await expect(session.recover({ streamId: receipt.streamId }, { limits: { maxTurns: 2 } }))
+    .rejects.toMatchObject({ status: 409, remote: { code: "AlreadyTerminal" } });
+  await session.sendSignal({ content: "remember this", persist: true });
+  await expect.poll(() => model.calls.length).toBe(3);
+  expect(JSON.stringify(model.calls[2]!.messages)).toContain("remember this");
+  await session.dispose();
 });
 
 test("explicit Session abort is separate from disconnect", async () => {

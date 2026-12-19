@@ -21,9 +21,9 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const THREAD_PATH = SESSION_PATH + "/threads/:threadId";
   const g = "/api/graphs/:graphId", run = g + "/runs/:runId";
   const expected = [
-    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "resume", "signals", "streams/:streamId/abort"].map(path => `POST ${a}/${path}`),
+    "GET /api/agents", `GET ${a}`, `GET ${a}/tools`, ...["generate", "stream", "signals", "streams/:streamId/abort"].map(path => `POST ${a}/${path}`),
     `GET ${a}/sessions`, `POST ${a}/sessions`, `GET ${SESSION_PATH}`,
-    ...["dispose", "follow-up", "resume", "recover", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
+    ...["dispose", "follow-up", "resume", "recover", "signals", "abort", "threads"].map(path => `POST ${SESSION_PATH}/${path}`),
     ...["model", "model/effort", "thread"].map(path => `PUT ${SESSION_PATH}/${path}`),
     ...["queue", "model", "models", "threads", "state", "state/stream"].map(path => `GET ${SESSION_PATH}/${path}`),
     `GET ${THREAD_PATH}`, `PATCH ${THREAD_PATH}`, `DELETE ${THREAD_PATH}`, `POST ${THREAD_PATH}/fork`,
@@ -68,4 +68,24 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(op(runPath, "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
   expect(Object.keys(op(runPath, "delete").responses)).toContain("204");
   expect(op(runPath, "delete").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
+
+  type Body = { oneOf?: { required: string[]; properties: Record<string, { properties?: object }> }[]; required?: string[]; properties: Record<string, { properties?: object }> };
+  const body = (path: string) => (op(path, "post").requestBody!.content["application/json"].schema as unknown as Body);
+  const agentPath = "/api/agents/{agentId}", sessionPath = agentPath + "/sessions/{sessionId}";
+  for (const route of ["/generate", "/stream"]) {
+    const variants = body(agentPath + route).oneOf!;
+    expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"], ["recover"]]);
+    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["id", "model", "modelOptions", "context", "limits", "scope"]);
+    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "scope"]);
+  }
+  expect(body(agentPath + "/signals").properties).toHaveProperty("scope");
+  expect(Object.keys(body(agentPath + "/streams/{streamId}/abort").properties)).toEqual(["reason", "scope"]);
+  expect(Object.keys(body(sessionPath + "/abort").properties)).toEqual(["reason"]);
+  expect(body(sessionPath + "/follow-up").properties).toHaveProperty("options");
+  expect(body(sessionPath + "/resume").required).toEqual(["interrupt", "value"]);
+  expect(body(sessionPath + "/recover").required).toEqual(["streamId"]);
+  expect(Object.keys(body(sessionPath + "/recover").properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits"]);
+  expect(body(sessionPath + "/signals").required).toEqual(["content"]);
+  expect(body(sessionPath + "/signals").properties).not.toHaveProperty("threadId");
+  expect(Object.keys(op(sessionPath + "/signals", "post").responses)).toContain("204");
 });

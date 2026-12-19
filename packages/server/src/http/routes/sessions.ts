@@ -1,6 +1,10 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { sessionDescriptor } from "../descriptors.js";
-import { body, query, required, bad, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS, SCOPED_PAGE_QUERY_FIELDS, wireModel } from "../protocol.js";
+import type { Session } from "@tessar/core";
+import {
+  body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
+  SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
+} from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { SessionRegistry } from "../../runtime/session-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
@@ -40,19 +44,28 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   app.get(SESSION_PATH, async c => json(sessionDescriptor(await read(c))));
   app.post(SESSION_PATH + "/dispose", async c => { await sessions().close(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope); return noContent(); });
   app.post(SESSION_PATH + "/follow-up", async c => {
-    const value = await body(c, ["input"]);
+    const value = await body(c, ["input", "options"]);
     if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
-    return json(await (await get(c)).followUp(value.input), HTTP_STATUS.ACCEPTED);
+    const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
+    return json(await (await get(c)).followUp(value.input, options), HTTP_STATUS.ACCEPTED);
   });
-  for (const operation of ["resume", "recover"] as const) app.post(SESSION_PATH + "/" + operation, async c => {
-    const value = await body(c, operation === "resume" ? ["interruptId", "value", "model"] : ["streamId", "model"]);
-    wireModel(value.model);
-    if (operation === "resume" ? typeof value.interruptId !== "string" || !("value" in value) : typeof value.streamId !== "string")
-      bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
-    const session = await get(c);
-    return json(await (operation === "resume"
-      ? session.resume({ interrupt: { id: value.interruptId }, value: value.value, model: value.model })
-      : session.recover({ streamId: value.streamId, model: value.model })), HTTP_STATUS.ACCEPTED);
+  app.post(SESSION_PATH + "/resume", async c => {
+    const value = await body(c, ["interrupt", "value", "options"]);
+    const { id } = continuationTarget(value.interrupt, "interrupt", ["id"]);
+    if (!Object.hasOwn(value, "value")) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
+    const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
+    return json(await (await get(c)).resume({ ...options, interrupt: { id }, value: value.value }), HTTP_STATUS.ACCEPTED);
+  });
+  app.post(SESSION_PATH + "/recover", async c => {
+    const value = await body(c, ["streamId", "options"]);
+    if (value.streamId === undefined) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
+    const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
+    return json(await (await get(c)).recover({ ...options, streamId: value.streamId }), HTTP_STATUS.ACCEPTED);
+  });
+  app.post(SESSION_PATH + "/signals", async c => {
+    const value = await body(c, ["content", "persist", "tagName", "attributes", "metadata"]);
+    if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
+    await (await get(c)).sendSignal(value as Parameters<Session["sendSignal"]>[0]); return noContent();
   });
   app.post(SESSION_PATH + "/abort", async c => {
     const { reason } = await body(c, ["reason"]);

@@ -44,8 +44,8 @@
     "@opentelemetry/exporter-trace-otlp-http": "0.223.0",
     "@opentelemetry/resources": "2.12.0"
   },
-  "peerDependencies": { "@tessar/core": "workspace:^" },
-  "devDependencies": { "@tessar/core": "workspace:*" },
+  "peerDependencies": { "@tessar/core": "workspace:^", "zod": "^4.6.7" },
+  "devDependencies": { "@tessar/core": "workspace:*", "zod": "^4.6.7" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepack": "tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",

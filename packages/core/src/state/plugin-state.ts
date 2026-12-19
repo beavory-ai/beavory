@@ -1,26 +1,41 @@
+import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import { assertStorableJson, immutable, type JsonValue } from "../helpers/json.js";
+import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
 import type { PluginStateSnapshot } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
 
 const UNSUPPORTED_BOUNDARY = "UnsupportedBoundary";
-export interface PluginStateDefinition<T extends JsonValue = JsonValue> {
+/** Plugin state typed by its schema: writers pass `z.input`, readers get `z.output`, and the output is what is stored. */
+export interface PluginStateDefinition<S extends z.ZodType = z.ZodType> {
   pluginId: string;
   namespace: string;
   version: number;
-  initial: T;
-  migrate?: (value: JsonValue, fromVersion: number) => T;
+  schema: S;
+  initial: z.input<S>;
+  migrate?: (value: unknown, fromVersion: number) => z.input<S>;
   fork?:
   | "copy"
   | "reset"
   | ((
-    value: T,
+    value: z.output<S>,
     context: { sourceThreadId: string; targetThreadId: string },
-  ) => T);
+  ) => z.input<S>);
 }
-export function definePluginState<T extends JsonValue>(
-  definition: PluginStateDefinition<T>,
-): PluginStateDefinition<T> {
+/** @internal Parses a value with the state's schema; a mismatch fails InvalidData naming the namespace. */
+export function parseState<S extends z.ZodType>(
+  definition: PluginStateDefinition<S>,
+  value: unknown,
+): z.output<S> {
+  return immutable(
+    parseData(definition.schema, value, DATA_TARGET.STATE, {
+      namespace: definition.namespace,
+    }),
+  ) as z.output<S>;
+}
+export function definePluginState<S extends z.ZodType>(
+  definition: PluginStateDefinition<S>,
+): PluginStateDefinition<S> {
   requireId(definition.pluginId);
   requireId(definition.namespace);
   if (
@@ -28,9 +43,10 @@ export function definePluginState<T extends JsonValue>(
     definition.version < 1
   )
     fail("InvalidConfiguration", "Invalid state version");
+  parseState(definition, definition.initial);
   return Object.freeze({
     ...definition,
-    initial: immutable(definition.initial) as T,
+    initial: immutable(definition.initial) as z.input<S>,
   });
 }
 export class PluginStateAccess {
@@ -88,7 +104,7 @@ export class PluginStateAccess {
     requireId(owner.id);
     const port = this.ownedPort;
     if (!port) fail(UNSUPPORTED_BOUNDARY, "Owned state port unavailable");
-    const key = <T extends JsonValue>(definition: PluginStateDefinition<T>) => {
+    const key = (definition: PluginStateDefinition<any>) => {
       this.requireRegistered(definition);
       return {
         ownerType: owner.type,
@@ -98,11 +114,11 @@ export class PluginStateAccess {
       };
     };
     return {
-      read: async <T extends JsonValue>(
-        definition: PluginStateDefinition<T>,
+      read: async <S extends z.ZodType>(
+        definition: PluginStateDefinition<S>,
       ) => {
         const value = await port.get(key(definition));
-        let data = value ? value.data : definition.initial;
+        let data: unknown = value ? value.data : definition.initial;
         if (value && value.version !== definition.version) {
           if (
             value.version > definition.version ||
@@ -112,25 +128,27 @@ export class PluginStateAccess {
           data = definition.migrate(data, value.version);
         }
         return {
-          value: immutable(data) as T,
+          value: parseState(definition, data),
           revision: value?.revision ?? 0,
           version: definition.version,
         };
       },
-      update: async <T extends JsonValue>(
-        definition: PluginStateDefinition<T>,
+      update: async <S extends z.ZodType>(
+        definition: PluginStateDefinition<S>,
         expectedRevision: number,
-        value: T,
+        value: z.input<S>,
       ) => {
+        const id = key(definition),
+          data = parseState(definition, value);
         const state = immutable({
-          ...key(definition),
+          ...id,
           version: definition.version,
           revision: expectedRevision + 1,
-          data: value,
+          data: data as JsonValue,
         });
         assertStorableJson(state);
         await port.compareAndSet(state, expectedRevision);
-        return { value: immutable(value) as T, revision: state.revision };
+        return { value: data, revision: state.revision };
       },
     };
   }
@@ -146,9 +164,7 @@ export class PluginStateAccess {
     )
       fail("RegistrationConflict", "Plugin state not registered");
   }
-  private resolve<T extends JsonValue>(
-    definition: PluginStateDefinition<T>,
-  ): PluginStateSnapshot {
+  private resolve(definition: PluginStateDefinition<any>): PluginStateSnapshot {
     this.requireRegistered(definition);
     let entry = this.entries.find(
       (s) =>
@@ -165,7 +181,7 @@ export class PluginStateAccess {
         ownerId: this.owner.id,
         version: definition.version,
         revision: 0,
-        data: definition.initial,
+        data: parseState(definition, definition.initial),
       };
       this.entries.push(entry);
     }
@@ -176,22 +192,32 @@ export class PluginStateAccess {
         ...entry,
         version: definition.version,
         revision: entry.revision + 1,
-        data: definition.migrate(entry.data, entry.version),
+        data: parseState(
+          definition,
+          definition.migrate(entry.data, entry.version),
+        ),
       });
       this.entries[this.entries.indexOf(entry)] = migrated;
       entry = migrated;
     }
     return entry;
   }
-  get<T extends JsonValue>(definition: PluginStateDefinition<T>): T {
-    return immutable(this.resolve(definition).data) as T;
+  /** Parses the stored value too: an entry written by another shape of the same version fails InvalidData. */
+  get<S extends z.ZodType>(definition: PluginStateDefinition<S>): z.output<S> {
+    return parseState(definition, this.resolve(definition).data);
   }
-  update<T extends JsonValue>(
-    definition: PluginStateDefinition<T>,
-    value: T | ((previous: T) => T),
+  update<S extends z.ZodType>(
+    definition: PluginStateDefinition<S>,
+    value: z.input<S> | ((previous: z.output<S>) => z.input<S>),
   ): void {
     const entry = this.resolve(definition),
-      data = typeof value === "function" ? value(this.get(definition)) : value;
+      data = parseState(
+        definition,
+        // State values are JSON, so a function is always the updater form.
+        typeof value === "function"
+          ? (value as (previous: z.output<S>) => z.input<S>)(this.get(definition))
+          : value,
+      ) as JsonValue;
     this.entries[this.entries.indexOf(entry)] = immutable({
       ...entry,
       revision: entry.revision + 1,

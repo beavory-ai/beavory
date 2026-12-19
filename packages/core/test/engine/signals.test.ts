@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   Agent,
   Controller,
@@ -591,6 +592,7 @@ it("preserves concurrently committed plugin state and arrivals during message pr
           const state = tessar.state.define({
             namespace: "counter",
             version: 1,
+            schema: z.object({ value: z.number() }),
             initial: { value: 0 },
           });
           tessar.hook(message.prepare, async (event, context) => {

@@ -546,6 +546,7 @@ Hooks are functions, so a variable in your plugin is shared by every conversatio
 
 ```ts
 import { tool, type Plugin, type PluginContext } from "@tessar/core";
+import { z } from "zod";
 
 const MAX_REFUNDS_PER_CONVERSATION = 3;
 
@@ -556,6 +557,7 @@ class RefundCounterPlugin implements Plugin {
     const refunds = tessar.state.define({
       namespace: "refunds",
       version: 1,
+      schema: z.object({ count: z.number().int() }),
       initial: { count: 0 },
     });
     tessar.hook(tool.before, (event, execution) => {
@@ -570,9 +572,9 @@ class RefundCounterPlugin implements Plugin {
 ```
 
 - State belongs to the Thread. Two refunds in one conversation see `count` 0, then 1. A new conversation, including each `agent.generate()` call without a Session, starts from `initial`.
-- It is saved with the Thread's checkpoints, so it rewinds and forks with the conversation. The value must be JSON.
+- It is saved with the Thread's checkpoints, so it rewinds and forks with the conversation. The `schema` gives the value its type; `update()` parses each value with it and stores the parsed value, which must be JSON. A value that does not match throws `InvalidData` (`details.target: "state"`).
 - It is available in transformation and decision hooks and in `turn.start`. Notifications and tools do not get it.
-- When you change the shape, raise `version` and add `migrate` to read older data; without it, older data fails with `PluginStateIncompatible`.
+- When you change the shape, raise `version` and add `migrate` to read older data; without it, older data fails with `PluginStateIncompatible`. A schema changed without a new `version` makes reads of older data fail with `InvalidData`.
 
 [State and checkpoints](../docs/state-and-checkpoints.md) explains what is saved and when. For data that should not rewind with a conversation, such as an audit trail, use `tessar.storage.records`.
 

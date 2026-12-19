@@ -218,6 +218,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
       const state = tessar.state.define({
         namespace: "context",
         version: 1,
+        schema: z.object({ summary: z.string(), throughMessageId: z.string() }),
         initial: { summary: "", throughMessageId: "" },
       });
       tessar.tools.register(

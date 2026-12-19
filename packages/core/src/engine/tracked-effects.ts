@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
   fail,
   requireId,
@@ -64,10 +64,12 @@ export function defineEffect<I extends z.ZodType, O extends z.ZodType>(
     fail("InvalidConfiguration", "Invalid effect version");
   return Object.freeze({ ...definition });
 }
+/** The plugin state schema that keeps each effect's records by key. */
+export const EFFECT_STATE_SCHEMA = z.record(z.string(), z.json());
 export interface EffectBinding {
   definition: EffectDefinition;
   pluginId: string;
-  stateDefinition: PluginStateDefinition<JsonObject>;
+  stateDefinition: PluginStateDefinition<typeof EFFECT_STATE_SCHEMA>;
 }
 export interface TrackedServices {
   models: {
@@ -161,7 +163,7 @@ export class EffectService {
     const save = async (record: EffectRecord) => {
       this.state.update(binding.stateDefinition, (previous) => ({
         ...previous,
-        [key]: record as unknown as JsonValue,
+        [key]: record as unknown as z.JSONType,
       }));
       await this.commit();
     };

@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type {
   AnyEvent,
   EventEnvelope,
@@ -14,7 +15,7 @@ import type { StorageBackend } from "../state/storage-ports.js";
 import type { RecordStore } from "../state/records.js";
 import type { PluginStateDefinition } from "../state/plugin-state.js";
 import type { PluginStateContext } from "../state/plugin-state.js";
-import type { JsonObject, JsonValue } from "../helpers/json.js";
+import type { JsonObject } from "../helpers/json.js";
 import type { Session } from "../session.js";
 import type { Thread } from "../thread.js";
 import type { Agent } from "../agent.js";
@@ -78,9 +79,9 @@ export interface PluginContext {
     register(definition: InterruptionDefinition): void;
   };
   readonly state: {
-    define<T extends JsonValue>(
-      definition: Omit<PluginStateDefinition<T>, "pluginId">,
-    ): PluginStateDefinition<T>;
+    define<S extends z.ZodType>(
+      definition: Omit<PluginStateDefinition<S>, "pluginId">,
+    ): PluginStateDefinition<S>;
   };
   readonly storage: {
     register(backend: StorageBackend): void;

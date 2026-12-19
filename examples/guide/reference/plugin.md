@@ -51,9 +51,10 @@ export class DeployPlugin implements Plugin {
   readonly version = 1;
 
   setup(tessar: PluginContext): void {
-    const deploys = tessar.state.define<{ count: number }>({
+    const deploys = tessar.state.define({
       namespace: "deploys",
       version: 1,
+      schema: z.object({ count: z.number().int() }),
       initial: { count: 0 },
     });
     tessar.interruptions.register(Approval);
@@ -227,24 +228,26 @@ The `session` and `thread` handles are typed capabilities for trusted plugins, n
 ## Plugin state
 
 ```ts
-state.define<T extends JsonValue>(definition: {
+state.define<S extends z.ZodType>(definition: {
   namespace: string;
   version: number;
-  initial: T;
-  migrate?: (value: JsonValue, fromVersion: number) => T;
-  fork?: "copy" | "reset" | ((value: T, context: { sourceThreadId: string; targetThreadId: string }) => T);
-}): PluginStateDefinition<T>
+  schema: S;
+  initial: z.input<S>;
+  migrate?: (value: unknown, fromVersion: number) => z.input<S>;
+  fork?: "copy" | "reset" | ((value: z.output<S>, context: { sourceThreadId: string; targetThreadId: string }) => z.input<S>);
+}): PluginStateDefinition<S>
 ```
 
-Defines a versioned state namespace owned by this plugin and returns its definition. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
+Defines a versioned state namespace owned by this plugin and returns its definition. The value's type comes from `schema`: you write `z.input<S>` and read `z.output<S>`. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `namespace` (required) | `string` | | Unique within the plugin. |
 | `version` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
-| `initial` (required) | `T` | | JSON value used before the first update. |
-| `migrate` | `(value, fromVersion) => T` | | Upgrades data saved with an older `version`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
-| `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. |
+| `schema` (required) | `z.ZodType` | | Parses every value written and read. Its output is what is stored, and it must be JSON. |
+| `initial` (required) | `z.input<S>` | | Value used before the first update. Parsed when the state is defined; a mismatch throws `InvalidData`. |
+| `migrate` | `(value, fromVersion) => z.input<S>` | | Upgrades data saved with an older `version`; the result is parsed with `schema`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
+| `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. A function's result is parsed with `schema`. |
 
 `definePluginState({ pluginId, ...definition })` builds the same definition outside `setup()`. Register it from the plugin whose ID it names: hooks can only use definitions that their plugin registered.
 
@@ -254,13 +257,15 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `get(definition)` | `T` | Current value for the current owner (the Thread by default). |
-| `update(definition, value)` | `void` | Sets a new value, or `(previous) => next`. Saved with the next checkpoint. |
+| `get(definition)` | `z.output<S>` | Current value for the current owner (the Thread by default). |
+| `update(definition, value)` | `void` | Sets a new value (`z.input<S>`), or `(previous) => next`. Saved with the next checkpoint. |
 | `commit()` | `Promise<string>` | Writes a checkpoint now and returns its ID. Throws `UnsupportedBoundary` where the execution cannot commit. |
 | `withOwner({ type, id })` | `PluginStateContext` | State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends. |
 | `owned({ type, id })` | `{ read, update }` | State owned by an `"agent"` or `"session"`, outside checkpoints. |
 
 `owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, version }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
+
+Every value written is parsed with the definition's `schema` and the parsed value is stored; every stored value is parsed again when read. A mismatch throws `InvalidData` with `details: { target: "state", namespace, issues }`, where `issues` lists paths and expectations, never values. A write that fails leaves the stored value unchanged. A stored value in a shape the schema no longer accepts, because the schema changed without a new `version`, fails the read the same way.
 
 Using a definition the plugin did not register throws `RegistrationConflict`.
 

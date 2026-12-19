@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   input,
   stream,
@@ -11,6 +12,8 @@ import {
 import type { TraceRuntime } from "./trace.js";
 import type { ThreadTraceState } from "./types.js";
 
+const THREAD_TRACE_SCHEMA = z.object({ turnCount: z.number(), turnId: z.string() });
+
 /** Persists Thread Turn counters and observes each execution segment. */
 export function registerLifecycleHooks(
   tessar: PluginContext,
@@ -18,9 +21,10 @@ export function registerLifecycleHooks(
 ): void {
   const { executions, links, update, begin, current, parentTurn, end, finish } =
     tracing;
-  const savedTrace = tessar.state.define<ThreadTraceState>({
+  const savedTrace = tessar.state.define({
     namespace: "trace",
     version: 1,
+    schema: THREAD_TRACE_SCHEMA,
     initial: {
       turnCount: 0,
       turnId: "",

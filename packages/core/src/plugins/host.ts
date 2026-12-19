@@ -21,6 +21,7 @@ import {
   type ValueRegistration,
 } from "./registry.js";
 import { definePluginState } from "../state/plugin-state.js";
+import { EFFECT_STATE_SCHEMA } from "../engine/tracked-effects.js";
 import { systemClock } from "../helpers/json.js";
 import { guardStorage } from "../state/storage-errors.js";
 import type { StorageBackend } from "../state/storage-ports.js";
@@ -149,6 +150,7 @@ export class PluginHost {
               pluginId: plugin.id,
               namespace: "$effect:" + definition.id,
               version: 1,
+              schema: EFFECT_STATE_SCHEMA,
               initial: {},
             });
             register(

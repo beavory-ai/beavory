@@ -6,6 +6,7 @@ import { ForkService } from "../../src/state/fork.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { definePluginState, PluginStateAccess } from "../../src/state/plugin-state.js";
+import { z } from "zod";
 it("copies a safe prefix with independent membership, scope and lineage", async () => {
   const backend = createMemoryBackend(),
     threads = new ThreadService(backend),
@@ -38,7 +39,7 @@ it("resets forked state from an old checkpoint at the current schema version", a
     version: 1, revision: 1, data: 5,
   }] });
   const definition = definePluginState({
-    pluginId: "test", namespace: "count", version: 2,
+    pluginId: "test", namespace: "count", version: 2, schema: z.number(),
     initial: 0, fork: "reset", migrate: () => 100,
   });
   const fork = await new ForkService(backend, [definition]).fork(source.id, {

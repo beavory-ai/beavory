@@ -13,7 +13,7 @@ import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
 import { AgentHarness } from "./harness.js";
 import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
 
-const NOTES_STATE = definePluginState<string | null>({ pluginId: "conformance", namespace: "notes", version: 1, initial: null });
+const NOTES_STATE = definePluginState({ pluginId: "conformance", namespace: "notes", version: 1, schema: z.string().nullable(), initial: null });
 export function initialBatch(threadId = "t1"): CommitBatch {
   return {
     commitId: "commit-" + threadId,

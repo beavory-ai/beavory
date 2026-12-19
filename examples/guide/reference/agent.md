@@ -81,7 +81,7 @@ The first argument says what to run:
 | --- | --- |
 | `string \| MessageData \| readonly MessageData[]` (`StartInput`) | A new execution on a new Thread. A string becomes a [`HumanMessage`](messages.md). |
 | `{ resume: { interrupt, value } }` (`ResumeTarget`) | Answers a pending interrupt, such as a suspended tool, and continues the same execution. `interrupt` is `outcome.interrupt` or `event.payload.interrupt` from `stream.suspended` (only its `id` and `threadId` are read); a tool validates `value` with its `responseSchema`. |
-| `{ recover: { threadId, streamId } }` (`RecoverTarget`) | Continues an execution that stopped without an outcome, such as an `"interrupted"` one or one left running by a crashed process. Needs a [Controller](controller.md): a standalone Agent throws `RecoveryUnsupported`. |
+| `{ recover: { threadId, streamId } }` (`RecoverTarget`) | Continues an execution that stopped without an outcome, such as an `"interrupted"` one or one left running by a crashed process, or retries a `"failed"` one from its last saved step while it is still the Thread's latest work ([Retry a failed execution](../docs/executions.md#retry-a-failed-execution)). Needs a [Controller](controller.md): a standalone Agent throws `RecoveryUnsupported`. |
 
 ```ts
 const first = await agent.generate("Delete the old branch.");

@@ -157,7 +157,7 @@ recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionRe
 
 Call options apply as for `resume()`.
 
-Continues an execution that was interrupted, for example by a process crash, from its last checkpoint. A restored Session never does this by itself. Find the Stream ID with `thread.snapshot()`, whose `activeStreamId` is set while the Thread has unfinished work. What happens depends on where the execution stopped:
+Continues an execution that was interrupted, for example by a process crash, from its last checkpoint, or retries one that failed. A restored Session never does this by itself. Find the Stream ID with `thread.snapshot()`, whose `activeStreamId` is set while the Thread has unfinished work. What happens depends on where the execution stopped:
 
 | Stopped | Result |
 | --- | --- |
@@ -165,8 +165,9 @@ Continues an execution that was interrupted, for example by a process crash, fro
 | Waiting for a model response | The attempt is marked `interrupted` (`InterruptedModelCall`) and `model.recover` runs. Only a `retry` decision calls the model again; otherwise `recover()` rejects with `RecoveryRequired`. The handler must have been registered when the execution started. |
 | Running tools | Each unfinished tool with `recovery` runs `reconcile()`: `completed` saves the result, `safeToRetry` runs the tool again in the original call's budget slot. A tool without `recovery`, or an `unknown` result, ends the execution as `cancelled` with reason `ToolOutcomeUnknown`; queued input is kept. |
 | Suspended | `stream.suspended` is emitted again with the pending interrupt. Answer it with `resume()`. |
+| Failed | The execution is retried from its last saved step with the same `streamId`: a failed model request is sent again, finished tools don't run again, and the input is not added twice. The failed request counts toward the stored limits and the outcome's `usage`. Only while the failure is the Thread's latest work; otherwise rejects with `InvalidTransition`. See [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). |
 
-The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that already ended, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered.
+The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
 
 ### abort()
 

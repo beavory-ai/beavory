@@ -34,7 +34,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | POST | `.../sessions/:sessionId/dispose` | 204 | |
 | POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
 | POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. Answers `{ streamId, threadId }`. |
-| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. Answers `{ streamId, threadId }`. |
+| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. Answers `{ streamId, threadId }`. Also retries a failed execution that is still the Thread's latest work; otherwise 409 `InvalidTransition`, and 409 `AlreadyTerminal` for one that completed, stopped or was cancelled. |
 | POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason? }`. |
 | GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
 | GET | `.../sessions/:sessionId/model` | 200 | Current model. |

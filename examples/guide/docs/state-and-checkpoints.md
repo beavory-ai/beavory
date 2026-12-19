@@ -104,6 +104,7 @@ Most of the time checkpoints work without your involvement. These are the situat
 | A tool or hook asks a person for input | Saves the question and pauses | Call `session.resume()` with the answer, now or after a restart |
 | Your process restarts between conversations | Nothing; the conversations are in storage | Restore Sessions with `controller.getSession()` |
 | Your process crashes while an answer is running | Leaves the answer marked active in the Thread | Call `session.recover()` or `session.abort()` |
+| An answer fails, for example on a provider rate limit | Ends it as `failed` and keeps its input in the Thread | Call `session.recover()` to [retry it](executions.md#retry-a-failed-execution), or send new input |
 | The crash happened while waiting for the model | Refuses to guess whether the provider finished | Register a `model.recover` hook, or abort |
 | The crash happened while a tool was running | Refuses to guess whether the tool's action happened | Give the tool a `recovery`, or accept `ToolOutcomeUnknown` |
 | Two processes write the same Thread | Lets one hold a lease; the other gets `OwnerActive` | Route a conversation to one process, or retry later |
@@ -228,7 +229,9 @@ if (activeStreamId && session.state.get().status !== "suspended") {
 | Running tools | Asks each unfinished tool's `recovery.reconcile()` what happened. Without a `recovery`, ends the answer as `cancelled` with reason `ToolOutcomeUnknown`. |
 | Paused for input | Emits `stream.suspended` again; answer it with `resume()`. |
 
-`recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that already ended, `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
+`recover()` also retries an answer that ended `failed`, from the last checkpoint before its `Terminal` one, as long as that `Terminal` checkpoint is still the Thread's current checkpoint; see [Retry a failed execution](executions.md#retry-a-failed-execution). The retry's checkpoints follow the `Terminal` one, which stays in `listCheckpoints()`, but carry the history and plugin state of the checkpoint the retry started from. It rejects with `InvalidTransition` once the Thread has moved on, and with `ResumeIncompatible` when the step it would continue from cannot be continued.
+
+`recover()` also rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for an answer that completed, stopped or was cancelled, `OwnerActive` while the crashed process's lease is still live (see [Ownership and leases](#ownership-and-leases)), and `ResumeIncompatible` when something the answer needs is no longer registered (see [What must match to continue](#what-must-match-to-continue)).
 
 Executions you started with `agent.generate()` or `agent.stream()` on a Controller-bound Agent, without a Session, recover the same way through the Agent: `await agent.generate({ recover: { threadId, streamId } })` resolves with the outcome, and `agent.stream({ recover: { threadId, streamId } })` returns its events. A standalone Agent keeps nothing to recover from and throws `RecoveryUnsupported`.
 

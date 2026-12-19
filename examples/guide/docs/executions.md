@@ -60,6 +60,7 @@ Run it with `node --env-file=.env review.ts` in a project set up as in [Installa
 | Instructions that several parts of your code, or plugins, contribute to | [`buildInstruction()` sections](#build-instructions-from-sections) |
 | A follow-up question that remembers the first answer | [Pass the earlier messages](#continue-a-conversation), or a [Session](sessions-and-threads.md) |
 | A cap on cost and time for a confused model | [Limits](#limit-how-long-a-run-can-go) |
+| A Retry button after a provider error, such as a rate limit | [Retry a failed execution](#retry-a-failed-execution) |
 | A bigger or cheaper model, or other provider options, for one request | [`model` and `modelOptions`](#change-the-model-for-one-call) |
 | A Stop button, a timeout or a closed connection to end the run | [Cancel an execution](#cancel-an-execution) |
 | News for the model while it works, such as a webhook result | [Signals](#send-new-information-to-a-running-execution) |
@@ -181,7 +182,46 @@ try {
 }
 ```
 
-`result.error` and the event's `error` are an `ErrorInfo`: plain data with `code`, `message`, `source` (`"provider"`, `"plugin"`, `"storage"` and so on) and, for provider errors, provider details such as the HTTP `status`. The codes are in the [Errors reference](../reference/errors.md). An error thrown from a hook that only watches, such as `turn.start` or `tool.end`, is reported as a `diagnostic` event but doesn't fail the execution. Tessar doesn't retry a failed model request by itself; a plugin can retry from a `model.recover` hook, and each attempt counts toward `maxModelAttempts`.
+`result.error` and the event's `error` are an `ErrorInfo`: plain data with `code`, `message`, `source` (`"provider"`, `"plugin"`, `"storage"` and so on) and, for provider errors, provider details such as the HTTP `status`. The codes are in the [Errors reference](../reference/errors.md). An error thrown from a hook that only watches, such as `turn.start` or `tool.end`, is reported as a `diagnostic` event but doesn't fail the execution. Tessar doesn't retry a failed model request by itself; a plugin can retry from a `model.recover` hook, and each attempt counts toward `maxModelAttempts`. To let a person retry, see [Retry a failed execution](#retry-a-failed-execution).
+
+## Retry a failed execution
+
+A failed execution can run again from where it failed, with the same `recover` call that continues an execution after a crash. Its input is not sent again: the Thread already holds it, so a retry adds no second copy of the message. Use it for a "Retry" button after a rate limit (`429`) or a provider outage:
+
+```ts
+import { TessarClient } from "@tessar/client";
+
+const session = new TessarClient({ baseURL: "https://agents.example.com" })
+  .getAgent("support")
+  .sessions.get(sessionId);
+let failedStreamId: string | null = null;
+retryButton.onclick = async () => {
+  if (failedStreamId) await session.recover({ streamId: failedStreamId });
+};
+for await (const event of await session.state.stream()) {
+  const { status, streamId, error } = event.payload.state;
+  failedStreamId = status === "failed" ? streamId : null;
+  retryButton.hidden = failedStreamId === null;
+  if (error) errorText.textContent = error.message;
+}
+```
+
+In your own process, call `session.recover({ streamId })`, or on a Controller-bound Agent without a Session:
+
+```ts
+const result = await agent.generate("Summarize yesterday's support tickets.");
+if (result.status === "failed") {
+  const retried = await agent.generate({ recover: { threadId: result.threadId, streamId: result.streamId } });
+  console.log(retried.status);
+}
+```
+
+- **It continues the same execution.** The `streamId` stays the same. Events run from `stream.resumed` (reason `"recovery"`) to a new `stream.end`, and the stored Stream goes back to `"running"`; its `endedAt`, `reason` and `error` are replaced by the retry's. `usage` counts every model request of the execution, the failed one included.
+- **It starts at the last step the execution saved.** A model request that failed is sent again with the same history. Tool calls that already finished don't run again. Tools that were still running are handled as after a crash: see [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
+- **Limits carry over.** The failed request counted toward `maxModelAttempts`; pass `limits` to `recover` to raise a limit, and `model` or `modelOptions` to change the model, as for any recover.
+- **Only while it is the Thread's latest work.** Once anything else ran on the Thread, such as the next `followUp()`, `recover` rejects with `InvalidTransition`. An execution that completed, stopped or was cancelled rejects with `AlreadyTerminal`; only `"failed"` can be retried.
+- **It needs stored Threads.** A Session or a Controller-bound Agent can retry; a standalone Agent throws `RecoveryUnsupported`. With the default in-memory backend a retry works only while the process runs; add a [storage plugin](../integrations/storage.md) to retry after a restart.
+- **Nothing retries by itself.** Each retry is your call. For automatic retries, use a `model.recover` hook as above.
 
 ## Change the model for one call
 

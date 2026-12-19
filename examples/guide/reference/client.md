@@ -143,7 +143,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
 | `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
+`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
 
 ### thread
 

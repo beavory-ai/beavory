@@ -730,3 +730,44 @@ it("a stream.cancel handler awaiting abort on the suspended stream it cancels do
     await controller.dispose();
   }
 });
+
+it.each([
+  ["an invalid answer", { value: false }, {}, "InvalidResumeResponse", true],
+  ["a failed preparation", { value: "chosen" }, { scope: { tenant: "other" } }, "ThreadNotFound", false],
+] as const)(
+  "a stream.error handler awaiting agent.abort does not deadlock a Controller resume rejected for %s",
+  async (_label, answer, options, code, knowsStream) => {
+    const { agent } = fixture();
+    let target = "";
+    let inner: unknown = "not called";
+    let errorStreamId: string | null | undefined;
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+      id: "abort-on-error",
+      setup(plugin) {
+        plugin.hook(events.error, async (event) => {
+          if (!target) return;
+          errorStreamId = event.streamId;
+          inner = await Promise.race([agent.abort(target, { reason: "leave" }).then(() => "resolved", (error) => error), delay(2000, "pending")]);
+        });
+      },
+    }] });
+    try {
+      await controller.initialize();
+      const first = await agent.generate("ask");
+      target = first.streamId;
+      const rejected = await Promise.race([
+        agent.generate({ resume: { interrupt: first.interrupt!, ...answer } }, options).catch((error) => error),
+        delay(3000, "pending"),
+      ]);
+      expect(rejected).toMatchObject({ code });
+      expect(inner).toBe("resolved");
+      // Once the interrupt is read, the rejected resume's stream.error names the stream it targeted.
+      expect(errorStreamId).toBe(knowsStream ? first.streamId : null);
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.streamId),
+      ).toMatchObject({ status: "cancelled", reason: "leave" });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);

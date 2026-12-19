@@ -130,6 +130,11 @@ export interface AgentCallOptions<M = ModelAdapter> {
 }
 export type CallOptionsFor<I extends AgentInput, M = ModelAdapter> =
   I extends StartInput ? AgentCallOptions<M> : Omit<AgentCallOptions<M>, "id">;
+/** @internal Plain JS may pass null or a non-object for call options. */
+export function requireCallOptions(options: unknown): void {
+  if (options === null || typeof options !== "object")
+    fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
+}
 const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls"] as const;
 /** @internal */
 export function validateLimits(limits: Partial<StreamLimits>): void {
@@ -242,8 +247,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     I extends AgentInput,
     T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
   >(input: I, options: CallOptionsFor<I, T> = {}): Stream {
-    if (options === null || typeof options !== "object")
-      fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
+    requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
       return callAgent(this, value as StartInput, options, this.controller);
@@ -478,6 +482,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
           this.continuations.delete(threadId);
       };
     }
+    // A failed continuation lets a waiting cancel through before its stream.error hooks run.
+    if (settle) sink.admissionFailed = settle;
     const notifyAdmitted = sink.admitted;
     sink.admitted = () => {
       admittedExecution = true;
@@ -492,8 +498,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       let result: StreamOutcome | undefined;
       let failure: unknown;
       try {
-        // Checked before prepare, which may create the Thread for a new execution.
-        if (sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
+        // Checked before prepare, which may create the Thread for a new execution; execute() rules on Session inputs.
+        if (!request.session && sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;
@@ -513,6 +519,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       } catch (error) {
         // execute() already delivered its failure as `stream.error`.
         if (failure !== undefined && error === failure) throw error;
+        if (!entered) settle?.();
         environment.report(errorInfo(error));
         const context = {
           controllerId: environment.id,

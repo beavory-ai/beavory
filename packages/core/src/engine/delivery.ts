@@ -52,6 +52,8 @@ export interface Attachment {
   ): void;
   close(): void;
   admitted(): void;
+  /** Called when admission fails, before any `stream.error` hook runs. */
+  admissionFailed(): void;
   rejected(error: ErrorInfo): void;
 }
 export function createDelivery(
@@ -253,6 +255,7 @@ export function createDelivery(
       if (id && target.kind === "observer")
         target.admitted?.({ streamId: id, threadId });
     },
+    admissionFailed() {},
     rejected(error) {
       if (target.kind === "observer") target.rejected?.(error);
     },

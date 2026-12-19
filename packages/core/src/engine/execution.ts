@@ -266,6 +266,8 @@ export async function execute(
     await loop(frame, execution, input.messages);
   } catch (error) {
     if (error instanceof Suspension) return;
+    // Settled before stream.error hooks: a handler awaiting abort must not wait for this failed admission.
+    if (!frame?.admitted) sink.admissionFailed();
     if (frame?.ownershipError)
       error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);

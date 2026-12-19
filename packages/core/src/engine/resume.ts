@@ -91,6 +91,7 @@ export async function validateResume(
   threadId: string,
   interruptId: string,
   value: JsonValue,
+  found?: (interrupt: InterruptRecord) => void,
 ): Promise<{
   interrupt: InterruptRecord;
   decision: ControlDecision | null;
@@ -101,6 +102,7 @@ export async function validateResume(
   });
   if (!interrupt)
     fail("InterruptNotFound", "Interrupt does not belong to thread");
+  found?.(interrupt);
   if (interrupt.status !== "pending")
     fail("AlreadyResumed", "Interrupt already consumed");
   if (interrupt.kind === "tool-result") {
@@ -326,6 +328,8 @@ async function prepareResumeFrame(
     request.threadId,
     request.interruptId,
     request.value,
+    // A rejected answer's stream.error then names the stream it targeted.
+    (interrupt) => sink.setId(interrupt.streamId),
   );
   const head = await execution.runtime.backend.threads.get(request.threadId);
   if (!head) fail("ThreadNotFound", "Thread not found");

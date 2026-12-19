@@ -216,7 +216,7 @@ for await (const event of await session.state.stream()) {
 }
 ```
 
-The state stream starts with the current state, so the button comes back after a reconnect or a server restart: a restored Session shows a failed execution as `"failed"` with its `streamId` while it can still be retried, and as `"idle"` once anything else ran on the Thread.
+The state stream starts with the current state, so the button comes back after a reconnect or a server restart: a restored Session shows a failed execution as `"failed"` with its `streamId` while nothing else ran on the Thread after it (the retry can still be refused, for example with `ResumeIncompatible` when the registered tools or model changed), and as `"idle"` once anything else ran on the Thread.
 
 In your own process, call `session.recover({ streamId })`, or on a Controller-bound Agent without a Session:
 

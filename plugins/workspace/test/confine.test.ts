@@ -58,7 +58,7 @@ it("confines each plugin tool on its own, so writes can stay in root while reads
   });
   try {
     const result = await harness.agent.generate("Read and edit outside");
-    const tools = JSON.stringify(result.output.filter(({ role }) => role === "tool").map(({ content }) => content));
+    const tools = JSON.stringify(result.messages.filter(({ role }) => role === "tool").map(({ content }) => content));
     expect(tools).toContain("secret");
     expect(tools).toContain("Path is outside the workspace");
     expect(await readFile(join(outside, "secret.ts"), "utf8")).toBe("secret");

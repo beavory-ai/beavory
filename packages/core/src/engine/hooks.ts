@@ -17,6 +17,7 @@ import type { ToolExecutionRecord } from "../trace/records.js";
 import { Suspension, type InterruptionDefinition } from "./interrupt.js";
 import { phaseForEvent } from "./resume.js";
 import type { ExecutionContext, ExecutionFrame } from "./frame.js";
+import { streamOutcome } from "./outcome.js";
 
 export function eventContext(
   execution: ExecutionContext,
@@ -205,9 +206,10 @@ async function suspend(
   position.phase = ExecutionPhase.Suspended;
   frame.stream.status = "suspended";
   await execution.commit(frame, "Suspended");
+  await execution.updateUsage(frame);
   await execution.hook(frame, streamHooks.suspended, {
+    ...streamOutcome(frame, interrupt),
     checkpointId: frame.cp.id,
-    interrupt,
   });
   throw new Suspension();
 }

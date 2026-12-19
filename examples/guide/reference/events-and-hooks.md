@@ -77,9 +77,9 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `input.received` | N | `{ messages }` |
 | `stream.before` | D | `{ input }` |
 | `stream.started` | N | `{ model, checkpointId, startedAt }` |
-| `stream.end` | N | `{ status: StreamOutcomeStatus, reason, output, usage, error, interrupt, startedAt?, endedAt? }` |
+| `stream.end` | N | `StreamOutcome`: `{ threadId, streamId, status: StreamOutcomeStatus, reason, startedAt, endedAt, messages, output, usage, interrupt, error }`, the object `agent.generate()` returns (see [StreamOutcome](agent.md#streamoutcome)) |
 | `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt: string \| null, endedAt: string \| null }` |
-| `stream.suspended` | N | `{ checkpointId, interrupt }` |
+| `stream.suspended` | N | `StreamOutcome & { checkpointId }` with `status: "suspended"`, `endedAt: null` and the pending `interrupt` |
 | `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`) |
 | `stream.cancel` | N | `{ reason }` |
 

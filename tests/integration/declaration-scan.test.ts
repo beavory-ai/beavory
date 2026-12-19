@@ -21,6 +21,7 @@ const BANNED = [
   { pattern: /\bcreateTool\b/, reason: "renamed defineTool" },
   { pattern: /\bsearchBM25\b/, reason: "renamed searchText" },
   { pattern: /\bstopReason\b/, reason: "renamed reason" },
+  { pattern: /\bGenerateOutcome\b/, reason: "replaced by StreamOutcome" },
   { pattern: /"tool\.update"|"node\.event"|"run\.start"/, reason: "renamed tool.progress, node.progress, graph.started" },
   { pattern: /\b(payload|data|progress|output|response|result)\??: unknown\b/, reason: "public payloads are typed" },
 ] as const;

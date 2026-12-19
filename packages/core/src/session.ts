@@ -154,6 +154,9 @@ export class Session {
     }
     this.view.update({
       ...empty,
+      threadId: this.selection.id,
+      streamId: snapshot.activeStreamId,
+      usage: stream?.directUsage ?? empty.usage,
       messages: snapshot.state.messages,
       status: stream?.status ?? "idle",
       interrupt: interruptId

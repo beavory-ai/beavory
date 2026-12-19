@@ -66,7 +66,7 @@ const agent = new Agent({
 
 const result = await agent.generate("What's the weather like in Paris?");
 console.log(result.status);
-for (const message of result.output) {
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
   }
@@ -104,10 +104,10 @@ Node runs the TypeScript file directly, and `--env-file` loads your credentials.
 1. It sent the instructions, the question and the `get_weather` schema. The model answered with a tool call: `get_weather` with `{ "city": "Paris" }`.
 2. Tessar validated the arguments, ran `execute`, and sent `{ city: "Paris", temperature: 18, conditions: "cloudy" }` back. With the data in hand, the model wrote its answer, and because it asked for no more tools, the execution ended.
 
-`result.output` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.output, { depth: null })`:
+`result.messages` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.messages, { depth: null })`:
 
 ```ts
-// result.output →
+// result.messages →
 // [
 //   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_weather", arguments: { city: "Paris" } }] },
 //   { role: "tool", content: [{ type: "data", data: { city: "Paris", temperature: 18, conditions: "cloudy" } }] },

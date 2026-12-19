@@ -48,7 +48,7 @@ const controller = new Controller({
           const result = await worker.generate("independent task");
           assert.equal(result.status, "completed");
           assert.equal(result.usage.metrics.inputTokens.knownTotal, 20);
-          assert.deepEqual(result.output[0]!.content, [{ type: "text", text: "worker answer" }]);
+          assert.deepEqual(result.messages[0]!.content, [{ type: "text", text: "worker answer" }]);
           delegated = true;
           return "worker completed";
         },

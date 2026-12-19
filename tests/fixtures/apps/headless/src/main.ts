@@ -55,7 +55,7 @@ try {
   console.log(
     JSON.stringify({
       status: result.status,
-      output: result.output
+      output: result.messages
         .flatMap((message) => message.content)
         .filter((part) => part.type === "text")
         .map((part) => part.text)

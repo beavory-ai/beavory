@@ -55,7 +55,7 @@ it("does not count continuation as another tool call and can suspend again from 
     });
     const one = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const second = h.admit({
       kind: "resume",
       threadId: thread.id,
@@ -64,7 +64,7 @@ it("does not count continuation as another tool call and can suspend again from 
     });
     const two = (await h.collect(second)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const end = await h.collect(
       h.admit({
         kind: "resume",
@@ -108,7 +108,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
     });
     const pending = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(pending).toMatchObject({
       kind: "tool-result",
       payload: { question: "Database?" },
@@ -188,7 +188,7 @@ it("continues approval through the tool resume callback without re-executing its
     });
     const pending = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.collect(
       h.admit({
         kind: "resume",
@@ -242,7 +242,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
     });
     const one = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const next = h.admit({
       kind: "resume",
       threadId: thread.id,
@@ -251,7 +251,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
     });
     const two = (await h.collect(next)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(two.id).not.toBe(one.id);
     await h.collect(
       h.admit({
@@ -308,7 +308,7 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
     });
     const question = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(work).toBe(0);
     await h.collect(
       h.admit({
@@ -358,7 +358,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
     });
     const question = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.registry.detach("questions");
     await h.registry.attach(plugin(true));
     await expect(
@@ -441,7 +441,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
     });
     const question = (await h.collect(recovered)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.collect(
       h.admit({
         kind: "resume",
@@ -488,7 +488,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
         (resolve) => {
           const off = session.subscribe(events.suspended, (event) => {
             off();
-            resolve(event.payload.interrupt);
+            resolve(event.payload.interrupt!);
           });
         },
       );

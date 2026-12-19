@@ -81,7 +81,7 @@ try {
 
   console.log(model.calls[0]!.instructions.sections.map(section => section.content));
   console.log(JSON.stringify(model.calls[1]!.messages.at(-1)!.content));
-  for (const message of result.output)
+  for (const message of result.messages)
     if (message.role === "assistant")
       for (const part of message.content)
         if (part.type === "text") console.log(part.text);

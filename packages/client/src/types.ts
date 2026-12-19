@@ -1,6 +1,6 @@
 import type {
   AgentInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, EventContext,
-  GenerateOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
+  StreamOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   QueuedInputReceipt, ExecutionReceipt, SendSignalOptions, UsageSummary,
@@ -72,7 +72,7 @@ export interface ToolInfo { name: string; description: string; inputJsonSchema: 
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
 export type State = Serialized<RuntimeState>;
 export type StateEvent = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State } };
-export type GenerateResult = Serialized<GenerateOutcome>;
+export type GenerateResult = Serialized<StreamOutcome>;
 export type SessionData = Serialized<SessionRecord>;
 export type ThreadData = Serialized<ThreadInfo>;
 export type CheckpointData = Serialized<Checkpoint>;

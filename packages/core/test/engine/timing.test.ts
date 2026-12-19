@@ -152,7 +152,7 @@ it.each(["closed", "legacy", "open"] as const)(
         h.admit({
           kind: "resume",
           threadId: thread.id,
-          interruptId: pending.payload.interrupt.id,
+          interruptId: pending.payload.interrupt!.id,
           value: {},
         }),
       );

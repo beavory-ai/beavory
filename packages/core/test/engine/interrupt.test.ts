@@ -44,8 +44,8 @@ it("keeps an interrupt pending when a JavaScript resolver returns a decision for
     const thread = await h.createThread();
     const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "scripted", modelId: "test" } });
     const paused = (await h.collect(first)).find(event => event.type === "stream.suspended")!;
-    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt.id, value: true }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
-    expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt.id))!.status).toBe("pending");
+    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt!.id, value: true }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt!.id))!.status).toBe("pending");
   } finally { await h.dispose(); }
 });
 it("suspends durably, validates before consume, and resumes past previous handlers", async () => {
@@ -117,13 +117,13 @@ it("suspends durably, validates before consume, and resumes past previous handle
     const events = await harness.collect(first),
       pending = events.find((e) => e.type === streamHooks.suspended)!;
     expect(pending).toBeDefined();
-    expect(pending.payload.interrupt.responseJsonSchema).toMatchObject({
+    expect(pending.payload.interrupt!.responseJsonSchema).toMatchObject({
       type: "object",
       properties: { approved: { type: "boolean" } },
     });
     expect(executions).toBe(0);
     expect(before).toBe(1);
-    const interruptId = pending.payload.interrupt.id;
+    const interruptId = pending.payload.interrupt!.id;
     await expect(
       harness.collect(
         harness.admit({
@@ -231,7 +231,7 @@ it.each([
       });
     const events = await harness.collect(stream),
       request = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.collect(
       harness.admit({
         kind: "resume",
@@ -281,7 +281,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
       });
     const interrupt = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const turn = (await harness.records(stream.id!)).turns[0]!;
     await harness.collect(
       harness.admit({
@@ -323,7 +323,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
       });
     const interruptId = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
-    )!.payload.interrupt.id;
+    )!.payload.interrupt!.id;
     // Simulate a restarted process, where no retained mailbox serializes resumes.
     releaseSignals(harness.agent, stream.id!);
     const invalid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: true }));
@@ -375,7 +375,7 @@ it("stores decision interrupts with kind decision", async () => {
         }),
       ),
       pending = events.find((e) => e.type === streamHooks.suspended)!,
-      stored = (await harness.queries.getRecord("interrupts", thread.id, pending.payload.interrupt.id))!;
+      stored = (await harness.queries.getRecord("interrupts", thread.id, pending.payload.interrupt!.id))!;
     expect(stored.kind).toBe("decision");
     expect(stored.responseJsonSchema).toEqual(Approval.responseJsonSchema);
   } finally {

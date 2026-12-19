@@ -25,9 +25,9 @@ it("uses the original gateway URL for HTTP without copying its secret into persi
   try {
     const result = await agent.generate("hello");
     expect(urls.some(url => url.includes("demo-query"))).toBe(true);
-    expect(result.output).toHaveLength(1);
-    expect(result.output[0]!.providerState).toBeDefined();
-    expect(JSON.stringify(result.output)).not.toContain("demo-query");
+    expect(result.messages).toHaveLength(1);
+    expect(result.messages[0]!.providerState).toBeDefined();
+    expect(JSON.stringify(result.messages)).not.toContain("demo-query");
   } finally { await agent.shutdown(); }
 });
 
@@ -145,7 +145,7 @@ it("forwards native options and headers without adding undeclared provider defau
   expect(model.profile().modelId).toBe("fixture");
   expect(calls).toHaveLength(0);
   const result = await new Agent({ id: randomUUID(), model }).generate("hello");
-  expect(result.output[0]!.content[0]).toMatchObject({ text: "ok" });
+  expect(result.messages[0]!.content[0]).toMatchObject({ text: "ok" });
   expect(calls).toHaveLength(1);
   expect(calls[0]!.url).toBe("https://gateway.test/v1/responses");
   expect(calls[0]!.headers.get("x-app")).toBe("test");
@@ -305,7 +305,7 @@ it("replays opaque continuity only on its own connection", async () => {
   const request = {
     model: two.ref,
     instructions: normalizeInstruction(""),
-    messages: [new HumanMessage("hello"), ...result.output],
+    messages: [new HumanMessage("hello"), ...result.messages],
     tools: [],
   };
   expect(() => two.validate(request)).not.toThrow();

@@ -113,7 +113,7 @@ it("accepts resume from the suspended event while the old attachment is closing"
         continuation = collect(
           agent.resume({
             threadId: first.threadId,
-            interruptId: event.payload.interrupt.id,
+            interruptId: event.payload.interrupt!.id,
             value: "answer",
           }),
         );
@@ -132,7 +132,7 @@ it("cancels a waiting standalone execution through its suspended handle", async 
     const first = agent.stream("ask");
     const pending = (await collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     first.abort("no answer");
     await expect(
       collect(
@@ -182,7 +182,7 @@ it("cancels waiting work when its original external signal is aborted", async ()
     const first = agent.stream("ask", { signal: control.signal });
     const pending = (await collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     control.abort("leave page");
     await expect(
       Promise.resolve().then(() =>
@@ -206,7 +206,7 @@ it("consumes competing standalone responses once and ignores stale abort handles
     const first = agent.stream("ask");
     const pending = (await collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const options = {
       threadId: first.threadId,
       interruptId: pending.id,
@@ -304,7 +304,7 @@ it.each(["handle", "signal"])(
       const first = agent.stream("ask", { signal: control.signal });
       const question = (await collect(first)).find(
         (e) => e.type === events.suspended,
-      )!.payload.interrupt;
+      )!.payload.interrupt!;
       const options = { threadId: first.threadId, interruptId: question.id };
       await expect(
         collect(agent.resume({ ...options, value: false })),
@@ -428,7 +428,7 @@ it("refuses agent.resume for a waiting execution that a Session owns, like agent
     await session.followUp("ask");
     const event = await suspended;
     await vi.waitFor(() => expect(session.isIdle()).toBe(true));
-    const answer = { threadId: event.threadId!, interruptId: event.payload.interrupt.id, value: "chosen" };
+    const answer = { threadId: event.threadId!, interruptId: event.payload.interrupt!.id, value: "chosen" };
     await expect(agent.abort(event.streamId!)).rejects.toMatchObject({ code: "StreamNotFound" });
     expect(() => agent.resume(answer)).toThrow(expect.objectContaining({ code: "StreamNotFound" }));
     const ended = new Promise<any>((resolve) => {
@@ -490,7 +490,7 @@ it.each(["handle", "signal"] as const)(
       await controller.initialize();
       const control = new AbortController();
       const first = agent.stream("ask", { signal: control.signal });
-      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt!;
       const resumed = agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" });
       const reading = collect(resumed);
       if (method === "handle") first.abort("stale");
@@ -519,7 +519,7 @@ it.each(["resumed", "aborted", "handle aborted", "disposed"] as const)(
       await controller.initialize();
       const observed = observedSignal();
       const first = agent.stream("ask", { signal: observed.control.signal });
-      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt;
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt!;
       await vi.waitFor(() => expect(observed.live.size).toBe(1));
       if (path === "resumed")
         await collect(agent.resume({ threadId: first.threadId, interruptId: question.id, value: "chosen" }));

@@ -472,7 +472,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     sessionId = session.id;
     const pending = new Promise<void>((resolve) =>
       session.subscribe("stream.suspended", (event) => {
-        interruptId = event.payload.interrupt.id;
+        interruptId = event.payload.interrupt!.id;
         streamId = event.streamId!;
         resolve();
       }),
@@ -997,7 +997,7 @@ it("keeps a resumed Session run alive when tracing cannot read its checkpoint", 
   try {
     const session = await harness.controller.createSession({ threadId: "unreadable" });
     const suspended = new Promise<string>((resolve) =>
-      session.subscribe("stream.suspended", (event) => resolve(event.payload.interrupt.id)),
+      session.subscribe("stream.suspended", (event) => resolve(event.payload.interrupt!.id)),
     );
     await session.followUp("ask");
     const interruptId = await suspended;

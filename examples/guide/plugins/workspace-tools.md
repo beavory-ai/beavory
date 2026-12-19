@@ -62,7 +62,7 @@ const controller = new Controller({
 try {
   await controller.initialize();
   const result = await agent.generate("Create hello.mjs that prints a greeting, then run it.");
-  for (const message of result.output)
+  for (const message of result.messages)
     if (message.role === "tool") console.log(JSON.stringify(message.content[0]));
 } finally {
   await controller.dispose();

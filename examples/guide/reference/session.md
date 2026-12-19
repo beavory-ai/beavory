@@ -18,7 +18,7 @@ await session.thread.create({ title: "Billing question" });
 
 const unsubscribe = session.subscribe(event => {
   if (event.type === text.delta) process.stdout.write(event.payload.delta);
-  if (event.type === stream.suspended) console.log(event.payload.interrupt.payload);
+  if (event.type === stream.suspended) console.log(event.payload.interrupt?.payload);
 });
 
 const receipt = await session.followUp("My name is Alex.");
@@ -112,10 +112,14 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `RuntimeState` field | Type | Description |
 | --- | --- | --- |
 | `status` | `StreamStatus \| "idle" \| "closed"` | Status of the current execution. After a storage or ownership failure (`StorageUnavailable`, `CommitConflict`, `OwnershipLost`) it shows what storage holds; work that storage still records as running reads `"interrupted"`, so recover or abort it. |
+| `threadId` | `string \| null` | Thread of the current execution, or the selected Thread after a restore. |
+| `streamId` | `string \| null` | The current or last execution; after a restore, the Thread's active execution or `null`. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
 | `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `error`. |
 | `interrupt` | `InterruptRecord \| null` | The pending interrupt while suspended. |
+| `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |
+| `reason` | `string \| null` | The outcome's `reason`, set when the execution ends or suspends. |
 | `queuedInputs` | `number` | Inputs waiting in the queue. |
 | `error` | `ErrorInfo \| null` | The last execution error. |
 

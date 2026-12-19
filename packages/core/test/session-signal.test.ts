@@ -149,7 +149,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
       ),
     );
     const interrupt = events.find((event) => event.type === stream.suspended)!
-      .payload.interrupt;
+      .payload.interrupt!;
     const get = backend.checkpoints.get.bind(backend.checkpoints);
     let pause = true;
     vi.spyOn(backend.checkpoints, "get").mockImplementation(async (id) => {
@@ -275,10 +275,10 @@ it("accepts signals while suspended without resuming and delivers after the wait
     });
     expect(provider.calls).toHaveLength(1);
     expect(
-      (await thread.getInterrupt(suspended.payload.interrupt.id))!.status,
+      (await thread.getInterrupt(suspended.payload.interrupt!.id))!.status,
     ).toBe("pending");
     await session.resume({
-      interruptId: suspended.payload.interrupt.id,
+      interruptId: suspended.payload.interrupt!.id,
       value: "answer",
     });
     await vi.waitFor(() =>
@@ -494,7 +494,7 @@ it("retains transient stream.before input only in memory when resuming later han
       ),
     );
     const pending = events.find((event) => event.type === stream.suspended)!
-      .payload.interrupt;
+      .payload.interrupt!;
     expect(
       JSON.stringify(await controller.backend.checkpoints.list(thread.id)),
     ).not.toContain("PRIVATE_RESUME_MARKER");
@@ -548,7 +548,7 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
     session.subscribe((event) => { events.push(event); });
     await session.followUp("ask");
     await vi.waitFor(() => expect(events.some((event) => event.type === stream.suspended)).toBe(true));
-    const interrupt = events.find((event) => event.type === stream.suspended)!.payload.interrupt;
+    const interrupt = events.find((event) => event.type === stream.suspended)!.payload.interrupt!;
     const other = await b.createSession();
     await other.thread.switch(thread.id);
     const finished = new Promise<void>((done) => other.subscribe(stream.end, () => done()));

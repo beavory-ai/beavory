@@ -193,6 +193,10 @@ export function createFrame(
   };
   const interruptId = options.cp.execution?.pendingInterruptId;
   options.sink.seedState({
+    threadId: options.request.threadId,
+    streamId: options.stream.id,
+    // A continuation's viewer joins mid-execution: count the attempts made before it.
+    usage: options.stream.directUsage,
     messages: options.cp.state.messages,
     status: options.stream.status,
     tools: [...options.records.values()].flatMap((record) =>

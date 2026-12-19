@@ -114,13 +114,13 @@ try {
           sessionId: session.id,
           threadId: event.threadId,
           streamId: event.streamId,
-          interruptId: event.payload.interrupt.id,
+          interruptId: event.payload.interrupt!.id,
         }),
       );
       console.log(
         JSON.stringify({
           status: "suspended",
-          payload: event.payload.interrupt.payload,
+          payload: event.payload.interrupt!.payload,
         }),
       );
       finish();
@@ -129,7 +129,7 @@ try {
       console.log(
         JSON.stringify({
           status: event.payload.status,
-          output: event.payload.output,
+          messages: event.payload.messages,
         }),
       );
       finish();

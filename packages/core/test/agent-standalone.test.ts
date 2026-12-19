@@ -58,7 +58,7 @@ it("generates and streams standalone with fresh message context each time", asyn
   const model = new EchoModel(),
     agent = new Agent({ id: randomUUID(), model });
   const result = await agent.generate("hello");
-  expect(result.output[0]!.content[0]).toMatchObject({ text: "first" });
+  expect(result.messages[0]!.content[0]).toMatchObject({ text: "first" });
   const events = [];
   for await (const event of agent.stream(new HumanMessage("again")))
     events.push(event);

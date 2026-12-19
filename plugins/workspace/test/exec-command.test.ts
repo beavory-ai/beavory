@@ -172,7 +172,7 @@ it("exposes the model's reason to the policy hook before execution", async () =>
   });
   try {
     const result = await harness.agent.generate("Run the project fixture");
-    expect(result.output.find(({ role }) => role === "tool")?.content)
+    expect(result.messages.find(({ role }) => role === "tool")?.content)
       .toEqual([{ type: "text", text: "Command declined" }]);
     await expect(stat(join(root, "ran"))).rejects.toHaveProperty("code", "ENOENT");
   } finally {

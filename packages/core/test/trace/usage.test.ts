@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { aggregateUsage, normalizeUsage } from "../../src/trace/usage.js";
+import { addAttemptUsage, aggregateUsage, normalizeUsage } from "../../src/trace/usage.js";
 it("aggregates distinct attempts without adding cache or reasoning subsets again", () => {
   const result = aggregateUsage([
     {
@@ -36,6 +36,16 @@ it("aggregates distinct attempts without adding cache or reasoning subsets again
   });
   expect(result.metrics.totalTokens.knownTotal).toBe(130);
   expect(result.metrics.totalTokens.coverage).toBe("partial");
+});
+it("adds one attempt like aggregateUsage", () => {
+  const known = { id: "known", usage: normalizeUsage({ inputTokens: 3, outputTokens: 2 }) };
+  const unknown = { id: "unknown", usage: normalizeUsage({}) };
+  const next = { id: "next", usage: normalizeUsage({ inputTokens: 4, reasoningOutputTokens: 1 }) };
+  for (const list of [[], [known], [unknown], [known, unknown]])
+    for (const added of [next, { ...unknown, id: "other" }])
+      expect(addAttemptUsage(aggregateUsage(list), added.usage)).toEqual(
+        aggregateUsage([...list, added]),
+      );
 });
 it("replaces cumulative attempt updates and keeps unavailable counts unknown", () => {
   const result = aggregateUsage([

@@ -84,7 +84,7 @@ try {
   assert.equal(session.isDisposed(), true);
   const result = await agent.generate("hello");
   assert.equal(result.status, "completed");
-  assert.equal(result.output[0]?.content[0]?.text, "generated answer");
+  assert.equal(result.messages[0]?.content[0]?.text, "generated answer");
 } finally { await controller.dispose(); }
 `);
     await run(join(project, "smoke.mjs"), [], project);

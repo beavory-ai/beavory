@@ -66,7 +66,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     const result = await harness.agent.generate("Update the order and create a test file");
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]?.tools.map((tool) => tool.name)).toEqual(["apply_patch"]);
-    expect(result.output.find((message) => message.role === "tool")?.content).toEqual([
+    expect(result.messages.find((message) => message.role === "tool")?.content).toEqual([
       { type: "data", data: { paths: ["order.ts", "test/order.test.ts"] } },
     ]);
     expect(await readFile(join(root, "order.ts"), "utf8")).toBe("const status = 'đã trả';\n");

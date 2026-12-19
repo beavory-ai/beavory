@@ -36,7 +36,7 @@ export const support = new Agent({
 
 const result = await support.generate("Where is order 42?");
 console.log(result.status); // "completed"
-for (const message of result.output)
+for (const message of result.messages)
   for (const part of message.content)
     if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
 ```
@@ -45,7 +45,7 @@ Run it with `node --env-file=.env agent.ts` in a project set up as in [Installat
 
 When `generate()` runs, Tessar sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Tessar checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
 
-- `result.output` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
+- `result.messages` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
 - `result.status` says how the execution ended: `"completed"` here. See [How an execution runs](#how-an-execution-runs) for the others.
 - The model sees each tool under its key in `tools` (here `get_order`), with its `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
@@ -127,14 +127,14 @@ for await (const event of support.stream("Where is order 42?")) {
 | | `generate()` | `stream()` |
 | --- | --- | --- |
 | Returns | A promise of the result | An async iterable of events, right away |
-| You see | The end result: `status`, `output`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
+| You see | The end result: `status`, `messages`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
 | Use it for | Scripts, jobs, API handlers that answer once | Terminals and UIs where a person watches, or code that reacts to a step |
 
 Both start the execution immediately and accept the same options. `generate()` is a stream that Tessar reads for you. See [Streaming](streaming.md) for the events and their order.
 
 ## Read the output
 
-`result.output` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
+`result.messages` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
 
 ```ts
 // [
@@ -147,10 +147,10 @@ Both start the execution immediately and accept the same options. `generate()` i
 There is no single `text` field, because an execution can produce text in several messages: a short note before a tool call, then the answer. To get the answer, read the text parts of the last assistant message:
 
 ```ts
-import type { GenerateOutcome } from "@tessar/core";
+import type { StreamOutcome } from "@tessar/core";
 
-function answerText(result: GenerateOutcome): string {
-  const last = result.output.at(-1);
+function answerText(result: StreamOutcome): string {
+  const last = result.messages.at(-1);
   if (last?.role !== "assistant") return "";
   return last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 }
@@ -160,10 +160,13 @@ This helper reads only the last message, which holds the answer of a completed e
 
 The other fields of the result:
 
-- `output` doesn't include your input. Keep it if you want to [continue the conversation](executions.md#continue-a-conversation).
+- `messages` doesn't include your input. Keep it if you want to [continue the conversation](executions.md#continue-a-conversation).
 - `usage.metrics` has token counts summed over all model requests, such as `usage.metrics.outputTokens.knownTotal`. A count is `null` when the provider didn't report it; see [Streaming: read token usage](streaming.md#read-token-usage).
 - `threadId` and `streamId` identify the conversation and the execution, for example to resume a paused one.
+- `reason` says why the execution stopped, for example `"MaxTurns"`, and is `null` when it completed.
+- `startedAt` and `endedAt` are ISO timestamps; `endedAt` is `null` while the execution is suspended.
 - `interrupt` is the pending question when `status` is `"suspended"`, and `error` describes a failure.
+- `output` is reserved for structured output and is `null` for now.
 
 Messages can also hold `reasoning` parts from reasoning models, and `image`, `audio` or `file` parts. The [Messages reference](../reference/messages.md) lists them.
 

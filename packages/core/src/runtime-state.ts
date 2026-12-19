@@ -28,6 +28,8 @@ export type RuntimeMessage = Omit<MessageData, "content"> & {
 import type { InterruptRecord } from "./state/schema.js";
 import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
+import type { StreamOutcome } from "./events/type.js";
+import { addAttemptUsage, aggregateUsage, type ModelUsage, type UsageSummary } from "./trace/usage.js";
 
 export interface StateTool {
   readonly id: string;
@@ -42,11 +44,17 @@ export interface StateTool {
 /** An immutable rendering snapshot, separate from durable checkpoint state. */
 export interface RuntimeState {
   readonly status: StreamStatus | "idle" | "closed";
+  readonly threadId: string | null;
+  readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
   readonly tools: readonly StateTool[];
   readonly interrupt: InterruptRecord | null;
+  /** Cumulative for the current execution, updated after each model call. */
+  readonly usage: UsageSummary;
+  /** Set when the execution ends or suspends. */
+  readonly reason: string | null;
   readonly queuedInputs: number;
   readonly error: ErrorInfo | null;
 }
@@ -85,13 +93,20 @@ function owned<T>(value: T): Readonly<T> {
 export class StateView {
   private value: RuntimeState = immutable({
     status: "idle",
+    threadId: null,
+    streamId: null,
     messages: [],
     currentMessage: null,
     tools: [],
     interrupt: null,
+    usage: aggregateUsage([]),
+    reason: null,
     queuedInputs: 0,
     error: null,
   });
+  /** Usage before the first attempt reported here, and each attempt's latest report since. */
+  private usageBase: UsageSummary | undefined;
+  private readonly attemptUsage = new Map<string, ModelUsage>();
   get(): RuntimeState {
     return this.value;
   }
@@ -113,11 +128,18 @@ export class StateView {
       : [...this.value.messages, message];
     return freezeSnapshot(messages, true);
   }
+  /** The outcome's own fields replace the running values; usage becomes exact. */
+  private outcomeFields(payload: StreamOutcome): Partial<RuntimeState> {
+    this.usageBase = undefined;
+    this.attemptUsage.clear();
+    const { status, threadId, streamId, reason, usage, interrupt, error } = payload;
+    return { status, threadId, streamId, reason, usage, interrupt, error };
+  }
   consume(event: StreamEvent): RuntimeState | null {
     switch (event.type) {
       case streamEvents.started:
       case streamEvents.resumed:
-        return this.update({ status: "running", interrupt: null, error: null });
+        return this.update({ status: "running", interrupt: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
         for (const message of event.payload.messages)
@@ -269,30 +291,34 @@ export class StateView {
               : tool,
           ),
         });
+      case modelEvents.usage: {
+        // A provider may report one attempt more than once; its latest report replaces the earlier one.
+        this.usageBase ??= this.value.usage;
+        this.attemptUsage.set(event.payload.attemptId, event.payload.usage);
+        let usage = this.usageBase;
+        for (const value of this.attemptUsage.values()) usage = addAttemptUsage(usage, value);
+        return this.update({ usage });
+      }
       case modelEvents.error:
         if (event.payload.purpose === "auxiliary") return null;
         return this.update({ error: event.payload.error });
-      case streamEvents.suspended:
+      case streamEvents.suspended: {
+        const interrupt = event.payload.interrupt;
         return this.update({
-          status: "suspended",
-          interrupt: event.payload.interrupt,
+          ...this.outcomeFields(event.payload),
           tools: this.value.tools.map((tool) =>
-            tool.id === event.payload.interrupt.actionRef?.toolExecutionId
+            tool.id === interrupt?.actionRef?.toolExecutionId
               ? { ...tool, status: "suspended" }
               : tool,
           ),
         });
+      }
       case streamEvents.end: {
         let messages = this.value.messages;
-        for (const message of event.payload.output)
+        for (const message of event.payload.messages)
           if (!messages.some((value) => value.id === message.id))
             messages = [...messages, message];
-        return this.update({
-          status: event.payload.status,
-          messages,
-          interrupt: event.payload.interrupt,
-          error: event.payload.error,
-        });
+        return this.update({ ...this.outcomeFields(event.payload), messages });
       }
       case streamEvents.error:
         return this.update({

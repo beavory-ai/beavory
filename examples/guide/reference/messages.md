@@ -92,7 +92,7 @@ interface MessageData {
 }
 ```
 
-Agent input, `GenerateOutcome.output` and `RuntimeState` messages use `MessageData`. `thread.getHistory()` returns `Message` instances.
+Agent input, `StreamOutcome.messages` and `RuntimeState` messages use `MessageData`. `thread.getHistory()` returns `Message` instances.
 
 ## MessageCodec
 

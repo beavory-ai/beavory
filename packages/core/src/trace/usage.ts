@@ -92,3 +92,28 @@ export function aggregateUsage(
   }
   return immutable({ metrics });
 }
+/** Add one more attempt to a summary, as `aggregateUsage` would with that attempt appended. */
+export function addAttemptUsage(
+  summary: UsageSummary,
+  usage: ModelUsage,
+): UsageSummary {
+  const metrics = {} as UsageSummary["metrics"];
+  for (const key of tokenMetrics) {
+    const previous = summary.metrics[key],
+      value = usage[key];
+    const knownAttempts = previous.knownAttempts + (value === null ? 0 : 1),
+      totalAttempts = previous.totalAttempts + 1;
+    metrics[key] = {
+      knownTotal: knownAttempts ? (previous.knownTotal ?? 0) + (value ?? 0) : null,
+      knownAttempts,
+      totalAttempts,
+      coverage:
+        knownAttempts === totalAttempts
+          ? "complete"
+          : knownAttempts
+            ? "partial"
+            : "unavailable",
+    };
+  }
+  return immutable({ metrics });
+}

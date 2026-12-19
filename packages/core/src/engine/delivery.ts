@@ -3,6 +3,7 @@ import {
   checkpoint as checkpointHooks,
   stream as streamHooks,
   stateChanged,
+  type StreamOutcome,
 } from "../events/type.js";
 import { StateView, type RuntimeState } from "../runtime-state.js";
 import { fail, errorInfo, type ErrorInfo } from "../errors.js";
@@ -40,6 +41,8 @@ export interface Attachment {
   controller: AbortController;
   /** Set when the caller cancelled through the handle or its `signal`, not when the runtime aborted. */
   readonly cancelReason: string | undefined;
+  /** The payload of the last `stream.end` or `stream.suspended` (without `checkpointId`). */
+  readonly outcome: StreamOutcome | undefined;
   setId(id: string): void;
   seedState(state: Partial<RuntimeState>): void;
   emit<N extends AnyEvent>(
@@ -86,6 +89,7 @@ export function createDelivery(
     }
   };
   let cancelReason: string | undefined;
+  let outcome: StreamOutcome | undefined;
   const cancel = () => {
     if (closed) return;
     cancelReason ??= cancelReasonOf(external?.reason);
@@ -201,6 +205,9 @@ export function createDelivery(
     get cancelReason() {
       return cancelReason;
     },
+    get outcome() {
+      return outcome;
+    },
     seedState(state) {
       view.update(state);
     },
@@ -209,6 +216,13 @@ export function createDelivery(
     },
     emit(definition, payload, context) {
       if (closed) return;
+      if (definition === streamHooks.end)
+        outcome = payload as StreamOutcome;
+      else if (definition === streamHooks.suspended) {
+        const { checkpointId: _checkpointId, ...value } =
+          payload as PayloadOf<typeof streamHooks.suspended>;
+        outcome = Object.freeze(value);
+      }
       const identity = {
         ...context,
         timestamp: context.timestamp ?? systemClock.now(),

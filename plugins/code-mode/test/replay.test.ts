@@ -106,7 +106,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
       const collected = await harness.collect(stream);
       for (const e of collected) if (e.type === toolHooks.progress) progress.push((e.payload as { progress: JsonValue }).progress);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
-      if (interrupt === undefined) {
+      if (!interrupt) {
         expect(collected.find((e) => e.type === events.end)!.payload.status).toBe("completed");
         break;
       }

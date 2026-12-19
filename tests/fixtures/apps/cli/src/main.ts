@@ -170,7 +170,7 @@ try {
           if (event.type === streamHooks.suspended)
             resolve({
               streamId: event.streamId!,
-              interruptId: event.payload.interrupt.id,
+              interruptId: event.payload.interrupt!.id,
             });
           if (event.type === streamHooks.end)
             resolve({ streamId: event.streamId!, interruptId: null });

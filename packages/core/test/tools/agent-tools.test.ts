@@ -47,7 +47,7 @@ it("uses Agent tool keys as aliases without mutating the reusable Tool", async (
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]!.tools.map((tool) => tool.name)).toEqual(["first", "second"]);
     expect((await harness.records(result.streamId)).tools[0]!.toolName).toBe("second");
-    expect(result.output.find((message) => message.role === "tool")!.content).toEqual([{ type: "text", text: "result" }]);
+    expect(result.messages.find((message) => message.role === "tool")!.content).toEqual([{ type: "text", text: "result" }]);
   } finally { await harness.dispose(); }
 });
 it("retries transient failures as a single tool call through an Agent alias", async () => {
@@ -328,7 +328,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
       harness.admit({
         kind: "resume",
         threadId: thread.id,
-        interruptId: interrupt.payload.interrupt.id,
+        interruptId: interrupt.payload.interrupt!.id,
         value: true,
       }),
     );

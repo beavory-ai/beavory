@@ -72,7 +72,7 @@ it("uses Chat Completions with native options, ordered system content and no inj
       ],
     },
   });
-  expect((await agent.generate("hello")).output[0]!.content[0]).toMatchObject({
+  expect((await agent.generate("hello")).messages[0]!.content[0]).toMatchObject({
     text: "ok",
   });
   expect(calls[0]!.url).toBe("https://compatible.test/v1/chat/completions");
@@ -142,7 +142,7 @@ it("keeps protocol and connection for model-ID overrides and allows an execution
     },
   });
   expect(
-    (await agent.generate("override", { model: responses })).output[0]!
+    (await agent.generate("override", { model: responses })).messages[0]!
       .content[0],
   ).toMatchObject({ text: "response" });
 });
@@ -356,7 +356,7 @@ it("rejects protocol overrides, invalid protocol names, multiple choices, and re
   const request = {
     model: model.ref,
     instructions: normalizeInstruction(""),
-    messages: result.output,
+    messages: result.messages,
     tools: [],
   };
   const other = new OpenAIChat({

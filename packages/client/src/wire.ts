@@ -56,16 +56,23 @@ export type Scope = Readonly<Record<string, string | number | boolean>>;
 
 export interface RuntimeState {
   readonly status: StreamStatus | "idle" | "closed";
+  readonly threadId: string | null;
+  readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
   readonly tools: readonly StateTool[];
   readonly interrupt: InterruptRecord | null;
+  /** Cumulative for the current execution, updated after each model call. */
+  readonly usage: UsageSummary;
+  /** Set when the execution ends or suspends. */
+  readonly reason: string | null;
   readonly queuedInputs: number;
   readonly error: ErrorInfo | null;
 }
 
 export type StreamStatus = "pending" | "running" | "suspended" | "interrupted" | "completed" | "stopped" | "failed" | "cancelled";
+export type StreamOutcomeStatus = "completed" | "stopped" | "failed" | "cancelled" | "suspended" | "interrupted";
 export type TurnStatus = "running" | "completed" | "stopped" | "failed" | "cancelled";
 export type ModelAttemptStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
 export type ToolExecutionStatus = "pending" | "suspended" | "resuming" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "interrupted";
@@ -156,11 +163,15 @@ export interface EventContext {
   checkpointRevision?: number;
 }
 
-export interface GenerateOutcome {
+export interface StreamOutcome {
   threadId: string;
   streamId: string;
-  status: StreamRecord["status"];
-  output: readonly MessageData[];
+  status: StreamOutcomeStatus;
+  reason: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  messages: readonly MessageData[];
+  output: JsonValue | null;
   usage: UsageSummary;
   interrupt: InterruptRecord | null;
   error: ErrorInfo | null;

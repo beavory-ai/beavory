@@ -1,5 +1,5 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
-import { EventEnvelope, stateChanged, stream as streamEvents, errorInfo, errorFromInfo, type Agent, type StreamEvent } from "@tessar/core";
+import { EventEnvelope, aggregateUsage, stateChanged, stream as streamEvents, errorInfo, errorFromInfo, type Agent, type StreamEvent } from "@tessar/core";
 import { agentDescriptor } from "../descriptors.js";
 import { body, query, required, bad, safeError, validateFields, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS, wireModel } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
@@ -39,7 +39,8 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
           if (event.type === streamEvents.error && event.payload.target === CONSUMER_TARGET) {
             // Only this viewer failed; do not publish a failure to the shared Thread state.
             viewer?.(new EventEnvelope(stateChanged, { state: {
-              messages: [], currentMessage: null, tools: [], interrupt: null, queuedInputs: 0,
+              threadId: event.threadId ?? null, streamId: event.streamId ?? null, messages: [], currentMessage: null,
+              tools: [], interrupt: null, usage: aggregateUsage([]), reason: null, queuedInputs: 0,
               ...last?.payload.state, status: FAILED_STATUS, error: event.payload.error,
             } }, event));
             break;

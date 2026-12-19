@@ -181,7 +181,7 @@ it("rejects a background command outside a Session", async () => {
   });
   try {
     const result = await harness.agent.generate("run it");
-    expect(JSON.stringify(result.output.find(({ role }) => role === "tool")?.content)).toContain("need a Session");
+    expect(JSON.stringify(result.messages.find(({ role }) => role === "tool")?.content)).toContain("need a Session");
   } finally { await harness.dispose(); }
 });
 

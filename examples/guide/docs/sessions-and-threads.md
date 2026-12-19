@@ -189,6 +189,9 @@ declare function render(view: object): void;
 | `currentMessage` | The assistant message being streamed, or `null` |
 | `tools` | Tool calls of the current answer with their status, progress and result |
 | `interrupt` | The pending question while an answer is paused, or `null` |
+| `usage` | Token usage of the current answer, updated after each model request |
+| `reason` | Why the last answer stopped, failed or paused, or `null` |
+| `threadId`, `streamId` | The Thread and the answer the snapshot shows |
 | `queuedInputs` | How many messages wait in the queue |
 | `error` | The last answer's error, or `null` |
 
@@ -288,7 +291,7 @@ A tool can stop and ask a person before it continues, for example to approve a p
 import { stream } from "@tessar/core";
 
 session.subscribe(stream.suspended, event => {
-  const { id, payload } = event.payload.interrupt;
+  const { id, payload } = event.payload.interrupt!; // always set while suspended
   showApprovalDialog(id, payload); // for example { question: "Publish r-1?" }
 });
 

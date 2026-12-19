@@ -37,7 +37,7 @@ if (!apiKey || !model) throw new Error("Set OPENAI_API_KEY and OPENAI_MODEL in .
 
 const agent = new Agent({ id: "assistant", model: new OpenAIChat({ apiKey, model }) });
 const result = await agent.generate("Say hello in five words.");
-for (const message of result.output) {
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
   }

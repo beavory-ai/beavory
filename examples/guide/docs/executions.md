@@ -260,7 +260,7 @@ The CI checks have passed.
 - The `await` confirms Tessar accepted the message, not that the model has read or answered it.
 - A signal accepted before the execution finishes is never dropped. If the model has already given its final answer, the execution takes another turn so the model can respond to the signal.
 - After the execution has ended, `sendSignal()` throws `StreamNotFound`. Start a new execution, or use a Session, which queues new messages for you.
-- Signals become part of the conversation that the model sees, but not of `result.output`. With `persist: false`, the model still sees the message for the rest of the execution, but it is not saved in the Thread's history.
+- Signals become part of the conversation that the model sees, but not of `result.messages`. With `persist: false`, the model still sees the message for the rest of the execution, but it is not saved in the Thread's history.
 - In a Session, target the conversation with `threadId` instead of `streamId`; the Session must be open.
 
 All options are in the [Agent reference: sendSignal()](../reference/agent.md#sendsignal).

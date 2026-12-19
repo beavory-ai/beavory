@@ -123,7 +123,6 @@ export {
   type AgentTools,
   type AgentExecutionOptions,
   type AgentStreamOptions,
-  type GenerateOutcome,
   type AgentResumeOptions,
   type Stream,
 } from "./agent.js";

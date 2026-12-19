@@ -3,7 +3,6 @@ import type {
   Agent,
   AgentStreamOptions,
   AgentInput,
-  GenerateOutcome,
   ModelSelection,
 } from "../agent.js";
 import { HumanMessage } from "../messages/message.js";
@@ -15,7 +14,7 @@ import { mergeModelOptions } from "../models/options.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
 import { ThreadService } from "../state/threads.js";
 import { prepareThread } from "../state/thread-operations.js";
-import { standaloneRuntime, type ExecutionRuntime } from "./runtime.js";
+import { standaloneRuntime } from "./runtime.js";
 import type { Stream } from "./delivery.js";
 import { retainStandalone } from "./continuation.js";
 import { normalizeScope } from "../state/scope.js";
@@ -144,32 +143,4 @@ export function callAgent(
     }
     throw error;
   }
-}
-
-export async function readOutcome(
-  runtime: ExecutionRuntime,
-  stream: Stream,
-): Promise<GenerateOutcome> {
-  if (!stream.id) fail("AdmissionFailed", "Execution was not admitted");
-  const record = await runtime.queries.getRecord(
-    "streams",
-    stream.threadId,
-    stream.id,
-  );
-  if (!record) fail("StorageUnavailable", "Committed execution missing");
-  const cp = await runtime.queries.snapshot(stream.threadId),
-    pending = cp.execution?.pendingInterruptId;
-  return {
-    threadId: stream.threadId,
-    streamId: record.id,
-    status: record.status,
-    output: cp.state.messages.filter((message) =>
-      record.outputMessageIds.includes(message.id),
-    ),
-    usage: record.directUsage,
-    interrupt: pending
-      ? await runtime.queries.getRecord("interrupts", stream.threadId, pending)
-      : null,
-    error: record.error,
-  };
 }

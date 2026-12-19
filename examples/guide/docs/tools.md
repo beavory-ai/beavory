@@ -41,7 +41,7 @@ const shop = new Agent({
 });
 
 const result = await shop.generate("Do you have the rain jacket RJ-10?");
-for (const message of result.output) {
+for (const message of result.messages) {
   if (message.role !== "assistant") continue;
   for (const part of message.content) if (part.type === "text") console.log(part.text);
 }
@@ -57,7 +57,7 @@ Here is what happens when it runs:
 3. Tessar parses the arguments with `inputSchema` and calls `execute` with the parsed value. `execute` returns `{ name: "Rain jacket", inStock: 0 }`.
 4. Tessar adds the call and its result to the conversation and asks the model again. This time the model writes text, so the execution ends with status `"completed"`.
 
-`result.output` holds every message the execution produced, in order:
+`result.messages` holds every message the execution produced, in order:
 
 ```ts
 // [
@@ -307,7 +307,7 @@ const summarizeReviews = defineTool({
     const reviews = await reviewStore.list(sku); // reviewStore is your data access
     const result = await summarizer.generate(reviews.join("\n\n"), { signal });
     if (result.status !== "completed") throw new Error(`The summary ${result.status}.`);
-    return result.output
+    return result.messages
       .flatMap((message) => message.content)
       .flatMap((part) => (part.type === "text" ? [part.text] : []))
       .join("");
@@ -410,7 +410,7 @@ if (result.status === "suspended" && result.interrupt) {
 
 What happens:
 
-1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. `generate()` returns with `status: "suspended"`, `interrupt` set and `output` holding the messages so far: here only the assistant's tool call.
+1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
 2. `shop.resume()` checks the answer with `responseSchema` and returns a new stream for the same execution. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 

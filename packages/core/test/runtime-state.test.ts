@@ -422,8 +422,10 @@ it("projects prepared input and removes failed drafts before a retry", async () 
     await done;
     expect(text(session.state.get())).toEqual(["prepared", "recovered"]);
     expect(session.state.get().error).toBeNull();
-    expect(session.state.get()).not.toHaveProperty("threadId");
-    expect(session.state.get()).not.toHaveProperty("streamId");
+    expect(session.state.get()).toMatchObject({
+      threadId: "retry-thread",
+      streamId: expect.any(String),
+    });
   } finally {
     await controller.dispose();
   }

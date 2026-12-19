@@ -190,11 +190,11 @@ Because authentication happens in step 4, a hook in step 1 sees requests that wi
 
 Streaming routes answer `text/event-stream`. Two kinds of stream exist, and they behave differently.
 
-**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, `POST .../resume` and `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../streaming.md): status, messages, the message being written, tools, the pending interrupt and the error. A sample frame:
+**State streams** carry `state.changed` events. They come from `POST /api/agents/:agentId/stream`, `POST .../resume` and `GET .../sessions/:sessionId/state/stream`. Each event holds the full [runtime state](../streaming.md): status, messages, the message being written, tools, the pending interrupt, token usage, the outcome's reason and the error. A sample frame:
 
 ```text
 event: state.changed
-data: {"type":"state.changed","payload":{"state":{"status":"running","messages":[…],"currentMessage":{…},"tools":[],"interrupt":null,"queuedInputs":0,"error":null}},"streamId":"…","threadId":"…",…}
+data: {"type":"state.changed","payload":{"state":{"status":"running","threadId":"…","streamId":"…","messages":[…],"currentMessage":{…},"tools":[],"interrupt":null,"usage":{"metrics":{…}},"reason":null,"queuedInputs":0,"error":null}},"streamId":"…","threadId":"…",…}
 id: 3
 ```
 

@@ -1,4 +1,8 @@
-import { stream as streamHooks, stateChanged } from "./events/type.js";
+import {
+  stream as streamHooks,
+  stateChanged,
+  type StreamOutcome,
+} from "./events/type.js";
 import type { Controller } from "./controller.js";
 import type { Model } from "./models/profile.js";
 import type {
@@ -6,9 +10,8 @@ import type {
   ModelOptions,
   ModelRef,
 } from "./models/contract.js";
-import type { Scope, InterruptRecord, StreamLimits } from "./state/schema.js";
+import type { Scope, StreamLimits } from "./state/schema.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
-import type { StreamRecord } from "./trace/records.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import type { PluginHost } from "./plugins/host.js";
 import {
@@ -23,7 +26,6 @@ import {
   errorFromInfo,
   fail,
   requireId,
-  type ErrorInfo,
 } from "./errors.js";
 import {
   immutable,
@@ -59,7 +61,7 @@ import {
   finish,
 } from "./engine/checkpoint.js";
 import { services } from "./engine/services.js";
-import { callAgent, refOf, readOutcome } from "./engine/call.js";
+import { callAgent, refOf } from "./engine/call.js";
 import type { ExecutionRuntime } from "./engine/runtime.js";
 import { isModelAdapter } from "./models/stream.js";
 import { reserveId } from "./helpers/identity.js";
@@ -115,15 +117,6 @@ export interface AgentStreamOptions<
 > extends AgentExecutionOptions<M> {
   id?: string;
 }
-export interface GenerateOutcome {
-  threadId: string;
-  streamId: string;
-  status: StreamRecord["status"];
-  output: readonly MessageData[];
-  usage: import("./trace/usage.js").UsageSummary;
-  interrupt: InterruptRecord | null;
-  error: ErrorInfo | null;
-}
 export interface AgentResumeOptions {
   threadId: string;
   interruptId: string;
@@ -163,7 +156,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   private readonly configuredLimits: StreamLimits;
   private readonly instructions: Instruction;
   private readonly jobs = new Set<Promise<void>>();
-  private readonly outcomes = new WeakMap<Stream, Promise<GenerateOutcome>>();
+  private readonly outcomes = new WeakMap<Stream, Promise<StreamOutcome>>();
   private readonly active = new Map<string, ExecutionFrame>();
   private readonly reservedStreamIds = new Set<string>();
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
@@ -244,7 +237,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   >(
     input: AgentInput,
     options: AgentExecutionOptions<T> = {},
-  ): Promise<GenerateOutcome> {
+  ): Promise<StreamOutcome> {
     const stream = this.stream(input, options);
     for await (const event of stream)
       if (event.type === streamHooks.error)
@@ -362,7 +355,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     target: DeliveryTarget = { kind: "iterator" },
     prepare?: () => Promise<void>,
     runtime?: ExecutionRuntime,
-    cleanup?: (outcome?: GenerateOutcome) => Promise<void>,
+    cleanup?: (outcome?: StreamOutcome) => Promise<void>,
     admitted?: () => void,
   ): Stream {
     const environment = runtime ?? this.runtime();
@@ -438,7 +431,10 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       };
     }
     if (handled && request.kind !== "input") {
-      // A continuation takes over from the suspended handle, which then lets go of its signal.
+      // A continuation takes over from the suspended handle, which then lets go of its signal:
+      // from the call, so a stale handle cannot race the continuation for the Thread's lease.
+      for (const [streamId, held] of this.suspendedHandles)
+        if (held.stream.threadId === request.threadId) this.releaseSuspended(streamId);
       const notify = sink.admitted;
       sink.admitted = () => {
         this.releaseSuspended(sink.stream.id!);
@@ -456,7 +452,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     }
     const outcome = (async () => {
       let entered = false;
-      let result: GenerateOutcome | undefined;
+      let result: StreamOutcome | undefined;
       try {
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
@@ -469,7 +465,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         );
         if (failure !== undefined && errorInfo(failure).source === "provider")
           throw failure;
-        result = await readOutcome(environment, sink.stream);
+        if (!sink.outcome) fail("AdmissionFailed", "Execution was not admitted");
+        result = sink.outcome;
         if (handled) this.holdSuspended(sink.stream, result, requested, request.signal, environment);
         return result;
       } catch (error) {
@@ -553,7 +550,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
   }
   private holdSuspended(
     stream: Stream,
-    outcome: GenerateOutcome,
+    outcome: StreamOutcome,
     requested: string | undefined,
     signal: AbortSignal | undefined,
     runtime: ExecutionRuntime,

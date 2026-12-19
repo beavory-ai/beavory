@@ -59,7 +59,7 @@ try {
     session.subscribe(event => {
       if (event.type === text.delta) process.stdout.write(event.payload.delta);
       if (event.type === stream.suspended) {
-        console.log("\nWaiting for approval:", event.payload.interrupt.payload);
+        console.log("\nWaiting for approval:", event.payload.interrupt?.payload);
         console.log(`Answer with: node --env-file=.env approve.ts ${session.id} yes`);
         resolve();
       }

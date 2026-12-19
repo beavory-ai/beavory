@@ -156,7 +156,7 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.agent.cancel(thread.id, stream.id!);
     expect((await harness.records(stream.id!)).stream.status).toBe("cancelled");
     expect(

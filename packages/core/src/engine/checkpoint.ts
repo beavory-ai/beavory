@@ -9,7 +9,6 @@ import {
 import { fail, type ErrorInfo } from "../errors.js";
 import { immutable } from "../helpers/json.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
-import { type StreamOutcome } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
 import { CommitCoordinator, validateMessageHistory } from "../state/commit.js";
@@ -30,6 +29,7 @@ import {
   type ExecutionFrame,
 } from "./frame.js";
 import { closeSignals } from "./signal-delivery.js";
+import { streamOutcome } from "./outcome.js";
 
 export function put(
   frame: ExecutionFrame,
@@ -240,18 +240,7 @@ export async function finish(
   frame.stream.error = error;
   frame.stream.endedAt = execution.clock.now();
   await execution.updateUsage(frame);
-  const outcome: StreamOutcome = {
-    startedAt: frame.stream.startedAt,
-    endedAt: frame.stream.endedAt,
-    status,
-    reason,
-    output: frame.cp.state.messages.filter((m) =>
-      frame.stream.outputMessageIds.includes(m.id),
-    ),
-    usage: frame.stream.directUsage,
-    error,
-    interrupt: null,
-  };
+  const outcome = streamOutcome(frame, null);
   const activeTurns = execution
     .rows<TurnRecord>(frame, "turns")
     .filter((turn) => turn.status === "running");
@@ -305,5 +294,5 @@ export async function finish(
       startedAt: turn.startedAt,
       endedAt: turn.endedAt!,
     });
-  await execution.hook(frame, streamHooks.end, immutable(outcome));
+  await execution.hook(frame, streamHooks.end, outcome);
 }

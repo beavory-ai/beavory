@@ -1,4 +1,5 @@
-import type { Agent, AgentResumeOptions, GenerateOutcome } from "../agent.js";
+import type { Agent, AgentResumeOptions } from "../agent.js";
+import type { StreamOutcome } from "../events/type.js";
 import type { Controller } from "../controller.js";
 import { fail, errorInfo } from "../errors.js";
 import type { Stream } from "./delivery.js";
@@ -135,7 +136,7 @@ export function retainStandalone(
       }
       return stream;
     },
-    async cleanup(outcome?: GenerateOutcome): Promise<void> {
+    async cleanup(outcome?: StreamOutcome): Promise<void> {
       try {
         if (retained.disposal) return;
         if (!state.admitted) {

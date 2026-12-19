@@ -26,7 +26,7 @@ const agents = await client.listAgents();
 console.log(agents.map((agent) => agent.id));
 
 const result = await client.getAgent("assistant").generate("Where is order 42?");
-const answer = result.output.at(-1);
+const answer = result.messages.at(-1);
 const text = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
 console.log(result.status, text);
 ```

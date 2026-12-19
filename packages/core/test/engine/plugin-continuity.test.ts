@@ -133,7 +133,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.registry.detach("policy");
     const errorCode = await harness
       .collect(
@@ -284,7 +284,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.registry.detach("configured");
     await harness.registry.attach(plugin("changed"));
     await expect(

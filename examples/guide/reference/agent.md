@@ -24,7 +24,7 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("Explain what an agent loop does.");
-console.log(result.status, result.output);
+console.log(result.status, result.messages);
 ```
 
 ## Constructor
@@ -69,7 +69,7 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 ### generate()
 
 ```ts
-generate(input: AgentInput, options?: AgentExecutionOptions): Promise<GenerateOutcome>
+generate(input: AgentInput, options?: AgentExecutionOptions): Promise<StreamOutcome>
 ```
 
 Runs one execution until it completes, stops or suspends, and returns the outcome. Throws the provider's own error when a model request fails, throws when a `stream.error` event reports a failure (for example `StorageUnavailable` or `RecoveryRequired`), and throws for invalid options. Other failures resolve with `status: "failed"` and `error` set, so check `status` as well as catching. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
@@ -221,14 +221,20 @@ Options for `generate()`. `stream()` accepts the same options plus `id`.
 
 A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A consumer that falls behind by more than 512 events or 4 MiB is detached with a `stream.error` event whose `target` is `"consumer"`; the execution keeps running.
 
-## GenerateOutcome
+## StreamOutcome
+
+`generate()` returns it, and the last event of a stream carries the same object: `stream.end`, or `stream.suspended` with an extra `checkpointId`.
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `threadId` | `string` | Thread of the execution. |
 | `streamId` | `string` | Stream ID. |
-| `status` | `StreamStatus` | `"completed"`, `"stopped"`, `"suspended"`, `"cancelled"`, and so on. |
-| `output` | `readonly MessageData[]` | Messages produced by this execution. |
+| `status` | `StreamOutcomeStatus` | `"completed"`, `"stopped"`, `"failed"`, `"cancelled"`, `"suspended"` or `"interrupted"`. |
+| `reason` | `string \| null` | Why the execution stopped or failed, for example `"MaxTurns"`; `null` when it completed. |
+| `startedAt` | `string` | When the execution started. |
+| `endedAt` | `string \| null` | When it ended; `null` while suspended. |
+| `messages` | `readonly MessageData[]` | Messages produced by this execution. |
+| `output` | `JsonValue \| null` | Structured output; `null` without an output schema. |
 | `usage` | `UsageSummary` | Token usage as `{ metrics }`. See [UsageSummary](#usagesummary). |
 | `interrupt` | `InterruptRecord \| null` | The pending request when `status` is `"suspended"`. |
 | `error` | `ErrorInfo \| null` | Failure data. See [errors](errors.md). |

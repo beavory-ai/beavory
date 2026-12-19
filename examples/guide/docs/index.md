@@ -41,7 +41,7 @@ const support = new Agent({
 
 const result = await support.generate("Where is order 42?");
 console.log(result.status); // "completed"
-for (const message of result.output) {
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
   }
@@ -56,10 +56,10 @@ Here is what happens when `generate()` runs:
 2. The model answers with a tool call: `get_order` with `{ "orderId": "42" }`. Tessar checks the arguments against `inputSchema`, runs `execute` and sends its return value back to the model as a tool message.
 3. The model now has what it needs and answers in text. Because it asked for no more tools, the run ends with status `"completed"`.
 
-Each model request, together with the tools it asked for, is a **turn**. The whole run, from the question to the final answer, is an **execution**. `result.output` holds every message the execution produced, in order:
+Each model request, together with the tools it asked for, is a **turn**. The whole run, from the question to the final answer, is an **execution**. `result.messages` holds every message the execution produced, in order:
 
 ```ts
-// result.output →
+// result.messages →
 // [
 //   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_order", arguments: { orderId: "42" } }] },
 //   { role: "tool", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },

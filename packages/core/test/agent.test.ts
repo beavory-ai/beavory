@@ -21,7 +21,7 @@ it("delegates stream and generate to canonical execution and preserves default s
       scope: { user: "u" },
     });
     expect(outcome.status).toBe("completed");
-    expect(outcome.output[0]!.content[0]).toMatchObject({ text: "first" });
+    expect(outcome.messages[0]!.content[0]).toMatchObject({ text: "first" });
     expect(outcome.usage.metrics.outputTokens.knownTotal).toBe(3);
     const stream = agent.stream(new HumanMessage("next"));
     const events = [];

@@ -78,16 +78,23 @@ export interface ToolPreparation {
   toolExecutionId: string;
   arguments: JsonObject;
 }
+/** What one execution produced: returned by `generate`, carried by `stream.end` and `stream.suspended`. */
 export interface StreamOutcome {
-  /** Logical Stream lifetime; suspension does not finish it. */
-  startedAt?: string;
-  endedAt?: string | null;
+  threadId: string;
+  streamId: string;
   status: StreamOutcomeStatus;
   reason: string | null;
-  output: readonly MessageData[];
+  /** Logical Stream lifetime; suspension does not finish it, so `endedAt` is null while suspended. */
+  startedAt: string;
+  endedAt: string | null;
+  /** Messages this execution added to the Thread. */
+  messages: readonly MessageData[];
+  /** Structured output; null without an output schema. */
+  output: JsonValue | null;
   usage: UsageSummary;
-  error: ErrorInfo | null;
+  /** The pending interrupt while suspended. */
   interrupt: InterruptRecord | null;
+  error: ErrorInfo | null;
 }
 export const ready = "ready";
 export const shutdown = "shutdown";
@@ -297,10 +304,7 @@ declare module "./definition.js" {
       startedAt: string | null;
       endedAt: string | null;
     }>;
-    "stream.suspended": HookSpec<{
-      checkpointId: string;
-      interrupt: InterruptRecord;
-    }>;
+    "stream.suspended": HookSpec<StreamOutcome & { checkpointId: string }>;
     "stream.resumed": HookSpec<{
       checkpointId: string;
       interruptId: string | null;

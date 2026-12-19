@@ -6,7 +6,7 @@ import type * as Graph from "@tessar/graph";
 // Core is a test oracle only; published client declarations must be standalone.
 test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Client.State>().toEqualTypeOf<Client.Serialized<Core.RuntimeState>>();
-  expectTypeOf<Client.GenerateResult>().toEqualTypeOf<Client.Serialized<Core.GenerateOutcome>>();
+  expectTypeOf<Client.GenerateResult>().toEqualTypeOf<Client.Serialized<Core.StreamOutcome>>();
   expectTypeOf<Client.SessionData>().toEqualTypeOf<Client.Serialized<Core.SessionRecord>>();
   expectTypeOf<Client.ThreadData>().toEqualTypeOf<Client.Serialized<Core.ThreadInfo>>();
   expectTypeOf<Client.CheckpointData>().toEqualTypeOf<Client.Serialized<Core.Checkpoint>>();

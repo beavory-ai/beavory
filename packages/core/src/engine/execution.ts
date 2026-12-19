@@ -34,6 +34,7 @@ import {
 } from "./frame.js";
 import { eventContext } from "./hooks.js";
 import { Suspension } from "./interrupt.js";
+import { streamOutcome } from "./outcome.js";
 import { prepareResume, prepareRecovery, restoreFrame } from "./resume.js";
 import {
   bindSignals,
@@ -95,9 +96,10 @@ export async function execute(
           frame.cp.execution.pendingInterruptId,
           { threadId: request.threadId },
         );
+        await execution.updateUsage(frame);
         await execution.hook(frame, streamHooks.suspended, {
+          ...streamOutcome(frame, interrupt!),
           checkpointId: frame.cp.id,
-          interrupt: interrupt!,
         });
         return;
       }

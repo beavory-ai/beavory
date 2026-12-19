@@ -34,7 +34,7 @@ it("reads a line range through a standalone Agent and preserves UTF-8 and CRLF",
   const agent = new Agent({ id: "reader", model, tools: { look: createReadFile({ root }) } });
   try {
     const result = await agent.generate("Read the second line");
-    expect(result.output.find(({ role }) => role === "tool")?.content).toEqual([
+    expect(result.messages.find(({ role }) => role === "tool")?.content).toEqual([
       { type: "data", data: { text: "\u0111\u00e3 tr\u1ea3 \u{1f642}\r\n", nextLine: 3 } },
     ]);
   } finally {

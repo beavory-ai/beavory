@@ -61,7 +61,7 @@ Stream when someone or something needs the execution's steps, not only its resul
 
 | You need | Use |
 | --- | --- |
-| Only the final answer: a script, a background job, one request in your handler | `agent.generate()`, then read `result.output` |
+| Only the final answer: a script, a background job, one request in your handler | `agent.generate()`, then read `result.messages` |
 | Progress from one execution while it runs | `agent.stream()`, as above |
 | Every answer in a conversation that continues over time | `session.subscribe()` on a [Session](sessions-and-threads.md), which emits the same events |
 | The answer in a browser, through your server | The [Client](client.md) |
@@ -168,7 +168,7 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | `stream.suspended` | A tool is [waiting for an answer](tools.md#ask-the-user-before-continuing); `payload.interrupt` holds the question | Returns with status `"suspended"` |
 | `stream.error` | Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidResumeResponse`) | Throws |
 
-`stream.end` carries the whole result: `status`, `reason`, the `output` messages, the token `usage` and the `error`. After a resume, `output` covers the whole execution, including the messages from before the pause. [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) explains the failure cases in detail.
+`stream.end` and `stream.suspended` carry the whole outcome, the same object `generate()` returns: `status`, `reason`, the `messages`, the token `usage`, the pending `interrupt` and the `error`, plus `threadId`, `streamId`, `startedAt` and `endedAt` (`null` while suspended). `stream.suspended` also carries the `checkpointId`. After a resume, `messages` covers the whole execution, including the messages from before the pause. [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) explains the failure cases in detail.
 
 A `stream.error` whose `payload.target` is `"consumer"` is different: your loop fell behind and was detached, but the execution itself is still running; see [Keep up with the stream](#keep-up-with-the-stream).
 
@@ -187,7 +187,7 @@ for await (const event of helper.stream("Summarize the export documentation.")) 
 }
 ```
 
-Each metric adds up every model request in the execution. `knownTotal` is `null` when no request reported that number; providers report different metrics, and some report none. `coverage` says whether every request reported it (`"complete"`), only some did (`"partial"`), or none did (`"unavailable"`), so you know whether a total is a lower bound. Each turn's usage is also on `turn.end`, and each request's on `model.usage`. Token use of another Agent that a tool calls is not included. All metrics are listed in [UsageSummary](../reference/agent.md#usagesummary).
+Each metric adds up every model request in the execution. `knownTotal` is `null` when no request reported that number; providers report different metrics, and some report none. `coverage` says whether every request reported it (`"complete"`), only some did (`"partial"`), or none did (`"unavailable"`), so you know whether a total is a lower bound. Each turn's usage is also on `turn.end`, each request's on `model.usage`, and the running total on every `state.changed` snapshot. Token use of another Agent that a tool calls is not included. All metrics are listed in [UsageSummary](../reference/agent.md#usagesummary).
 
 ## Render from snapshots
 
@@ -222,7 +222,12 @@ The snapshot holds:
 - `messages`: the conversation so far, including the input and the assistant message being written. Parts of that draft carry a `status` of `"streaming"`, `"completed"` or `"interrupted"`. The draft is also in `currentMessage`, so render `messages` and don't append `currentMessage` again.
 - `tools`: every tool call of the execution with its `toolName`, `status`, latest `progress`, `result` and `error`.
 - `interrupt`: the pending question while a tool waits for an answer, otherwise `null`.
+- `usage`: the execution's token usage so far, updated after each model request (providers report usage per request, not per token). When the execution ends or pauses it equals the outcome's `usage`; after a resume it includes the requests made before the pause.
+- `reason`: the outcome's `reason` once the execution ends or pauses, otherwise `null`.
+- `threadId` and `streamId`: the Thread and the execution the snapshot shows.
 - `error`: the last error, if the run failed.
+
+The last snapshot holds the same `status`, `reason`, `usage`, `interrupt` and `error` as the outcome, so a UI that renders only snapshots needs no other event.
 
 Things to know:
 
@@ -279,7 +284,7 @@ To show a run in a browser, put the Agent behind the [server](server/index.md) a
 | --- | --- | --- | --- |
 | What you get | The result, once | Every step as it happens | The complete state after every change |
 | Good for | Scripts, jobs, API handlers | Logs, terminals, reacting to one event such as `tool.start` | Chat UIs, dashboards |
-| Text | Read `result.output` | Append `text.delta` yourself | Read `messages`; the draft is included |
+| Text | Read `result.messages` | Append `text.delta` yourself | Read `messages`; the draft is included |
 | Tool progress | None | `tool.start`, `tool.progress`, `tool.end` | `tools[].status` and `progress` |
 | Failure | Throws or returns `"failed"` | `stream.end` with `error`, or `stream.error` | `status` and `error` |
 | Falling behind | Not possible | Detached with `ConsumerTooSlow` | Older snapshots are skipped |

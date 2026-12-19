@@ -24,7 +24,7 @@ const tessar = new Tessar({
 
       app.post<{ Body: { text: string } }>("/summaries", async (request) => {
         const result = await tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`);
-        const answer = result.output.at(-1);
+        const answer = result.messages.at(-1);
         const summary = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
         return { status: result.status, summary };
       });

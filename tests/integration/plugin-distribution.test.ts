@@ -195,7 +195,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
     const agent=new Agent({id:'packed',model:{providerId:'scripted',modelId:'test'}});
     const userPlugins=await manager.load();
     controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
-    console.log(JSON.stringify({status:result.status,output:result.output.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
+    console.log(JSON.stringify({status:result.status,output:result.messages.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
    }}finally{try{await controller?.dispose();}finally{manager.dispose();}}
   `,
     );
@@ -255,7 +255,7 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
    class AnswerPlugin implements Plugin {readonly id='installed-local';setup(tessar:PluginContext){
     const worker=new Agent({id:'external-worker',model:new ScriptedProvider([{text:'external plugin answer'}])});
     tessar.agent.register(worker);
-    tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).output}}));}}
+    tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).messages}}));}}
    export default new AnswerPlugin();`,
     );
     const result = await execute(
@@ -389,7 +389,7 @@ it("loads the independently packed logger using the host SDK without installing 
     const agent=new Agent({id:'logger-host',model:{providerId:'scripted',modelId:'test'}});
     controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}}]});await controller.initialize();
     const result=await agent.generate(new HumanMessage('hello'));
-    assert.equal(result.status,'completed');assert.equal(result.output[0].content[0].text,'logger works');
+    assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'logger works');
     assert.ok(logs.some(entry=>entry.type===streamHooks.end&&entry.agentId==='logger-host'&&entry.controllerId==='logger-controller'));
    }finally{try{await controller?.dispose();}finally{manager.dispose();console.error=original;}}
   `,

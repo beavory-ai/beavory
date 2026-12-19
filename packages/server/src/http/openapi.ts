@@ -3,6 +3,8 @@ import { HTTP_STATUS } from "./protocol.js";
 type Schema = Record<string, unknown>;
 const object: Schema = { type: "object", additionalProperties: true };
 const string: Schema = { type: "string" };
+const nullableString: Schema = { type: ["string", "null"] };
+const nullableObject: Schema = { type: ["object", "null"] };
 const positiveInteger: Schema = { type: "integer", minimum: 1 };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
@@ -31,15 +33,19 @@ const schemas: Record<string, Schema> = {
   Page: { type: "object", properties: { items: array(object), nextCursor: { type: ["string", "null"] } }, required: ["items"], additionalProperties: true },
   State: {
     type: "object", required: ["status", "messages"], properties: {
-      status: string, messages: array(ref("Message")), currentMessage: { anyOf: [ref("Message"), { type: "null" }] },
-      tools: array(object), queuedInputs: { type: "integer", minimum: 0 }, error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
+      status: string, threadId: nullableString, streamId: nullableString, messages: array(ref("Message")),
+      currentMessage: { anyOf: [ref("Message"), { type: "null" }] }, tools: array(object), interrupt: nullableObject,
+      usage: object, reason: nullableString, queuedInputs: { type: "integer", minimum: 0 },
+      error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
     }, additionalProperties: true
   },
   Outcome: {
     type: "object", properties: {
-      status: string, streamId: string, threadId: string, output: array(ref("Message")),
+      threadId: string, streamId: string, status: string, reason: nullableString, startedAt: string, endedAt: nullableString,
+      messages: array(ref("Message")), output: {}, usage: object, interrupt: nullableObject,
       error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }
-    }, required: ["status", "output"], additionalProperties: true
+    }, required: ["threadId", "streamId", "status", "reason", "startedAt", "endedAt", "messages", "output", "usage", "interrupt", "error"],
+    additionalProperties: true
   },
 };
 

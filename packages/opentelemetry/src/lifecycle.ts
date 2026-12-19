@@ -175,7 +175,7 @@ export function registerLifecycleHooks(
       event,
       event.payload.status,
       event.payload.error,
-      event.payload.output,
+      event.payload.messages,
       event.payload.endedAt,
     );
   });

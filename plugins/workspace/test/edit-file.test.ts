@@ -38,7 +38,7 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
     const result = await harness.agent.generate("Edit the order source file");
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]?.tools.map((tool) => tool.name)).toEqual(["update_file"]);
-    expect(result.output.find((message) => message.role === "tool")?.content).toEqual([
+    expect(result.messages.find((message) => message.role === "tool")?.content).toEqual([
       { type: "text", text: "Edited order.ts" },
     ]);
     expect(await readFile(join(root, path), "utf8")).toBe("paid: 1\narchived: 2\nkeep: 3\n");
@@ -127,7 +127,7 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   try {
     const result = await agent.generate("Update the order file");
     expect(result.status).toBe("completed");
-    expect(result.output.filter(({ role }) => role === "tool").map(({ content }) => content)).toEqual([
+    expect(result.messages.filter(({ role }) => role === "tool").map(({ content }) => content)).toEqual([
       [{ type: "text", text: "Edited order.ts" }],
       [{ type: "data", data: { paths: ["order.ts"] } }],
     ]);

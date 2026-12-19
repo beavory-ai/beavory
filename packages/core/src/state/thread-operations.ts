@@ -1,5 +1,6 @@
+import type { Agent } from "../agent.js";
 import type { Controller } from "../controller.js";
-import { Thread } from "../thread.js";
+import { Thread, type AgentThread } from "../thread.js";
 import { thread as threadHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable } from "../helpers/json.js";
@@ -53,22 +54,22 @@ export async function prepareThread(
   return info;
 }
 
-export async function createThread(
-  controller: Controller,
+export async function createThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   options: CreateThreadOptions = {},
   session?: SessionHookHandle,
-): Promise<Thread> {
+): Promise<AgentThread<A>> {
   return Thread.create(
     controller,
     await prepareThread(controller, options, undefined, session),
   );
 }
 
-export async function getThread(
-  controller: Controller,
+export async function getThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   id: string,
   query: StateQuery = {},
-): Promise<Thread | null> {
+): Promise<AgentThread<A> | null> {
   controller.requireReady();
   const info = await controller.queries.getThread(id, query);
   return info ? Thread.create(controller, info) : null;
@@ -162,12 +163,12 @@ export async function renameThread(
     await controller.hooks.dispatch(threadHooks.renamed, payload, context);
 }
 
-export async function forkThread(
-  controller: Controller,
+export async function forkThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   id: string,
   options: ForkOptions & StateQuery = {},
   session?: SessionHookHandle,
-): Promise<Thread> {
+): Promise<AgentThread<A>> {
   controller.requireReady();
   options = immutable(options);
   const context = {

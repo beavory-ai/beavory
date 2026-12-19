@@ -35,20 +35,32 @@ type SchemaReturn<T> = T | ToolSuspension | Promise<T | ToolSuspension>;
 type Returns<S, Otherwise> = [S] extends [z.ZodType]
   ? SchemaReturn<z.input<S>>
   : Otherwise;
-/** What every tool execution receives; a tool with a contextSchema also reads `context` (see ToolExecutionContext). */
-export interface ToolRunContext extends TrackedServices {
+/** What every tool execution receives, before the parts a tool's schemas type. */
+interface ToolCallContext extends TrackedServices {
   readonly signal: AbortSignal;
   readonly threadId: string;
   readonly streamId: string;
   readonly turnId: string;
   readonly toolExecutionId: string;
+}
+/** The untyped context the engine builds and plugins handle: `context` is set exactly when the tool declares contextSchema. */
+export interface ToolRunContext extends ToolCallContext {
   progress(value: JsonValue): void;
   suspend(payload?: JsonValue): ToolSuspension;
 }
-/** Without arguments, the untyped context plugins handle; with a tool's contextSchema, its parsed part of the execution context too. */
-export type ToolExecutionContext<C = undefined> = [C] extends [z.ZodType]
-  ? ToolRunContext & { readonly context: z.output<C> }
-  : ToolRunContext;
+/**
+ * A tool's context typed from its schemas: `context` with contextSchema `C`, `progress` only with progressSchema `P`,
+ * `suspend(payload)` with payloadSchema `Y` and `suspend()` without. Without `P` and `Y` given, the untyped
+ * `progress` and `suspend` plugins handle.
+ */
+export type ToolExecutionContext<C = undefined, P = unknown, Y = unknown> = ToolCallContext
+  & ([C] extends [z.ZodType] ? { readonly context: z.output<C> } : unknown)
+  & (unknown extends P ? Pick<ToolRunContext, "progress"> : [P] extends [z.ZodType] ? { progress(value: z.input<P>): void } : unknown)
+  & (unknown extends Y
+    ? Pick<ToolRunContext, "suspend">
+    : [Y] extends [z.ZodType] ? { suspend(payload: z.input<Y>): ToolSuspension } : { suspend(): ToolSuspension });
+/** A schema's output, `Otherwise` without a schema. */
+export type SchemaOutput<S, Otherwise> = [S] extends [z.ZodType] ? z.output<S> : Otherwise;
 export type ReconcileResult =
   | { status: "completed"; output: ToolOutput }
   | { status: "safeToRetry" }
@@ -65,12 +77,15 @@ export interface ToolRetryOptions {
   maxRetries: number;
   delayMs?: number;
 }
+/** `R`, `S`, `C`, `P` and `Y` are the response, output, context, progress and payload schemas (`undefined` when not declared). */
 export interface ToolDefinition<
   I,
-  R = JsonValue,
+  R extends z.ZodType | undefined = undefined,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
   C extends z.ZodType | undefined = undefined,
+  P extends z.ZodType | undefined = undefined,
+  Y extends z.ZodType | undefined = undefined,
 > {
   name: string;
   description: string;
@@ -79,17 +94,17 @@ export interface ToolDefinition<
   contextSchema?: C;
   /** Validates every non-suspension result; a mismatch fails with InvalidData (target "toolOutput"). */
   outputSchema?: S;
-  execute(input: I, context: ToolExecutionContext<C>): Returns<S, O>;
+  execute(input: I, context: ToolExecutionContext<C, P, Y>): Returns<S, O>;
   /** Validates each `progress` value; `progress` exists only on a tool that declares it. */
-  progressSchema?: z.ZodType;
+  progressSchema?: P;
   /** Validates the payload given to `suspend`; without it `suspend()` takes no payload and stores null. */
-  payloadSchema?: z.ZodType;
+  payloadSchema?: Y;
   /** Validates the answer given to a resumed call; required with `resume`. */
-  responseSchema?: z.ZodType<R>;
+  responseSchema?: R;
   resume?(
-    response: R,
+    response: SchemaOutput<R, JsonValue>,
     input: I,
-    context: ToolExecutionContext<C>,
+    context: ToolExecutionContext<C, P, Y>,
   ): Returns<S, ToolResult | Promise<ToolResult>>;
   recovery?: ToolRecovery<I>;
   retry?: ToolRetryOptions;
@@ -98,10 +113,12 @@ export interface ToolDefinition<
 }
 export class Tool<
   I = any,
-  R = any,
+  R extends z.ZodType | undefined = any,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
   C extends z.ZodType | undefined = undefined,
+  P extends z.ZodType | undefined = undefined,
+  Y extends z.ZodType | undefined = undefined,
 > {
   readonly name: string;
   readonly description: string;
@@ -119,10 +136,10 @@ export class Tool<
   readonly progressJsonSchema?: JsonObject;
   readonly payloadSchema?: z.ZodType;
   readonly payloadJsonSchema?: JsonObject;
-  readonly responseSchema?: z.ZodType<R>;
+  readonly responseSchema?: z.ZodType;
   readonly responseJsonSchema: JsonObject;
   readonly resume?: (
-    response: R,
+    response: SchemaOutput<R, JsonValue>,
     input: I,
     context: ToolExecutionContext,
   ) => Promise<ToolSuspension | { message: ToolMessage; output: JsonValue | null }>;
@@ -130,7 +147,7 @@ export class Tool<
   readonly recovery?: ToolRecovery<I>;
   readonly retry?: Readonly<Required<ToolRetryOptions>>;
   readonly exclusive: boolean;
-  constructor(definition: ToolDefinition<I, R, O, S, C>) {
+  constructor(definition: ToolDefinition<I, R, O, S, C, P, Y>) {
     this.name = requireId(definition.name, "tool name");
     this.description = definition.description;
     this.inputSchema = definition.inputSchema;
@@ -151,9 +168,8 @@ export class Tool<
       ? jsonSchema(definition.responseSchema, "input")
       : {};
     const check = (result: unknown) => this.checkResult(result);
-    // The engine hands every function the untyped context; it holds `context` exactly when contextSchema is set.
     const resume = (definition.resume && raw(definition.resume)) as
-      | ((response: R, input: I, context: ToolExecutionContext) => ToolResult | Promise<ToolResult>)
+      | ((response: SchemaOutput<R, JsonValue>, input: I, context: ToolExecutionContext) => ToolResult | Promise<ToolResult>)
       | undefined;
     // A resume response without a resume function is the result, so it is checked too. Only a tool with resume or
     // responseSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
@@ -172,7 +188,8 @@ export class Tool<
           }
         : this.inputJsonSchema,
     );
-    const execute = raw(definition.execute) as (input: I, context: ToolExecutionContext) => Returns<S, O>;
+    // The engine hands every function the untyped context; it holds `context` and `progress` exactly when their schemas are set.
+    const execute = raw(definition.execute) as unknown as (input: I, context: ToolExecutionContext) => Returns<S, O>;
     this.execute = async (input, context) => {
       return completion(await check(await execute(input, context)));
     };
@@ -207,13 +224,20 @@ export class Tool<
     return (this.outputSchema ? await checkOutput(this.name, this.outputSchema, result) : result) as ToolResult;
   }
 }
+/**
+ * Plugin packages declare the tools they register here, by name, so typed Agents list them in state, events and
+ * interrupts: `declare module "@tessar/core" { interface ToolMap { search: typeof search } }`.
+ */
+export interface ToolMap {}
 export function defineTool<
   I,
-  R = JsonValue,
+  R extends z.ZodType | undefined = undefined,
   O extends ToolReturn = ToolReturn,
   S extends z.ZodType | undefined = undefined,
   C extends z.ZodType | undefined = undefined,
->(definition: ToolDefinition<I, R, O, S, C>): Tool<I, R, O, S, C> {
+  P extends z.ZodType | undefined = undefined,
+  Y extends z.ZodType | undefined = undefined,
+>(definition: ToolDefinition<I, R, O, S, C, P, Y>): Tool<I, R, O, S, C, P, Y> {
   return new Tool(definition);
 }
 /** Parse a non-suspension result; issues name paths and expectations, never received values. */

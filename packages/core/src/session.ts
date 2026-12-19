@@ -7,7 +7,7 @@ import {
 } from "./events/type.js";
 import { StateView, stateTool, statusAfterError, type RuntimeState, type StateTool } from "./runtime-state.js";
 import type { Controller } from "./controller.js";
-import { Thread, type ThreadStreamOptions } from "./thread.js";
+import { Thread, type AgentThread, type ThreadStreamOptions } from "./thread.js";
 
 import {
   EventEnvelope,
@@ -28,6 +28,7 @@ import {
   type CallArguments,
   type ContextInput,
   type ContinuationCallOptions,
+  type InterruptAnswer,
   type StartInput,
 } from "./agent.js";
 import type { SendSignalOptions } from "./signal.js";
@@ -41,7 +42,6 @@ import {
 } from "./errors.js";
 import {
   immutable,
-  type JsonValue,
   type JsonObject,
 } from "./helpers/json.js";
 import { inputMessages } from "./messages/codec.js";
@@ -119,10 +119,8 @@ export interface ThreadTarget {
 export type SessionCallOptions<A = Agent> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
 /** Options of a Session resume or recover: `context` stays optional because the stored one is kept unless given. */
 export type SessionContinuationOptions<A = Agent> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
-export interface SessionResumeTarget {
-  interrupt: { id: string };
-  value: JsonValue;
-}
+/** What `session.resume` takes: an interrupt of the selected Thread and its answer, correlated like ResumeTarget. */
+export type SessionResumeTarget<A = Agent> = InterruptAnswer<A, {}>;
 type Observer = (event: StreamEvent) => unknown;
 interface QueuedInput {
   receipt: ExecutionReceipt;
@@ -445,7 +443,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     if (!value) fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
     return value;
   }
-  private async target(id?: string): Promise<Thread> {
+  private async target(id?: string): Promise<AgentThread<A>> {
     const thread = await getThread(this.controller, this.selected(id), {
       scope: this.scope(),
     });
@@ -572,7 +570,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       .catch((error) => this.controller.report(errorInfo(error)));
   }
   readonly thread = {
-    create: (options: SessionThreadOptions = {}): Promise<Thread> =>
+    create: (options: SessionThreadOptions = {}): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.checkThreadSelectionChange();
         if (
@@ -599,7 +597,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         this.publishThreadStarted(thread, await this.controller.queries.requireThread(thread.id));
         return thread;
       }),
-    switch: (id: string): Promise<Thread> =>
+    switch: (id: string): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.checkThreadSelectionChange();
         const thread = await this.target(id);
@@ -621,7 +619,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         this.publishState();
         return thread;
       }),
-    get: (id: string): Promise<Thread | null> => {
+    get: (id: string): Promise<AgentThread<A> | null> => {
       this.check();
       return getThread(this.controller, id, { scope: this.scope() });
     },
@@ -648,7 +646,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
           { threadId: id, thread, scope: thread.scope() },
         );
       }),
-    fork: (options: ForkOptions & ThreadTarget = {}): Promise<Thread> =>
+    fork: (options: ForkOptions & ThreadTarget = {}): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.check();
         const sourceThreadId = this.selected(options.threadId),
@@ -970,7 +968,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       }, false);
     });
   }
-  async resume(options: SessionContinuationOptions<A> & SessionResumeTarget): Promise<ExecutionReceipt> {
+  async resume(options: SessionContinuationOptions<A> & SessionResumeTarget<A>): Promise<ExecutionReceipt> {
     requireCallOptions(options);
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },

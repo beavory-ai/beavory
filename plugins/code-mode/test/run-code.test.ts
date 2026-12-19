@@ -221,7 +221,7 @@ describe("createRunCode", () => {
   it("reports an inner tool's invalid progress and payload as InvalidData with their target", async () => {
     const badProgress = defineTool({ name: "p", description: "P", inputSchema: empty, progressSchema: z.object({ n: z.number() }), execute: (_input, ctx) => { ctx.progress({ n: "x" } as never); return 1; } });
     const badPayload = defineTool({ name: "s", description: "S", inputSchema: empty, payloadSchema: z.object({ n: z.number() }), responseSchema: z.string(), execute: (_input, ctx) => ctx.suspend({ n: "x" } as never) });
-    const noPayload = defineTool({ name: "q", description: "Q", inputSchema: empty, responseSchema: z.string(), execute: (_input, ctx) => (ctx.suspend as (payload: JsonValue) => never)({ n: 1 }) });
+    const noPayload = defineTool({ name: "q", description: "Q", inputSchema: empty, responseSchema: z.string(), execute: (_input, ctx) => (ctx.suspend as (payload?: JsonValue) => never)({ n: 1 }) });
     const code = (name: string) => `try { await t.${name}({}); } catch (e) { return e.name + ": " + e.message; }`;
     expect(await run({ t: [badProgress] }, code("p"))).toMatchObject({ result: expect.stringMatching(/^InvalidData: progress does not match/) });
     expect(await run({ t: [badPayload] }, code("s"))).toMatchObject({ result: expect.stringMatching(/^InvalidData: payload does not match/) });

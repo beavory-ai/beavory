@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
-import { defineTool, type Tool } from "@tessar/core/tool";
+import { defineTool, type Tool, type ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
 
@@ -44,10 +44,10 @@ it.each([
       async execute(input, context) {
         executions++;
         if (executions === 1) {
-          if (scenario.decision === "completed") await tool.execute(input, context);
+          if (scenario.decision === "completed") await tool.execute(input, context as ToolExecutionContext);
           throw new TessarError("StorageUnavailable", "Tool result was lost");
         }
-        return ((await tool.execute(input, context)) as { message: ToolMessage }).message;
+        return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
     });
   }
@@ -149,10 +149,10 @@ it.each([
       async execute(input, context) {
         if (++executions === 1) {
           if (scenario.effect !== "none")
-            await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context);
+            await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context as ToolExecutionContext);
           throw new TessarError("StorageUnavailable", "Patch result was lost");
         }
-        return ((await tool.execute(input, context)) as { message: ToolMessage }).message;
+        return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
     });
   }

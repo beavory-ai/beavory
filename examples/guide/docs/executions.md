@@ -154,6 +154,24 @@ if (result.status === "stopped") {
 - Tool calls the model asked for that never ran get the result `Execution stopped`, so the history stays valid if you continue the conversation.
 - The `stream.end` event says why in `reason`: `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. A plugin can also stop an execution, with `ToolDecision.stop(reason)` or `TurnDecision.stop(reason)`; then `reason` is the plugin's. The `generate()` result carries the same `reason`.
 
+## Answer a suspended execution
+
+An execution that waits for a person ends with status `"suspended"` and an `interrupt`: a tool that called `context.suspend()` ([Tools: ask the user](tools.md#ask-the-user-before-continuing)) or a plugin hook that suspended ([Ask a person before a tool runs](../plugins/plugins-and-hooks.md#ask-a-person-before-a-tool-runs)). Answer it with `{ resume: { interrupt, value } }`. The interrupt's type lists each tool with a `responseSchema` by its alias, and each declared plugin interruption by its id, so `switch (interrupt.definitionId)` narrows its `payload` and the `value` it takes:
+
+```ts
+const result = await shop.generate("Cancel order 42, and refund it.");
+switch (result.interrupt?.definitionId) {
+  case "cancel_order":
+    console.log(result.interrupt.payload?.question);
+    await shop.generate({ resume: { interrupt: result.interrupt, value: true } });
+    break;
+  case "refund-approval:confirm":
+    await shop.generate({ resume: { interrupt: result.interrupt, value: { approved: false } } });
+}
+```
+
+Passing an answer of another interruption, or an interrupt from storage that has not been narrowed, is a type error. See [Types from your Agent](../reference/agent.md#types-from-your-agent).
+
 ## Handle a failed execution
 
 An execution fails when something other than a tool breaks: the model provider returns an error, a plugin throws, or storage is unavailable. Failures inside a tool go to the model instead; see [Tools: handle errors](tools.md#handle-errors). A tool whose outcome became unknown, for example because the execution stopped while it ran, ends the execution with status `"interrupted"` instead; recover or abort it (see [State and checkpoints](state-and-checkpoints.md#recover-after-a-crash)).

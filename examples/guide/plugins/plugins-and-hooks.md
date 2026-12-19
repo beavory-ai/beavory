@@ -434,7 +434,7 @@ Then answer it from your app:
 
 ```ts
 const outcome = await agent.generate("Please refund $250 on order 42.");
-if (outcome.status === "suspended" && outcome.interrupt) {
+if (outcome.status === "suspended" && outcome.interrupt?.definitionId === "refund-approval:confirm") {
   console.log(outcome.interrupt.payload); // { orderId: "42", amount: 250 }
   for await (const event of agent.stream({ resume: { interrupt: outcome.interrupt, value: { approved: true } } })) {
     if (event.type === "stream.end") console.log(event.payload.status); // "completed"
@@ -455,7 +455,24 @@ Things to know:
 - Pending interrupts survive a restart when the Controller has persistent [storage](../integrations/storage.md). Keep the interruption's `id` and `version`, and the plugin's `id`, unchanged while interrupts are pending; resuming under another version fails with `ResumeIncompatible`.
 - `stream.before`, `turn.decision`, `model.select` and `model.recover` can suspend the same way.
 
-A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../docs/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
+A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../docs/tools.md).
+
+### Type plugin tools and interruptions
+
+An Agent's types list its own tools; tools and interruptions that a plugin registers at run time are unknown to them. Declare them in core's `ToolMap` and `InterruptionMap`, in the plugin package beside their definitions, so every typed Agent of an application that imports the plugin lists them, and the application writes nothing:
+
+```ts
+declare module "@tessar/core" {
+  interface InterruptionMap {
+    "refund-approval:confirm": typeof RefundApproval; // the interruption's id
+  }
+  interface ToolMap {
+    lookup_order: typeof lookupOrder; // the name the plugin registers the tool under
+  }
+}
+```
+
+An `InterruptionMap` entry adds a `kind: "decision"` member to `InterruptOf<typeof agent>`, typed from the definition's `payloadSchema` and `responseSchema`, so the example above narrows `outcome.interrupt` and checks the answer. A `ToolMap` entry adds the tool to the state's `tools` and the `tool.*` events, and to `InterruptOf` when it has a `responseSchema`. Declaration merging is global to a program: every typed Agent lists the entries, whether or not its Controller attaches the plugin, and two packages that declare the same key conflict at compile time. An interruption or tool without an entry still works at run time, but the Agent's types do not list it, so a typed Agent cannot answer it: declare an entry for each interruption your plugin can suspend with. Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
 
 ## Order between plugins
 

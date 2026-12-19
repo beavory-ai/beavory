@@ -5,7 +5,7 @@ description: A Thread handle reads one conversation's history, checkpoints, snap
 
 # Thread
 
-A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor.
+A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor. A Session of a typed Agent returns an `AgentThread<typeof agent>`, whose interrupts and tool executions read as the Agent's typed views (`InterruptOf`, `ToolExecutionOf`); see [Types from your Agent](agent.md#types-from-your-agent).
 
 Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
 
@@ -105,10 +105,10 @@ One execution record by Stream ID.
 listStreams(options?: ExecutionListOptions<StreamStatus>): Promise<Page<StreamRecord>>
 listTurns(options?: ExecutionListOptions<TurnStatus>): Promise<Page<TurnRecord>>
 listModelAttempts(options?: ExecutionListOptions<ModelAttemptStatus>): Promise<Page<ModelAttemptRecord>>
-listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionRecord>>
+listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionOf<typeof agent>>>
 ```
 
-Execution records of this Thread, one list per record type. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension.
+Execution records of this Thread, one list per record type. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension. From a typed Agent's Session, records are narrowed by `toolName` and `output` is the tool's `outputSchema` output.
 
 #### ExecutionListOptions
 
@@ -125,7 +125,7 @@ A `StreamRecord` has `id`, `threadId`, `scope`, `status`, `reason`, `triggerMess
 ### getInterrupt()
 
 ```ts
-getInterrupt(id: string): Promise<InterruptRecord | null>
+getInterrupt(id: string): Promise<InterruptOf<typeof agent> | null>
 ```
 
 One interrupt, such as a suspended tool's request.
@@ -133,10 +133,10 @@ One interrupt, such as a suspended tool's request.
 ### listInterrupts()
 
 ```ts
-listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptRecord>>
+listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptOf<typeof agent>>>
 ```
 
-Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others; from a typed Agent's Session, `InterruptOf` narrows `payload` and `response` by `definitionId`. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
 
 ### dispose()
 

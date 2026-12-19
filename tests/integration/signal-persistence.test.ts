@@ -70,7 +70,8 @@ it("persists accepted suspended signals across SQLite restart without replay or 
           },
         ],
     );
-    const agent = new Agent({
+    // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+    const agent: Agent = new Agent({
       id: "signal-persistence",
       model: provider,
       tools: { ask },

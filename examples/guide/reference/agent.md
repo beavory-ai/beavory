@@ -81,7 +81,7 @@ The first argument says what to run:
 | Input | Runs |
 | --- | --- |
 | `string \| MessageData \| readonly MessageData[]` (`StartInput`) | A new execution on a new Thread. A string becomes a [`HumanMessage`](messages.md). |
-| `{ resume: { interrupt, value } }` (`ResumeTarget`) | Answers a pending interrupt, such as a suspended tool, and continues the same execution. `interrupt` is `outcome.interrupt` or `event.payload.interrupt` from `stream.suspended` (only its `id` and `threadId` are read); a tool validates `value` with its `responseSchema`. |
+| `{ resume: { interrupt, value } }` (`ResumeTarget<typeof agent>`) | Answers a pending interrupt, such as a suspended tool, and continues the same execution. `interrupt` is `outcome.interrupt` or `event.payload.interrupt` from `stream.suspended` (only its `id` and `threadId` are read); a tool validates `value` with its `responseSchema`. The type pairs each interrupt with its answer: `value` is the input of the `responseSchema` of the interrupt's `definitionId`, so with several interruptions, narrow `interrupt` first ([Types from your Agent](#types-from-your-agent)). |
 | `{ recover: { threadId, streamId } }` (`RecoverTarget`) | Continues an execution that stopped without an outcome, such as an `"interrupted"` one or one left running by a crashed process, or retries a `"failed"` one from its last saved step while it is still the Thread's latest work ([Retry a failed execution](../docs/executions.md#retry-a-failed-execution)). Needs a [Controller](controller.md): a standalone Agent throws `RecoveryUnsupported`. |
 
 ```ts
@@ -217,10 +217,14 @@ An Agent's types come from the schemas you give it; you never write a type argum
 | `ContextOutput<typeof agent>` | What hooks and tools read: the `contextSchema` output (defaults applied), `JsonObject` without one. |
 | `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools`. |
 | `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. |
-| `AgentState<typeof agent>` | The render state, with `tools[number].toolName` narrowed to `ToolNameOf`. |
-| `AgentEvent<typeof agent>` | A stream event: `tool.progress` and `tool.end` carry `ToolNameOf`, `stream.end` and `stream.suspended` carry `AgentOutcome`, `state.changed` carries `AgentState`. Every other event is unchanged. |
+| `AgentState<typeof agent>` | The render state. `tools` is a union with one member per tool, discriminated by `toolName`: `progress` is the `progressSchema` output (always `null` without one) and `output` the `outputSchema` output (`JsonValue` without one). |
+| `AgentEvent<typeof agent>` | A stream event: `tool.start`, `tool.progress` and `tool.end` are narrowed by `toolName` like the state's tools, `stream.end` and `stream.suspended` carry `AgentOutcome`, `state.changed` carries `AgentState`. Every other event is unchanged. |
 | `AgentStream<typeof agent>` | The `Stream` returned by `stream()`, iterating `AgentEvent`. |
-| `InterruptOf<typeof agent>` | The interrupt in an outcome or state; `InterruptRecord` for now. |
+| `InterruptOf<typeof agent>` | The interrupt in an outcome, a `stream.suspended` event or the state: one `InterruptView` per tool with a `responseSchema` (`kind: "tool-result"`, `definitionId` the tool alias) and per interruption declared in `InterruptionMap` (`kind: "decision"`). `payload` is the `payloadSchema` output and `response` the `responseSchema` output, each or `null`. With no such tool or interruption it is `never`, so `interrupt` is `null`. |
+| `ResumeTarget<typeof agent>` | What `{ resume }` takes: each interrupt of `InterruptOf` paired with the input of its `responseSchema`. |
+| `ToolExecutionOf<typeof agent>` | A [Thread](thread.md)'s tool execution record, narrowed by `toolName` with `output` typed like the state's tools. |
+
+Tools and interruptions that plugins register at run time are listed only when the plugin package declares them in `ToolMap` or `InterruptionMap` ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)). An Agent whose tools are not known at compile time, such as one typed as plain `Agent`, keeps the stored types: `InterruptRecord`, `ToolExecutionRecord` and a `value` of any JSON.
 
 ```ts
 import { Agent, defineTool, type AgentOutcome, type ContextInput } from "@tessar/core";
@@ -246,7 +250,32 @@ const outcome: AgentOutcome<typeof agent> = await agent.generate("Where is order
 // agent.generate("Where is order 42?") is a type error: tenantId is required.
 ```
 
-A tool without `contextSchema` has no `ctx.context`. These types are compile-time only: a plugin tool registered at run time can still appear in events with a name outside `ToolNameOf`, and plugins see the global `StreamEvent` and `StreamOutcome`. A [Controller](controller.md) and its [Sessions](session.md) carry the same types.
+A tool without `contextSchema` has no `ctx.context`.
+
+`switch (interrupt.definitionId)` narrows the interrupt, and with it the answer `resume` accepts:
+
+```ts
+const refund = defineTool({
+  name: "refund",
+  description: "Refund an order after approval.",
+  inputSchema: z.object({ orderId: z.string() }),
+  payloadSchema: z.object({ amount: z.number() }),
+  responseSchema: z.object({ approved: z.boolean() }),
+  execute: (_input, ctx) => ctx.suspend({ amount: 120 }),
+  resume: (answer) => (answer.approved ? "Refunded." : "Refund declined."),
+});
+const shop = new Agent({ id: "shop", model, tools: { refund } });
+
+const { interrupt } = await shop.generate("Refund order 42.");
+switch (interrupt?.definitionId) {
+  case "refund":
+    console.log(interrupt.payload?.amount); // number
+    await shop.generate({ resume: { interrupt, value: { approved: true } } });
+    // { approved: "yes" } is a type error: refund's responseSchema takes a boolean.
+}
+```
+
+These types are compile-time only: a plugin tool or interruption that no `ToolMap` or `InterruptionMap` entry declares can still appear at run time with a name the union does not list, and plugins see the global `StreamEvent` and `StreamOutcome`. A [Controller](controller.md), its [Sessions](session.md) and their [Threads](thread.md) carry the same types.
 
 ## Stream handle
 

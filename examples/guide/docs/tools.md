@@ -392,7 +392,7 @@ When the execution is cancelled while your tool runs, Tessar stops waiting for i
 
 ## Ask the user before continuing
 
-A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer; a tool with `resume` must declare `responseSchema`, or `defineTool` throws `InvalidConfiguration`. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload fails the tool with `InvalidData`:
+A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer; a tool with `resume` must declare `responseSchema`, or `defineTool` throws `InvalidConfiguration`. `context.suspend` takes the `payloadSchema` input. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload is a type error and fails the tool with `InvalidData`:
 
 ```ts
 const cancelOrder = defineTool({
@@ -417,8 +417,8 @@ import { stream } from "@tessar/core";
 
 const result = await shop.generate("Please cancel order 42.");
 
-if (result.status === "suspended" && result.interrupt) {
-  console.log(result.interrupt.payload); // { question: "Cancel order 42?" }
+if (result.status === "suspended" && result.interrupt?.definitionId === "cancel_order") {
+  console.log(result.interrupt.payload); // { question: "Cancel order 42?" }, typed { question: string } | null
   const confirmed = true; // from your UI
   const continued = shop.stream({ resume: { interrupt: result.interrupt, value: confirmed } });
   for await (const event of continued) {
@@ -429,7 +429,7 @@ if (result.status === "suspended" && result.interrupt) {
 
 What happens:
 
-1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
+1. `execute` returns the suspension. Tessar saves a pending request, called an **interrupt**, with your payload, and the stream emits `stream.suspended` with `payload.interrupt`. Its `definitionId` is the tool's alias in `tools` and narrows the interrupt: `payload` becomes the `payloadSchema` output and `resume`'s `value` must be the `responseSchema` input ([Types from your Agent](../reference/agent.md#types-from-your-agent)). `generate()` returns with `status: "suspended"`, `interrupt` set and `messages` holding what the execution produced so far: here only the assistant's tool call.
 2. `shop.stream({ resume })` checks the answer with `responseSchema` and returns a new stream for the same execution. `shop.generate({ resume })` does the same and returns the outcome. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 
@@ -494,7 +494,7 @@ The full list of payloads is in [Events and hooks](../reference/events-and-hooks
 
 ## Report progress and stream tool events
 
-A slow tool declares a `progressSchema` and reports progress with `context.progress(progress)`; a tool without `progressSchema` has no `progress` function. Each call sends a `tool.progress` event with the parsed value, which must be JSON data. A value that does not match the schema throws `InvalidData` (`details.target` is `"progress"`) inside your tool and fails the call. Events reach hooks in call order and all before `tool.end`; a call made after the tool has finished is ignored.
+A slow tool declares a `progressSchema` and reports progress with `context.progress(progress)`, which takes the schema's input type; a tool without `progressSchema` has no `progress` function, and calling it is a type error. Each call sends a `tool.progress` event with the parsed value, which must be JSON data. A value that does not match the schema throws `InvalidData` (`details.target` is `"progress"`) inside your tool and fails the call. Events reach hooks in call order and all before `tool.end`; a call made after the tool has finished is ignored.
 
 ```ts
 const importCatalog = defineTool({
@@ -523,7 +523,7 @@ for await (const event of shop.stream("Import the new supplier feed.")) {
   if (event.type === tool.call.end && event.payload.status === "completed")
     console.log("model asked for", event.payload.toolName, event.payload.arguments);
   if (event.type === tool.start) console.log("running", event.payload.toolName);
-  if (event.type === tool.progress) console.log("progress", event.payload.progress); // { imported: 1, total: 40 }
+  if (event.type === tool.progress) console.log("progress", event.payload.progress); // { imported: 1, total: 40 }, typed after checking event.payload.toolName
   if (event.type === tool.end) console.log("finished", event.payload.status, event.payload.error?.message);
 }
 ```

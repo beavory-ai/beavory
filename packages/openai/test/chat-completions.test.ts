@@ -596,7 +596,8 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       return "written";
     },
   });
-  const agent = new Agent({ id: randomUUID(), model, tools: { write } });
+  // The plugin's approval interruption is not declared in InterruptionMap: resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { write } });
   const controller = new Controller({
     id: "host",
     agent,

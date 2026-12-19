@@ -313,11 +313,13 @@ session.subscribe(stream.suspended, event => {
 });
 
 // Later, when the person answers, maybe in another request:
-await session.resume({ interrupt: { id: interruptId }, value: true });
+const interrupt = session.state.get().interrupt;
+if (interrupt?.definitionId === "publish_report") await session.resume({ interrupt, value: true });
 
 declare function showApprovalDialog(id: string, payload: unknown): void;
-declare const interruptId: string;
 ```
+
+- `resume()` takes the interrupt record, from the state, the event or `thread.getInterrupt(id)`, and its type pairs each interrupt with its answer: narrowing by `definitionId` (the tool's alias, or the interruption's id) makes `value` the input of that `responseSchema`. See [Types from your Agent](../reference/agent.md#types-from-your-agent).
 
 - `session.state.get().interrupt` holds the pending question too, so a UI rendering from snapshots shows it without listening for the event.
 - `resume()` checks the answer against the tool's `responseSchema` (or the hook's interruption schema). An invalid answer rejects with `InvalidData` and the question stays pending, so the person can try again. Answering the same question twice throws `AlreadyResumed`.

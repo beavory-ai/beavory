@@ -45,7 +45,9 @@ function call(name: string, toolCallId = "call"): ModelScript {
 }
 function agentWith(scripts: ModelScript[] = [call("ask"), { text: "done" }]) {
   const model = new ScriptedProvider(scripts);
-  return { model, agent: new Agent({ id: randomUUID(), model, tools: { ask, write } }) };
+  // These tests read untyped events (StreamEvent), so they resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { ask, write } });
+  return { model, agent };
 }
 async function controlled(agent: Agent, plugins: Plugin[] = []) {
   const controller = new Controller({ id: randomUUID(), agent, plugins });

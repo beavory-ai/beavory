@@ -33,6 +33,11 @@ export interface InterruptionDefinition<
   /** responseSchema's input side as JSON Schema, computed once by defineInterruption. */
   readonly responseJsonSchema: JsonObject;
 }
+/**
+ * Plugin packages declare the interruptions their hooks suspend with here, by id, so typed Agents list them in
+ * `InterruptOf`: `declare module "@tessar/core" { interface InterruptionMap { approval: typeof approval } }`.
+ */
+export interface InterruptionMap {}
 export function defineInterruption<
   R extends z.ZodType,
   D extends ResolvedDecision,

@@ -109,7 +109,8 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
     },
     { text: "done" },
   ]);
-  const agent = new Agent({
+  // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+  const agent: Agent = new Agent({
     id: "signal-resume-race",
     model: provider,
     tools: { ask },
@@ -243,7 +244,8 @@ it("accepts signals while suspended without resuming and delivers after the wait
     },
     { text: "done" },
   ]);
-  const agent = new Agent({
+  // The suspending tool declares no responseSchema, so the typed Agent lists no interrupt: resume through the untyped Agent.
+  const agent: Agent = new Agent({
     id: "session-signal-waiting",
     model: provider,
     tools: { ask },

@@ -132,8 +132,8 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `streamId` | `string \| null` | The current or last execution; after a restore, the Thread's active execution or `null`. |
 | `messages` | `readonly RuntimeMessage[]` | Committed messages and the current draft, in conversation order. |
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
-| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. |
-| `interrupt` | `InterruptRecord \| null` | The pending interrupt while suspended. |
+| `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. Narrowed by `toolName`, with `progress` and `output` typed from the tool's schemas. |
+| `interrupt` | `InterruptOf<typeof agent> \| null` | The pending interrupt while suspended. |
 | `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |
 | `reason` | `string \| null` | The outcome's `reason`, set when the execution ends or suspends. |
 | `queuedInputs` | `number` | Inputs waiting in the queue. |
@@ -144,12 +144,12 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 ### resume()
 
 ```ts
-resume(options: SessionContinuationOptions<typeof agent> & { interrupt: { id: string }; value: JsonValue }): Promise<ExecutionReceipt>
+resume(options: SessionContinuationOptions<typeof agent> & SessionResumeTarget<typeof agent>): Promise<ExecutionReceipt>
 
 type SessionContinuationOptions<A> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
 ```
 
-Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`, or `{ id }`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
+Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`; only its `id` is read. As with the Agent's [`ResumeTarget`](agent.md#generate), `value` must be the input of that interrupt's `responseSchema`: narrow by `interrupt.definitionId` when the Agent has several. A Session of an untyped Agent also takes `{ id }` and any JSON `value`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
 
 ### recover()
 
@@ -234,7 +234,7 @@ isDisposed(): boolean
 
 ## thread
 
-Methods that take a `ThreadTarget` (`{ threadId?: string }`) act on the selected Thread when `threadId` is omitted. Returned `Thread` handles read history and records; see [Thread](thread.md).
+Methods that take a `ThreadTarget` (`{ threadId?: string }`) act on the selected Thread when `threadId` is omitted. Returned `Thread` handles read history and records; see [Thread](thread.md). `Thread` below is `AgentThread<typeof agent>`: its interrupts and tool executions read as the Agent's typed views.
 
 | Method | Returns | Description |
 | --- | --- | --- |

@@ -12,9 +12,12 @@ import type {
   ThreadInfo,
   RecordKind,
   InterruptStatus,
+  InterruptRecord,
+  Page,
 } from "./state/schema.js";
 import type { HistoryOptions } from "./state/queries.js";
-import type { ModelAttemptStatus, StreamStatus, ToolExecutionStatus, TurnStatus } from "./trace/records.js";
+import type { Agent, InterruptOf, ToolExecutionOf } from "./agent.js";
+import type { ModelAttemptStatus, StreamStatus, ToolExecutionRecord, ToolExecutionStatus, TurnStatus } from "./trace/records.js";
 
 import type { DeliveryTarget, Stream } from "./engine/delivery.js";
 import { aggregateUsage } from "./trace/usage.js";
@@ -54,13 +57,15 @@ export type ThreadStreamOptions = {
       model?: Model | ModelRef;
     }
   );
-export class Thread {
+/** A Thread of the Agent's Controller: its interrupts and tool executions read as the Agent's typed views. */
+export type AgentThread<A> = Thread<InterruptOf<A>, ToolExecutionOf<A>>;
+export class Thread<Interrupt extends InterruptRecord = InterruptRecord, ToolExecution extends ToolExecutionRecord = ToolExecutionRecord> {
   readonly id: string;
   private readonly threadScope: Scope;
   private disposed = false;
   /** @internal */
-  static create(controller: Controller, info: ThreadInfo): Thread {
-    return new Thread(controller, info);
+  static create<A extends Agent<any, any, any>>(controller: Controller<A>, info: ThreadInfo): AgentThread<A> {
+    return new Thread(controller, info) as AgentThread<A>;
   }
   private constructor(
     private readonly controller: Controller,
@@ -127,8 +132,8 @@ export class Thread {
   listModelAttempts(options: ExecutionListOptions<ModelAttemptStatus> = {}) {
     return this.listExecutions("model_attempts", options);
   }
-  listToolExecutions(options: ExecutionListOptions<ToolExecutionStatus> = {}) {
-    return this.listExecutions("tool_executions", options);
+  listToolExecutions(options: ExecutionListOptions<ToolExecutionStatus> = {}): Promise<Page<ToolExecution>> {
+    return this.listExecutions("tool_executions", options) as Promise<Page<ToolExecution>>;
   }
   private listExecutions<K extends RecordKind>(kind: K, options: ExecutionListOptions) {
     if (!options || typeof options !== "object" || Array.isArray(options) ||
@@ -139,11 +144,11 @@ export class Thread {
     }
     return this.query.listRecords(kind, this.id, options, this.filter);
   }
-  getInterrupt(id: string) {
-    return this.query.getRecord("interrupts", this.id, id, this.filter);
+  getInterrupt(id: string): Promise<Interrupt | null> {
+    return this.query.getRecord("interrupts", this.id, id, this.filter) as Promise<Interrupt | null>;
   }
-  listInterrupts(options: ExecutionListOptions<InterruptStatus> = {}) {
-    return this.query.listRecords("interrupts", this.id, options, this.filter);
+  listInterrupts(options: ExecutionListOptions<InterruptStatus> = {}): Promise<Page<Interrupt>> {
+    return this.query.listRecords("interrupts", this.id, options, this.filter) as Promise<Page<Interrupt>>;
   }
   /** @internal */ stream(options: ThreadStreamOptions): Stream {
     return this.admit(options, { kind: "iterator" });

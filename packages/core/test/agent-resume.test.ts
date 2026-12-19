@@ -74,7 +74,8 @@ function fixture() {
     },
     { text: "done" },
   ]);
-  const agent = new Agent({ id: randomUUID(), model, tools: { ask } });
+  // These tests read untyped events (StreamEvent), so they resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { ask } });
   return { agent, model, calls: () => calls };
 }
 
@@ -232,7 +233,7 @@ it("isolates simultaneous standalone questions and releases retained runtimes on
     question(),
     { text: "done" },
   ]);
-  const agent = new Agent({ id: randomUUID(), model, tools: { ask } });
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { ask } });
   const [one, two] = await Promise.all([
     agent.generate("one"),
     agent.generate("two"),
@@ -403,7 +404,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
   ])) } }]);
-  const agent = new Agent({ id: randomUUID(), model, tools: { write } });
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { write } });
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{
     id: "cancel-observer",
     setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
@@ -653,7 +654,7 @@ it.each(["handle", "signal"] as const)(
     const askCall = (id: string) => ({ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolName: "ask", toolCallId: id, arguments: {} },
     ])) } });
-    const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
+    const agent: Agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
     const controller = new Controller({ id: randomUUID(), agent });
     try {
       await controller.initialize();

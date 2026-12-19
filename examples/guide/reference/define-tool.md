@@ -57,8 +57,8 @@ function defineTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `progressSchema` | `z.ZodType` | | Validates each `context.progress()` value. `progress` exists only on a tool that declares it. |
 | `payloadSchema` | `z.ZodType` | | Validates the payload given to `context.suspend()`. Without it, `suspend()` takes no payload and the interrupt payload is `null`. A changed payload shape makes a waiting call `ResumeIncompatible`. |
-| `responseSchema` | `z.ZodType<R>` | | Validates the answer to a suspension; a mismatch rejects the resume with `InvalidData` (`details.target` is `"response"`). Required when the tool has `resume`, or `defineTool` throws `InvalidConfiguration`. Like `inputSchema`, it must be representable as JSON Schema. |
-| `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
+| `responseSchema` | `z.ZodType` | | Validates the answer to a suspension; a mismatch rejects the resume with `InvalidData` (`details.target` is `"response"`). Required when the tool has `resume`, or `defineTool` throws `InvalidConfiguration`. Like `inputSchema`, it must be representable as JSON Schema. |
+| `resume` | `(response: z.output<responseSchema>, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
 | `recovery` | `ToolRecovery<I>` | | Reconciles a call whose outcome is unknown after a crash. See [recovery](#recovery). |
@@ -162,7 +162,7 @@ An Agent used as a tool should normally return text with no `outputSchema`. If i
 
 ## ToolExecutionContext
 
-The second argument of `execute` and the third of `resume`.
+The second argument of `execute` and the third of `resume`, typed from the tool's schemas: `context` exists only with `contextSchema`, `progress` only with `progressSchema`, and `suspend` takes a payload only with `payloadSchema`. Written without type arguments, `ToolExecutionContext` is the untyped context a plugin handles, with `progress(value: JsonValue)` and `suspend(payload?: JsonValue)`.
 
 | Name | Type | Description |
 | --- | --- | --- |
@@ -172,8 +172,8 @@ The second argument of `execute` and the third of `resume`.
 | `streamId` | `string` | Current execution. |
 | `turnId` | `string` | Current turn. |
 | `toolExecutionId` | `string` | ID of this tool execution record. |
-| `progress(value)` | `(value: JsonValue) => void` | Present only with `progressSchema`. Parses the value (`InvalidData`, `details.target` `"progress"`, on a mismatch) and emits a `tool.progress` event. Events keep call order and precede `tool.end`; a call after the tool finished is ignored. |
-| `suspend(payload?)` | `(payload?: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. The payload is parsed with `payloadSchema` (`InvalidData`, `details.target` `"payload"`); without one, call it with no argument. |
+| `progress(value)` | `(value: z.input<progressSchema>) => void` | Present only with `progressSchema`. Parses the value (`InvalidData`, `details.target` `"progress"`, on a mismatch) and emits a `tool.progress` event. Events keep call order and precede `tool.end`; a call after the tool finished is ignored. |
+| `suspend(payload)` | `(payload: z.input<payloadSchema>) => ToolSuspension`, or `() => ToolSuspension` without `payloadSchema` | Returns a suspension to return from `execute` or `resume`. The payload is parsed with `payloadSchema` (`InvalidData`, `details.target` `"payload"`). |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
 | `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
 | `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |

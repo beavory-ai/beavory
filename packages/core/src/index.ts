@@ -106,6 +106,7 @@ export {
 export {
   defineInterruption,
   type InterruptionDefinition,
+  type InterruptionMap,
   type DecisionHookContext,
 } from "./engine/interrupt.js";
 export {
@@ -135,6 +136,9 @@ export {
   type ContextOutput,
   type ToolNameOf,
   type InterruptOf,
+  type InterruptView,
+  type ToolExecutionOf,
+  type ToolExecutionView,
   type AgentOutcome,
   type AgentState,
   type AgentEvent,
@@ -142,7 +146,7 @@ export {
   type Stream,
 } from "./agent.js";
 export * from "./controller.js";
-export { Thread, type ExecutionListOptions } from "./thread.js";
+export { Thread, type AgentThread, type ExecutionListOptions } from "./thread.js";
 export { ProfileResolver } from "./models/resolver.js";
 export { snapshotModelOptions } from "./models/options.js";
 export * from "./session.js";

@@ -5,6 +5,7 @@ export {
   type ToolOutput,
   type ToolResult,
   type ToolExecutionContext,
+  type ToolMap,
   type ReconcileResult,
   type ToolRecovery,
   type ToolRetryOptions,

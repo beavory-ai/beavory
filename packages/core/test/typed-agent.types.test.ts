@@ -14,6 +14,7 @@ import {
   type JsonObject,
   type ModelRef,
   type PayloadOf,
+  type ToolMap,
 } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
@@ -46,6 +47,7 @@ const regional = defineTool({
   contextSchema: z.object({ region: z.string() }),
   execute: () => "ok",
 });
+// Tools plugins declare in ToolMap (typed-tools-interrupts.types.test.ts declares one) are listed with the Agent's own.
 const typed = () => new Agent({ id: "support", model, contextSchema, tools: { lookup, refund } });
 type Typed = ReturnType<typeof typed>;
 
@@ -61,7 +63,7 @@ test("calls take the context schema's input and require it when a key is require
     // @ts-expect-error unknown context key
     void agent.generate("hi", { context: { tenant: "x" } });
     // A continuation keeps the stored context unless one is given.
-    void agent.generate({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } });
+    void agent.generate({ recover: { threadId: "t", streamId: "s" } });
     // @ts-expect-error a given continuation context is still checked
     void agent.generate({ recover: { threadId: "t", streamId: "s" } }, { context: { tenant: "x" } });
     const optional = new Agent({ id: "optional", model, contextSchema: z.object({ plan: z.string().optional() }) });
@@ -94,11 +96,11 @@ test("outcome, events and state carry the Agent's types", () => {
     const agent = typed();
     expectTypeOf<Awaited<ReturnType<typeof agent.generate>>>().toEqualTypeOf<AgentOutcome<Typed>>();
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "stream.end" }>["payload"]>().toEqualTypeOf<AgentOutcome<Typed>>();
-    expectTypeOf<AgentState<Typed>["tools"][number]["toolName"]>().toEqualTypeOf<"lookup" | "refund">();
-    expectTypeOf<Extract<AgentEvent<Typed>, { type: "tool.end" }>["payload"]["toolName"]>().toEqualTypeOf<"lookup" | "refund">();
+    expectTypeOf<AgentState<Typed>["tools"][number]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
+    expectTypeOf<Extract<AgentEvent<Typed>, { type: "tool.end" }>["payload"]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     expectTypeOf<Extract<AgentEvent<Typed>, { type: "state.changed" }>["payload"]["state"]>().toEqualTypeOf<AgentState<Typed>>();
     for await (const event of agent.stream("hi", { context: { tenantId: "t" } }))
-      if (event.type === "tool.progress") expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund">();
+      if (event.type === "tool.progress") expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     // Uninstantiated, the parameters cover start and continuation inputs alike.
     expectTypeOf<Parameters<typeof agent.generate>>().toExtend<Parameters<typeof agent.stream>>();
     expectTypeOf<Parameters<typeof agent.stream>>().toExtend<Parameters<typeof agent.generate>>();
@@ -117,9 +119,7 @@ test("a Controller's Sessions take the Agent's context", () => {
     void session.followUp("hi");
     // @ts-expect-error unknown context key
     void session.followUp("hi", { context: { tenant: "x" } });
-    void session.resume({ interrupt: { id: "i" }, value: true });
-    // @ts-expect-error unknown context key
-    void session.resume({ interrupt: { id: "i" }, value: true, context: { tenant: "x" } });
+    void session.recover({ streamId: "s" });
     // @ts-expect-error unknown context key
     void session.recover({ streamId: "s", context: { tenant: "x" } });
     expectTypeOf(session.state.get()).toEqualTypeOf<AgentState<Typed>>();
@@ -127,7 +127,7 @@ test("a Controller's Sessions take the Agent's context", () => {
       if (event.type === "stream.end") expectTypeOf(event.payload).toEqualTypeOf<AgentOutcome<Typed>>();
     });
     session.subscribe("tool.end", (event) => {
-      expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund">();
+      expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     });
   });
 });
@@ -167,7 +167,7 @@ test("subclasses keep their call, outcome and Session types", () => {
     // @ts-expect-error context has a required key
     void session.followUp("hi");
     expectTypeOf(session.state.get()).toEqualTypeOf<AgentState<Support>>();
-    expectTypeOf<AgentState<Support>["tools"][number]["toolName"]>().toEqualTypeOf<"refund">();
+    expectTypeOf<AgentState<Support>["tools"][number]["toolName"]>().toEqualTypeOf<"refund" | keyof ToolMap>();
     const plainSession = await new Controller({ id: "plain-sub", agent: plain }).createSession();
     void plainSession.followUp("hi");
     expectTypeOf(plainSession.state.get()).toEqualTypeOf<AgentState<Plain>>();

@@ -52,9 +52,11 @@ const model = new ScriptedProvider(
 );
 const database = new Database(filename);
 database.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000");
+// The answer is read from the command line, so the worker resumes through the untyped Agent.
+const agent: Agent = new Agent({ id: "assistant", model, tools: { ask } });
 const controller = new Controller({
   id: "host",
-  agent: new Agent({ id: "assistant", model, tools: { ask } }),
+  agent,
   plugins: [
     new LibsqlStoragePlugin({ database }),
     {

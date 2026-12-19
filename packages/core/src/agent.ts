@@ -13,6 +13,8 @@ import type {
   ModelRef,
 } from "./models/contract.js";
 import type { InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
+import type { ToolExecutionRecord } from "./trace/records.js";
+import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import type { PluginHost } from "./plugins/host.js";
@@ -45,7 +47,7 @@ import {
 import type { MessageData } from "./messages/message.js";
 import type { AnyEvent, EventEnvelope, PayloadOf } from "./events/definition.js";
 import type { RuntimeState, StateTool } from "./runtime-state.js";
-import { Tool } from "./tools/tool.js";
+import { Tool, type SchemaOutput, type ToolMap } from "./tools/tool.js";
 import { execute, cancel } from "./engine/execution.js";
 import type {
   ExecutionContext,
@@ -100,17 +102,18 @@ const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 
 export type ModelSelection = ModelAdapter | Model | ModelRef;
 export type StartInput = string | MessageData | readonly MessageData[];
-export interface ResumeTarget {
-  interrupt: { id: string; threadId: string };
-  value: JsonValue;
-}
+/**
+ * What `{ resume }` takes: the interrupt, which an outcome's record satisfies, and the answer its responseSchema's
+ * input allows. Correlated by `kind` and `definitionId` on a typed Agent; any JSON answer on an untyped one.
+ */
+export type ResumeTarget<A = Agent> = InterruptAnswer<A, { threadId: string }>;
 export interface RecoverTarget {
   threadId: string;
   streamId: string;
 }
-export type AgentInput =
+export type AgentInput<A = Agent> =
   | StartInput
-  | { resume: ResumeTarget; recover?: never }
+  | { resume: ResumeTarget<A>; recover?: never }
   | { recover: RecoverTarget; resume?: never };
 export interface AgentOptions<
   M extends ModelSelection = ModelSelection,
@@ -128,7 +131,7 @@ export interface AgentOptions<
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
 /** A tool's contextSchema, `undefined` when it reads no context. */
-type ToolContextSchema<X> = X extends Tool<any, any, any, any, infer S> ? S : undefined;
+type ToolContextSchema<X> = X extends Tool<any, any, any, any, infer S, any, any> ? S : undefined;
 type ToolContextError<K> = { error: `tool ${K & string} needs context the Agent does not provide` };
 /** Each tool whose contextSchema the Agent's context output cannot satisfy becomes a compile error naming its alias. */
 export type ContextCheckedTools<T, C> = {
@@ -147,17 +150,84 @@ export type ContextInput<A> = ContextInputOf<ContextSchemaOf<A>>;
 export type ContextOutput<A> = [ContextSchemaOf<A>] extends [z.ZodType] ? z.output<ContextSchemaOf<A>> : JsonObject;
 /** The Agent's tool aliases. */
 export type ToolNameOf<A> = A extends Agent<any, infer T, any> ? keyof T & string : string;
-/** The Agent's interrupt type; every interrupt is an InterruptRecord until tools type theirs. */
-export type InterruptOf<A> = InterruptRecord;
+type ToolsOf<A> = A extends Agent<any, infer T, any> ? T : {};
+/** Each tool a typed Agent runs as [alias, Tool]: its own and those plugins declare in ToolMap. */
+type ToolEntry<A> =
+  | { [K in keyof ToolsOf<A> & string]: [K, ToolsOf<A>[K]] }[keyof ToolsOf<A> & string]
+  | { [K in keyof ToolMap & string]: [K, ToolMap[K]] }[keyof ToolMap & string];
+/** An InterruptRecord of a known definition: `payload` and `response` typed from its schemas. */
+export interface InterruptView<
+  Kind extends InterruptRecord["kind"] = InterruptRecord["kind"],
+  DefinitionId extends string = string,
+  Payload = JsonValue,
+  Response = JsonValue,
+> extends Omit<InterruptRecord, "kind" | "definitionId" | "payload" | "response"> {
+  kind: Kind;
+  definitionId: DefinitionId;
+  payload: Payload | null;
+  response: Response | null;
+}
+/** One interruption a typed Agent can wait on: its record view and the answer its responseSchema takes. */
+interface Waiting<View, Answer> {
+  view: View;
+  answer: Answer;
+}
+/** A resumable tool (one with a responseSchema) waits as a `tool-result` interrupt named by its alias. */
+type ToolWaiting<E> = E extends [infer K extends string, Tool<any, infer R, any, any, any, any, infer Y>]
+  ? [R] extends [z.ZodType] ? Waiting<InterruptView<"tool-result", K, SchemaOutput<Y, never>, z.output<R>>, z.input<R>> : never
+  : never;
+type DecisionWaiting<K extends string, D> = D extends InterruptionDefinition<infer R, any, infer P>
+  ? Waiting<InterruptView<"decision", K, SchemaOutput<P, never>, z.output<R>>, z.input<R>>
+  : never;
+type WaitingOf<A> =
+  | ToolWaiting<ToolEntry<A>>
+  | { [K in keyof InterruptionMap & string]: DecisionWaiting<K, InterruptionMap[K]> }[keyof InterruptionMap & string];
+/**
+ * The Agent's interrupts: one view per resumable tool and per InterruptionMap entry, narrowed by `definitionId`.
+ * `never` (so `interrupt` is null) when there is none; the stored InterruptRecord on an untyped Agent.
+ */
+export type InterruptOf<A> = string extends ToolNameOf<A> ? InterruptRecord : WaitingOf<A>["view"];
+/** Each interrupt of the Agent with the answer it takes; `Where` adds what locates the interrupt. */
+export type InterruptAnswer<A, Where> = string extends ToolNameOf<A>
+  ? { interrupt: Where & { id: string }; value: JsonValue }
+  : WaitingOf<A> extends infer W
+    ? W extends Waiting<infer V extends InterruptView, infer X>
+      ? { interrupt: Where & { id: string; kind: V["kind"]; definitionId: V["definitionId"] }; value: X }
+      : never
+    : never;
+/** A ToolExecutionRecord of a known tool: `output` typed from its outputSchema. */
+export interface ToolExecutionView<Name extends string = string, Output = JsonValue>
+  extends Omit<ToolExecutionRecord, "toolName" | "output"> {
+  toolName: Name;
+  output: Output | null;
+}
+type ToolExecutionViewOf<E> = E extends [infer K extends string, Tool<any, any, any, infer S, any, any, any>]
+  ? ToolExecutionView<K, SchemaOutput<S, JsonValue>>
+  : never;
+/** The Agent's tool execution records, narrowed by `toolName`. */
+export type ToolExecutionOf<A> = string extends ToolNameOf<A> ? ToolExecutionRecord : ToolExecutionViewOf<ToolEntry<A>>;
 /** What one execution of the Agent produced: `generate`'s result and the `stream.end` payload. */
 export type AgentOutcome<A> = StreamOutcome<JsonValue, InterruptOf<A>>;
-/** The rendering state of the Agent's executions. */
-export type AgentState<A> = RuntimeState<JsonValue, StateTool<ToolNameOf<A>>, InterruptOf<A>>;
-type ToolNamed<P, A> = Omit<P, "toolName"> & { toolName: ToolNameOf<A> };
-/** Event payloads narrowed for one Agent; every other event keeps its global payload. */
+type StateToolOf<E> = E extends [infer K, Tool<any, any, any, infer S, any, infer P, any>]
+  ? StateTool<K, SchemaOutput<P, never>, SchemaOutput<S, JsonValue>>
+  : never;
+/** The rendering state of the Agent's executions; `tools` narrowed by `toolName`. */
+export type AgentState<A> = RuntimeState<
+  JsonValue,
+  string extends ToolNameOf<A> ? StateTool : StateToolOf<ToolEntry<A>>,
+  InterruptOf<A>
+>;
+type ToolProgressOf<E> = E extends [infer K, Tool<any, any, any, any, any, infer P, any>]
+  ? Omit<PayloadOf<"tool.progress">, "toolName" | "progress"> & { toolName: K; progress: SchemaOutput<P, never> }
+  : never;
+type ToolEndOf<E> = E extends [infer K, Tool<any, any, any, infer S, any, any, any>]
+  ? Omit<PayloadOf<"tool.end">, "toolName" | "output"> & { toolName: K; output: SchemaOutput<S, JsonValue> | null }
+  : never;
+/** Event payloads narrowed for one Agent; every other event, and the tool events of an untyped Agent, keep their global payload. */
 interface AgentPayloads<A> {
-  "tool.progress": ToolNamed<PayloadOf<"tool.progress">, A>;
-  "tool.end": ToolNamed<PayloadOf<"tool.end">, A>;
+  "tool.start": Omit<PayloadOf<"tool.start">, "toolName"> & { toolName: ToolEntry<A>[0] };
+  "tool.progress": string extends ToolNameOf<A> ? PayloadOf<"tool.progress"> : ToolProgressOf<ToolEntry<A>>;
+  "tool.end": string extends ToolNameOf<A> ? PayloadOf<"tool.end"> : ToolEndOf<ToolEntry<A>>;
   "stream.end": AgentOutcome<A>;
   "stream.suspended": AgentOutcome<A> & { checkpointId: string };
   "state.changed": { state: AgentState<A> };
@@ -185,7 +255,7 @@ export type ContextOption<Context> = {} extends Context ? { context?: Context } 
 export type AgentCallOptions<M = ModelAdapter, Context = JsonObject> = BaseCallOptions<M> & ContextOption<Context>;
 /** Options of a continuation: no `id`, and `context` stays optional because the stored one is kept unless given. */
 export type ContinuationCallOptions<M = ModelAdapter, Context = JsonObject> = Omit<BaseCallOptions<M>, "id"> & { context?: Context };
-export type CallOptionsFor<I extends AgentInput, M = ModelAdapter, Context = JsonObject> =
+export type CallOptionsFor<I, M = ModelAdapter, Context = JsonObject> =
   I extends StartInput ? AgentCallOptions<M, Context> : ContinuationCallOptions<M, Context>;
 /** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
@@ -311,7 +381,7 @@ export class Agent<
     return this.configuredLimits;
   }
   stream<
-    I extends AgentInput,
+    I extends AgentInput<Agent<M, T, C>>,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
   >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): AgentStream<Agent<M, T, C>> {
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
@@ -345,12 +415,13 @@ export class Agent<
     ) as AgentStream<Agent<M, T, C>>;
   }
   async generate<
-    I extends AgentInput,
+    I extends AgentInput<Agent<M, T, C>>,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
   >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): Promise<AgentOutcome<Agent<M, T, C>>> {
     const stream = this.stream<I, A>(input, ...args);
     for await (const _event of stream);
-    return this.outcomes.get(stream)!;
+    // The engine stores records; the Agent's types say which ones its tools and interruptions produce.
+    return this.outcomes.get(stream)! as Promise<AgentOutcome<Agent<M, T, C>>>;
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
     const box = findSignalTarget(this, { streamId });

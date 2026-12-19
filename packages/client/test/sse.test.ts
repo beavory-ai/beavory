@@ -137,8 +137,10 @@ test("a graph event with a mismatched or unknown type is rejected", async () => 
   }
 });
 
-test("a graph.started event must include its run ID", async () => {
-  const malformed = { type: "graph.started", graphId: "g", startedAt: "2026-01-01T00:00:00.000Z" };
+test.each([
+  ["run ID", { type: "graph.started", graphId: "g", startedAt: "2026-01-01T00:00:00.000Z" }],
+  ["start time", { type: "graph.started", graphId: "g", runId: "r" }],
+])("a graph.started event must include its %s", async (_field, malformed) => {
   const text = graphFrames([malformed]);
   const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
   const stream = await client.getGraph("g").stream({});

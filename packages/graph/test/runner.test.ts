@@ -26,8 +26,10 @@ const runIdOf = (events: readonly GraphRunnerEvent<any>[]) => (events[0] as { ru
 
 describe("store-backed runner", () => {
   it("starts with graph.started carrying graphId, runId and startedAt", async () => {
-    const events = await collect(runGraph(new MemoryGraphStore(), linear(), {}));
+    const store = new MemoryGraphStore();
+    const events = await collect(runGraph(store, linear(), {}));
     expect(events[0]).toEqual({ type: "graph.started", graphId: "linear", runId: expect.any(String), startedAt: expect.any(String) });
+    expect((events[0] as { startedAt: string }).startedAt).toBe((await store.get("linear", runIdOf(events)))!.createdAt);
     expect(events.at(-1)!.type).toBe("graph.completed");
   });
 
@@ -45,7 +47,8 @@ describe("store-backed runner", () => {
     const suspended = (await store.get("approval", runId))!;
     expect(suspended).toMatchObject({ status: "suspended", interrupts: [{ id: "0:ask" }] });
     const events = await collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }));
-    expect(events[0]).toEqual({ type: "graph.started", graphId: "approval", runId, startedAt: expect.any(String) });
+    // A resumed run keeps the start time of the run it continues.
+    expect(events[0]).toEqual({ type: "graph.started", graphId: "approval", runId, startedAt: suspended.createdAt });
     const done = (await store.get("approval", runId))!;
     expect(done).toMatchObject({ status: "completed", state: { approved: true, log: ["yes"] } });
     expect(done.version).toBeGreaterThan(suspended.version);

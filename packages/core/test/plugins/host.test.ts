@@ -49,9 +49,7 @@ it("reads custom capabilities through the hook context without exposing registry
               "list",
             ]);
             expect(Object.isFrozen(context.registry)).toBe(true);
-            return context.registry
-              .get<typeof memory>("memory", "project")!
-              .search();
+            return (context.registry.get("memory", "project") as typeof memory).search();
           },
           { kind: "transformation" },
         );

@@ -459,7 +459,7 @@ A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `
 
 ### Type plugin tools and interruptions
 
-An Agent's types list its own tools; tools and interruptions that a plugin registers at run time are unknown to them. Declare them in core's `ToolMap` and `InterruptionMap`, in the plugin package beside their definitions, so every typed Agent of an application that imports the plugin lists them, and the application writes nothing:
+An Agent's types list its own tools; tools and interruptions that a plugin registers at run time are unknown to them. Declare them in core's `ToolMap` and `InterruptionMap`, and the capability kinds a plugin registers in `CapabilityMap`, in the plugin package beside their definitions, so every typed Agent of an application that imports the plugin lists them, and the application writes nothing:
 
 ```ts
 declare module "@tessar/core" {
@@ -469,10 +469,13 @@ declare module "@tessar/core" {
   interface ToolMap {
     lookup_order: typeof lookupOrder; // the name the plugin registers the tool under
   }
+  interface CapabilityMap {
+    "order-index": OrderIndex; // the kind passed to tessar.registry.register
+  }
 }
 ```
 
-An `InterruptionMap` entry adds a `kind: "decision"` member to `InterruptOf<typeof agent>`, typed from the definition's `payloadSchema` and `responseSchema`, so the example above narrows `outcome.interrupt` and checks the answer. A `ToolMap` entry adds the tool to the state's `tools` and the `tool.*` events, and to `InterruptOf` when it has a `responseSchema`. Declaration merging is global to a program: every typed Agent lists the entries, whether or not its Controller attaches the plugin, and two packages that declare the same key conflict at compile time. An interruption or tool without an entry still works at run time, but the Agent's types do not list it, so a typed Agent cannot answer it: declare an entry for each interruption your plugin can suspend with.
+An `InterruptionMap` entry adds a `kind: "decision"` member to `InterruptOf<typeof agent>`, typed from the definition's `payloadSchema` and `responseSchema`, so the example above narrows `outcome.interrupt` and checks the answer. A `CapabilityMap` entry types `tessar.registry.register(kind, id, value)` and the hooks' `context.registry.get(kind, id)` and `list(kind)` for that kind, with no type arguments; a kind without an entry is `unknown`, so narrow it yourself. A `ToolMap` entry adds the tool to the state's `tools` and the `tool.*` events, and to `InterruptOf` when it has a `responseSchema`. Declaration merging is global to a program: every typed Agent lists the entries, whether or not its Controller attaches the plugin, and two packages that declare the same key conflict at compile time. An interruption or tool without an entry still works at run time, but the Agent's types do not list it, so a typed Agent cannot answer it: declare an entry for each interruption your plugin can suspend with.
 
 ## Order between plugins
 

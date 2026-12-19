@@ -67,12 +67,12 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
             started();
             await gate;
             seen.push(
-              context.registry.get<typeof old>("memory", "project")!.name,
+              (context.registry.get("memory", "project") as typeof old).name,
             );
           });
           tessar.hook(streamHooks.end, (_event, context) => {
             seen.push(
-              context.registry.get<typeof old>("memory", "project")!.name,
+              (context.registry.get("memory", "project") as typeof old).name,
             );
           });
         },

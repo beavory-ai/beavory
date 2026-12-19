@@ -119,7 +119,7 @@ The `tessar` argument of `setup()`.
 | `hook(name, handler, options?)` | Registers a hook. See [hook()](#hook). |
 | `emit(name, payload)` | Dispatches an event. See [emit()](#emit). |
 | `defer(disposer)` | Runs `disposer` when the plugin is disposed. |
-| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. |
+| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`. |
 
 Every registration is keyed by kind and ID. Registering a key that already exists, from this plugin or another, throws `RegistrationConflict`. The Controller's own Agent and its tools count as registrations too.
 
@@ -213,8 +213,8 @@ The second argument of a hook handler. Which one an event gets is part of its co
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `registry.get(kind, id)` | `T \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
-| `registry.list(kind)` | `readonly T[]` | All captured capabilities of one kind. |
+| `registry.get(kind, id)` | `CapabilityOf<K> \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
+| `registry.list(kind)` | `readonly CapabilityOf<K>[]` | All captured capabilities of one kind. `CapabilityOf<K>` is the kind's `CapabilityMap` entry (core declares `tool`, `state` and `agent`), or `unknown` without one. |
 | `session` | `SessionHookHandle` | `id`, `scope`, `model`, `thread`, `followUp`, `state`, `isIdle` and `isDisposed` of the Session. Present when the work started through a Session. |
 | `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
 | `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |

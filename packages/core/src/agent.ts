@@ -695,7 +695,7 @@ export class Agent<
         // Checked before prepare, which may create the Thread for a new execution; execute() rules on Session inputs.
         if (!request.session && sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
         // Here, not in the sync admission above, because plugin tools are only reachable through the captured registry; continuations check in resume.ts, where the stored context is known.
-        if (request.kind === "input") checkToolContexts(registry.list<Tool>("tool"), request.context ?? null);
+        if (request.kind === "input") checkToolContexts(registry.list("tool"), request.context ?? null);
         // A continuation's spec is compared with the stored one in resume.ts.
         if (request.outputSchema) {
           const output = await outputSpec(request.outputSchema);

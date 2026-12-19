@@ -20,10 +20,21 @@ import type { Session } from "../session.js";
 import type { Thread } from "../thread.js";
 import type { Agent } from "../agent.js";
 export type Disposer = () => void | Promise<void>;
+/**
+ * Plugin packages declare the capability kinds they register here, so `registry.get` and `list` return the
+ * declared type: `declare module "@tessar/core" { interface CapabilityMap { search: SearchIndex } }`.
+ */
+export interface CapabilityMap {
+  tool: Tool;
+  state: PluginStateDefinition<any>;
+  agent: Agent;
+}
+/** The capability type of a kind: its `CapabilityMap` entry, or `unknown` when no package declares one. */
+export type CapabilityOf<K extends string> = K extends keyof CapabilityMap ? CapabilityMap[K] : unknown;
 /** Read access to capabilities captured for the current hook execution. */
 export interface CapabilityRegistry {
-  get<T = unknown>(kind: string, id: string): T | undefined;
-  list<T = unknown>(kind: string): readonly T[];
+  get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined;
+  list<K extends string>(kind: K): readonly CapabilityOf<K>[];
 }
 /** Controls that do not wait for completion of the active execution. */
 export type SessionHookHandle = Pick<
@@ -103,7 +114,7 @@ export interface PluginContext {
   ): Promise<ResultOf<D>>;
   defer(disposer: Disposer): void;
   readonly registry: {
-    register(kind: string, id: string, value: unknown, version?: number): void;
+    register<K extends string>(kind: K, id: string, value: CapabilityOf<K>, version?: number): void;
   };
 }
 /** Instance contract implemented by built-in and user-defined plugin classes. */

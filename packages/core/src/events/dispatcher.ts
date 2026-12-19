@@ -7,7 +7,7 @@ import {
   type ResultOf,
   type EventKind,
 } from "./definition.js";
-import type { HookContext } from "../plugins/context.js";
+import type { CapabilityOf, HookContext } from "../plugins/context.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { ProviderRequest } from "../models/contract.js";
 import { validateProviderRequest } from "../models/provider-request.js";
@@ -27,8 +27,8 @@ export async function dispatch<D extends AnyEvent>(
   const hookContext: HookContext & EventContext = {
     ...context,
     registry: Object.freeze({
-      get: <T = unknown>(kind: string, id: string) => lease.find<T>(kind, id),
-      list: <T = unknown>(kind: string) => Object.freeze(lease.list<T>(kind)),
+      get: <K extends string>(kind: K, id: string) => lease.find<CapabilityOf<K>>(kind, id),
+      list: <K extends string>(kind: K) => Object.freeze(lease.list(kind)),
     }),
   };
   let current: unknown =

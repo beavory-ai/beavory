@@ -222,7 +222,7 @@ export async function restoreFrame(
   cp.execution = position.execution;
   if (recovering) {
     validateManifest(position.execution.registryManifest, registry, request.model);
-    checkToolContexts(registry.list<Tool>("tool"), request.context ?? position.execution.context);
+    checkToolContexts(registry.list("tool"), request.context ?? position.execution.context);
     checkOutput(position.execution, request);
   }
   const lease = await backend.ownership.acquire({
@@ -382,7 +382,7 @@ async function prepareResumeFrame(
   )
     fail("InvalidTransition", "Thread is not waiting for this interruption");
   validateManifest(stored.execution.registryManifest, registry, request.model);
-  checkToolContexts(registry.list<Tool>("tool"), request.context ?? stored.execution.context);
+  checkToolContexts(registry.list("tool"), request.context ?? stored.execution.context);
   checkOutput(stored.execution, request);
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,

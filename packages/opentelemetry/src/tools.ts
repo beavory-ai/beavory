@@ -11,7 +11,7 @@ export function registerToolHooks(
     const state = current(event);
     if (!state || state.tools.has(event.payload.toolExecutionId)) return;
     const name = event.payload.toolName;
-    const definition = context.registry.get<Tool>("tool", name);
+    const definition = context.registry.get("tool", name);
     const span = start(
       name,
       "tool",
@@ -33,7 +33,7 @@ export function registerToolHooks(
     const state = current(event);
     if (!state) return;
     const call = state.calls.get(event.payload.toolCallId);
-    const definition = context.registry.get<Tool>("tool", event.payload.toolName);
+    const definition = context.registry.get("tool", event.payload.toolName);
     const active = state.tools.get(event.payload.toolExecutionId);
     const span =
       active ??

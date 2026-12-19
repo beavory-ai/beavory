@@ -14,6 +14,11 @@ declare module "../src/events/definition.js" {
     "example.progress": HookSpec<{ count: number }>;
   }
 }
+declare module "@tessar/core" {
+  interface CapabilityMap {
+    "memory-search": { search(query: string): string };
+  }
+}
 it("infers the public plugin type map and discriminated event union", () => {
   const plugin: Plugin = {
     id: "typed-public",
@@ -38,17 +43,14 @@ it("infers the public plugin type map and discriminated event union", () => {
       tessar.hook("example.progress", (event, context) => {
         const count: number = event.payload.count;
         void count;
-        const memory = context.registry.get<{ search(query: string): string }>(
-          "memory",
-          "project",
-        );
+        const memory = context.registry.get("memory-search", "project");
         const memories: readonly { search(query: string): string }[] =
-          context.registry.list("memory");
+          context.registry.list("memory-search");
         void memory;
         void memories;
         if (false) {
           // @ts-expect-error Hook registry only exposes reads
-          context.registry.register("memory", "other", {});
+          context.registry.register("memory-search", "other", {});
           // @ts-expect-error Capability lists are readonly
           memories.push({ search: () => "" });
         }

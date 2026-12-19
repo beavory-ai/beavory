@@ -179,7 +179,7 @@ export function createFrame(
     };
   let frame!: ExecutionFrame;
   const state = new PluginStateAccess(
-    options.registry.list<PluginStateDefinition<any>>("state"),
+    options.registry.list("state"),
     { type: "thread", id: options.request.threadId },
     options.cp.state.pluginStates,
     async () => {

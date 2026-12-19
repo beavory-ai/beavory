@@ -211,7 +211,7 @@ async function callModel(
   );
   const modelOptions = mergeModelOptions(adapter.options, position.modelOptions);
   if (modelOptions) position.modelOptions = modelOptions;
-  const tools = frame.registry.list<Tool>("tool"),
+  const tools = frame.registry.list("tool"),
     descriptions: ToolDescription[] = tools.map((t) => ({
       name: t.name,
       description: t.description,

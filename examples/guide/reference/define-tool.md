@@ -86,7 +86,9 @@ What the model receives for each kind of failure:
 | A `tool.before` hook returns `deny` | The hook's `reason`, or `Tool denied`. The tool execution status is `denied`. | Continues |
 | `execute` or `resume` throws | `Tool failed: <message>` | Continues |
 | The result fails `outputSchema`, or holds U+0000 | `Tool failed: <InvalidToolResult message>` | Continues |
-| A `TessarError` with `source` `provider`, `plugin` or `storage`, or the code `StorageUnavailable`, `CommitConflict`, `OwnershipLost`, `PluginError` or `RecoveryRequired` | Nothing | Fails; `generate()` throws |
+| A `TessarError` with `source` `provider` or `plugin`, or the code `PluginError` | Nothing | Ends `"failed"` with the error; `generate()` resolves with that outcome |
+| A `TessarError` with `source` `storage`, or the code `StorageUnavailable` or `RecoveryRequired` | Nothing. The call is recorded `interrupted` | Ends `"interrupted"` (`endedAt: null`, error set); `generate()` resolves with that outcome. Recover or abort it. A `RecoveryRequired` after you cancelled ends `"cancelled"` instead |
+| A `TessarError` with the code `CommitConflict` or `OwnershipLost` | Nothing | No outcome: the stream ends with `stream.error` and `generate()` throws the error |
 
 A failed call has status `failed` on its tool execution record and on the `tool.end` event, whose `error` holds the full `ErrorInfo` with `source: "tool"` and `toolName`. The model sees the thrown message, so keep secrets out of it. For a problem the model can work around, such as an unknown ID, return a string that says what to do instead of throwing.
 

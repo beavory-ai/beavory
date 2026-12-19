@@ -178,7 +178,8 @@ Tessar rejects `.` and `..` when registering HTTP Agents or graphs and when an H
 Graph SSE serializes `ctx.progress(undefined)` with `progress: null`.
 Structured `scope` is JSON encoded. Created resources return 201, admission
 receipts 202, successful void operations 204. Errors return `{ error: ErrorInfo }`.
-Provider failures map to 502, storage unavailable to 503, conflicts/busy to 409,
+`/generate` answers 200 with the outcome for every run that ran, including a
+`failed` run after a provider failure. Thrown provider errors map to 502, storage unavailable to 503, conflicts/busy to 409,
 missing resources to 404 and invalid requests to 400. Unexpected failures return
 a generic public message; diagnostics retain the original exception.
 The same safe ErrorInfo serialization applies to state, SSE, generation outcomes

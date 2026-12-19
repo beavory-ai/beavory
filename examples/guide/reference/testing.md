@@ -48,7 +48,7 @@ await agent.shutdown();
 new ScriptedProvider(scripts: readonly ModelScript[])
 ```
 
-A `ModelAdapter` whose `ref` is `{ providerId: "scripted", modelId: "test" }`. Model call number *n* plays `scripts[n]`. A call with no script left throws `ProviderError`. Use it as an Agent's `model`, or register it as a provider; `withModel(modelId)` returns a copy with another model ID that shares the scripts and calls.
+A `ModelAdapter` whose `ref` is `{ providerId: "scripted", modelId: "test" }`. Model call number *n* plays `scripts[n]`. A call with no script left throws `ProviderError`, so the execution ends with a `"failed"` outcome (`error.code` `ProviderError`), which `generate()` resolves with. Use it as an Agent's `model`, or register it as a provider; `withModel(modelId)` returns a copy with another model ID that shares the scripts and calls.
 
 | `ModelScript` field | Type | Description |
 | --- | --- | --- |

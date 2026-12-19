@@ -86,7 +86,7 @@ Queues input on the selected Thread and resolves with `{ streamId, threadId }` o
 
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
 - The queue lives in memory. Input that has not started is lost if the process stops.
-- If an execution fails, stops or is cancelled, queued input is discarded with `session.input.discarded`.
+- If an execution fails or stops, or `abort()` cancels it, queued input is discarded with `session.input.discarded` and the matching cause. An execution cancelled through its own `signal` keeps the queue, as described above.
 - `queue.count()` and `queue.isEmpty()` read the queue length.
 
 Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, `InvalidConfiguration` for invalid `limits` or `modelOptions`, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
@@ -174,7 +174,7 @@ The crashed process's lease on the Thread lasts up to 30 seconds. Until it expir
 abort(options?: { reason?: string }): Promise<void>
 ```
 
-Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; an abort that arrives while one of the execution's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Does nothing if the Thread has no active execution.
+Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; an abort that arrives while one of the execution's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the commit. Does nothing if the Thread has no active execution.
 
 ### isIdle()
 

@@ -742,6 +742,23 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     let queued = false;
     try {
       await this.assertCurrent();
+      // Rejected now so nothing is queued, like context; admission renders and checks it again.
+      if (outputSchema) {
+        const registry = this.agent.registry.capture();
+        try {
+          await this.agent.admitOutput({
+            kind: "input",
+            threadId: this.selection.id,
+            input: messages,
+            model: called ? called.stored.ref : this.record.selectedModel.ref,
+            adapter: called?.adapter,
+            modelOptions,
+            outputSchema,
+          }, registry);
+        } finally {
+          await registry.release();
+        }
+      }
       if (this.controlPending)
         fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
       const selected = this.selection;

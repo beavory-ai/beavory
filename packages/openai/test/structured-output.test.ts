@@ -3,6 +3,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import {
   Agent,
+  Controller,
   HumanMessage,
   normalizeInstruction,
   type JsonObject,
@@ -192,6 +193,17 @@ for (const api of ["responses", "chat-completions"] as const) {
     const agent = new Agent({ id: randomUUID(), model: f.model });
     await expect(agent.generate("hi", { outputSchema })).rejects.toMatchObject({ code: "UnsupportedOption" });
     expect(f.sent).toEqual([]);
+
+    // A Session followUp rejects the same way before anything is queued.
+    const controller = new Controller({ id: randomUUID(), agent: new Agent({ id: randomUUID(), model: f.model }) });
+    await controller.initialize();
+    try {
+      const session = await controller.createSession();
+      await session.thread.create();
+      await expect(session.followUp("hi", { outputSchema })).rejects.toMatchObject({ code: "UnsupportedOption" });
+      expect(session.queue.count()).toBe(0);
+      expect(f.sent).toEqual([]);
+    } finally { await controller.dispose(); }
 
     const relaxed = fixture(api, { strictOutput: false }, () => answer(api, '{"a":"x"}'));
     const lenient = new Agent({ id: randomUUID(), model: relaxed.model });

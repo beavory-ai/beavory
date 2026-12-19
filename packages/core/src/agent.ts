@@ -16,12 +16,13 @@ import type {
   ModelSelection,
 } from "./models/contract.js";
 import { refOf, resolveModelSelection } from "./models/selection.js";
-import type { InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
+import type { ExecutionOutput, InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
 import type { ToolExecutionRecord } from "./trace/records.js";
 import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
 import type { PluginHost } from "./plugins/host.js";
+import type { RegistryLease } from "./plugins/registry.js";
 import {
   createDelivery,
   type Stream,
@@ -574,6 +575,35 @@ export class Agent<
       deliverSignal(this.executionContext(box.runtime), box, message, persist);
     } finally { release(); }
   }
+  /** This Agent's own adapter for a request that selects its model without one. */
+  private withOwnAdapter<R extends ExecutionRequest>(request: R): R {
+    if (
+      request.adapter ||
+      !isModelAdapter(this.model) ||
+      request.model?.providerId !== this.model.ref.providerId ||
+      request.model.connectionId !== this.model.ref.connectionId
+    )
+      return request;
+    return {
+      ...request,
+      adapter:
+        request.model.modelId === this.model.ref.modelId
+          ? this.model
+          : this.model.withModel?.(request.model.modelId),
+    };
+  }
+  /**
+   * @internal The spec of `outputSchema`; a new execution also runs the adapter's validate() on its first request, so an
+   * adapter that cannot honor it fails before a Thread changes. Session.followUp runs it before queuing.
+   */
+  async admitOutput(
+    request: ExecutionRequest & { outputSchema: z.ZodType },
+    registry: RegistryLease,
+  ): Promise<ExecutionOutput> {
+    const output = await outputSpec(request.outputSchema);
+    if (request.kind === "input") checkOutputSupport(registry, this.withOwnAdapter(request), output, this.instructions);
+    return output;
+  }
   /** @internal Shared admission for Thread, Session and testing. */
   admit(
     request: ExecutionRequest,
@@ -602,20 +632,7 @@ export class Agent<
         fail("RegistrationConflict", "Stream ID already in use: " + id);
       request = { ...request, id };
     }
-    if (
-      !request.adapter &&
-      isModelAdapter(this.model) &&
-      request.model?.providerId === this.model.ref.providerId &&
-      request.model.connectionId === this.model.ref.connectionId
-    ) {
-      request = {
-        ...request,
-        adapter:
-          request.model.modelId === this.model.ref.modelId
-            ? this.model
-            : this.model.withModel?.(request.model.modelId),
-      };
-    }
+    request = this.withOwnAdapter(request);
     const sink = createDelivery(
       request.threadId,
       this.ids,
@@ -695,11 +712,8 @@ export class Agent<
         // Here, not in the sync admission above, because plugin tools are only reachable through the captured registry; continuations check in resume.ts, where the stored context is known.
         if (request.kind === "input") checkToolContexts(registry.list("tool"), request.context ?? null);
         // A continuation's spec is compared with the stored one in resume.ts.
-        if (request.outputSchema) {
-          const output = await outputSpec(request.outputSchema);
-          if (request.kind === "input") checkOutputSupport(registry, request, output, this.instructions);
-          request = { ...request, output };
-        }
+        if (request.outputSchema)
+          request = { ...request, output: await this.admitOutput({ ...request, outputSchema: request.outputSchema }, registry) };
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;

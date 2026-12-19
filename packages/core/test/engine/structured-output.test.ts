@@ -167,6 +167,29 @@ it("rejects at admission when the adapter does not support output", async () => 
   } finally { await controller.dispose(); }
 });
 
+it("rejects Session followUp before queuing when the adapter does not support output", async () => {
+  let streamed = 0;
+  const adapter: ModelAdapter = {
+    ref: { providerId: "plain", modelId: "text-only" },
+    validate(request) {
+      if (request.output) throw new TessarError("UnsupportedOption", "Structured output is not supported");
+    },
+    async *stream() {
+      streamed++;
+    },
+  };
+  const controller = new Controller({ id: "no-output-session", agent: new Agent({ id: "no-output-session", model: adapter }) });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    await expect(session.followUp("hi", { outputSchema: schema })).rejects.toMatchObject({ code: "UnsupportedOption" });
+    expect(session.queue.count()).toBe(0);
+    expect(session.state.get()).toMatchObject({ status: "idle", error: null });
+    expect(streamed).toBe(0);
+  } finally { await controller.dispose(); }
+});
+
 it("a z.date() output fails at completion", async () => {
   const answer = { text: '{"at":"2026-12-19T00:00:00.000Z"}' };
   const h = await AgentHarness.create({ modelScripts: [answer, answer] });

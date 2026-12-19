@@ -12,6 +12,7 @@ import {
   assertJson,
   snapshotModelOptions,
   type JsonObject,
+  type JsonValue,
   type ModelCallContext,
   type ModelAdapter,
   type ModelChunk,
@@ -42,6 +43,12 @@ const OUTPUT_KEY = {
 } as const;
 const OUTPUT_OWNED_MESSAGE = " is set from the Agent's outputSchema";
 const OUTPUT_CHANGED_MESSAGE = "Provider request cannot change the structured output format";
+const STRICT_REQUIRED_MESSAGE =
+  "Strict structured output needs every field required: use .nullable() instead of .optional() or .default(), or set strictOutput: false. Not required: ";
+/** Keywords whose values are maps of subschemas, lists of subschemas, or one subschema. */
+const SCHEMA_MAPS = ["properties", "$defs", "definitions", "patternProperties"];
+const SCHEMA_LISTS = ["anyOf", "oneOf", "allOf", "prefixItems"];
+const SCHEMA_VALUES = ["items", "additionalProperties", "not"];
 export interface OpenAIOptions extends ClientOptions {
   providerId?: string;
   metadataPartition?: string;
@@ -71,6 +78,41 @@ export const clientKeys = [
   "provider",
   "x509Transport",
 ] as const satisfies readonly (keyof ClientOptions)[];
+function isSchema(value: unknown): value is JsonObject {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+/**
+ * A copy of `schema` for OpenAI strict mode: every object closed with `additionalProperties: false`
+ * (a Zod object strips unknown keys anyway). A property missing from `required` cannot be expressed: UnsupportedOption.
+ */
+function strictSchema(schema: JsonObject): JsonObject {
+  const copy: Record<string, JsonValue> = { ...schema };
+  for (const key of SCHEMA_MAPS) {
+    const map = copy[key];
+    if (isSchema(map))
+      copy[key] = Object.fromEntries(
+        Object.entries(map).map(([name, value]) => [name, isSchema(value) ? strictSchema(value) : value]),
+      );
+  }
+  for (const key of SCHEMA_LISTS) {
+    const list = copy[key];
+    if (Array.isArray(list))
+      copy[key] = list.map((value) => (isSchema(value) ? strictSchema(value) : value));
+  }
+  for (const key of SCHEMA_VALUES) {
+    const value = copy[key];
+    if (isSchema(value)) copy[key] = strictSchema(value);
+  }
+  if (copy.type === "object" || (Array.isArray(copy.type) && copy.type.includes("object"))) {
+    const required = Array.isArray(copy.required) ? copy.required : [];
+    const missing = Object.keys(isSchema(copy.properties) ? copy.properties : {}).find(
+      (name) => !required.includes(name),
+    );
+    if (missing !== undefined) fail(UNSUPPORTED_OPTION, STRICT_REQUIRED_MESSAGE + missing);
+    if (!("additionalProperties" in copy)) copy.additionalProperties = false;
+  }
+  return copy;
+}
 export function createClient(options: OpenAIOptions): OpenAI {
   const { providerId, metadataPartition, strictOutput, ...clientOptions } = options;
   return new OpenAI(clientOptions);
@@ -180,17 +222,19 @@ export class OpenAIAdapter implements ModelAdapter {
     this.client = client ?? createClient(options);
     this.strictOutput = options.strictOutput ?? DEFAULT_STRICT_OUTPUT;
   }
-  /** The native structured output field, set after the request options so it cannot be replaced. */
+  /** The native structured output field, set after the request options so it cannot be replaced. Throws UnsupportedOption for a schema strict mode cannot take. */
   protected outputBody(
     request: ModelRequest,
     api: "responses" | "chat-completions",
   ): JsonObject {
     if (!request.output) return {};
-    const format = {
-      name: request.output.name,
-      schema: request.output.jsonSchema,
-      strict: request.output.strict ?? this.strictOutput,
-    };
+    const strict = request.output.strict ?? this.strictOutput;
+    let schema = request.output.jsonSchema;
+    if (strict) {
+      const { $schema: _dialect, ...rest } = strictSchema(schema);
+      schema = rest;
+    }
+    const format = { name: request.output.name, schema, strict };
     return api === OPENAI_API.RESPONSES
       ? { [OUTPUT_KEY[api]]: { format: { type: JSON_SCHEMA_FORMAT, ...format } } }
       : { [OUTPUT_KEY[api]]: { type: JSON_SCHEMA_FORMAT, json_schema: format } };
@@ -234,6 +278,7 @@ export class OpenAIAdapter implements ModelAdapter {
   validate(request: ModelRequest): void {
     try {
       validateRequest(request, this.ref, OPENAI_API.RESPONSES);
+      this.outputBody(request, OPENAI_API.RESPONSES);
       encodeInput(request, this.connection);
     } catch (error) {
       errorInfo(error, { source: "tessar", ...this.ref });

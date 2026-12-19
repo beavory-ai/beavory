@@ -144,7 +144,7 @@ import { z } from "zod";
 const agent = new Agent({
   id: "triage",
   model,
-  outputSchema: z.strictObject({
+  outputSchema: z.object({
     category: z.enum(["bug", "question"]),
     assignee: z.string().nullable(),
   }),
@@ -153,14 +153,17 @@ const { output } = await agent.generate("The export button does nothing");
 ```
 
 Strict mode is on by default (`strictOutput: true` in the constructor or
-plugin options), so the provider constrains the answer to the schema. Strict
-mode needs every field required and `additionalProperties: false`: build
-objects with `z.strictObject()` (a `z.object()` renders without
-`additionalProperties`), use `.nullable()` instead of `.optional()`, and avoid
-`.default()`, which makes the field optional on the schema's input side. The provider rejects a schema strict
-mode does not support on the first request, and the execution fails with the
-provider's error. `strictOutput: false` sends `strict: false`; the provider
-then gives no schema guarantee and only Tessar's check remains.
+plugin options), so the provider constrains the answer to the schema. For
+strict mode the adapter sends a copy of the schema with every object closed
+(`additionalProperties: false`, harmless since a Zod object drops unknown keys)
+and without the root `$schema`, so a plain `z.object()` works. Strict mode also
+needs every field required: a field made optional with `.optional()` or
+`.default()` rejects the call with `UnsupportedOption` before a Thread is
+created. Use `.nullable()` instead, or set `strictOutput: false`. Other schemas
+strict mode does not support are rejected by the provider on the first request,
+and the execution fails with the provider's error. `strictOutput: false` sends
+the schema as is with `strict: false`; the provider then gives no schema
+guarantee and only Tessar's check remains.
 
 With an `outputSchema`, the execution fails with an error naming the reason,
 source `"provider"`, when the model gives no complete answer:

@@ -127,6 +127,68 @@ for (const api of ["responses", "chat-completions"] as const) {
     expect(f.sent[0]).not.toHaveProperty("strictOutput");
   });
 
+  it(`${api} closes every object and drops $schema in strict mode, without changing the request`, async () => {
+    const open = (properties: JsonObject): JsonObject => ({ type: "object", properties, required: Object.keys(properties) });
+    const loose: JsonObject = {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      ...open({
+        nested: open({ b: { type: "string" } }),
+        list: { type: "array", items: open({ c: { type: "string" } }) },
+        either: { anyOf: [open({ d: { type: "string" } }), { type: "null" }] },
+        ref: { $ref: "#/$defs/Item" },
+        closed: { ...open({ e: { type: "string" } }), additionalProperties: false },
+      }),
+      $defs: { Item: open({ f: { type: "string" } }) },
+    };
+    const before = structuredClone(loose);
+    const closed = (properties: JsonObject): JsonObject => ({ ...open(properties), additionalProperties: false });
+    const { $schema: _dropped, ...rest } = loose;
+    const expected = {
+      ...rest,
+      ...closed({
+        nested: closed({ b: { type: "string" } }),
+        list: { type: "array", items: closed({ c: { type: "string" } }) },
+        either: { anyOf: [closed({ d: { type: "string" } }), { type: "null" }] },
+        ref: { $ref: "#/$defs/Item" },
+        closed: closed({ e: { type: "string" } }),
+      }),
+      $defs: { Item: closed({ f: { type: "string" } }) },
+    };
+    const f = fixture(api);
+    await consume(f.model, { ...f.request, output: { name: "result", jsonSchema: loose } });
+    const sent = api === "responses" ? f.sent[0].text.format.schema : f.sent[0].response_format.json_schema.schema;
+    expect(sent).toEqual(expected);
+    expect(loose).toEqual(before);
+
+    // Without strict mode the schema is sent as is.
+    const relaxed = fixture(api, { strictOutput: false });
+    await consume(relaxed.model, { ...relaxed.request, output: { name: "result", jsonSchema: loose } });
+    const asIs = api === "responses" ? relaxed.sent[0].text.format.schema : relaxed.sent[0].response_format.json_schema.schema;
+    expect(asIs).toEqual(before);
+  });
+
+  it(`${api} rejects an optional field in strict mode before anything runs`, async () => {
+    const optional: JsonObject = {
+      type: "object",
+      properties: { a: { type: "string" }, b: { type: "object", properties: { c: { type: "string" } }, required: [] } },
+      required: ["a", "b"],
+    };
+    const f = fixture(api);
+    expect(() => f.model.validate({ ...f.request, output: { name: "result", jsonSchema: optional } })).toThrow(
+      expect.objectContaining({ code: "UnsupportedOption", message: expect.stringContaining(".nullable()") }),
+    );
+    expect(() => f.model.validate({ ...f.request, output: { name: "result", jsonSchema: optional, strict: false } })).not.toThrow();
+
+    const outputSchema = z.object({ a: z.string().optional() });
+    const agent = new Agent({ id: randomUUID(), model: f.model, outputSchema });
+    await expect(agent.generate("hi")).rejects.toMatchObject({ code: "UnsupportedOption" });
+    expect(f.sent).toEqual([]);
+
+    const relaxed = fixture(api, { strictOutput: false }, () => answer(api, '{"a":"x"}'));
+    const lenient = new Agent({ id: randomUUID(), model: relaxed.model, outputSchema });
+    expect(await lenient.generate("hi")).toMatchObject({ status: "completed", output: { a: "x" } });
+  });
+
   it(`${api} rejects a strictOutput that is not a boolean`, () => {
     expect(() => fixture(api, { strictOutput: "yes" })).toThrow(
       expect.objectContaining({ code: "InvalidConfiguration" }),

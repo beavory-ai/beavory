@@ -55,6 +55,7 @@ function ordered<T>(calls: Map<number, T>): [number, T][] {
 export class OpenAIChatAdapter extends OpenAIAdapter {
   override validate(request: ModelRequest): void {
     validateRequest(request, this.ref, OPENAI_API.CHAT_COMPLETIONS);
+    this.outputBody(request, OPENAI_API.CHAT_COMPLETIONS);
     encodeChatMessages(request, this.connection);
   }
 

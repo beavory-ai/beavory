@@ -94,10 +94,15 @@ function outputPart(body: JsonObject, api: "responses" | "chat-completions"): Js
 }
 /**
  * A copy of `schema` for OpenAI strict mode: every object closed with `additionalProperties: false`
- * (a Zod object strips unknown keys anyway). A property missing from `required` cannot be expressed: UnsupportedOption.
+ * (a Zod object strips unknown keys anyway) and `oneOf` sent as `anyOf`. A property missing from `required` cannot be expressed: UnsupportedOption.
  */
 function strictSchema(schema: JsonObject): JsonObject {
   const copy: Record<string, JsonValue> = { ...schema };
+  // Strict mode rejects oneOf. Zod renders it only for discriminated unions, whose branches never overlap, so anyOf means the same.
+  if (Array.isArray(copy.oneOf) && !("anyOf" in copy)) {
+    const { oneOf, ...rest } = copy;
+    return strictSchema({ ...rest, anyOf: oneOf });
+  }
   for (const key of SCHEMA_MAPS) {
     const map = copy[key];
     if (isSchema(map))

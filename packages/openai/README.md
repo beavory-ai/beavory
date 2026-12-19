@@ -155,7 +155,8 @@ Strict mode is on by default (`strictOutput: true` in the constructor or
 plugin options), so the provider constrains the answer to the schema. For
 strict mode the adapter sends a copy of the schema with every object outside
 `not` and `allOf` closed (`additionalProperties: false`, harmless since a Zod
-object drops unknown keys)
+object drops unknown keys), `oneOf` sent as `anyOf` (the same for the
+non-overlapping branches of `z.discriminatedUnion()`)
 and without the root `$schema`, so a plain `z.object()` works. Strict mode also
 needs every field required: a field made optional with `.optional()` or
 `.default()` rejects the call with `UnsupportedOption` before a Thread is

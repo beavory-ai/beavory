@@ -177,6 +177,22 @@ for (const api of ["responses", "chat-completions"] as const) {
     expect(asIs).toEqual(before);
   });
 
+  it(`${api} sends a discriminated union's oneOf as anyOf in strict mode`, async () => {
+    const shape = z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("circle"), radius: z.number() }),
+      z.object({ kind: z.literal("square"), side: z.number() }),
+    ]);
+    const rendered = z.toJSONSchema(z.object({ shape }), { io: "input" }) as JsonObject;
+    const branches = (rendered.properties as { shape: { oneOf: JsonObject[] } }).shape.oneOf;
+    expect(branches).toHaveLength(2);
+    const f = fixture(api);
+    await consume(f.model, { ...f.request, output: { name: "result", jsonSchema: rendered } });
+    const sent = api === "responses" ? f.sent[0].text.format.schema : f.sent[0].response_format.json_schema.schema;
+    expect(sent.properties.shape).toEqual({
+      anyOf: branches.map((branch) => ({ ...branch, additionalProperties: false })),
+    });
+  });
+
   it(`${api} rejects an optional field in strict mode before anything runs`, async () => {
     const optional: JsonObject = {
       type: "object",

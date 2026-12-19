@@ -193,7 +193,7 @@ export async function finish(
   const schema = frame.request.outputSchema;
   const output = status === "completed" && schema
     ? parseFinalOutput(schema, finalText(frame.cp.state.messages.filter((message) =>
-      frame.stream.outputMessageIds.includes(message.id))))
+      frame.stream.outputMessageIds.includes(message.id))), frame.cp.execution!.output!.wrapped)
     : null;
   const pending = new Set<string>();
   for (const message of frame.cp.state.messages) {

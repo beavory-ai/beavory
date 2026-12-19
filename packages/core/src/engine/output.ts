@@ -1,5 +1,5 @@
-import type { z } from "zod";
-import type { JsonValue } from "../helpers/json.js";
+import { z } from "zod";
+import { immutable, type JsonObject, type JsonValue } from "../helpers/json.js";
 import { DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
 import type { Instruction } from "../instructions/instruction.js";
 import type { MessageData } from "../messages/message.js";
@@ -7,7 +7,7 @@ import type { ModelOutputFormat } from "../models/contract.js";
 import { providerCall, selectAdapter } from "../models/stream.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import { fingerprint } from "../state/commit.js";
-import type { ExecutionOutput } from "../state/schema.js";
+import { OUTPUT_WRAPPER_KEY, type ExecutionOutput } from "../state/schema.js";
 import { jsonSchema } from "../tools/json-schema.js";
 import type { ExecutionRequest } from "./frame.js";
 
@@ -15,10 +15,24 @@ import type { ExecutionRequest } from "./frame.js";
 const STRUCTURED_OUTPUT_NAME = "output";
 const NOT_JSON_TEXT_ISSUE = "value: expected JSON text";
 
-/** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input) and its fingerprint. */
+/** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input), whether it is wrapped as `{ value }`, and its fingerprint. */
 export async function outputSpec(schema: z.ZodType): Promise<ExecutionOutput> {
   const rendered = jsonSchema(schema, "input");
-  return { jsonSchema: rendered, fingerprint: await fingerprint(rendered) };
+  const wrapped = rendered.type !== "object";
+  let sent: JsonObject = rendered;
+  if (wrapped) {
+    // Root-level keywords stay at the root so `$ref`s into `$defs` keep resolving.
+    const { $schema, $defs, ...inner } = rendered;
+    sent = immutable({
+      ...($schema === undefined ? {} : { $schema }),
+      type: "object",
+      properties: { [OUTPUT_WRAPPER_KEY]: inner },
+      required: [OUTPUT_WRAPPER_KEY],
+      additionalProperties: false,
+      ...($defs === undefined ? {} : { $defs }),
+    }) as JsonObject;
+  }
+  return { jsonSchema: sent, wrapped, fingerprint: await fingerprint(sent) };
 }
 
 export function outputFormat(output: ExecutionOutput): ModelOutputFormat {
@@ -44,14 +58,16 @@ export function checkOutputSupport(
 }
 
 /** The final assistant text parsed as JSON, then by the schema. Throws InvalidData (target "output") without the received text. */
-export function parseFinalOutput(schema: z.ZodType, text: string): JsonValue {
+export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boolean): JsonValue {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
     invalid(DATA_TARGET.OUTPUT, [NOT_JSON_TEXT_ISSUE]);
   }
-  return parseData(schema, value, DATA_TARGET.OUTPUT) as JsonValue;
+  if (!wrapped) return parseData(schema, value, DATA_TARGET.OUTPUT) as JsonValue;
+  const parsed = parseData(z.object({ [OUTPUT_WRAPPER_KEY]: schema }), value, DATA_TARGET.OUTPUT);
+  return (parsed as Record<string, JsonValue>)[OUTPUT_WRAPPER_KEY]!;
 }
 
 /** The text of the last assistant message among `messages`, "" without one. */

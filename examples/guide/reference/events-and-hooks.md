@@ -76,11 +76,11 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `input.prepare` | T | `{ messages, handled?: { output }, rejected?: ErrorInfo }` |
 | `input.received` | N | `{ messages }` |
 | `stream.before` | D | `{ input }` |
-| `stream.started` | N | `{ model, checkpointId, startedAt, structuredOutput }`; `structuredOutput` is `true` when the execution has an `outputSchema`, so `RuntimeState.output` streams partial values |
+| `stream.started` | N | `{ model, checkpointId, startedAt, structuredOutput, outputWrapped }`; `outputWrapped` is `true` when the `outputSchema` root is not an object, so the model's `{ "value": ... }` is unwrapped in `RuntimeState.output`; `structuredOutput` is `true` when the execution has an `outputSchema`, so `RuntimeState.output` streams partial values |
 | `stream.end` | N | `StreamOutcome`: `{ threadId, streamId, status: StreamOutcomeStatus, reason, startedAt, endedAt, messages, output, usage, interrupt, error }`, the object `agent.generate()` returns (see [StreamOutcome](agent.md#streamoutcome)) |
 | `stream.error` | N | `{ target?: "execution" \| "consumer", error, lastKnownCheckpointId, persistedStatus: StreamStatus \| null, startedAt: string \| null, endedAt: string \| null }` |
 | `stream.suspended` | N | `StreamOutcome & { checkpointId }` with `status: "suspended"`, `endedAt: null` and the pending `interrupt` |
-| `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason, structuredOutput }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`); `structuredOutput` as on `stream.started` |
+| `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason, structuredOutput, outputWrapped }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`); `structuredOutput` as on `stream.started` |
 | `stream.cancel` | N | `{ reason }` |
 
 An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidData`).

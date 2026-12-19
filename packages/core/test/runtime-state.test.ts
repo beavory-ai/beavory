@@ -528,7 +528,7 @@ it("drops partial output when an execution ends with stream.error, and between e
   const view = new StateView();
   const send = (type: string, payload: object) => view.consume(new EventEnvelope(type, payload, {}) as never);
   const stream = (structuredOutput: boolean, messageId: string) => {
-    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput });
+    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput, outputWrapped: false });
     for (const chunk of [start(messageId), partDelta(messageId, '{"a":"x')]) {
       const { type, ...payload } = chunk;
       send(type, { ...payload, ...part });

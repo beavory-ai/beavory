@@ -366,6 +366,7 @@ export interface ExecutionPosition {
 
 export interface ExecutionOutput {
   jsonSchema: JsonObject;
+  wrapped: boolean;
   fingerprint: string;
 }
 

@@ -26,7 +26,7 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
 export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
 };
-import type { InterruptRecord } from "./state/schema.js";
+import { OUTPUT_WRAPPER_KEY, type InterruptRecord } from "./state/schema.js";
 import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
 import type { StreamOutcome } from "./events/type.js";
@@ -123,12 +123,20 @@ export class StateView {
   private readonly attemptUsage = new Map<string, ModelUsage>();
   /** Whether the current execution has an outputSchema, from `stream.started`/`stream.resumed`. */
   private structuredOutput = false;
+  private outputWrapped = false;
   private attemptUsed(attemptId: string, usage: ModelUsage): UsageSummary {
     this.usageBase ??= this.value.usage;
     this.attemptUsage.set(attemptId, usage);
     let total = this.usageBase;
     for (const value of this.attemptUsage.values()) total = addAttemptUsage(total, value);
     return total;
+  }
+  private partialOutput(text: string): JsonValue | null {
+    const partial = parsePartialJson(text);
+    if (partial === undefined) return this.value.output;
+    if (!this.outputWrapped) return partial;
+    const inner = (partial as Record<string, JsonValue> | null)?.[OUTPUT_WRAPPER_KEY];
+    return inner === undefined ? this.value.output : inner;
   }
   get(): RuntimeState {
     return this.value;
@@ -163,6 +171,7 @@ export class StateView {
       case streamEvents.started:
       case streamEvents.resumed:
         this.structuredOutput = event.payload.structuredOutput;
+        this.outputWrapped = event.payload.outputWrapped;
         return this.update({ status: "running", interrupt: null, output: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
@@ -265,7 +274,7 @@ export class StateView {
           currentMessage: draft,
           messages: this.upsert(draft),
           ...(this.structuredOutput && event.type === textEvents.delta
-            ? { output: parsePartialJson(draftText(draft)) ?? this.value.output }
+            ? { output: this.partialOutput(draftText(draft)) }
             : {}),
         });
       }

@@ -90,9 +90,13 @@ export interface ExecutionPosition {
   /** The structured output requested at admission; null without an outputSchema. */
   output: ExecutionOutput | null;
 }
+/** The property that carries the answer when the outputSchema's root is not an object, which providers cannot take as a root. */
+export const OUTPUT_WRAPPER_KEY = "value";
 /** A Zod schema cannot be stored, so an execution keeps its JSON Schema and that schema's fingerprint. */
 export interface ExecutionOutput {
   jsonSchema: JsonObject;
+  /** True when the root was not an object, so jsonSchema is `{ value: <schema> }` and the answer is unwrapped. */
+  wrapped: boolean;
   fingerprint: string;
 }
 export const INTERRUPT_STATUS = {

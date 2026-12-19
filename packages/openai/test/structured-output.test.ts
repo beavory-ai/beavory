@@ -344,3 +344,15 @@ it("chat-completions keeps a plain text answer that hits the length limit", asyn
   expect(outcome.status).toBe("completed");
   expect(outcome.messages[0]!.content[0]).toMatchObject({ text: "partial" });
 });
+
+for (const api of ["responses", "chat-completions"] as const) {
+  it(`${api} sends an array call schema wrapped as { value }, valid under strict mode`, async () => {
+    const f = fixture(api, {}, () => answer(api, '{"value":[{"n":1}]}'));
+    const agent = new Agent({ id: randomUUID(), model: f.model });
+    const outcome = await agent.generate("hi", { outputSchema: z.array(z.object({ n: z.number() })) });
+    expect(outcome).toMatchObject({ status: "completed", output: [{ n: 1 }] });
+    const sent = api === "responses" ? f.sent[0].text.format : f.sent[0].response_format.json_schema;
+    expect(sent).toMatchObject({ strict: true, schema: { type: "object", required: ["value"], additionalProperties: false } });
+    expect(sent.schema.properties.value.type).toBe("array");
+  });
+}

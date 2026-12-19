@@ -23,7 +23,7 @@ it("delivers large history to a waiting reader without reporting a slow consumer
   delivery.seedState({ messages: [MessageCodec.encode(new HumanMessage("x".repeat(4 * 1024 * 1024)))] });
   const iterator = delivery.stream[Symbol.asyncIterator]();
   const first = iterator.next();
-  delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date().toISOString(), structuredOutput: false }, {});
+  delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date().toISOString(), structuredOutput: false, outputWrapped: false }, {});
   expect((await first).value.type).toBe(streamHooks.started);
   const snapshot = (await iterator.next()).value;
   expect(snapshot.type).toBe(stateChanged);
@@ -35,7 +35,7 @@ it("delivers large history to a waiting reader without reporting a slow consumer
 it("keeps only the latest queued snapshot while preserving ordinary event order", async () => {
   const delivery = createDelivery("t", randomIds, { kind: "iterator" });
   for (let index = 0; index < 3; index++)
-    delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date(index).toISOString(), structuredOutput: false }, { sequence: index });
+    delivery.emit(streamHooks.started, { model: { providerId: "test", modelId: "m" }, checkpointId: "cp", startedAt: new Date(index).toISOString(), structuredOutput: false, outputWrapped: false }, { sequence: index });
   delivery.close();
   const events = [];
   for await (const event of delivery.stream) events.push(event);

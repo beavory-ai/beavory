@@ -56,6 +56,7 @@ it("uses string constants and a version-free plugin with tessar.hook", async () 
     checkpointId: "c",
     startedAt: new Date().toISOString(),
     structuredOutput: false,
+    outputWrapped: false,
   });
   expect(seen).toEqual(["stream.started"]);
   await host.dispose();

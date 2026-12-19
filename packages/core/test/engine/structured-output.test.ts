@@ -421,3 +421,34 @@ it("asks for output on Session calls and their continuations", async () => {
     expect(await end).toMatchObject({ status: "completed", output: { answer: "ok", n: 1 } });
   } finally { await h.dispose(); }
 });
+
+it("wraps a non-object output schema as { value } and unwraps the answer and the partial state", async () => {
+  const list = z.array(z.object({ n: z.number() }));
+  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"value":[{"n":1},', '{"n":2}]}'] }] });
+  try {
+    const states: unknown[] = [];
+    let end: StreamOutcome | undefined;
+    for await (const event of h.agent.stream("hi", { outputSchema: list })) {
+      if (event.type === "state.changed") states.push(event.payload.state.output);
+      if (event.type === "stream.end") end = event.payload;
+    }
+    const sent = h.provider.calls[0]!.output!.jsonSchema;
+    expect(sent).toMatchObject({ type: "object", required: ["value"], additionalProperties: false });
+    const { $schema: _, ...inner } = rendered(list);
+    expect(sent.properties).toEqual({ value: inner });
+    expect(states).toContainEqual([{ n: 1 }]);
+    expect(end!.output).toEqual([{ n: 1 }, { n: 2 }]);
+  } finally { await h.dispose(); }
+  const e = await AgentHarness.create({ modelScripts: [{ text: '{"value":"a"}' }, { text: '{"other":"a"}' }] });
+  try {
+    expect((await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]) })).output).toBe("a");
+    expect(await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]) })).toMatchObject({
+      status: "failed", error: { code: "InvalidData", details: { target: "output" } },
+    });
+  } finally { await e.dispose(); }
+  const o = await AgentHarness.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
+  try {
+    await o.agent.generate("hi", { outputSchema: schema });
+    expect(o.provider.calls[0]!.output!.jsonSchema).toEqual(rendered(schema));
+  } finally { await o.dispose(); }
+});

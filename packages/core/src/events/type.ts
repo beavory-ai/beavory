@@ -291,6 +291,8 @@ declare module "./definition.js" {
       startedAt: string;
       /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
       structuredOutput: boolean;
+      /** True when the outputSchema is not an object, so the model writes `{ "value": ... }` and `RuntimeState.output` is unwrapped. */
+      outputWrapped: boolean;
     }>;
     "stream.end": HookSpec<StreamOutcome>;
     "stream.error": HookSpec<{
@@ -309,6 +311,8 @@ declare module "./definition.js" {
       reason: ResumeReason;
       /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
       structuredOutput: boolean;
+      /** True when the outputSchema is not an object, so the model writes `{ "value": ... }` and `RuntimeState.output` is unwrapped. */
+      outputWrapped: boolean;
     }>;
     "turn.start": HookSpec<
       {

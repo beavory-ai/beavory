@@ -364,6 +364,8 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 
 `seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool that declares a `progressSchema` reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
 
+An inner tool that declares a `contextSchema` reads `context.context` as it would when the Agent calls it: Code Mode parses the execution context with that schema at each call. Inner tools are not registered on the Controller, so admission does not check their `contextSchema` before the model runs. A context the schema rejects fails that call with `InvalidData`, which the script can catch.
+
 So control inner calls in Code Mode's own options: a tool that needs a person's approval inside scripts goes in `requireApproval`, and a tool a script must never call does not go in `tools` at all.
 
 ## Require approval for some calls

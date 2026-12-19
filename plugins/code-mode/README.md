@@ -127,6 +127,14 @@ script can catch. Input that fails a tool's schema rejects with the validation
 message and the tool's declaration; a result that fails the tool's
 `outputSchema` rejects with the name `InvalidData`.
 
+An inner tool that declares a `contextSchema` gets `context.context`, the
+execution context parsed by that schema at each call, as the engine does for
+its own tools. `codemode` declares a `contextSchema` that accepts any execution
+context, including `null` for an Agent without one. Inner tools are not
+registered on the Controller, so admission does not check their `contextSchema`:
+a context it rejects fails that call with `InvalidData`, which the script can
+catch.
+
 While a script runs, `codemode` reports progress through `context.progress()`
 (core's `tool.progress` event) for each inner call that runs; `tool` is the
 call's path:

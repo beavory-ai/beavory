@@ -14,7 +14,6 @@ import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { abortable } from "./abort.js";
@@ -405,9 +404,7 @@ export async function callTools(
             {
               ...context.services(frame, record.id, record.toolName),
               signal: frame.sink.controller.signal,
-              ...(tool.contextSchema
-                ? { context: parseData(tool.contextSchema, position.context, DATA_TARGET.CONTEXT, { tool: tool.name }) }
-                : {}),
+              ...(tool.contextSchema ? { context: tool.checkContext(position.context) } : {}),
               threadId: frame.cp.threadId,
               streamId: frame.stream.id,
               turnId: record.turnId,

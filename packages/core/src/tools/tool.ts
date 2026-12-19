@@ -19,6 +19,7 @@ const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const NO_PROGRESS_SCHEMA_ISSUE = "no progressSchema is declared, so there is no progress";
+const NO_CONTEXT_SCHEMA_ISSUE = "no contextSchema is declared, so there is no context";
 const NO_RESPONSE_SCHEMA_MESSAGE = "Tool suspend requires a responseSchema: a tool without one is not resumable";
 const INVALID_TOOL_RESULT = "InvalidToolResult";
 // Each wrapper a Tool builds maps to the definition function it wraps (undefined for a responseSchema-only resume),
@@ -212,6 +213,11 @@ export class Tool<
         fail(INVALID_CONFIGURATION, "Tool retry delayMs must be within the timer range");
       this.retry = Object.freeze({ maxRetries, delayMs });
     }
+  }
+  /** This tool's view of an execution context, parsed by its contextSchema; every tool start goes through this. Throws InvalidData (target "context"). */
+  checkContext(value: unknown): unknown {
+    if (!this.contextSchema) invalid(DATA_TARGET.CONTEXT, [NO_CONTEXT_SCHEMA_ISSUE], { tool: this.name });
+    return parseData(this.contextSchema, value, DATA_TARGET.CONTEXT, { tool: this.name });
   }
   /** The parsed progress value; every `progress` call goes through this. Throws InvalidData (target "progress"). */
   checkProgress(value: unknown): JsonValue {

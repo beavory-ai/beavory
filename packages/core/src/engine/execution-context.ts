@@ -23,5 +23,5 @@ export function admitContext(agent: Agent<any, any, any>, value: unknown): JsonO
 /** Fails with InvalidData when a tool's contextSchema does not accept the context, so the mismatch surfaces before any model call. */
 export function checkToolContexts(tools: readonly Tool[], context: JsonObject | null): void {
   for (const tool of tools)
-    if (tool.contextSchema) parseData(tool.contextSchema, context, DATA_TARGET.CONTEXT, { tool: tool.name });
+    if (tool.contextSchema) tool.checkContext(context);
 }

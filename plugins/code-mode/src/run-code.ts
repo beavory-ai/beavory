@@ -43,6 +43,8 @@ const PROGRESS = z.union([
   z.object({ tool: z.string(), seq: z.number(), status: z.enum(Object.values(CALL_STATUS)) }),
   z.object({ tool: z.string(), seq: z.number(), progress: z.json() }),
 ]);
+// Passes the execution context through, null when the Agent has none; each inner tool parses it with its own contextSchema.
+const EXECUTION_CONTEXT = z.record(z.string(), z.json()).nullable();
 // The CodeModePending payload of a suspended run.
 const PENDING = z.union([
   z.object({ tool: z.string(), input: z.json(), kind: z.literal("approval"), invalidResponse: z.string().optional() }),
@@ -235,7 +237,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
   const discovery = discoveryFunctions(tools, byPath, approval, search);
 
   /** Runs the script; `response` answers the call the previous run stopped at. */
-  async function run(code: string, context: ToolExecutionContext, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
+  async function run(code: string, context: ToolExecutionContext<typeof EXECUTION_CONTEXT>, response?: { value: JsonValue }): Promise<ExecuteResult | ToolSuspension> {
     if (size(code) > MAX_VALUE_LENGTH) return failure(tooLarge("The code"), []);
     // Only runs that can pause pay for two storage writes per call. A resume always replays its journal, even when the
     // configuration changed since the pause and no tool can pause any more, so completed calls do not run again.
@@ -335,12 +337,14 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     const call = async (path: string, tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
       signal.throwIfAborted();
       if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${path}`));
-      const { progress: _outer, suspend: _suspend, ...base } = context;
-      // Like the engine's context: progress exists only for a tool that declares a progressSchema.
+      const { progress: _outer, suspend: _suspend, context: executionContext, ...base } = context;
+      // Like the engine's context: context and progress exist only for a tool that declares their schema.
+      // Inner tools are not registry tools, so admission never checks their contextSchema; a mismatch fails this call.
       const inner = {
         ...base,
         toolExecutionId: `${context.toolExecutionId}:${n}`,
         signal,
+        ...(tool.contextSchema ? { context: tool.checkContext(executionContext) } : {}),
         ...(tool.progressSchema
           ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.checkProgress(value) }) }
           : {}),
@@ -411,6 +415,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
+    contextSchema: EXECUTION_CONTEXT,
     progressSchema: PROGRESS,
     payloadSchema: PENDING,
     // Whatever the paused call's own responseSchema accepts; the journal checks it against that call.

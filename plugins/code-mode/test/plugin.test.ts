@@ -1,4 +1,4 @@
-import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonValue, type Plugin } from "@tessar/core";
+import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import type { Sandbox } from "@tessar/sandbox";
 import { expect, it, vi } from "vitest";
@@ -29,11 +29,12 @@ function callRunCode(code: string, id = "call-0") {
   };
 }
 
-async function drive(plugin: Plugin, code: string, responses: JsonValue[] = []) {
-  const harness = await AgentHarness.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin] });
+async function drive(plugin: Plugin, code: string, responses: JsonValue[] = [], options: { contextSchema?: z.ZodType; context?: JsonObject } = {}) {
+  const harness = await AgentHarness.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin], contextSchema: options.contextSchema });
   try {
     const thread = await harness.createThread();
-    let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
+    const input = [MessageCodec.encode(new HumanMessage("go"))];
+    let stream = harness.admit({ kind: "input", threadId: thread.id, input, model, ...(options.context ? { context: options.context } : {}) });
     let pending = 0;
     for (;;) {
       const collected = await harness.collect(stream);
@@ -86,6 +87,30 @@ it("approves through the plugin", async () => {
   const data = await drive(plugin, "const a = await mail.read({}); await mail.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
   expect(reads).toBe(1);
+});
+
+it("gives an inner tool the execution context parsed by its contextSchema", async () => {
+  const who = defineTool({
+    name: "who",
+    description: "Who",
+    inputSchema: any,
+    contextSchema: z.object({ tenantId: z.string(), plan: z.string().default("free") }),
+    execute: (_input, ctx) => ctx.context,
+  });
+  const plugin = () => new CodeModePlugin({ tools: { t: [who] } });
+  const code = "return await t.who({});";
+  const expected = { result: { tenantId: "t1", plan: "free" }, logs: [] };
+  // With and without an Agent contextSchema: codemode's own contextSchema accepts either context.
+  expect(await drive(plugin(), code, [], { contextSchema: z.object({ tenantId: z.string() }), context: { tenantId: "t1" } })).toEqual(expected);
+  expect(await drive(plugin(), code, [], { context: { tenantId: "t1" } })).toEqual(expected);
+});
+
+it("fails the inner call whose contextSchema rejects the execution context with InvalidData", async () => {
+  const region = defineTool({ name: "region", description: "Region", inputSchema: any, contextSchema: z.object({ region: z.string() }), execute: (_input, ctx) => ctx.context.region });
+  const code = "try { return await t.region({}); } catch (e) { return e.name + ': ' + e.message; }";
+  // Inner tools are not registry tools, so admission does not check them; the call does.
+  const data = await drive(new CodeModePlugin({ tools: { t: [region, double] } }), code);
+  expect(data).toMatchObject({ result: expect.stringMatching(/^InvalidData: context does not match/) });
 });
 
 // A suspension built by hand bypasses ctx.suspend, which a tool without responseSchema does not have.

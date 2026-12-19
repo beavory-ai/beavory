@@ -260,7 +260,7 @@ await session.model.setEffort("low");           // provider-specific effort mapp
 ```
 
 - A bare model ID keeps the current provider, connection and credentials. A full `providerId/modelId` from `model.list()` switches to another registered provider.
-- `switch(modelId, options)` applies the destination's default options plus yours, replacing overrides from earlier switches. Connection settings such as `apiKey` are not allowed and throw `UnsupportedOption`.
+- `switch(model, modelOptions)` applies the destination's default options plus yours, replacing overrides from earlier switches. Connection settings such as `apiKey` are not allowed and throw `UnsupportedOption`.
 - `setEffort(level)` maps a level such as `"low"` or `"high"` to the provider's options. A provider without an effort mapping throws `UnsupportedOption`.
 - The selection is saved with the Session, so a restored Session keeps it. Input already queued keeps the model it was queued with, and a paused answer resumes with the model it started with unless you pass `model` to `resume()`.
 - A switch that changes nothing does nothing. A real change emits `session.model.changed`, and a `session.model.before-change` hook can veto it with `OperationDenied`, for example to keep free-tier users off an expensive model.

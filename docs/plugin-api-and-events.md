@@ -428,8 +428,8 @@ cho `input.prepare`, không trả `ControlDecision`.
 
 | API | Return / ghi chú |
 | --- | --- |
-| `context.registry.get(kind, id)` | `CapabilityOf<K> \| undefined`, typed by `CapabilityMap` |
-| `context.registry.list(kind)` | `readonly CapabilityOf<K>[]`, typed by `CapabilityMap` |
+| `context.registry.get(kind: K, id)` | `CapabilityOf<K> \| undefined`, typed by `CapabilityMap` |
+| `context.registry.list(kind: K)` | `readonly CapabilityOf<K>[]`, typed by `CapabilityMap` |
 | `context.session` | Optional ở H/E/D, bắt buộc ở S; handle giới hạn bên dưới |
 | `context.thread` | Optional ở H/E/D, bắt buộc ở T; handle đọc giới hạn bên dưới |
 | `context.signal` | `AbortSignal` bắt buộc ở E/D; optional ở H/S/T |
@@ -437,7 +437,7 @@ cho `input.prepare`, không trả `ControlDecision`.
 Registry đọc là tập capabilities của dispatch hiện tại. Setup chỉ có
 `tessar.registry.register`; thao tác đọc nằm ở handler context.
 Với capability tự định nghĩa, consumer và producer thống nhất `kind/id/type`.
-Generic `<T>` là type assertion của caller, không phải runtime validation.
+Type của capability lấy từ `CapabilityMap`; kind chưa khai báo là `unknown`. Đây không phải runtime validation.
 
 `SessionHookHandle` cho `id`, `scope()`, `model`, `thread`, `followUp`,
 `state.get()`, `isIdle()`, `isDisposed()`. Không expose `abort`, `dispose`,

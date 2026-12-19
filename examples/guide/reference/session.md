@@ -74,7 +74,7 @@ followUp<M extends ModelSelection>(input: string | MessageData | readonly Messag
 queue.count(): number
 queue.isEmpty(): boolean
 
-type SessionCallOptions<A> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
+type SessionCallOptions<A, M> = Omit<AgentCallOptions<M, ContextInput<A>>, "id" | "scope">;
 // { model?, modelOptions?, context?, limits?, signal?, outputSchema? }
 ```
 
@@ -148,7 +148,7 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 ```ts
 resume<M extends ModelSelection>(options: SessionContinuationOptions<typeof agent, M> & SessionResumeTarget<typeof agent>): Promise<ExecutionReceipt>
 
-type SessionContinuationOptions<A> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
+type SessionContinuationOptions<A, M> = Omit<ContinuationCallOptions<M, ContextInput<A>>, "scope">;
 ```
 
 Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`; only its `id` is read. As with the Agent's [`ResumeTarget`](agent.md#generate), `value` must be the input of that interrupt's `responseSchema`: narrow by `interrupt.definitionId` when the Agent has several. A Session of an untyped Agent also takes `{ id }` and any JSON `value`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is checked when `resume()` or `recover()` is called (an invalid value rejects with `InvalidData` and changes nothing) and replaces the stored context; without it the stored one stays. An execution started with an `outputSchema` needs the same schema passed again, and one started without needs none; otherwise it rejects with `ResumeIncompatible` and the interrupt stays pending. `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.

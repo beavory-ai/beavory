@@ -195,8 +195,10 @@ it.each([false, true])("ends a parallel tool span at execution completion, inclu
 
 it("uses publication time for a cached tool notification without a fresh start", async () => {
   const start = captured.spans.length;
+  const cached = defineTool({ name: "cached", description: "Cached lookup", inputSchema: z.object({}), execute: () => "fresh" });
   const harness = await AgentHarness.create({
     modelScripts: [{ text: "done" }],
+    tools: { cached },
     plugins: [createTracing(), {
       id: "cached-tool-notification",
       setup(tessar) {
@@ -216,6 +218,9 @@ it("uses publication time for a cached tool notification without a fresh start",
   const recovered = captured.spans[start]!.find((span) => metadata(span, "toolExecutionId") === "cached-execution")!;
   expect(recovered.endTime).toEqual(recovered.startTime);
   expect(decode(recovered, "tessar.output").content[0].text).toBe("saved result");
+  // Without a recorded model call, the span is still named and described from the event's toolName.
+  expect(recovered.name).toBe("cached");
+  expect(metadata(recovered, "toolDescription")).toBe("Cached lookup");
 });
 
 it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclusive token buckets", async () => {

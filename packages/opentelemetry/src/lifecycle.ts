@@ -138,7 +138,7 @@ export function registerLifecycleHooks(
     const state = current(event);
     if (!state) return;
     state.currentTurn = event.payload.turnId;
-    state.turnStartedAt = event.payload.startedAt ?? event.timestamp;
+    state.turnStartedAt = event.payload.startedAt;
     // Thread numbering is updated at turn.start before a model is selected.
     if (!state.link)
       parentTurn(state, event, event.payload.turnId, event.payload.index);

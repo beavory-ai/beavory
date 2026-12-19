@@ -5,7 +5,9 @@ import {
   stream as streamHooks,
   model as modelHooks,
   diagnostic,
+  stateChanged,
 } from "../src/index.js";
+import { aggregateUsage } from "../src/trace/usage.js";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -884,7 +886,25 @@ it("session.abort during a follow-up's admission cancels it and discards the que
     await session.abort();
     await vi.waitFor(() => expect(session.isIdle()).toBe(true));
     expect(discarded).toEqual([{ receipt: first, cause: "cancelled" }, { receipt: second, cause: "cancelled" }]);
-    expect(session.state.get()).toMatchObject({ status: "idle", error: null });
+    expect(session.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
     expect(provider.calls).toHaveLength(0);
+  } finally { await controller.dispose(); }
+});
+
+it("publishes a new execution as running without the previous execution's stream, usage or reason", async () => {
+  const { controller } = await fixture([{ text: "A done", usage: { inputTokens: 5, outputTokens: 3 } }, { text: "B done" }]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const a = await session.followUp("A");
+    await vi.waitFor(() => expect(session.state.get()).toMatchObject({ status: "completed", streamId: a.streamId }));
+    expect(session.state.get().usage.metrics.inputTokens.knownTotal).toBe(5);
+    const running: unknown[] = [];
+    session.subscribe(stateChanged, (event) => {
+      if (event.payload.state.status === "running") running.push(pick(event.payload.state, ["streamId", "usage", "reason"]));
+    });
+    const b = await session.followUp("B");
+    await vi.waitFor(() => expect(session.state.get()).toMatchObject({ status: "completed", streamId: b.streamId }));
+    expect(running[0]).toEqual({ streamId: b.streamId, usage: aggregateUsage([]), reason: null });
   } finally { await controller.dispose(); }
 });

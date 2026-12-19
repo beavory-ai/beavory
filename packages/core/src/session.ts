@@ -51,6 +51,7 @@ import type { ForkOptions } from "./state/fork.js";
 import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
 import { TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { aggregateUsage } from "./trace/usage.js";
 import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
 import {
   createThread,
@@ -827,7 +828,11 @@ export class Session {
       closed: false,
     };
     this.foreground = foreground;
-    this.publishState({ status: "running", interrupt: null, error: null });
+    this.publishState({
+      status: "running", interrupt: null, error: null,
+      // A new execution does not carry the previous one's outcome; a resumed one keeps its own.
+      ...(input ? { streamId: receipt?.streamId ?? null, usage: aggregateUsage([]), reason: null } : {}),
+    });
     let discardQueued = true;
     return new Promise((resolve, reject) => {
       const rejected = (error: ErrorInfo) => {
@@ -845,7 +850,8 @@ export class Session {
           if (this.foreground === foreground) this.foreground = previous;
           if (receipt) this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
           if (foreground.abortedBySession) this.discard(DISCARD_CAUSE.CANCELLED);
-          this.publishState({ status: before.status, interrupt: before.interrupt, error: before.error });
+          const { status, interrupt, error, streamId, usage, reason } = before;
+          this.publishState({ status, interrupt, error, streamId, usage, reason });
           queueMicrotask(() => this.pump());
           return;
         }

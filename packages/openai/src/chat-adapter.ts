@@ -39,6 +39,11 @@ function usage(value?: CompletionUsage | null) {
   );
 }
 
+/** Streamed calls by their provider index, the order of the committed message. */
+function ordered<T>(calls: Map<number, T>): [number, T][] {
+  return [...calls].sort(([a], [b]) => a - b);
+}
+
 /** Native Chat Completions transport; the Agent consumes the shared ModelChunk contract. */
 export class OpenAIChatAdapter extends OpenAIAdapter {
   override validate(request: ModelRequest): void {
@@ -146,14 +151,17 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
             if (call.function?.name) saved.function.name = call.function.name;
             saved.function.arguments += call.function?.arguments ?? "";
             calls.set(call.index, saved);
-            // Chat may deliver id and name in separate chunks: start once both are known.
-            if (saved.id && saved.function.name)
+            // Chat may deliver id and name in separate chunks: start once both are known,
+            // and after every lower index, so draft part order is the committed order.
+            for (const [index, ready] of ordered(calls)) {
+              if (!ready.id || !ready.function.name) break;
               yield* parts.start(
                 "tool.call",
-                "call-" + call.index,
+                "call-" + index,
                 "observed",
-                { toolCallId: saved.id, toolName: saved.function.name },
+                { toolCallId: ready.id, toolName: ready.function.name },
               );
+            }
           }
           if (choice.finish_reason) finishReason = choice.finish_reason;
         }
@@ -175,11 +183,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
         ...thinking,
         ...(refusal ? { refusal } : {}),
         ...(calls.size
-          ? {
-              tool_calls: [...calls]
-                .sort(([a], [b]) => a - b)
-                .map(([, call]) => call),
-            }
+          ? { tool_calls: ordered(calls).map(([, call]) => call) }
           : {}),
       };
       const normalized = usage(counts);
@@ -190,7 +194,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
         this.connection,
       );
       yield* parts.closeText();
-      for (const [index, call] of calls)
+      for (const [index, call] of ordered(calls))
         yield* parts.end(
           "tool.call",
           "call-" + index,

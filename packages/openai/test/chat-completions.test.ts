@@ -11,6 +11,7 @@ import {
   stream as streamHooks,
   tool as toolHooks,
   type JsonObject,
+  type ModelChunk,
 } from "@tessar/core";
 import { z } from "zod";
 import { OpenAIChat } from "../src/index.js";
@@ -688,4 +689,52 @@ it("keeps tool-call identity when a stream repeats it across chunks", async () =
   expect(assistant.tool_calls).toEqual([
     { id: "call-a", type: "function", function: { name: "add", arguments: '{"value":1}' } },
   ]);
+});
+
+function chatModel(response: () => Response) {
+  return new OpenAIChat({ api: "chat-completions", apiKey: "test", model: "fixture", fetch: async () => response() });
+}
+async function chatChunks(model: ReturnType<typeof chatModel>) {
+  const chunks: ModelChunk[] = [];
+  for await (const item of model.stream(
+    { model: model.ref, instructions: normalizeInstruction("system"), messages: [new HumanMessage("go")], tools: [] },
+    { signal: new AbortController().signal },
+  ))
+    chunks.push(item);
+  return chunks;
+}
+const toolCallDelta = (index: number, fields: { id?: string; name?: string; arguments?: string }) => ({
+  tool_calls: [{ index, ...(fields.id ? { id: fields.id } : {}), type: "function", function: { name: fields.name, arguments: fields.arguments ?? "" } }],
+});
+
+it("orders draft tool-call parts like the committed message when a lower index learns its id late", async () => {
+  const chunks = await chatChunks(chatModel(() => sse([
+    chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "first", arguments: "{}" }) }),
+    chunk("calls", toolCallDelta(1, { id: "call-b", name: "second", arguments: "{}" })),
+    chunk("calls", toolCallDelta(0, { id: "call-a" })),
+    chunk("calls", {}, "tool_calls"),
+  ])));
+  const starts = chunks.flatMap((c) => (c.type === "tool.call.start" ? [{ id: c.toolCallId, index: c.partIndex }] : []));
+  const response = chunks.find((c) => c.type === "response");
+  const committed = (response?.type === "response" ? response.response.message.content : [])
+    .flatMap((part) => (part.type === "tool-call" ? [part.toolCallId] : []));
+  expect(committed).toEqual(["call-a", "call-b"]);
+  expect([...starts].sort((a, b) => a.index - b.index).map((start) => start.id)).toEqual(committed);
+});
+
+it("fails a tool call whose identity changes after it started", async () => {
+  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
+    chunk("calls", { role: "assistant", ...toolCallDelta(0, { id: "call-a", name: "add", arguments: "{}" }) }),
+    chunk("calls", toolCallDelta(0, { id: "call-z" })),
+    chunk("calls", {}, "tool_calls"),
+  ])) }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidModelStream" } });
+});
+
+it("fails a tool call whose identity never completes", async () => {
+  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
+    chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "add", arguments: "{}" }) }),
+    chunk("calls", {}, "tool_calls"),
+  ])) }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { code: "ProviderResponse", message: "Missing function identity" } });
 });

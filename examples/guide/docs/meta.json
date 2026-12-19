@@ -4,7 +4,7 @@
   "root": true,
   "pages": [
     "---Getting Started---", "index", "installation", "quick-start", "cli",
-    "---Build---", "agents", "executions", "tools", "streaming", "controller", "sessions-and-threads", "state-and-checkpoints",
+    "---Build---", "agents", "executions", "tools", "streaming", "structured-output", "controller", "sessions-and-threads", "state-and-checkpoints",
     "---Workflows---", "graph", "rag", "typesafe",
     "---Deploy---", "server", "client"
   ]

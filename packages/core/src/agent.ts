@@ -47,7 +47,7 @@ import {
 
 import type { MessageData } from "./messages/message.js";
 import type { AnyEvent, EventEnvelope, PayloadOf } from "./events/definition.js";
-import type { RuntimeState, StateTool } from "./runtime-state.js";
+import type { DeepPartial, RuntimeState, StateTool } from "./runtime-state.js";
 import { Tool, type SchemaOutput, type ToolMap } from "./tools/tool.js";
 import { execute, cancel } from "./engine/execution.js";
 import type {
@@ -213,14 +213,27 @@ type ToolExecutionViewOf<E> = E extends [infer K extends string, Tool<any, any, 
   : never;
 /** The Agent's tool execution records, narrowed by `toolName`. */
 export type ToolExecutionOf<A> = string extends ToolNameOf<A> ? ToolExecutionRecord : ToolExecutionViewOf<ToolEntry<A>>;
-/** What one execution of the Agent produced: `generate`'s result and the `stream.end` payload. */
-export type AgentOutcome<A> = StreamOutcome<JsonValue, InterruptOf<A>>;
+/**
+ * The output of a call given `outputSchema: S`: its Zod output (a root that parses to undefined is stored as null);
+ * `never` (so `output` is null) for a call without one; any JSON when the schema is not known at compile time.
+ */
+export type CallOutput<S> = [S] extends [undefined]
+  ? never
+  : [S] extends [z.ZodType] ? (z.ZodType extends S ? JsonValue : Exclude<z.output<S>, undefined>) : JsonValue;
+/**
+ * What one execution of the Agent produced: `generate`'s result and the `stream.end` payload. `Output` is the call's
+ * structured output; any JSON by default, because the outcome of an Agent does not know which call made it.
+ */
+export type AgentOutcome<A, Output = JsonValue> = StreamOutcome<Output, InterruptOf<A>>;
 type StateToolOf<E> = E extends [infer K, Tool<any, any, any, infer S, any, infer P, any>]
   ? StateTool<K, SchemaOutput<P, never>, SchemaOutput<S, JsonValue>>
   : never;
-/** The rendering state of the Agent's executions; `tools` narrowed by `toolName`. */
-export type AgentState<A> = RuntimeState<
-  JsonValue,
+/**
+ * The rendering state of the Agent's executions; `tools` narrowed by `toolName`. With a call's `Output`, `output` is
+ * its partial value while the answer streams, then the validated value.
+ */
+export type AgentState<A, Output = JsonValue> = RuntimeState<
+  [JsonValue] extends [Output] ? JsonValue : DeepPartial<Output> | Output,
   string extends ToolNameOf<A> ? StateTool : StateToolOf<ToolEntry<A>>,
   InterruptOf<A>
 >;
@@ -231,22 +244,23 @@ type ToolEndOf<E> = E extends [infer K, Tool<any, any, any, infer S, any, any, a
   ? Omit<PayloadOf<"tool.end">, "toolName" | "output"> & { toolName: K; output: SchemaOutput<S, JsonValue> | null }
   : never;
 /** Event payloads narrowed for one Agent; every other event, and the tool events of an untyped Agent, keep their global payload. */
-interface AgentPayloads<A> {
+interface AgentPayloads<A, Output> {
   "tool.start": Omit<PayloadOf<"tool.start">, "toolName"> & { toolName: ToolEntry<A>[0] };
   "tool.progress": string extends ToolNameOf<A> ? PayloadOf<"tool.progress"> : ToolProgressOf<ToolEntry<A>>;
   "tool.end": string extends ToolNameOf<A> ? PayloadOf<"tool.end"> : ToolEndOf<ToolEntry<A>>;
-  "stream.end": AgentOutcome<A>;
-  "stream.suspended": AgentOutcome<A> & { checkpointId: string };
-  "state.changed": { state: AgentState<A> };
+  "stream.end": AgentOutcome<A, Output>;
+  "stream.suspended": AgentOutcome<A, Output> & { checkpointId: string };
+  "state.changed": { state: AgentState<A, Output> };
 }
-type AgentPayload<A, N extends AnyEvent> = N extends keyof AgentPayloads<A> ? AgentPayloads<A>[N] : PayloadOf<N>;
-/** A stream event of the Agent (of event `N` when given), typed with its tools, outcome and state. */
-export type AgentEvent<A, N extends AnyEvent = AnyEvent> = {
-  [K in N]: EventEnvelope<AgentPayload<A, K>, K>;
+type AgentPayload<A, N extends AnyEvent, Output> =
+  N extends keyof AgentPayloads<A, Output> ? AgentPayloads<A, Output>[N] : PayloadOf<N>;
+/** A stream event of the Agent (of event `N` when given), typed with its tools, outcome and state; `Output` like AgentOutcome. */
+export type AgentEvent<A, N extends AnyEvent = AnyEvent, Output = JsonValue> = {
+  [K in N]: EventEnvelope<AgentPayload<A, K, Output>, K>;
 }[N];
 /** The Agent's Stream: iterates AgentEvent. */
-export type AgentStream<A> = Stream<AgentEvent<A>>;
-interface BaseCallOptions<M> {
+export type AgentStream<A, Output = JsonValue> = Stream<AgentEvent<A, AnyEvent, Output>>;
+interface BaseCallOptions<M, S> {
   /** New executions only. */
   id?: string;
   model?: M | Model | ModelRef | string;
@@ -256,16 +270,18 @@ interface BaseCallOptions<M> {
   scope?: Scope;
   signal?: AbortSignal;
   /** Sent to the provider as JSON Schema output; the final assistant text is parsed with it when the execution completes. A continuation passes the schema its execution started with. */
-  outputSchema?: z.ZodType;
+  outputSchema?: S;
 }
 /** `context` is required when the Agent's contextSchema has a required key. */
 export type ContextOption<Context> = {} extends Context ? { context?: Context } : { context: Context };
 /** Options of a new execution. */
-export type AgentCallOptions<M = ModelAdapter, Context = JsonObject> = BaseCallOptions<M> & ContextOption<Context>;
+export type AgentCallOptions<M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+  BaseCallOptions<M, S> & ContextOption<Context>;
 /** Options of a continuation: no `id`, and `context` stays optional because the stored one is kept unless given. */
-export type ContinuationCallOptions<M = ModelAdapter, Context = JsonObject> = Omit<BaseCallOptions<M>, "id"> & { context?: Context };
-export type CallOptionsFor<I, M = ModelAdapter, Context = JsonObject> =
-  I extends StartInput ? AgentCallOptions<M, Context> : ContinuationCallOptions<M, Context>;
+export type ContinuationCallOptions<M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+  Omit<BaseCallOptions<M, S>, "id"> & { context?: Context };
+export type CallOptionsFor<I, M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+  I extends StartInput ? AgentCallOptions<M, Context, S> : ContinuationCallOptions<M, Context, S>;
 /** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
 /** @internal Plain JS may pass null or a non-object for call options. */
@@ -402,12 +418,13 @@ export class Agent<
   stream<
     I extends AgentInput<Agent<M, T, C>>,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): AgentStream<Agent<M, T, C>> {
+    S extends z.ZodType | undefined = undefined,
+  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>, S>>): AgentStream<Agent<M, T, C>, CallOutput<S>> {
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
     requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
-      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<Agent<M, T, C>>;
+      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>>;
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
@@ -426,21 +443,25 @@ export class Agent<
     // The resolved model replaces the requested one.
     const requested = options as Omit<ContinuationCallOptions, "model" | "modelOptions">;
     const continuation = { ...requested, ...continuationModel(this, options, this.controller) };
-    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<Agent<M, T, C>>;
+    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>>;
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
-    ) as AgentStream<Agent<M, T, C>>;
+    ) as AgentStream<Agent<M, T, C>, CallOutput<S>>;
   }
   async generate<
     I extends AgentInput<Agent<M, T, C>>,
     A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
-  >(input: I, ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>>>): Promise<AgentOutcome<Agent<M, T, C>>> {
-    const stream = this.stream<I, A>(input, ...args);
+    S extends z.ZodType | undefined = undefined,
+  >(
+    input: I,
+    ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>, S>>
+  ): Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>> {
+    const stream = this.stream<I, A, S>(input, ...args);
     for await (const _event of stream);
-    // The engine stores records; the Agent's types say which ones its tools and interruptions produce.
-    return this.outcomes.get(stream)! as Promise<AgentOutcome<Agent<M, T, C>>>;
+    // The engine stores records; the Agent's types say which ones its tools, interruptions and outputSchema produce.
+    return this.outcomes.get(stream as Stream)! as Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>>;
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
     const box = findSignalTarget(this, { streamId });

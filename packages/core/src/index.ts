@@ -142,6 +142,7 @@ export {
   type ToolExecutionOf,
   type ToolExecutionView,
   type AgentOutcome,
+  type CallOutput,
   type AgentState,
   type AgentEvent,
   type AgentStream,
@@ -153,6 +154,7 @@ export { ProfileResolver } from "./models/resolver.js";
 export { snapshotModelOptions } from "./models/options.js";
 export * from "./session.js";
 export type {
+  DeepPartial,
   RuntimeState,
   StateTool,
   RuntimePart,

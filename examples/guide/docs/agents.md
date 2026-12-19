@@ -168,7 +168,7 @@ The other fields of the result:
 - `reason` says why the execution stopped, for example `"MaxTurns"`, and is `null` when it completed.
 - `startedAt` and `endedAt` are ISO timestamps; `endedAt` is `null` while the execution is suspended.
 - `interrupt` is the pending question when `status` is `"suspended"`, and `error` describes a failure.
-- `output` is the parsed structured output when the call passed an [`outputSchema`](../reference/agent.md#agentcalloptions), and `null` otherwise.
+- `output` is the parsed structured output when the call passed an [`outputSchema`](../reference/agent.md#agentcalloptions), and `null` otherwise. See [Structured output](structured-output.md).
 
 Messages can also hold `reasoning` parts from reasoning models, and `image`, `audio` or `file` parts. The [Messages reference](../reference/messages.md) lists them.
 
@@ -242,6 +242,7 @@ Choose a model that is good at tool calling. A model that writes poor tool argum
 | Give the Agent functions to call | [Tools](tools.md) |
 | Check the per-request `context` your hooks read | [Pass request data to hooks](../plugins/plugins-and-hooks.md#pass-request-data-to-hooks) (`contextSchema`) |
 | Show text and tool progress as they happen | [Streaming](streaming.md) |
+| Get the answer as typed, validated JSON | [Structured output](structured-output.md) |
 | Keep a conversation across messages and restarts | [Sessions and threads](sessions-and-threads.md) |
 | Pause for a person's approval, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
 | Build instructions from sections, set limits, cancel a run or send it new information | [Control executions](executions.md) |

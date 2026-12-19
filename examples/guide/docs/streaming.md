@@ -223,7 +223,7 @@ The snapshot holds:
 - `messages`: the conversation so far, including the input and the assistant message being written. Parts of that draft carry a `status` of `"streaming"`, `"completed"` or `"interrupted"`. The draft is also in `currentMessage`, so render `messages` and don't append `currentMessage` again.
 - `tools`: every tool call of the execution with its `toolName`, `status`, latest `progress`, `result` and `error`.
 - `interrupt`: the pending question while a tool waits for an answer, otherwise `null`.
-- `output`: with a call's [`outputSchema`](../reference/agent.md#agentcalloptions), the answer's JSON parsed so far while it streams, then the validated value when the execution completes. A partial value is not validated: fields are missing until the model writes them, and the last string or number can still grow. It starts at `null`, goes back to `null` at each model request of the Agent loop and keeps the last good value while the text cannot be parsed (for example, prose before the JSON). Without an `outputSchema` it is always `null`. Only the final value is typed and checked; see the outcome's `output`.
+- `output`: with a call's [`outputSchema`](../reference/agent.md#agentcalloptions), the answer's JSON parsed so far while it streams, then the validated value when the execution completes. A partial value is not validated: fields are missing until the model writes them, and the last string or number can still grow. It starts at `null`, goes back to `null` at each model request of the Agent loop and keeps the last good value while the text cannot be parsed (for example, prose before the JSON). Without an `outputSchema` it is always `null`. Only the final value is checked; see the outcome's `output` and [Structured output](structured-output.md#stream-the-partial-object).
 - `usage`: the execution's token usage so far, updated after each model request (providers report usage per request, not per token). When the execution ends or pauses it equals the outcome's `usage`; after a resume it includes the requests made before the pause.
 - `reason`: the outcome's `reason` once the execution ends or pauses, otherwise `null`.
 - `threadId` and `streamId`: the Thread and the execution the snapshot shows.
@@ -296,6 +296,7 @@ To show a run in a browser, put the Agent behind the [server](server/index.md) a
 | Goal | Start here |
 | --- | --- |
 | Stream a conversation | [Sessions and threads](sessions-and-threads.md) |
+| Stream a typed JSON answer as it fills in | [Structured output](structured-output.md) |
 | Stream from a browser through a server | [Client](client.md) |
 | Answer a paused tool and continue the stream | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
 | Cancel a run or send it new information | [Control executions](executions.md) |

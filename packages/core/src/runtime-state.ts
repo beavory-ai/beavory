@@ -47,7 +47,17 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
   readonly error: ErrorInfo | null;
 }
 
-/** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types structured output once state carries it. */
+/**
+ * A value whose object keys may all be missing, at any depth: what the partial structured output parsed from a
+ * streaming answer can be. Strings may be cut short and arrays may lack their last items, but neither changes type.
+ */
+export type DeepPartial<T> = T extends readonly (infer E)[]
+  ? DeepPartial<E>[]
+  : T extends object
+    ? { [K in keyof T]?: DeepPartial<T[K]> }
+    : T;
+
+/** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types the structured output. */
 export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {
   readonly status: StreamStatus | "idle" | "closed";
   readonly threadId: string | null;

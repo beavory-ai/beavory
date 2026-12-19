@@ -159,7 +159,7 @@ export async function validateResume(
 
 /** A continuation parses with the schema it is given or the Agent's, which must be the one the execution stored (both absent counts as equal). */
 function checkOutput(position: ExecutionPosition, request: Pick<ExecutionRequest, "output">): void {
-  if ((request.output?.fingerprint ?? null) !== (position.output?.fingerprint ?? null))
+  if (request.output?.fingerprint !== position.output?.fingerprint)
     fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Output schema changed");
 }
 

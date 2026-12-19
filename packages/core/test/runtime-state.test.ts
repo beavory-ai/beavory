@@ -522,3 +522,27 @@ it("parses partial output from text deltas only when the stream has structured o
     expect(next.output).toEqual(structuredOutput ? { a: "xy" } : null);
   }
 });
+
+it("drops partial output when an execution ends with stream.error, and between executions", () => {
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  const view = new StateView();
+  const send = (type: string, payload: object) => view.consume(new EventEnvelope(type, payload, {}) as never);
+  const stream = (structuredOutput: boolean, messageId: string) => {
+    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput });
+    for (const chunk of [start(messageId), partDelta(messageId, '{"a":"x')]) {
+      const { type, ...payload } = chunk;
+      send(type, { ...payload, ...part });
+    }
+    return view.get();
+  };
+  const error = { source: "tessar", name: "TessarError", code: "StorageUnavailable", message: "down", retryable: true };
+  const failure = { error, lastKnownCheckpointId: null, persistedStatus: "running", startedAt: null, endedAt: null };
+
+  expect(stream(true, "one").output).toEqual({ a: "x" });
+  // A consumer error detaches a reader without ending the execution, so the partial stays.
+  expect(send("stream.error", { ...failure, target: "consumer" })!.output).toEqual({ a: "x" });
+  expect(send("stream.error", failure)!.output).toBeNull();
+
+  expect(stream(true, "two").output).toEqual({ a: "x" });
+  expect(stream(false, "three").output).toBeNull();
+});

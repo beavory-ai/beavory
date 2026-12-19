@@ -356,6 +356,8 @@ export class StateView {
         return this.update({
           status: statusAfterError(event.payload.persistedStatus),
           error: event.payload.error,
+          // A partial is never validated, so it does not outlive an execution that ended; a consumer error ends none.
+          ...(event.payload.target === "consumer" ? {} : { output: null }),
         });
       default:
         return null;

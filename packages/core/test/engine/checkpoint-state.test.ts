@@ -9,7 +9,7 @@ it("executes only tool calls that remain in the prepared assistant message", asy
   let prepares = 0;
   const h = await AgentHarness.create({
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "write", toolCallId: "call", arguments: {} },
+      { type: "tool-call", toolName: "write", toolCallId: "call", arguments: {} },
     ])) } }],
     plugins: [{ id: "prepare", setup(tessar) {
       tessar.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));

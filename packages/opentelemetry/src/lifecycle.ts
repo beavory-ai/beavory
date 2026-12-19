@@ -103,7 +103,7 @@ export function registerLifecycleHooks(
       for (const part of message.content)
         if (part.type === "tool-call")
           state.calls.set(part.toolCallId, {
-            name: part.name,
+            name: part.toolName,
             arguments: part.arguments,
           });
     return state;

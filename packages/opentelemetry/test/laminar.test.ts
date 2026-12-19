@@ -28,7 +28,7 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
     tools: { weather: defineTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "reasoning", text: "Check first." },
-      { type: "tool-call", name: "weather", toolCallId: "weather-1", arguments: {} },
+      { type: "tool-call", toolName: "weather", toolCallId: "weather-1", arguments: {} },
       { type: "text", text: "Checking." },
     ])) } }, { text: "It is 30 degrees." }, { text: "Bring water." }, { text: "New conversation." }],
     plugins: [new OpenTelemetryPlugin({ realtime: true, tags: ["laminar-test"], adapters: [adapter] }), {

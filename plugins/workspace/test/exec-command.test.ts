@@ -167,7 +167,7 @@ it("exposes the model's reason to the policy hook before execution", async () =>
       },
     }],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "run", name: "exec_command", arguments: input },
+      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
     ])) } }, { text: "done" }],
   });
   try {

@@ -60,7 +60,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
                 new AssistantMessage([
                   {
                     type: "tool-call",
-                    name: "ask",
+                    toolName: "ask",
                     toolCallId: "call",
                     arguments: {},
                   },

@@ -268,7 +268,7 @@ describe.skipIf(!connectionString)(
                   {
                     type: "tool-call",
                     toolCallId: "call",
-                    name: "lookup",
+                    toolName: "lookup",
                     arguments: {},
                   },
                 ]),

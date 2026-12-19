@@ -61,7 +61,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -341,7 +341,7 @@ it("stores decision interrupts with kind decision", async () => {
       {
         response: {
           message: MessageCodec.encode(
-            new AssistantMessage([{ type: "tool-call", toolCallId: "c", name: "write", arguments: {} }]),
+            new AssistantMessage([{ type: "tool-call", toolCallId: "c", toolName: "write", arguments: {} }]),
           ),
         },
       },

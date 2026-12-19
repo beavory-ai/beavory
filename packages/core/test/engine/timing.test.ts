@@ -20,7 +20,7 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
   });
   const h = await AgentHarness.create({
     tools: { work }, modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "work", toolCallId: "work", arguments: {} },
+      { type: "tool-call", toolName: "work", toolCallId: "work", arguments: {} },
     ])) } }, { text: "answer" }],
   });
   try {
@@ -195,7 +195,7 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
               {
                 type: "tool-call",
                 toolCallId: "work",
-                name: "work",
+                toolName: "work",
                 arguments: {},
               },
             ]

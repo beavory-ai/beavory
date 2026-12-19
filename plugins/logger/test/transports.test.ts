@@ -388,7 +388,7 @@ it.each(["warn", "error"] as const)(
                 {
                   type: "tool-call",
                   toolCallId: "ask-call",
-                  name: "ask",
+                  toolName: "ask",
                   arguments: {},
                 },
               ]),

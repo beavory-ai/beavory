@@ -99,7 +99,7 @@ it("exports one shared trace through all three adapters without mixing their map
                 {
                   type: "tool-call",
                   toolCallId: "weather-call",
-                  name: "weather",
+                  toolName: "weather",
                   arguments: {},
                 },
               ]),

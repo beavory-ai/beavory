@@ -61,7 +61,7 @@ Here is what happens when it runs:
 
 ```ts
 // [
-//   { role: "assistant", content: [{ type: "tool-call", name: "check_stock", arguments: { sku: "RJ-10" }, ... }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolName: "check_stock", arguments: { sku: "RJ-10" }, ... }] },
 //   { role: "tool", content: [{ type: "data", data: { name: "Rain jacket", inStock: 0 } }], toolCallId: ... },
 //   { role: "assistant", content: [{ type: "text", text: "Sorry, the rain jacket RJ-10 is out of stock right now." }] },
 // ]

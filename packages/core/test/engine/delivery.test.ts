@@ -200,7 +200,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),

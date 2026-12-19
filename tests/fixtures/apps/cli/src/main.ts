@@ -86,7 +86,7 @@ try {
                   {
                     type: "tool-call",
                     toolCallId: "demo-call",
-                    name: "echo",
+                    toolName: "echo",
                     arguments: {},
                   },
                 ]),

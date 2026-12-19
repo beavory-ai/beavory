@@ -55,7 +55,7 @@ it("maps sequential tool calls, structured results and definitions without movin
     response: {
       message: MessageCodec.encode(new AssistantMessage([
         { type: "reasoning", text: "Use the next tool." },
-        { type: "tool-call", name, toolCallId, arguments: args },
+        { type: "tool-call", toolName: name, toolCallId, arguments: args },
       ])),
     },
   });
@@ -135,7 +135,7 @@ it("exports no prompt, response or tool content when content is false", async ()
     tools: { lookup },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "c1", name: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
+        { type: "tool-call", toolCallId: "c1", toolName: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
       ])) } },
       { text: "SECRET-ANSWER" },
     ],

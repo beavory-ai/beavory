@@ -56,7 +56,7 @@ it("rejects unsafe current checkpoints and conflicting or non-boundary selectors
     messages: [
       MessageCodec.encode(
         new AssistantMessage([
-          { type: "tool-call", toolCallId: "c", name: "write", arguments: {} },
+          { type: "tool-call", toolCallId: "c", toolName: "write", arguments: {} },
         ]),
       ),
     ],

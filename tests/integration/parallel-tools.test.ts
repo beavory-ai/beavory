@@ -57,7 +57,7 @@ it("recovers SQLite tool results committed before their messages without repeati
             new AssistantMessage(
               [0, 1, 2].map((index) => ({
                 type: "tool-call",
-                name: "work",
+                toolName: "work",
                 toolCallId: "call-" + index,
                 arguments: { index },
               })),

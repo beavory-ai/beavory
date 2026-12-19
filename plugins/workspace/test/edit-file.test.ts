@@ -25,7 +25,7 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
   await writeFile(join(root, path), "pending: 1\npaid: 2\nkeep: 3\n");
   const edits = [{ oldText: "pending", newText: "paid" }, { oldText: "paid", newText: "archived" }];
   const response = MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "edit-order", name: "update_file", arguments: { path, edits } },
+    { type: "tool-call", toolCallId: "edit-order", toolName: "update_file", arguments: { path, edits } },
   ]));
   const harness = await AgentHarness.create({
     plugins: [new WorkspacePlugin({
@@ -112,7 +112,7 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   await writeFile(join(root, path), "original\n");
   const call = (name: string, args: Record<string, string | { oldText: string; newText: string }[]>) => ({
     response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: name, name, arguments: args },
+      { type: "tool-call", toolCallId: name, toolName: name, arguments: args },
     ])) },
   });
   const agent = new Agent({

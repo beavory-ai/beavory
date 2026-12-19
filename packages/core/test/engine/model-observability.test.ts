@@ -59,8 +59,8 @@ it("correlates primary and concurrent auxiliary lifecycle events with their exac
     tools: { helper },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "a", name: "helper", arguments: { task: "first" } },
-        { type: "tool-call", toolCallId: "b", name: "helper", arguments: { task: "second" } },
+        { type: "tool-call", toolCallId: "a", toolName: "helper", arguments: { task: "first" } },
+        { type: "tool-call", toolCallId: "b", toolName: "helper", arguments: { task: "second" } },
       ])) } },
       { text: "private first", usage: { inputTokens: 3, outputTokens: 1 } },
       { text: "private second", usage: { inputTokens: 4, outputTokens: 2 } },

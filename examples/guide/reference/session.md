@@ -139,7 +139,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `queuedInputs` | `number` | Inputs waiting in the queue. |
 | `error` | `ErrorInfo \| null` | The last execution error. |
 
-A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `partId`, `partIndex` and `status` (`streaming`, `completed` or `interrupted`). `RuntimeDraft` is a message whose content is only `RuntimePart`s; `RuntimeMessage` mixes stored [content parts](messages.md) and `RuntimePart`s.
+A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `partId`, `partIndex` and `status` (`streaming`, `completed` or `interrupted`). A streamed `tool-call` part has `toolCallId` and `toolName` like a stored one, and `arguments` once completed. `RuntimeDraft` is a message whose content is only `RuntimePart`s; `RuntimeMessage` mixes stored [content parts](messages.md) and `RuntimePart`s.
 
 ### resume()
 

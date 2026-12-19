@@ -110,7 +110,7 @@ Node runs the TypeScript file directly, and `--env-file` loads your credentials.
 ```ts
 // result.messages →
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_weather", arguments: { city: "Paris" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", toolName: "get_weather", arguments: { city: "Paris" } }] },
 //   { role: "tool", content: [{ type: "data", data: { city: "Paris", temperature: 18, conditions: "cloudy" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "It's 18°C and cloudy in Paris right now." }] },
 // ]

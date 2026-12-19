@@ -243,13 +243,13 @@ it("assembles fragmented function arguments using ordered authoritative complete
         {
           type: "tool-call",
           toolCallId: "call_1",
-          name: "lookup",
+          toolName: "lookup",
           arguments: { x: 42 },
         },
         {
           type: "tool-call",
           toolCallId: "call_2",
-          name: "next",
+          toolName: "next",
           arguments: {},
         },
       ]);

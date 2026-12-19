@@ -102,7 +102,7 @@ export function encodeChatMessages(
             id: part.toolCallId,
             type: "function",
             function: {
-              name: part.name,
+              name: part.toolName,
               arguments: JSON.stringify(part.arguments),
             },
           });
@@ -177,7 +177,7 @@ export function decodeChatMessage(
     parts.push({
       type: "tool-call",
       toolCallId: call.id,
-      name: call.function.name,
+      toolName: call.function.name,
       arguments: args as Record<string, JsonValue>,
     });
   }

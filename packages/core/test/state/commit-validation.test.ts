@@ -30,7 +30,7 @@ it("still validates schema, roles and content semantics in proven JSON snapshots
     [{ content: [{ type: "unknown" }] }, "InvalidMessage"],
     [{ content: [{ type: "text", text: 1 }] }, "InvalidMessage"],
     [{ content: [{ type: "text", text: "x", metadata: [] }] }, "InvalidMessage"],
-    [{ content: [{ type: "tool-call", toolCallId: "c", name: "work", arguments: [] }] }, "InvalidMessage"],
+    [{ content: [{ type: "tool-call", toolCallId: "c", toolName: "work", arguments: [] }] }, "InvalidMessage"],
     [{ content: [{ type: "data" }] }, "InvalidMessage"],
     [{ content: [{ type: "file", mediaType: "", data: "x" }] }, "InvalidConfiguration"],
   ] as const) {
@@ -53,7 +53,7 @@ it("keeps cross-message identity and tool-call validation for frozen inputs", ()
   expect(() => validateBatch(batch([message, message]))).toThrowError(expect.objectContaining({ code: "InvalidMessage" }));
   const call = immutable({
     schemaVersion: 1, id: "call", role: "assistant", content: [
-      { type: "tool-call", toolCallId: "c", name: "work", arguments: {} },
+      { type: "tool-call", toolCallId: "c", toolName: "work", arguments: {} },
     ]
   });
   const terminal = batch([call as never]);

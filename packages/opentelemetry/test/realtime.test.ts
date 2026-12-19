@@ -28,7 +28,7 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
     harness = await AgentHarness.create({
       tools: { wait },
       modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "wait", toolCallId: "wait-call", arguments: {} },
+        { type: "tool-call", toolName: "wait", toolCallId: "wait-call", arguments: {} },
       ])) } }, { text: "answer" }],
       plugins: [new OpenTelemetryPlugin({ adapters, ...(realtime === undefined ? {} : { realtime }) })],
     });

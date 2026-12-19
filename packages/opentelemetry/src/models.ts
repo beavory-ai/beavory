@@ -109,7 +109,7 @@ export function registerModelHooks(
       for (const part of response.message.content)
         if (part.type === "tool-call")
           state!.calls.set(part.toolCallId, {
-            name: part.name,
+            name: part.toolName,
             arguments: part.arguments,
           });
     end(span, event, event.payload.endedAt);

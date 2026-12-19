@@ -25,7 +25,7 @@ const response = (count: number) => ({
         Array.from({ length: count }, (_, index) => ({
           type: "tool-call" as const,
           toolCallId: "call-" + index,
-          name: "work",
+          toolName: "work",
           arguments: { index },
         })),
       ),
@@ -37,7 +37,7 @@ it("uses Agent tool keys as aliases without mutating the reusable Tool", async (
   const harness = await AgentHarness.create({
     tools: { first: original, second: original },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "second", toolCallId: "alias-call", arguments: {} },
+      { type: "tool-call", toolName: "second", toolCallId: "alias-call", arguments: {} },
     ])) } }, { text: "done" }],
   });
   try {
@@ -177,7 +177,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
     {
       type: "tool-call",
       toolCallId: "plugin-call",
-      name: "plugin-work",
+      toolName: "plugin-work",
       arguments: {},
     },
   ]);
@@ -762,7 +762,7 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
   const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({ index: z.number() }), execute: ({ index }) => run("work" + index) });
   const write = defineTool({ name: "write", description: "Write", inputSchema: z.object({ index: z.number() }), exclusive: true, execute: ({ index }) => run("write" + index) });
   const calls = ["work", "work", "write", "work"].map((name, index) => ({
-    type: "tool-call" as const, toolCallId: "call-" + index, name, arguments: { index },
+    type: "tool-call" as const, toolCallId: "call-" + index, toolName: name, arguments: { index },
   }));
   const harness = await AgentHarness.create({
     tools: { work, write },
@@ -820,7 +820,7 @@ it("publishes tool.progress with the tool's call id and name", async () => {
         execute: async (_input, context) => { context.progress({ pct: 50 }); return "done"; },
       }),
     },
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolCallId: "call-1", name: "lookup", arguments: {} }])) } }, { text: "ok" }],
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolCallId: "call-1", toolName: "lookup", arguments: {} }])) } }, { text: "ok" }],
   });
   try {
     const thread = await harness.createThread();

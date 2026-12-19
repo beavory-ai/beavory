@@ -34,7 +34,7 @@ const root = mkdtempSync(join(tmpdir(), "workspace-demo-"));
 const call = (name: string, args: JsonObject) => ({
   response: {
     message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: `call-${name}`, name, arguments: args },
+      { type: "tool-call", toolCallId: `call-${name}`, toolName: name, arguments: args },
     ])),
     finishReason: "tool_calls" as const,
   },

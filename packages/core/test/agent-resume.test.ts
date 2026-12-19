@@ -63,7 +63,7 @@ function fixture() {
           new AssistantMessage([
             {
               type: "tool-call",
-              name: "ask",
+              toolName: "ask",
               toolCallId: "call",
               arguments: {},
             },
@@ -218,7 +218,7 @@ it("isolates simultaneous standalone questions and releases retained runtimes on
         new AssistantMessage([
           {
             type: "tool-call",
-            name: "ask",
+            toolName: "ask",
             toolCallId: randomUUID(),
             arguments: {},
           },
@@ -400,7 +400,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     recovery: { idempotencyKey: (_, { id }) => id, async reconcile() { return { status: "unknown" }; } },
   });
   const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", name: "write", toolCallId: "write-1", arguments: {} },
+    { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
   ])) } }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { write } });
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{

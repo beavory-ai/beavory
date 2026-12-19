@@ -9,7 +9,7 @@ export type ContentPart = (
   | {
       readonly type: "tool-call";
       readonly toolCallId: string;
-      readonly name: string;
+      readonly toolName: string;
       readonly arguments: JsonObject;
     }
   | {

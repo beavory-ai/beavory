@@ -53,7 +53,7 @@ export function validateContent(
         break;
       case "tool-call":
         requireId(part.toolCallId, "toolCallId");
-        requireId(part.name, "tool name");
+        requireId(part.toolName, "toolName");
         if (
           !part.arguments ||
           typeof part.arguments !== "object" ||

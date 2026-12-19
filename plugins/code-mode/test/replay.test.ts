@@ -13,7 +13,7 @@ function callRunCode(code: string, id: string) {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "codemode", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, toolName: "codemode", arguments: { code } }]),
       ),
     },
   };

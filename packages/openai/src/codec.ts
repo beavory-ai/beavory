@@ -98,7 +98,7 @@ export function encodeInput(
           input.push({
             type: "function_call",
             call_id: part.toolCallId,
-            name: part.name,
+            name: part.toolName,
             arguments: JSON.stringify(part.arguments),
           });
           break;
@@ -163,7 +163,7 @@ export function decodeOutput(
         parts.push({
           type: "tool-call",
           toolCallId: identity.toolCallId,
-          name: identity.toolName,
+          toolName: identity.toolName,
           arguments: args,
         });
         break;

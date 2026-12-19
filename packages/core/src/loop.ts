@@ -320,7 +320,7 @@ async function callModel(
           scope: frame.cp.state.scope,
           toolCallId: part.toolCallId,
           parentToolExecutionId: null,
-          toolName: part.name,
+          toolName: part.toolName,
           arguments: part.arguments,
           policyDecision: null,
           status: "pending",

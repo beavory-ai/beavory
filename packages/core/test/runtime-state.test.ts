@@ -192,7 +192,7 @@ it("projects tool progress and committed output without requiring a Session", as
             {
               type: "tool-call",
               toolCallId: "call",
-              name: "search",
+              toolName: "search",
               arguments: {},
             },
           ]),
@@ -226,6 +226,20 @@ it("projects tool progress and committed output without requiring a Session", as
     status: "succeeded",
   });
   expect(text(states.at(-1)!)).toEqual(["search", "result", "done"]);
+});
+
+it("commits an assistant tool-call part with the same toolName field as the streaming part", async () => {
+  const tool = defineTool({ name: "search", description: "Search", inputSchema: z.object({}), execute: async () => "result" });
+  const model = new ScriptedProvider([
+    { response: { message: { schemaVersion: 1, id: "call-message", role: "assistant", content: [{ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} }] } as never } },
+    { text: "done" },
+  ]);
+  const agent = new Agent({ id: crypto.randomUUID(), model, tools: { search: tool } });
+  let last: RuntimeState | undefined;
+  for await (const event of agent.stream(new HumanMessage("search")))
+    if (event.type === "state.changed") last = event.payload.state;
+  const call = last!.messages.find((message) => message.role === "assistant")!.content[0];
+  expect(call).toEqual({ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} });
 });
 
 it("isolates simultaneous streams and replaces state when selecting another Thread", async () => {
@@ -280,7 +294,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
               {
                 type: "tool-call",
                 toolCallId: "question",
-                name: "ask",
+                toolName: "ask",
                 arguments: {},
               },
             ]),

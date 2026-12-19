@@ -52,8 +52,8 @@ it("confines each plugin tool on its own, so writes can stay in root while reads
   const harness = await AgentHarness.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: { confine: true }, apply_patch: { confine: true }, exec_command: false } })],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "read", name: "read_file", arguments: { path: "../outside/secret.ts" } },
-      { type: "tool-call", toolCallId: "edit", name: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
+      { type: "tool-call", toolCallId: "read", toolName: "read_file", arguments: { path: "../outside/secret.ts" } },
+      { type: "tool-call", toolCallId: "edit", toolName: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
     ])) } }, { text: "done" }],
   });
   try {

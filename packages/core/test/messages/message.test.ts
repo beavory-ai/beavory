@@ -46,7 +46,7 @@ describe("message primitives", () => {
         {
           type: "tool-call",
           toolCallId: "c1",
-          name: "lookup",
+          toolName: "lookup",
           arguments: { id: 1 },
         },
       ],
@@ -65,7 +65,7 @@ describe("message primitives", () => {
       {
         type: "tool-call",
         toolCallId: "c1",
-        name: "lookup",
+        toolName: "lookup",
         arguments: { id: 1 },
       },
     ]);

@@ -140,7 +140,7 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
 
 test("independent Agent suspension/resume uses existing interrupt contract", async () => {
   const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
-  const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "ask", toolCallId: "call", arguments: {} }])) } }, { text: "resumed" }]);
+  const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } }, { text: "resumed" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
   const suspended = await last(await agent.stream("ask"));

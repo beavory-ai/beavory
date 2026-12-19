@@ -177,7 +177,7 @@ it("reports an invalid result to the model as a tool failure without retrying", 
     tools: { t },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
+        { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
       ])) } },
       { text: "done" },
     ],
@@ -210,7 +210,7 @@ it("checks a resumed value of a tool without resume or responseSchema", async ()
       tools: { t },
       modelScripts: [
         { response: { message: MessageCodec.encode(new AssistantMessage([
-          { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
+          { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
         ])) } },
         { text: "done" },
       ],
@@ -244,7 +244,7 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
     tools: { alias: t },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "alias", toolCallId: "call", arguments: {} },
+        { type: "tool-call", toolName: "alias", toolCallId: "call", arguments: {} },
       ])) } },
       { text: "done" },
     ],

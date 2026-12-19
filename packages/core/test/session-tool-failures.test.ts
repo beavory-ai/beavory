@@ -15,7 +15,7 @@ import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-prov
 const call = (toolCallId: string): ModelScript => ({
   response: {
     message: MessageCodec.encode(
-      new AssistantMessage([{ type: "tool-call", toolCallId, name: "work", arguments: {} }]),
+      new AssistantMessage([{ type: "tool-call", toolCallId, toolName: "work", arguments: {} }]),
     ),
   },
 });

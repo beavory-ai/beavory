@@ -95,7 +95,7 @@ it("reuses a committed model response instead of issuing it again after attachme
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -260,7 +260,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -343,7 +343,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),

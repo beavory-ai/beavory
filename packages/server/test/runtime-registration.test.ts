@@ -90,7 +90,7 @@ test("independent Agent HTTP streaming retains suspension and resume without a C
   const model = new ScriptedProvider([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "ask", toolCallId: "call", arguments: {} },
+        { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },
       ]))
     }
   }, { text: "resumed" }]);

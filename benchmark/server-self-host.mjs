@@ -26,7 +26,7 @@ import { z } from "zod";
 let tools = 0;
 const scripts = Array.from({ length: ${samples + warmups} }, (_, index) => [
   { response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "work-" + index, name: "work", arguments: {} },
+    { type: "tool-call", toolCallId: "work-" + index, toolName: "work", arguments: {} },
   ])), finishReason: "tool_calls" } },
   { text: "benchmark answer" },
 ]).flat();

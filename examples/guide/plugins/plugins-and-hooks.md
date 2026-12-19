@@ -59,7 +59,7 @@ const model = new ScriptedProvider([
   {
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", name: "issue_refund", arguments: { orderId: "42", amount: 250 } },
+        { type: "tool-call", toolCallId: "call-1", toolName: "issue_refund", arguments: { orderId: "42", amount: 250 } },
       ])),
       finishReason: "tool_calls",
     },

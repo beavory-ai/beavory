@@ -24,7 +24,7 @@ const parent = new Agent({
     {
       response: {
         message: MessageCodec.encode(new AssistantMessage([
-          { type: "tool-call", toolCallId: "delegate-call", name: "delegate", arguments: {} },
+          { type: "tool-call", toolCallId: "delegate-call", toolName: "delegate", arguments: {} },
         ])),
         usage: normalizeUsage({ inputTokens: 10, outputTokens: 0 }),
       },

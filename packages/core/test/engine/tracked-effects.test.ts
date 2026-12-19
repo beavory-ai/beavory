@@ -13,7 +13,7 @@ const call = (toolCallId = "c") => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([
-        { type: "tool-call", toolCallId, name: "work", arguments: {} },
+        { type: "tool-call", toolCallId, toolName: "work", arguments: {} },
       ]),
     ),
     usage: undefined,

@@ -14,7 +14,7 @@ function calls(names: string[]) {
         new AssistantMessage(
           names.map((name, i) => ({
             type: "tool-call" as const,
-            name,
+            toolName: name,
             toolCallId: `call-${i}`,
             arguments: {},
           })),

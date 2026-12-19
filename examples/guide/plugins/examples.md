@@ -36,7 +36,7 @@ const model = new ScriptedProvider([
   {
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", name: "send_email", arguments: { to: "ana@example.com", body: "Hi!" } },
+        { type: "tool-call", toolCallId: "call-1", toolName: "send_email", arguments: { to: "ana@example.com", body: "Hi!" } },
       ])),
       finishReason: "tool_calls",
     },

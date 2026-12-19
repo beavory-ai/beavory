@@ -56,7 +56,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     "*** Add File: test/order.test.ts", "+// Order tests",
   );
   const response = MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "patch-order", name: "apply_patch", arguments: { patch: source } },
+    { type: "tool-call", toolCallId: "patch-order", toolName: "apply_patch", arguments: { patch: source } },
   ]));
   const harness = await AgentHarness.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: false, read_file: false, exec_command: false } })],

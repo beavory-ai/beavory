@@ -87,7 +87,7 @@ export class ScriptedProvider implements ModelAdapter {
           startedAt,
           boundary: "observed",
           ...(part.type === "tool-call"
-            ? { toolCallId: part.toolCallId, toolName: part.name }
+            ? { toolCallId: part.toolCallId, toolName: part.toolName }
             : {}),
         } as ModelChunk;
         if (script.text && part.type === "text")
@@ -102,7 +102,7 @@ export class ScriptedProvider implements ModelAdapter {
           ...(part.type === "tool-call"
             ? {
                 toolCallId: part.toolCallId,
-                toolName: part.name,
+                toolName: part.toolName,
                 arguments: part.arguments,
               }
             : { text: part.text }),

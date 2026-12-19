@@ -25,6 +25,8 @@ import type {
   ExecutionPosition,
   ModelRef,
   MessageData,
+  ContentPart,
+  RuntimePart,
   JsonObject,
   JsonValue,
   DISCARD_CAUSE,
@@ -112,4 +114,11 @@ test("records and plugin state use the unified field names", () => {
   expectTypeOf<InterruptRecord>().not.toHaveProperty("responseSchema");
   expectTypeOf<PluginStateSnapshot>().toHaveProperty("version");
   expectTypeOf<PluginStateSnapshot>().not.toHaveProperty("schemaVersion");
+});
+
+test("committed and streaming tool-call parts share the toolName field", () => {
+  type CommittedCall = Extract<ContentPart, { type: "tool-call" }>;
+  type StreamingCall = Extract<RuntimePart, { type: "tool-call" }>;
+  expectTypeOf<CommittedCall["toolName"]>().toEqualTypeOf<StreamingCall["toolName"]>();
+  expectTypeOf<CommittedCall>().not.toHaveProperty("name");
 });

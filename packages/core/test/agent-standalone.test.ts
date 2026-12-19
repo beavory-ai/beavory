@@ -117,7 +117,7 @@ it("runs tools and the next model step through the existing standalone loop", as
                     {
                       type: "tool-call",
                       toolCallId: "call-1",
-                      name: "add",
+                      toolName: "add",
                       arguments: { a: 1, b: 2 },
                     },
                   ]
@@ -426,7 +426,7 @@ it.each(["handle", "signal"] as const)(
             message: MessageCodec.encode(
               new AssistantMessage(
                 ++calls === 1
-                  ? [{ type: "tool-call", toolCallId: "call-1", name: "wait", arguments: {} }]
+                  ? [{ type: "tool-call", toolCallId: "call-1", toolName: "wait", arguments: {} }]
                   : "ok",
               ),
             ),

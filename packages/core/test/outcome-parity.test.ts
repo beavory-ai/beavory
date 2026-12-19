@@ -73,7 +73,7 @@ function call(name: string, usage?: ModelScript["usage"]): ModelScript {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", name, toolCallId: "call", arguments: {} }]),
+        new AssistantMessage([{ type: "tool-call", toolName: name, toolCallId: "call", arguments: {} }]),
       ),
     },
     ...(usage ? { usage } : {}),

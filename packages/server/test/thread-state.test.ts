@@ -119,7 +119,7 @@ test("shared Thread viewers receive reasoning and transient tool progress withou
   const model = new ScriptedProvider([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "reasoning", text: "thinking" }, { type: "tool-call", name: "work", toolCallId: "call", arguments: {} },
+        { type: "reasoning", text: "thinking" }, { type: "tool-call", toolName: "work", toolCallId: "call", arguments: {} },
       ]))
     }
   }, { text: "finished" }]);

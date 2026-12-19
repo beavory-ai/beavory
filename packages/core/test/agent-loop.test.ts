@@ -26,7 +26,7 @@ it.each(["stop", "throw"] as const)(
                 {
                   type: "tool-call",
                   toolCallId: "write-1",
-                  name: "write",
+                  toolName: "write",
                   arguments: {},
                 },
               ]),
@@ -194,7 +194,7 @@ it("runs model tools model with committed trace and one terminal event", async (
               {
                 type: "tool-call",
                 toolCallId: "c1",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
             ]),
@@ -294,13 +294,13 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
               {
                 type: "tool-call",
                 toolCallId: "c1",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
               {
                 type: "tool-call",
                 toolCallId: "c2",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
             ]),

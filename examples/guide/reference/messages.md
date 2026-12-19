@@ -72,7 +72,7 @@ Use `instanceof` to tell classes apart, or check `role` on `MessageData`.
 | --- | --- | --- |
 | `"text"` | `text: string` | Plain text. |
 | `"reasoning"` | `text: string`, `providerState?: JsonValue` | Model reasoning, as exposed by the provider. |
-| `"tool-call"` | `toolCallId: string`, `name: string`, `arguments: JsonObject` | A tool call requested by the model. |
+| `"tool-call"` | `toolCallId: string`, `toolName: string`, `arguments: JsonObject` | A tool call requested by the model. |
 | `"image"`, `"audio"`, `"file"` | `mediaType: string`, `data: string` | Media. `data` is a string such as base64 content. |
 | `"data"` | `data: JsonValue` | Structured JSON, used for JSON tool results. |
 

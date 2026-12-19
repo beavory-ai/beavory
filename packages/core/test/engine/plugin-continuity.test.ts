@@ -28,7 +28,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
       tessar.hook("tool.before", (_event, context) => context.suspend(approval, {}));
     } }],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "work", name: "work", arguments: {} },
+      { type: "tool-call", toolCallId: "work", toolName: "work", arguments: {} },
     ])) } }, { text: "done" }],
   });
   try {
@@ -173,7 +173,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "work",
+                toolName: "work",
                 arguments: {},
               },
             ]),

@@ -46,7 +46,7 @@ export function genAIMessages(values: readonly TraceMessage[]) {
               return {
                 type: "tool_call",
                 id: part.toolCallId,
-                name: part.name,
+                name: part.toolName,
                 arguments: part.arguments,
               };
             // Media/custom parts retain their declared type and data as generic parts.

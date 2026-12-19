@@ -12,7 +12,7 @@ import { Tessar } from "@tessar/server";
 
 const database = process.env.TESSAR_FIXTURE_DB ? new Database(process.env.TESSAR_FIXTURE_DB) : undefined;
 const model = new ScriptedProvider(process.env.TESSAR_FIXTURE_SUSPEND && !process.env.TESSAR_FIXTURE_RESUMED ? [{ response: {
-  message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name: "work", toolCallId: "work-call", arguments: {} }])),
+  message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "work", toolCallId: "work-call", arguments: {} }])),
 } }] : [{ text: "server fixture answer" }, { text: "second answer" }]);
 const approval = defineInterruption({ id: "continue", version: 1,
   responseSchema: z.boolean(),

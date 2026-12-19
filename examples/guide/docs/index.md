@@ -61,7 +61,7 @@ Each model request, together with the tools it asked for, is a **turn**. The who
 ```ts
 // result.messages →
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_order", arguments: { orderId: "42" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", toolName: "get_order", arguments: { orderId: "42" } }] },
 //   { role: "tool", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "Order 42 has shipped and should arrive on Friday." }] },
 // ]

@@ -99,7 +99,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
           new AssistantMessage([
             {
               type: "tool-call",
-              name: "ask",
+              toolName: "ask",
               toolCallId: "call",
               arguments: {},
             },
@@ -233,7 +233,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
           new AssistantMessage([
             {
               type: "tool-call",
-              name: "ask",
+              toolName: "ask",
               toolCallId: "call",
               arguments: {},
             },

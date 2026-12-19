@@ -32,7 +32,7 @@ afterEach(async () => {
 let calls = 0;
 const call = (name: string, args: JsonObject): ModelScript => ({
   response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: `${name}-${++calls}`, name, arguments: args },
+    { type: "tool-call", toolCallId: `${name}-${++calls}`, toolName: name, arguments: args },
   ])) },
 });
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;

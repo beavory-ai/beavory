@@ -166,7 +166,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
                 {
                   type: "tool-call",
                   toolCallId: "call",
-                  name: "lookup",
+                  toolName: "lookup",
                   arguments: {},
                 },
               ]),

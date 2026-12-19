@@ -67,7 +67,7 @@ it.each([
         }] }
       : { tools: { [name]: interruptFirstCall(createEditFile({ root, reconcileEdit })) } }),
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "edit-order", name, arguments: input },
+      { type: "tool-call", toolCallId: "edit-order", toolName: name, arguments: input },
     ])) } }, { text: "done" }],
   });
   try {
@@ -172,7 +172,7 @@ it.each([
         }] }
       : { tools: { [name]: interruptFirstCall(createApplyPatch({ root, reconcilePatch })) } }),
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "patch-order", name, arguments: { patch } },
+      { type: "tool-call", toolCallId: "patch-order", toolName: name, arguments: { patch } },
     ])) } }, { text: "done" }],
   });
   try {

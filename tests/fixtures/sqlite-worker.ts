@@ -21,7 +21,7 @@ if (participant.startsWith("crash-")) {
           tessar.hook(messageHooks.committed, event => { if (participant === "crash-model-result" && event.payload.message.role === "assistant") process.exit(0); });
         }
       }
-    ], modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolCallId: "c", name: "write", arguments: {} }])) } }]
+    ], modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolCallId: "c", toolName: "write", arguments: {} }])) } }]
   });
   const thread = await harness.createThread();
   await harness.collect(harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("write"))], model: { providerId: "scripted", modelId: "test" } }));

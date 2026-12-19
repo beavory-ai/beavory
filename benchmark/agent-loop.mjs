@@ -43,7 +43,7 @@ function responses(configuration) {
   const scripts = [];
   for (let step = 0; step < configuration.steps; step++) {
     const message = MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "call-" + step, name: "work", arguments: { step } },
+      { type: "tool-call", toolCallId: "call-" + step, toolName: "work", arguments: { step } },
     ], { id: "assistant-" + step }));
     const identity = { messageId: message.id, partId: "tool-" + step, partIndex: 0 };
     scripts.push([

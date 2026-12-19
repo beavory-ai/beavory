@@ -140,7 +140,7 @@ Both start the execution immediately and accept the same options. `generate()` i
 
 ```ts
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "call_1", name: "get_order", arguments: { orderId: "42" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "call_1", toolName: "get_order", arguments: { orderId: "42" } }] },
 //   { role: "tool", toolCallId: "call_1", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "Order 42 has shipped and should arrive on Friday." }] },
 // ]

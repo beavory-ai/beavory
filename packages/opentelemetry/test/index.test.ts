@@ -65,7 +65,7 @@ const response = (name: string) => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([
-        { type: "tool-call" as const, toolCallId: "call", name, arguments: {} },
+        { type: "tool-call" as const, toolCallId: "call", toolName: name, arguments: {} },
       ]),
     ),
   },
@@ -173,7 +173,7 @@ it.each([false, true])("ends a parallel tool span at execution completion, inclu
     modelScripts: [{
       response: {
         message: MessageCodec.encode(new AssistantMessage(
-          ["fast", "slow"].map((name) => ({ type: "tool-call" as const, name, toolCallId: name, arguments: {} })),
+          ["fast", "slow"].map((name) => ({ type: "tool-call" as const, toolName: name, toolCallId: name, arguments: {} })),
         ))
       }
     }, { text: "done" }],

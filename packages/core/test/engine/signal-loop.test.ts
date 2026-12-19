@@ -44,13 +44,13 @@ it("waits for the complete parallel tool batch and retains transient message pos
         new AssistantMessage([
           {
             type: "tool-call",
-            name: "fast",
+            toolName: "fast",
             toolCallId: id + "1",
             arguments: {},
           },
           {
             type: "tool-call",
-            name: "wait",
+            toolName: "wait",
             toolCallId: id + "2",
             arguments: {},
           },

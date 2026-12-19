@@ -27,7 +27,7 @@ function pick(value: object, keys: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(keys.map((key) => [key, (value as Record<string, unknown>)[key]]));
 }
 function toolCall(name: string): ModelScript {
-  return { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name, toolCallId: "call", arguments: {} }])) } };
+  return { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: name, toolCallId: "call", arguments: {} }])) } };
 }
 /** A tool that waits until released, ignoring its signal like a slow external call. */
 function blockingTool() {
@@ -484,7 +484,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
   let reconciliations = 0;
   const { controller, provider } = await fixture([
     { response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "write", toolCallId: "write-1", arguments: {} },
+      { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
     ])) } },
     { text: "next answer" },
   ], [{

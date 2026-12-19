@@ -38,7 +38,7 @@ function call(name: string, toolCallId = "call"): ModelScript {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", name, toolCallId, arguments: {} }]),
+        new AssistantMessage([{ type: "tool-call", toolName: name, toolCallId, arguments: {} }]),
       ),
     },
   };

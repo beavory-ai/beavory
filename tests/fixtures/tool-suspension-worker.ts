@@ -40,7 +40,7 @@ const model = new ScriptedProvider(
               {
                 type: "tool-call",
                 toolCallId: "call",
-                name: "ask",
+                toolName: "ask",
                 arguments: {},
               },
             ]),

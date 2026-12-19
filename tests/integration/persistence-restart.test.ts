@@ -264,7 +264,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
                   {
                     type: "tool-call",
                     toolCallId: "call",
-                    name: "work",
+                    toolName: "work",
                     arguments: {},
                   },
                 ]),

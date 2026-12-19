@@ -36,6 +36,7 @@ export const HTTP_ERROR_MESSAGE = {
   REQUEST_FAILED: "Runtime request failed",
   INPUT_REQUIRED: "input is required",
   CONTINUATION_REQUIRED: "Missing continuation fields",
+  ONE_EXECUTION_INPUT: "Provide exactly one of input, resume or recover",
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;
 
@@ -102,7 +103,12 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
     "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, GRAPH_ERROR_CODE.STEP_LIMIT,
+    "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
+  // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.
+  ["InvalidModelStream", HTTP_STATUS.BAD_GATEWAY],
+  // Developer errors (a hook or tool returned an invalid result, or an engine invariant broke): the caller cannot fix them.
+  ...["AdmissionFailed", "InvalidHookResult", "InvalidToolResult"].map(code => [code, HTTP_STATUS.INTERNAL_SERVER_ERROR] as const),
   ...[
     "ControllerNotReady", SERVER_ERROR_CODE.DISPOSED, "MissingModel", "MissingProvider", "StorageUnavailable",
   ].map(code => [code, HTTP_STATUS.SERVICE_UNAVAILABLE] as const),
@@ -178,6 +184,24 @@ export function validateFields(data: Record<string, unknown>): void {
     }
     if (key === "content") normalizeContent(field as Parameters<typeof normalizeContent>[0]);
   }
+}
+/** AgentCallOptions as JSON; Sessions own `id` and `scope`, so their calls take the smaller list. */
+export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits"] as const;
+export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const;
+export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
+  if (options === undefined) return {};
+  if (!options || typeof options !== "object" || Array.isArray(options) ||
+    Object.keys(options).some(key => !allowed.includes(key))) bad("Invalid execution options");
+  wireModel((options as Record<string, unknown>).model, true);
+  validateFields(options as Record<string, unknown>);
+  return options as Record<string, any>;
+}
+/** A continuation target must have exactly these fields; their types are checked by `validateFields`. */
+export function continuationTarget(value: unknown, fields: readonly string[]): Record<string, any> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== fields.length ||
+    fields.some(field => !Object.hasOwn(value, field))) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
+  validateFields(value as Record<string, unknown>);
+  return value as Record<string, any>;
 }
 export function validateInput(value: unknown): void {
   if (typeof value === "string") return;

@@ -1,6 +1,6 @@
 // Client-owned JSON wire shapes. Compatibility is checked against core in tests only.
 
-export type AgentInput = string | MessageData | readonly MessageData[];
+export type StartInput = string | MessageData | readonly MessageData[];
 
 export interface MessageData {
   readonly schemaVersion: 1;

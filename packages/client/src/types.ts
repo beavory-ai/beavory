@@ -1,5 +1,5 @@
 import type {
-  AgentInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, EventContext,
+  StartInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, EventContext,
   StreamOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
@@ -14,15 +14,24 @@ export type Serialized<T> = T extends Date ? string
   : T extends readonly (infer U)[] ? readonly Serialized<U>[]
   : T extends object ? { [K in keyof T as T[K] extends (...args: never[]) => unknown ? never : K]: Serialized<T[K]> }
   : T;
-export type Input = AgentInput;
+export type Input = StartInput;
+/** Pass an outcome's or state's `interrupt` as is; only its `id` and `threadId` are sent. */
+export interface ResumeTarget { interrupt: { id: string; threadId: string }; value: JsonValue }
+export interface RecoverTarget { threadId: string; streamId: string }
+/** What `AgentClient.generate` and `stream` take, as in core: new input, a resume or a recovery. */
+export type AgentInput = Input | { resume: ResumeTarget; recover?: never } | { recover: RecoverTarget; resume?: never };
 export interface ExecutionOptions extends RequestOptions {
   model?: string | ModelRef;
   modelOptions?: JsonObject;
   scope?: Scope;
   context?: JsonObject;
   limits?: Partial<StreamLimits>;
+  /** New executions only. */
   id?: string;
 }
+export type ExecutionOptionsFor<I extends AgentInput> = I extends Input ? ExecutionOptions : Omit<ExecutionOptions, "id">;
+/** A Session owns its stream ids and scope. */
+export type SessionCallOptions = Omit<ExecutionOptions, "id" | "scope">;
 export interface SessionOptions extends RequestOptions {
   id?: string;
   scope?: Scope;
@@ -48,10 +57,12 @@ export interface ScopedPageOptions extends PageOptions { scope?: Scope }
 export interface ExecutionListOptions<S extends string = string> extends PageOptions { status?: S }
 export interface HistoryOptions extends PageOptions { atCheckpointId?: string }
 export interface AbortOptions extends RequestOptions { reason?: string }
-export interface ResumeInput { interruptId: string; value: JsonValue; model?: SessionOptions["model"] }
-export interface RecoverInput { streamId: string; model?: SessionOptions["model"] }
-export interface AgentResumeInput { threadId: string; interruptId: string; value: JsonValue; scope?: Scope }
-export type SignalInput = SendSignalOptions;
+export interface ResumeInput { interrupt: { id: string }; value: JsonValue }
+export interface RecoverInput { streamId: string }
+/** `scope` filters the target like `abort`. */
+export type SignalInput = SendSignalOptions & { scope?: Scope };
+/** A Session signals its selected Thread. */
+export type SessionSignalInput = Omit<SendSignalOptions, "threadId" | "streamId">;
 export interface AppendRecordInput { namespace: string; id?: string; scope?: Scope; data: JsonValue }
 export interface RecordsOptions extends ScopedPageOptions { namespace: string }
 export interface Page<T> { items: readonly T[]; nextCursor: string | null }

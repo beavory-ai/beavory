@@ -1,6 +1,6 @@
 import { expect, test, vi, expectTypeOf } from "vitest";
 import { TessarClient } from "../src/index.js";
-import type { ExecutionOptions, SessionOptions, AgentInfo, Serialized, ThreadClient } from "../src/index.js";
+import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient } from "../src/index.js";
 import type { ModelRef } from "@tessar/core";
 
 test("handles are local and all runtime methods map to the existing routes", async () => {
@@ -15,7 +15,12 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => client.listAgents(), "GET", "/api/agents"],
     [() => agent.info(), "GET", A], [() => agent.listTools(), "GET", A + "/tools"],
     [() => agent.generate("hi", { model: "m" }), "POST", A + "/generate", { input: "hi", options: { model: "m" } }],
+    [() => agent.generate({ resume: { interrupt: { id: "i", threadId: "t", payload: { q: 1 } } as never, value: true } }, { limits: { maxTurns: 2 } }), "POST", A + "/generate",
+      { resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: { limits: { maxTurns: 2 } } }],
+    [() => agent.generate({ recover: { threadId: "t", streamId: "run" } }, { scope: { team: "a" } }), "POST", A + "/generate",
+      { recover: { threadId: "t", streamId: "run" }, options: { scope: { team: "a" } } }],
     [() => agent.sendSignal({ threadId: "t", content: "hey" }), "POST", A + "/signals", { threadId: "t", content: "hey" }],
+    [() => agent.sendSignal({ streamId: "run", scope: { team: "a" }, content: "hey" }), "POST", A + "/signals", { streamId: "run", scope: { team: "a" }, content: "hey" }],
     [() => agent.abort("run", { reason: "stop" }), "POST", A + "/streams/run/abort", { reason: "stop" }],
     [() => agent.sessions.create({ id: "new" }), "POST", A + "/sessions", { id: "new" }],
     [() => agent.sessions.list({ limit: 2 }), "GET", A + "/sessions?limit=2"],
@@ -23,9 +28,12 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => agent.records.get("notes", "r"), "GET", A + "/records/notes/r"],
     [() => agent.records.list({ namespace: "notes", limit: 2 }), "GET", A + "/records/notes?limit=2"],
     [() => session.info(), "GET", S], [() => session.dispose(), "POST", S + "/dispose", {}],
-    [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi" }],
-    [() => session.resume({ interruptId: "i", value: true }), "POST", S + "/resume", { interruptId: "i", value: true }],
-    [() => session.recover({ streamId: "run" }), "POST", S + "/recover", { streamId: "run" }],
+    [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi", options: {} }],
+    [() => session.followUp("hi", { context: { a: 1 }, model: "m" }), "POST", S + "/follow-up", { input: "hi", options: { context: { a: 1 }, model: "m" } }],
+    [() => session.resume({ interrupt: { id: "i", threadId: "t" } as { id: string }, value: true }, { modelOptions: { temperature: 0 } }), "POST", S + "/resume",
+      { interrupt: { id: "i" }, value: true, options: { modelOptions: { temperature: 0 } } }],
+    [() => session.recover({ streamId: "run" }, { limits: { maxTurns: 1 } }), "POST", S + "/recover", { streamId: "run", options: { limits: { maxTurns: 1 } } }],
+    [() => session.sendSignal({ content: "note", persist: true }), "POST", S + "/signals", { content: "note", persist: true }],
     [() => session.abort(), "POST", S + "/abort", {}],
     [() => session.queue.info(), "GET", S + "/queue"],
     [() => session.model.info(), "GET", S + "/model"], [() => session.model.list(), "GET", S + "/models"],
@@ -105,6 +113,18 @@ test("request cancellation is never serialized into execution/domain bodies", as
   const signal = new AbortController().signal;
   await agent.generate("hi", { signal });
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, body: '{"input":"hi","options":{}}' });
+});
+
+test("call types follow core: continuations take no id and Sessions own id and scope", () => {
+  type Resume = { resume: { interrupt: { id: string; threadId: string }; value: true } };
+  type Recover = { recover: { threadId: string; streamId: string } };
+  expectTypeOf<ExecutionOptionsFor<"hi">>().toHaveProperty("id");
+  expectTypeOf<keyof ExecutionOptionsFor<Resume>>().toEqualTypeOf<Exclude<keyof ExecutionOptions, "id">>();
+  expectTypeOf<keyof ExecutionOptionsFor<Recover>>().toEqualTypeOf<Exclude<keyof ExecutionOptions, "id">>();
+  for (const method of ["followUp", "resume", "recover"] as const)
+    expectTypeOf<keyof NonNullable<Parameters<SessionClient[typeof method]>[1]>>().toEqualTypeOf<Exclude<keyof ExecutionOptions, "id" | "scope">>();
+  expectTypeOf<keyof Parameters<SessionClient["sendSignal"]>[0]>().toEqualTypeOf<"content" | "persist" | "tagName" | "attributes" | "metadata">();
+  expectTypeOf<AgentClient>().not.toHaveProperty("resume");
 });
 
 test("public remote types exclude executable adapters", () => {

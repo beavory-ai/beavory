@@ -1,0 +1,124 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { Agent, Controller, AssistantMessage, MessageCodec, TessarError, defineTool } from "@tessar/core";
+import { ScriptedProvider } from "@tessar/core/testing";
+import { z } from "zod";
+import { start } from "./helpers.js";
+import { describeHttpError } from "../src/http/protocol.js";
+
+let host: Awaited<ReturnType<typeof start>> | undefined;
+afterEach(async () => { await host?.server.shutdown(); host = undefined; });
+
+const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+const askCall = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
+function frames(text: string) { return text.split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6))); }
+async function post(path: string, body: unknown) {
+  return fetch(host!.url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+}
+async function controlled(script: ConstructorParameters<typeof ScriptedProvider>[0]) {
+  const model = new ScriptedProvider(script);
+  const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
+  host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent })] });
+  return { model, path: `/api/agents/${agent.id}` };
+}
+
+test.each(["generate", "stream"] as const)("%s resumes a suspended execution with a resume body and call options", async method => {
+  const { model, path } = await controlled([askCall, { text: "resumed" }]);
+  const suspended = await (await post(path + "/generate", { input: "choose" })).json();
+  expect(suspended.status).toBe("suspended");
+  const response = await post(path + "/" + method, {
+    resume: { interrupt: { id: suspended.interrupt.id, threadId: suspended.threadId }, value: "yes" },
+    options: { modelOptions: { temperature: 0.5 } },
+  });
+  expect(response.status).toBe(200);
+  const result = method === "generate" ? await response.json() : frames(await response.text()).at(-1)!.payload.state;
+  expect(result.status).toBe("completed");
+  expect(model.calls[1]!.options).toEqual({ temperature: 0.5 });
+});
+
+test.each(["generate", "stream"] as const)("%s recovers a stream with a recover body", async method => {
+  const { path } = await controlled([{ text: "done" }]);
+  const finished = await (await post(path + "/generate", { input: "hello" })).json();
+  const response = await post(path + "/" + method, { recover: { threadId: finished.threadId, streamId: finished.streamId } });
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.code).toBe("AlreadyTerminal");
+});
+
+test("recover on an Agent without a Controller answers 409 RecoveryUnsupported", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  host = await start({ agents: [agent] });
+  const response = await post(`/api/agents/${agent.id}/generate`, { recover: { threadId: "t", streamId: "s" } });
+  expect(response.status).toBe(409);
+  expect((await response.json()).error.code).toBe("RecoveryUnsupported");
+});
+
+test("continuation bodies are validated and the resume route is gone", async () => {
+  const { path } = await controlled([]);
+  const resume = { interrupt: { id: "i", threadId: "t" }, value: true };
+  for (const value of [
+    {}, { input: "x", resume }, { resume, recover: { threadId: "t", streamId: "s" } },
+    { resume: { interrupt: { id: "i", threadId: "t" } } }, { resume: { interrupt: { id: "i" }, value: true } },
+    { resume: { interrupt: { id: "i", threadId: "t", extra: 1 }, value: true } }, { resume: { ...resume, extra: 1 } },
+    { resume: { interrupt: { id: 1, threadId: "t" }, value: true } }, { resume: "i" },
+    { recover: { threadId: "t" } }, { recover: { threadId: "t", streamId: "" } },
+    { resume, options: { id: "new" } }, { resume, options: { signal: true } },
+  ]) for (const method of ["generate", "stream"]) expect((await post(path + "/" + method, value)).status, JSON.stringify(value)).toBe(400);
+  const removed = await post(path + "/resume", { threadId: "t", interruptId: "i", value: true });
+  expect(removed.status).toBe(404);
+  expect((await removed.json()).error.code).toBe("NotFound");
+});
+
+test("Agent signals accept a scope filter like abort", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ gate: gate.promise, text: "later" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  host = await start({ agents: [agent] });
+  const path = `/api/agents/${agent.id}`;
+  const streaming = await post(path + "/stream", { input: "work", options: { id: "scoped-stream", scope: { tenant: "a" } } });
+  await expect.poll(() => model.calls.length).toBe(1);
+  expect((await post(path + "/signals", { streamId: "scoped-stream", scope: { tenant: "b" }, content: "foreign" })).status).toBe(404);
+  expect((await post(path + "/signals", { streamId: "scoped-stream", scope: { tenant: "a" }, content: "own" })).status).toBe(204);
+  expect((await post(path + "/signals", { streamId: "scoped-stream", scope: "a", content: "own" })).status).toBe(400);
+  gate.resolve();
+  await streaming.text();
+});
+
+test("Session follow-up, resume and recover take call options; signals reach the selected Thread", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { model, path } = await controlled([askCall, { text: "resumed" }, { gate: gate.promise, text: "signalled" }]);
+  const { data: session } = await host!.request(path + "/sessions", "POST", {});
+  const s = path + "/sessions/" + session.id;
+  expect((await host!.request(s + "/signals", "POST", { content: "early" })).status).toBe(409);
+  await host!.request(s + "/threads", "POST", {});
+  const options = { modelOptions: { temperature: 0.1 }, context: { tenant: "a" }, limits: { maxTurns: 4 } };
+  const receipt = await host!.request(s + "/follow-up", "POST", { input: "choose", options });
+  expect(receipt.status).toBe(202);
+  await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("suspended");
+  expect(model.calls[0]!.options).toEqual({ temperature: 0.1 });
+  const state = (await host!.request(s + "/state")).data;
+  expect((await host!.request(s + "/resume", "POST", { interruptId: state.interrupt.id, value: "yes" })).status).toBe(400);
+  const resumed = await host!.request(s + "/resume", "POST", { interrupt: { id: state.interrupt.id }, value: "yes", options: { modelOptions: { temperature: 0.2 } } });
+  expect(resumed.status).toBe(202);
+  await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("completed");
+  expect(model.calls[1]!.options).toEqual({ temperature: 0.2 });
+  const recovered = await host!.request(s + "/recover", "POST", { streamId: receipt.data.streamId, options: { limits: { maxTurns: 2 } } });
+  expect(recovered).toMatchObject({ status: 409, data: { error: { code: "AlreadyTerminal" } } });
+  for (const [route, value] of [
+    ["/follow-up", { input: "x", options: { scope: {} } }], ["/follow-up", { input: "x", options: { id: "new" } }],
+    ["/resume", { interrupt: { id: "i", extra: 1 }, value: 1 }], ["/resume", { interrupt: { id: "i" } }],
+    ["/recover", { streamId: "s", options: [] }], ["/signals", { content: "x", threadId: "t" }], ["/signals", {}],
+  ] as const) expect((await host!.request(s + route, "POST", value)).status, route + JSON.stringify(value)).toBe(400);
+  expect((await host!.request(s + "/signals", "POST", { content: "note", persist: true })).status).toBe(204);
+  await expect.poll(() => model.calls.length).toBe(3);
+  expect(JSON.stringify(model.calls[2]!.messages)).toContain("note");
+  gate.resolve();
+});
+
+test("core error codes that used to answer 500 have deliberate statuses", () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => { });
+  try {
+    for (const [code, status] of [
+      ["EffectKeyConflict", 409], ["RecoveryUnsupported", 409], ["InvalidModelStream", 502],
+      ["AdmissionFailed", 500], ["InvalidHookResult", 500], ["InvalidToolResult", 500],
+    ] as const) expect(describeHttpError(new TessarError(code, "x")).status, code).toBe(status);
+  } finally { log.mockRestore(); }
+});

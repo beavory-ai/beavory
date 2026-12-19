@@ -36,12 +36,12 @@ test("all streaming endpoints are eager and use JSON input without serializing s
   const signal = new AbortController().signal;
   const streams = [
     await client.getAgent("a").stream("hello", { signal }),
-    await client.getAgent("a").resume({ threadId: "t", interruptId: "i", value: true }, { signal }),
+    await client.getAgent("a").stream({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { signal }),
     await client.getAgent("a").sessions.get("s").state.stream({ signal }),
   ];
   expect(fetcher).toHaveBeenCalledTimes(3);
-  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/resume", "http://test/api/agents/a/sessions/s/state/stream"]);
-  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual(['{"input":"hello","options":{}}', '{"threadId":"t","interruptId":"i","value":true}', undefined]);
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/stream", "http://test/api/agents/a/sessions/s/state/stream"]);
+  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual(['{"input":"hello","options":{}}', '{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{}}', undefined]);
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, credentials: "include" });
   expect(new Headers(fetcher.mock.calls[0]![1]!.headers).get("authorization")).toBe("token");
   for (const stream of streams) for await (const value of stream) expect(value).toEqual(event);

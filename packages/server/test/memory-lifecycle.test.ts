@@ -77,7 +77,7 @@ test("keeps pending interruptions available through cache pressure", async () =>
     expect(session.isDisposed()).toBe(false);
     const result = await h.request(h.base + "/" + session.id + "/resume", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ interruptId: session.state.get().interrupt!.id, value: true }),
+      body: JSON.stringify({ interrupt: { id: session.state.get().interrupt!.id }, value: true }),
     });
     expect(result.status).toBe(202);
   } finally { await h.close(); }

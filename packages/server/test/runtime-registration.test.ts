@@ -105,9 +105,8 @@ test("independent Agent HTTP streaming retains suspension and resume without a C
   const suspended = frames(await (await post("stream", { input: "ask" })).text()).at(-1)!;
   expect(suspended.payload.state.status).toBe("suspended");
   expect(suspended.controllerId).toBeUndefined();
-  const resumed = frames(await (await post("resume", {
-    threadId: suspended.threadId,
-    interruptId: suspended.payload.state.interrupt.id, value: "chosen",
+  const resumed = frames(await (await post("stream", {
+    resume: { interrupt: { id: suspended.payload.state.interrupt.id, threadId: suspended.threadId }, value: "chosen" },
   })).text()).at(-1)!;
   expect(resumed.payload.state.status).toBe("completed");
   expect(JSON.stringify(resumed.payload.state.messages)).toContain("resumed");

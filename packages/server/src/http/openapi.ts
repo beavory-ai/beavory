@@ -50,22 +50,29 @@ const schemas: Record<string, Schema> = {
   },
 };
 
+/** AgentCallOptions as JSON: Sessions own `id` and `scope`; continuations take no `id`. */
+const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object };
+const continuationOptions: Record<string, Schema> = { ...sessionOptions, scope: object };
+const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
+
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
   if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object, runId: string, maxSteps: positiveInteger }, ["input"]);
   if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object, maxSteps: positiveInteger }, ["answers"]);
   if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
-  if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
-    input: ref("Input"), options: shape({
-      id: string, model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, scope: object, context: object, limits: object,
-    })
-  }, ["input"]);
-  if (/\/agents\/:agentId\/resume$/.test(path)) return shape({ threadId: string, interruptId: string, value: {}, scope: object }, ["threadId", "interruptId", "value"]);
-  if (path.endsWith("/signals")) return shape({ streamId: string, threadId: string, content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object }, ["content"]);
+  if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return {
+    oneOf: [
+      shape({ input: ref("Input"), options: shape({ id: string, ...continuationOptions }) }, ["input"]),
+      shape({ resume: shape({ interrupt: shape({ id: string, threadId: string }, ["id", "threadId"]), value: {} }, ["interrupt", "value"]), options: shape(continuationOptions) }, ["resume"]),
+      shape({ recover: shape({ threadId: string, streamId: string }, ["threadId", "streamId"]), options: shape(continuationOptions) }, ["recover"]),
+    ]
+  };
+  if (/\/agents\/:agentId\/signals$/.test(path)) return shape({ streamId: string, threadId: string, scope: object, ...signal }, ["content"]);
+  if (path.endsWith("/signals")) return shape(signal, ["content"]);
   if (path.endsWith("/sessions")) return shape({ ...scoped, model: ref("ModelRef"), threadId: string });
-  if (path.endsWith("/follow-up")) return shape({ input: ref("Input") }, ["input"]);
-  if (path.endsWith("/resume")) return shape({ interruptId: string, value: {}, model: ref("ModelRef") }, ["interruptId", "value"]);
-  if (path.endsWith("/recover")) return shape({ streamId: string, model: ref("ModelRef") }, ["streamId"]);
+  if (path.endsWith("/follow-up")) return shape({ input: ref("Input"), options: shape(sessionOptions) }, ["input"]);
+  if (path.endsWith("/resume")) return shape({ interrupt: shape({ id: string }, ["id"]), value: {}, options: shape(sessionOptions) }, ["interrupt", "value"]);
+  if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
   if (path.endsWith("/abort")) return shape({ reason: string });
   if (path.endsWith("/model")) return shape({ modelId: string, options: object }, ["modelId"]);
   if (path.endsWith("/model/effort")) return shape({ level: string }, ["level"]);
@@ -81,7 +88,7 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (GRAPH_STREAM.test(path)) return { status: 200, streaming: true, events: true };
   if (GRAPH_RUN.test(path) || GRAPH_RESUME.test(path)) return { status: 200, schema: object };
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
-  if (path.endsWith("/state/stream") || /\/agents\/:agentId\/(stream|resume)$/.test(path)) return { status: 200, streaming: true };
+  if (path.endsWith("/state/stream") || /\/agents\/:agentId\/stream$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
   if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals)$/.test(path)) return { status: 204 };
   if (method === "POST" && /\/(follow-up|resume|recover)$/.test(path)) return { status: 202, schema: ref("ExecutionReceipt") };

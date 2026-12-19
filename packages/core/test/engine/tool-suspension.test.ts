@@ -502,7 +502,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
     const [one, two] = await Promise.all([pendingA, pendingB]);
     expect(one.threadId).not.toBe(two.threadId);
     await expect(
-      a.resume({ interruptId: one.id, value: false }),
+      a.resume({ interrupt: { id: one.id }, value: false }),
     ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
     const finished = (session: typeof a) =>
       new Promise<void>((resolve) => {
@@ -514,8 +514,8 @@ it("resumes tool questions through separate Sessions without mixing their state"
     const doneA = finished(a),
       doneB = finished(b);
     await Promise.all([
-      a.resume({ interruptId: one.id, value: "first answer" }),
-      b.resume({ interruptId: two.id, value: "second answer" }),
+      a.resume({ interrupt: { id: one.id }, value: "first answer" }),
+      b.resume({ interrupt: { id: two.id }, value: "second answer" }),
     ]);
     await Promise.all([doneA, doneB]);
     expect(

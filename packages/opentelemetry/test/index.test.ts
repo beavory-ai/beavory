@@ -493,7 +493,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     const done = new Promise<void>((resolve) =>
       session.subscribe("stream.end", () => resolve()),
     );
-    await session.resume({ interruptId: interruptId!, value: "yes" });
+    await session.resume({ interrupt: { id: interruptId! }, value: "yes" });
     await done;
   } finally {
     await second.dispose();
@@ -1008,7 +1008,7 @@ it("keeps a resumed Session run alive when tracing cannot read its checkpoint", 
       session.subscribe("stream.end", (event) => resolve(event.payload.status));
       session.subscribe("stream.error", (event) => resolve("error: " + event.payload.error.message));
     });
-    await session.resume({ interruptId, value: "yes" });
+    await session.resume({ interrupt: { id: interruptId }, value: "yes" });
     expect(await ended).toBe("completed");
     expect(reads).toBeGreaterThan(0);
   } finally { await harness.dispose(); }

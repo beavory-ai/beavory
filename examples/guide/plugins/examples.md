@@ -108,7 +108,7 @@ Because `context.prepare` runs before each request and never writes to the store
 `ToolApprovalPlugin` takes the tool names to guard. Its `tool.before` hook ignores every other tool. For a guarded tool it returns `execution.suspend()` with `{ toolName, arguments }` as the payload, so the run stops before the tool does anything. Show the payload in your UI and pass the person's answer back:
 
 ```ts
-await session.resume({ interruptId, value: { approved: approvedByUser } });
+await session.resume({ interrupt, value: { approved: approvedByUser } });
 ```
 
 Without a Session, pass the interrupt from the outcome back with `agent.generate({ resume: { interrupt, value: { approved } } })`.

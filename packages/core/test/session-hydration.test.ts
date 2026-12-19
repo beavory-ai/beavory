@@ -175,7 +175,7 @@ it("blocks queued input when the target becomes active during Session CAS", asyn
     await viewer.followUp("queued");
     await new Promise(resolve => setImmediate(resolve));
     expect(errors).toEqual([]);
-    expect(viewer.followUp.count()).toBe(1);
+    expect(viewer.queue.count()).toBe(1);
     expect(h.provider.calls).toHaveLength(1);
   } finally { release(); await running; await h.dispose(); }
 });
@@ -229,7 +229,7 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
     await rejected;
     expect(restored.thread.getId()).toBe(next.id);
     expect(restored.thread.getId()).not.toBe(target.id);
-    expect(restored.followUp.isEmpty()).toBe(true);
+    expect(restored.queue.isEmpty()).toBe(true);
     expect(h.provider.calls).toHaveLength(1);
   } finally { releaseRead(); release(); await h.dispose(); }
 });

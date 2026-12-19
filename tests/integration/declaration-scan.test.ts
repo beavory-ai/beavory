@@ -23,6 +23,7 @@ const BANNED = [
   { pattern: /\bstopReason\b/, reason: "renamed reason" },
   { pattern: /\bGenerateOutcome\b/, reason: "replaced by StreamOutcome" },
   { pattern: /\bAgentResumeOptions\b|\bAgentExecutionOptions\b|\bAgentStreamOptions\b/, reason: "replaced by AgentCallOptions with resume/recover inputs" },
+  { pattern: /\bQueuedInputReceipt\b|\bInputReceipt\b|\bContinuationReceipt\b/, reason: "replaced by ExecutionReceipt" },
   { pattern: /"tool\.update"|"node\.event"|"run\.start"/, reason: "renamed tool.progress, node.progress, graph.started" },
   { pattern: /\b(payload|data|progress|output|response|result)\??: unknown\b/, reason: "public payloads are typed" },
 ] as const;

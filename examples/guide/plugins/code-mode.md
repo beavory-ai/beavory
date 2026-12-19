@@ -396,7 +396,7 @@ if (outcome.status === "suspended" && outcome.interrupt) {
 }
 ```
 
-In a [Session](../docs/sessions-and-threads.md), call `session.resume({ interruptId, value: { approved: true } })` instead.
+In a [Session](../docs/sessions-and-threads.md), call `session.resume({ interrupt, value: { approved: true } })` instead.
 
 - **Approved:** the tool runs and the script continues. If it reaches another call that needs approval, the run pauses again.
 - **Declined:** the script ends, and the model gets `{ error: { name: "CodeApprovalDeclined", message: "The call to mail.sendEmail was declined." } }` as the `codemode` result. The agent's run continues, so the model can tell the user. Calls the script made before the pause stay done.

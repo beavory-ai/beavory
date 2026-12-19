@@ -53,8 +53,8 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `session.model.changed` | N | `{ previous, model, previousOptions?, options? }` |
 | `session.thread.before-switch` | D | `{ previousThreadId: string \| null, threadId }` |
 | `session.thread.switched` | N | `{ previousThreadId: string \| null, threadId }` |
-| `session.input.queued` | N | `{ receipt: { id, threadId } }` |
-| `session.input.discarded` | N | `{ receipt: { id, threadId }, cause }`; `cause` is `DiscardCause`: `closed`, `cancelled`, `failed`, `stopped` or `interrupted` (`DISCARD_CAUSE`) |
+| `session.input.queued` | N | `{ receipt: { streamId, threadId } }`; `streamId` is the id the input's execution will have |
+| `session.input.discarded` | N | `{ receipt: { streamId, threadId }, cause }`; `cause` is `DiscardCause`: `closed`, `cancelled`, `failed`, `stopped` or `interrupted` (`DISCARD_CAUSE`) |
 
 ## Thread
 

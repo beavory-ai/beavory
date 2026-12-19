@@ -161,7 +161,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
       }
       return value;
     });
-    resuming = session.resume({ interruptId: interrupt.id, value: "answer" });
+    resuming = session.resume({ interrupt: { id: interrupt.id }, value: "answer" });
     void resuming.catch(() => {});
     await entered;
     await agent.sendSignal({ threadId: thread.id, content: "during resume" });
@@ -278,7 +278,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
       (await thread.getInterrupt(suspended.payload.interrupt!.id))!.status,
     ).toBe("pending");
     await session.resume({
-      interruptId: suspended.payload.interrupt!.id,
+      interrupt: { id: suspended.payload.interrupt!.id },
       value: "answer",
     });
     await vi.waitFor(() =>
@@ -498,7 +498,7 @@ it("retains transient stream.before input only in memory when resuming later han
     expect(
       JSON.stringify(await controller.backend.checkpoints.list(thread.id)),
     ).not.toContain("PRIVATE_RESUME_MARKER");
-    await session.resume({ interruptId: pending.id, value: {} });
+    await session.resume({ interrupt: { id: pending.id }, value: {} });
     await vi.waitFor(() =>
       expect(events.some((event) => event.type === stream.end)).toBe(true),
     );
@@ -552,7 +552,7 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
     const other = await b.createSession();
     await other.thread.switch(thread.id);
     const finished = new Promise<void>((done) => other.subscribe(stream.end, () => done()));
-    await other.resume({ interruptId: interrupt.id, value: "answer" });
+    await other.resume({ interrupt: { id: interrupt.id }, value: "answer" });
     await finished;
     await other.close();
     const started = new Promise<void>((done) => session.subscribe(stream.started, () => done()));

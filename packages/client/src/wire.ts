@@ -492,11 +492,6 @@ export interface StoredRecord {
   readonly createdAt: string;
 }
 
-export interface QueuedInputReceipt {
-  id: string;
-  threadId: string;
-}
-
 export interface ExecutionReceipt {
   streamId: string;
   threadId: string;

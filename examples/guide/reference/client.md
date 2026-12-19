@@ -131,9 +131,9 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
 | `dispose(options?: RequestOptions)` | `Promise<void>` | `POST /dispose` |
-| `followUp(input: Input, options?: RequestOptions)` | `Promise<InputReceipt>` | `POST /follow-up` |
-| `resume(input: ResumeInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /resume` |
-| `recover(input: RecoverInput, options?: RequestOptions)` | `Promise<ContinuationReceipt>` | `POST /recover` |
+| `followUp(input: Input, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
+| `resume(input: ResumeInput, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
+| `recover(input: RecoverInput, options?: RequestOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
 | `abort(options?: AbortOptions)` | `Promise<void>` | `POST /abort` |
 | `queue.info(options?: RequestOptions)` | `Promise<{ count: number; isEmpty: boolean }>` | `GET /queue` |
 | `model.info(options?: RequestOptions)` | `Promise<ModelInfo>` | `GET /model` |
@@ -143,7 +143,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
 | `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ id, threadId }`, not the answer; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
+`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interruptId, value, model? }` and `recover()` takes `{ streamId, model? }`; both return `{ streamId, threadId }`. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end.
 
 ### thread
 
@@ -288,7 +288,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | --- | --- |
 | Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphRunsOptions` |
 | Inputs | `Input` (text, a message or messages), `ResumeInput`, `RecoverInput`, `AgentResumeInput`, `SignalInput`, `AppendRecordInput`, `GraphAnswers` |
-| Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `InputReceipt`, `ContinuationReceipt`, `State`, `StateEvent` |
+| Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |
 | Helpers | `Page<T>`, `Serialized<T>` |

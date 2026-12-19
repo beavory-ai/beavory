@@ -29,10 +29,6 @@ export type OperationEvent =
   | "thread.before-fork"
   | "thread.before-rename"
   | "thread.before-delete";
-export interface QueuedInputReceipt {
-  id: string;
-  threadId: string;
-}
 export interface ExecutionReceipt {
   streamId: string;
   threadId: string;
@@ -265,13 +261,13 @@ declare module "./definition.js" {
       SessionHookContext
     >;
     "session.input.queued": HookSpec<
-      { receipt: QueuedInputReceipt },
+      { receipt: ExecutionReceipt },
       void,
       SessionHookContext
     >;
     "session.input.discarded": HookSpec<
       {
-        receipt: QueuedInputReceipt;
+        receipt: ExecutionReceipt;
         cause: DiscardCause;
       },
       void,

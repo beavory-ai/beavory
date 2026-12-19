@@ -3,7 +3,7 @@ import type {
   StreamOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
-  QueuedInputReceipt, ExecutionReceipt, SendSignalOptions, UsageSummary,
+  ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
   MessageData, ErrorInfo, GraphInterrupt, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
 import type { RequestOptions } from "./transport.js";
@@ -89,8 +89,7 @@ export type ModelAttemptData = Serialized<ModelAttemptRecord>;
 export type ToolExecutionData = Serialized<ToolExecutionRecord>;
 export type InterruptData = Serialized<InterruptRecord>;
 export type RecordData = Serialized<StoredRecord>;
-export type InputReceipt = Serialized<QueuedInputReceipt>;
-export type ContinuationReceipt = Serialized<ExecutionReceipt>;
+export type ExecutionReceipt = Serialized<WireExecutionReceipt>;
 
 export type GraphRunData = Serialized<GraphRun>;
 export type GraphStepData = Serialized<GraphStepRecord>;

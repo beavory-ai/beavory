@@ -42,7 +42,6 @@ try {
   try {
     const session = await controller.createSession({ id: "session" });
     const thread = await session.thread.create({ id: "thread" });
-    assert.equal("sendSignal" in session, false);
     assert.equal("runId" in stream, false);
     const completed = new Promise<void>((resolve, reject) => {
       session.subscribe((event) => {
@@ -50,7 +49,7 @@ try {
         if (event.type === "stream.error") reject(event.payload.error);
       });
     });
-    await agent.sendSignal({ threadId: session.thread.getId()!, content: "session notification", persist: false });
+    await session.sendSignal({ content: "session notification", persist: false });
     await completed;
     assert.equal(calls.length, 3);
     assert.ok(JSON.stringify(calls[2]!.messages).includes("session notification"));

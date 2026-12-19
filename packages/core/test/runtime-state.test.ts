@@ -141,8 +141,8 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
     await expect.poll(() => provider.calls.length).toBe(1);
     expect(session.isIdle()).toBe(false);
     await session.followUp("second");
-    expect(session.followUp.count()).toBe(1);
-    expect(session.followUp.isEmpty()).toBe(false);
+    expect(session.queue.count()).toBe(1);
+    expect(session.queue.isEmpty()).toBe(false);
     expect(session.state.get().queuedInputs).toBe(1);
     release();
     await done;
@@ -153,7 +153,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
       "second",
       "two",
     ]);
-    expect(session.followUp.isEmpty()).toBe(true);
+    expect(session.queue.isEmpty()).toBe(true);
     const stored = await controller.getSession(session.id);
     expect(text(stored!.state.get())).toEqual([
       "first",
@@ -325,7 +325,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
       finish = resolve;
     });
     restored!.subscribe(stream.end, () => finish());
-    await restored!.resume({ interruptId: state.interrupt!.id, value: "yes" });
+    await restored!.resume({ interrupt: { id: state.interrupt!.id }, value: "yes" });
     await done;
     expect(text(restored!.state.get())).toEqual(["ask", "yes", "answered"]);
     expect(restored!.state.get().tools[0]!.status).toBe("succeeded");

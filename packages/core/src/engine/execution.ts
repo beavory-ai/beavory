@@ -288,9 +288,8 @@ export async function execute(
     const finalError = errorInfo(error);
     // In-memory status may be ahead of a commit that failed; report what storage holds.
     const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
-    const persistedStatus = committed
-      ? (JSON.parse(committed) as { data: StreamRecord }).data.status
-      : null;
+    const persisted = committed ? (JSON.parse(committed) as { data: StreamRecord }).data : null;
+    const persistedStatus = persisted?.status ?? null;
     // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
     if (
       frame &&
@@ -302,7 +301,7 @@ export async function execute(
         ...streamOutcome(frame, null),
         status: "interrupted",
         endedAt: null,
-        error: finalError,
+        error: persisted!.error ?? finalError,
       });
       return error;
     }

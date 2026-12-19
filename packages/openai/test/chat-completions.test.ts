@@ -633,7 +633,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       });
     });
     await session.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: {},
     });
     await done;

@@ -50,17 +50,18 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     if (operation === "resume" ? typeof value.interruptId !== "string" || !("value" in value) : typeof value.streamId !== "string")
       bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
     const session = await get(c);
-    return json(await (operation === "resume" ? session.resume(value as Parameters<typeof session.resume>[0]) :
-      session.recover(value as Parameters<typeof session.recover>[0])), HTTP_STATUS.ACCEPTED);
+    return json(await (operation === "resume"
+      ? session.resume({ interrupt: { id: value.interruptId }, value: value.value, model: value.model })
+      : session.recover({ streamId: value.streamId, model: value.model })), HTTP_STATUS.ACCEPTED);
   });
   app.post(SESSION_PATH + "/abort", async c => {
     const { reason } = await body(c, ["reason"]);
     if (reason !== undefined && typeof reason !== "string") bad(HTTP_ERROR_MESSAGE.REASON_MUST_BE_STRING);
-    await (await get(c)).abort(reason); return noContent();
+    await (await get(c)).abort({ reason }); return noContent();
   });
   app.get(SESSION_PATH + "/queue", async c => {
     const session = await read(c);
-    return json({ count: session.followUp.count(), isEmpty: session.followUp.isEmpty() });
+    return json({ count: session.queue.count(), isEmpty: session.queue.isEmpty() });
   });
   app.get(SESSION_PATH + "/model", async c => json((await read(c)).model.info()));
   app.get(SESSION_PATH + "/models", async c => json((await read(c)).model.list()));

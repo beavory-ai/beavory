@@ -289,7 +289,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
     let restored = (await h.controller.getSession(session.id))!;
     expect(
       await restored
-        .resume({ interruptId: pending.payload.interrupt.id, value: {} })
+        .resume({ interrupt: { id: pending.payload.interrupt.id }, value: {} })
         .then(
           () => null,
           (e) => e.code,
@@ -303,7 +303,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
       restored.subscribe(stream.end, resolve),
     );
     const receipt = await restored.resume({
-      interruptId: pending.payload.interrupt.id,
+      interrupt: { id: pending.payload.interrupt.id },
       value: {},
     });
     expect(receipt.streamId).toBe(pending.streamId);

@@ -39,6 +39,7 @@ const schemas: Record<string, Schema> = {
       error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
     }, additionalProperties: true
   },
+  ExecutionReceipt: shape({ streamId: string, threadId: string }, ["streamId", "threadId"]),
   Outcome: {
     type: "object", properties: {
       threadId: string, streamId: string, status: string, reason: nullableString, startedAt: string, endedAt: nullableString,
@@ -83,7 +84,8 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/(stream|resume)$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
   if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals)$/.test(path)) return { status: 204 };
-  if (method === "POST") return { status: /\/(follow-up|resume|recover)$/.test(path) ? 202 : /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
+  if (method === "POST" && /\/(follow-up|resume|recover)$/.test(path)) return { status: 202, schema: ref("ExecutionReceipt") };
+  if (method === "POST") return { status: /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
   if (path === "/api/agents" || path === "/api/graphs" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };
   if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps)$/.test(path)) return { status: 200, schema: ref("Page") };

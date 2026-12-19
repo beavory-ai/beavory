@@ -32,7 +32,6 @@ export {
   InputDecision,
   type OperationDecision,
   type OperationEvent,
-  type QueuedInputReceipt,
   type ExecutionReceipt,
   type ControlDecision,
   type StreamDecision,

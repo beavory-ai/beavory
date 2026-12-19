@@ -128,7 +128,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
     });
     const done = next(session, stream.end);
     await session.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: "answer",
     });
     const result = await done;

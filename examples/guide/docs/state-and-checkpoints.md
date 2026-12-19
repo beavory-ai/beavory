@@ -68,7 +68,7 @@ try {
   });
 
   const pending = session.state.get().interrupt; // restored from storage
-  if (pending) await session.resume({ interruptId: pending.id, value: answer === "yes" });
+  if (pending) await session.resume({ interrupt: pending, value: answer === "yes" });
   else await session.followUp("Publish report r-1.");
   await settled;
 } finally {
@@ -88,7 +88,7 @@ Here is what happens across the two processes:
 
 1. **First run.** The model calls `publish_report`. The tool's `execute()` returns `context.suspend(...)` instead of a result. Tessar writes a checkpoint with cause `Suspended` that records the pending tool call and the question, emits `stream.suspended`, and the script prints the Session ID and exits. `dispose()` leaves the paused answer in the database.
 2. **Second run.** `getSession(id)` restores the Session with its selected Thread. Its snapshot is rebuilt from the database, so `session.state.get().interrupt` holds the question, `{ question: "Publish r-1?" }`.
-3. `resume({ interruptId, value: true })` checks `true` against `responseSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
+3. `resume({ interrupt, value: true })` checks `true` against `responseSchema`, marks the question answered and writes a `Resumed` checkpoint. The tool's `resume()` runs with the answer and the original input; `execute()` does not run again.
 4. The model receives `Published r-1.` as the tool result and writes its final reply, which streams to the terminal and ends with `stream.end`.
 
 The history now holds four messages: your request, the assistant's tool call, the tool result, and the final answer.
@@ -184,7 +184,7 @@ To restore a Session in a new process, three things must match the process that 
 | `session.state.get()` after restore | What happened | What to do |
 | --- | --- | --- |
 | `status: "idle"` | Nothing was running. | Send new input with `followUp()`. |
-| `status: "suspended"` with an `interrupt` | A tool or hook paused for input. | `session.resume({ interruptId, value })` |
+| `status: "suspended"` with an `interrupt` | A tool or hook paused for input. | `session.resume({ interrupt, value })` |
 | Another status, such as `"running"` | The process stopped while the answer was running. The status is the last one saved. | `session.recover({ streamId })`, or `session.abort()` to drop the answer |
 
 Until you resume, recover or abort, new `followUp()` input on that Thread is accepted but waits in the queue. That way a new message never starts on top of a half-finished answer.
@@ -196,11 +196,11 @@ A tool pauses by returning `context.suspend(payload)`. A plugin hook pauses by r
 Answer it with:
 
 ```ts
-await session.resume({ interruptId, value: true });
+await session.resume({ interrupt: session.state.get().interrupt!, value: true });
 ```
 
 - **The answer is validated.** For a tool, `value` is parsed with its `responseSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
-- **Each question is answered once.** A second `resume()` with the same `interruptId` throws `AlreadyResumed`.
+- **Each question is answered once.** A second `resume()` for the same interrupt throws `AlreadyResumed`.
 - **The answer continues the same execution.** For a tool, `resume()` runs with the answer and the original input, and its return value becomes the tool result. For a hook, the interruption's `resolve()` turns the answer into the decision the hook would have returned, and the remaining hooks run. The model and options are the ones the answer started with, unless you pass `model` to `resume()`.
 - **`resume()` resolves once the answer is admitted.** The rest arrives as events on your subscribers, ending with `stream.end`. Until it resolves, the Session treats it like a Thread operation: `followUp()` and other operations throw `SessionBusy`, so await it first. The same holds for `recover()`.
 - **Decline by answering, or cancel.** A tool's `resume()` can turn a "no" into a result the model reads, as the quickstart does. `session.abort()` instead cancels the whole answer.

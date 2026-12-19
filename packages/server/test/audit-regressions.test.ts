@@ -79,7 +79,7 @@ test("delayed snapshots from before resume cannot replace the resumed Session st
     await a.followUp("test");
     await expect.poll(() => a.state.get().status).toBe("suspended");
     const oldHandle = pending[0]!.event.handleId;
-    await a.resume({ interruptId: a.state.get().interrupt!.id, value: true });
+    await a.resume({ interrupt: { id: a.state.get().interrupt!.id }, value: true });
     await expect.poll(() => a.state.get().status).toBe("completed");
     for (const item of pending.filter(item => item.event.handleId === oldHandle)) item.release();
     await new Promise(resolve => setImmediate(resolve));

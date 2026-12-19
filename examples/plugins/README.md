@@ -56,7 +56,7 @@ const continuation = agent.stream({
 ```
 
 Consume the returned Stream through your application's existing flow. With a
-Session, use `session.resume({ interruptId, value: { approved: approvedByUser } })`.
+Session, use `session.resume({ interrupt, value: { approved: approvedByUser } })`.
 Invalid responses leave the interruption pending. Approval permits the tool;
 rejection returns a denial result to the model. Plugin IDs, interruption versions
 and the configured tool set must remain compatible when restoring pending work.

@@ -199,7 +199,7 @@ await receiving;
 
 It prints `idle` for the current state, then `running` for each change of the turn, then `completed`, and keeps waiting for the next turn.
 
-- **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ id, threadId }`, not the answer. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
+- **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ streamId, threadId }`, not the answer. The stream id is reserved when the input is queued, so `session.thread.get(threadId).getStream(streamId)` reads that run once it has started. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
 - **The stream stays open between turns.** A `completed` status ends one turn, not the stream. Each `followUp()` starts a new turn, or waits in the queue if one is running; `state.queuedInputs` counts the waiting ones.
 - **Create a Thread before the first input.** A new Session has no Thread, and `followUp()` then fails with 409 `ThreadNotSelected`. `thread.create()` selects the new Thread for you. Pass `threadId` to `sessions.create()` to start on an existing one instead.
 - **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.dispose()` releases the server's handle; the Session stays stored and reopens on its next request.

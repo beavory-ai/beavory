@@ -485,7 +485,7 @@ it("refuses stream({ resume }) for a waiting execution that a Session owns, like
     await session.followUp("ask");
     const event = await suspended;
     await vi.waitFor(() => expect(session.isIdle()).toBe(true));
-    const answer = { interruptId: event.payload.interrupt!.id, value: "chosen" };
+    const answer = { interrupt: event.payload.interrupt!, value: "chosen" };
     await expect(agent.abort(event.streamId!)).rejects.toMatchObject({ code: "StreamNotFound" });
     expect(() => agent.stream({ resume: { interrupt: event.payload.interrupt!, value: "chosen" } })).toThrow(
       expect.objectContaining({ code: "StreamNotFound" }),

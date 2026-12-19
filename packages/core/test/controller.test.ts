@@ -39,7 +39,7 @@ it("closes live Session handles before disposing plugins and permits repeated Se
   await h.dispose();
   expect(session.isDisposed()).toBe(true);
   expect(session.state.get().status).toBe("closed");
-  expect(session.followUp.count()).toBe(0);
+  expect(session.queue.count()).toBe(0);
   await expect(session.dispose()).resolves.toBeUndefined();
   expect(seen).toEqual(["subscriber.closed", "session.closed", "plugin.disposed"]);
 });

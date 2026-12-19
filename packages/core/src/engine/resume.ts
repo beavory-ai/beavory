@@ -283,6 +283,7 @@ export async function prepareRecovery(
     if (plan.kind === "tools" && !(await recoverTools(frame, execution)))
       return frame;
     frame.stream.status = "running";
+    frame.stream.error = null;
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {

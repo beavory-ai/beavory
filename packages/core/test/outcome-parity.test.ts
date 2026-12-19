@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -489,4 +489,102 @@ it("delivers stream.error when preparation rejects with undefined", async () => 
   } finally {
     await h.dispose();
   }
+});
+
+it("the stored stream record carries the interrupted outcome's status, reason and error", async () => {
+  const { agent, dispose } = await start("controller", [call("write")]);
+  try {
+    const outcome = await agent.generate("question");
+    expect(outcome.error).toMatchObject({ code: "StorageUnavailable" });
+    const record = await agent.backend.executions.get("streams", outcome.streamId);
+    expect(pick(record!, ["status", "reason", "error"])).toEqual(pick(outcome, ["status", "reason", "error"]));
+  } finally {
+    await dispose();
+  }
+});
+
+it("a recovered interrupted stream drops the error it was interrupted with", async () => {
+  let calls = 0;
+  const flaky = defineTool({
+    name: "flaky",
+    description: "Flaky",
+    inputSchema: z.object({}),
+    responseSchema: z.object({ a: z.number() }),
+    execute: (_input, context) => {
+      if (calls++ === 0) throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+      return context.suspend({ q: 1 });
+    },
+    recovery: { idempotencyKey: (_input, { id }) => id, reconcile: async () => ({ status: "safeToRetry" as const }) },
+  });
+  const { agent, dispose } = await start("controller", [call("flaky"), { text: "unused" }], { tools: { flaky } });
+  try {
+    const interrupted = await agent.generate("question");
+    expect(interrupted).toMatchObject({ status: "interrupted", error: { code: "StorageUnavailable" } });
+    const recovered = await agent.generate({ recover: { threadId: interrupted.threadId, streamId: interrupted.streamId } });
+    expect(recovered).toMatchObject({ status: "suspended", error: null });
+    expect(await agent.backend.executions.get("streams", recovered.streamId)).toMatchObject({ status: "suspended", error: null });
+  } finally {
+    await dispose();
+  }
+});
+
+describe("Session state fields equal generate for the same script", () => {
+  const block = () => {
+    const running = Promise.withResolvers<void>();
+    const tool = defineTool({
+      name: "block",
+      description: "Block",
+      inputSchema: z.object({}),
+      execute: () => {
+        running.resolve();
+        return new Promise<string>(() => {});
+      },
+    });
+    return { tool, running: running.promise };
+  };
+  const scripts = {
+    completed: () => [{ text: "answer", usage: { inputTokens: 2 } }],
+    failed: () => [{ error: new Error("provider failed") }],
+    interrupted: () => [call("write")],
+    cancelled: () => [call("block"), { text: "unused" }],
+  } satisfies Record<string, () => ModelScript[]>;
+
+  it.each(Object.keys(scripts) as (keyof typeof scripts)[])("for a %s outcome", async (outcome) => {
+    const generating = block(), following = block();
+    const agentFor = (blocker: ReturnType<typeof block>) => new Agent({
+      id: randomUUID(),
+      model: new ScriptedProvider(scripts[outcome]()),
+      tools: { ask, echo, write, block: blocker.tool },
+    });
+    const first = agentFor(generating), second = agentFor(following);
+    const controllers = [first, second].map((agent) => new Controller({ id: randomUUID(), agent }));
+    await Promise.all(controllers.map((controller) => controller.initialize()));
+    try {
+      const abort = new AbortController();
+      const generated = first.generate("question", { signal: abort.signal });
+      if (outcome === "cancelled") {
+        await generating.running;
+        abort.abort("stop");
+      }
+      const generatedOutcome = await generated;
+
+      const session = await controllers[1]!.createSession();
+      const thread = await session.thread.create();
+      const sessionAbort = new AbortController();
+      const receipt = await session.followUp("question", { signal: sessionAbort.signal });
+      if (outcome === "cancelled") {
+        await following.running;
+        sessionAbort.abort("stop");
+      }
+      await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+      const state = session.state.get();
+      expect(generatedOutcome.status).toBe(outcome);
+      expect(state.streamId).toBe(receipt.streamId);
+      expect(normalize(pick(state, OUTCOME_FIELDS))).toEqual(normalize(pick(generatedOutcome, OUTCOME_FIELDS)));
+      expect(pick((await thread.getStream(receipt.streamId))!, ["status", "reason", "error"]))
+        .toEqual(pick(state, ["status", "reason", "error"]));
+    } finally {
+      await Promise.all(controllers.map((controller) => controller.dispose()));
+    }
+  });
 });

@@ -3,15 +3,15 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
-import type { SessionInfo, Input, InputReceipt, ResumeInput, RecoverInput, ContinuationReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
+import type { SessionInfo, Input, ResumeInput, RecoverInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
 
 export class SessionClient {
   constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
   info(options?: RequestOptions): Promise<SessionInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
-  followUp(input: Input, options?: RequestOptions): Promise<InputReceipt> { return this.post(RESOURCE.FOLLOW_UP, { input }, options); }
-  resume(input: ResumeInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RESUME, input, options); }
-  recover(input: RecoverInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RECOVER, input, options); }
+  followUp(input: Input, options?: RequestOptions): Promise<ExecutionReceipt> { return this.post(RESOURCE.FOLLOW_UP, { input }, options); }
+  resume(input: ResumeInput, options?: RequestOptions): Promise<ExecutionReceipt> { return this.post(RESOURCE.RESUME, input, options); }
+  recover(input: RecoverInput, options?: RequestOptions): Promise<ExecutionReceipt> { return this.post(RESOURCE.RECOVER, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }
   readonly queue = { info: (options?: RequestOptions): Promise<{ count: number; isEmpty: boolean }> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.QUEUE], options) };
   readonly model = {

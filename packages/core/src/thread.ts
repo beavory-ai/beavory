@@ -35,6 +35,7 @@ export type ThreadStreamOptions = {
 } & (
     | {
       input: MessageData | readonly MessageData[];
+      id?: string;
       model: Model | ModelRef;
       initialSignal?: { persist: boolean };
       resume?: never;
@@ -164,6 +165,9 @@ export class Thread {
       thread: this,
       session,
       adapter: options.adapter ?? selection?.adapter,
+      context: options.context,
+      modelOptions: options.modelOptions,
+      limits: options.limits,
     };
     const prepare = async () => {
       await controller.queries.requireThread(this.id, this.filter);
@@ -175,11 +179,9 @@ export class Thread {
         {
           ...common,
           kind: "input",
+          id: options.id,
           input: inputMessages(options.input),
           model: model!,
-          context: options.context,
-          modelOptions: options.modelOptions,
-          limits: options.limits,
           initialSignal: options.initialSignal,
         },
         target,

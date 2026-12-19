@@ -32,9 +32,9 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
 | GET | `.../sessions/:sessionId` | 200 | Session descriptor. |
 | POST | `.../sessions/:sessionId/dispose` | 204 | |
-| POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input; 429 `InputQueueFull` when the queue is full. |
-| POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. |
-| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. |
+| POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
+| POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interruptId, value, model? }`. Answers `{ streamId, threadId }`. |
+| POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, model? }`. Answers `{ streamId, threadId }`. |
 | POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason? }`. |
 | GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
 | GET | `.../sessions/:sessionId/model` | 200 | Current model. |

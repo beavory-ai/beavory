@@ -154,7 +154,7 @@ try {
     });
     const cancel = () => {
       void session
-        .abort("SIGINT")
+        .abort({ reason: "SIGINT" })
         .catch((error) => console.error(error.message));
     };
     process.on("SIGINT", cancel);
@@ -178,7 +178,7 @@ try {
             reject(Error(event.payload.error.message));
         }),
       );
-      if (interruptId) await session.resume({ interruptId, value: true });
+      if (interruptId) await session.resume({ interrupt: { id: interruptId }, value: true });
       else
         await session.followUp(
           new HumanMessage(

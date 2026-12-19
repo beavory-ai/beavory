@@ -6,7 +6,7 @@ import {
   model as modelHooks,
   diagnostic,
 } from "../src/index.js";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   AssistantMessage,
@@ -18,6 +18,29 @@ import {
   createMemoryBackend,
 } from "../src/index.js";
 import { fixture } from "./test-fixture.js";
+import type { ModelScript } from "@tessar/core/testing";
+
+const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
+function pick(value: object, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.map((key) => [key, (value as Record<string, unknown>)[key]]));
+}
+function toolCall(name: string): ModelScript {
+  return { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", name, toolCallId: "call", arguments: {} }])) } };
+}
+/** A tool that waits until released, ignoring its signal like a slow external call. */
+function blockingTool() {
+  const running = Promise.withResolvers<string>();
+  const release = Promise.withResolvers<string>();
+  const tool = defineTool({
+    name: "block", description: "Block", inputSchema: z.object({}),
+    execute: (_input, context) => { running.resolve(context.streamId); return release.promise; },
+  });
+  const plugin = { id: "block", setup(tessar: import("../src/index.js").PluginContext) { tessar.tools.register(tool); } };
+  return { plugin, running: running.promise, release: release.resolve };
+}
+function userTexts(calls: readonly { messages: readonly { role: string; content: readonly unknown[] }[] }[]) {
+  return calls.map((call) => call.messages.filter((message) => message.role === "user").at(-1)?.content[0]);
+}
 
 function boundary(session: import("../src/session.js").Session, type: string) {
   return new Promise<any>((resolve) => {
@@ -62,7 +85,7 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
       return checkpoint;
     };
     continuing = operation === "resume"
-      ? session.resume({ interruptId: event.payload.interrupt.id, value: true })
+      ? session.resume({ interrupt: { id: event.payload.interrupt.id }, value: true })
       : session.recover({ streamId: event.streamId });
     await entered.promise;
     try {
@@ -140,7 +163,7 @@ it.each([false, true])("rejects follow-up racing with a pending thread switch (a
     try { await rejected; }
     finally { releaseWrite(); await switching; }
     expect(provider.calls).toHaveLength(0);
-    expect(session.followUp.isEmpty()).toBe(true);
+    expect(session.queue.isEmpty()).toBe(true);
     expect(session.thread.getId()).toBe(next.id);
     const done = boundary(session, streamHooks.end);
     const receipt = await session.followUp("valid input");
@@ -311,7 +334,7 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
     expect(provider.calls).toHaveLength(0);
     await expect(
       session.resume({
-        interruptId: event.payload.interrupt.id,
+        interrupt: { id: event.payload.interrupt.id },
         value: "wrong",
       }),
     ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
@@ -326,7 +349,7 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
       });
     });
     const receipt = await session.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: true,
     });
     expect(receipt.streamId).toBe(event.streamId);
@@ -487,7 +510,7 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
     try {
       await session.followUp("Run the write tool");
       const id = await running.promise;
-      await session.abort("Esc");
+      await session.abort({ reason: "Esc" });
       expect((await thread.getStream(id))?.status).toBe("cancelled");
       expect((await thread.snapshot()).activeStreamId).toBeNull();
       expect(errors).toEqual([]);
@@ -544,7 +567,7 @@ it("forks without selecting and allows suspended state to survive Session dispos
     await next.thread.switch(thread.id);
     const done = boundary(next, streamHooks.end);
     const receipt = await next.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: {},
     });
     expect(receipt.streamId).toBe(event.streamId);
@@ -561,4 +584,208 @@ it("forks without selecting and allows suspended state to survive Session dispos
   } finally {
     await controller.dispose();
   }
+});
+
+it("returns the stream id of a queued follow-up", async () => {
+  const { controller } = await fixture([{ text: "answer" }]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const started = boundary(session, streamHooks.started);
+    const ended = boundary(session, streamHooks.end);
+    const receipt = await session.followUp("question");
+    expect(receipt).toEqual({ streamId: expect.any(String), threadId: thread.id });
+    expect((await started).streamId).toBe(receipt.streamId);
+    const end = await ended;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const state = session.state.get();
+    expect(state.streamId).toBe(receipt.streamId);
+    expect(pick(state, OUTCOME_FIELDS)).toEqual(pick(end.payload, OUTCOME_FIELDS));
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "completed", reason: null, error: null });
+  } finally { await controller.dispose(); }
+});
+
+it("discards a queued follow-up whose signal aborts", async () => {
+  const blocker = blockingTool();
+  const { controller, provider } = await fixture(
+    [toolCall("block"), { text: "A done" }, { text: "C done" }],
+    [blocker.plugin],
+  );
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    await session.followUp("A");
+    await blocker.running;
+    const abort = new AbortController();
+    const b = await session.followUp("B", { signal: abort.signal });
+    expect(session.queue.count()).toBe(1);
+    const discarded = boundary(session, sessionHooks.input.discarded);
+    abort.abort("changed my mind");
+    expect((await discarded).payload).toEqual({ receipt: b, cause: "cancelled" });
+    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.state.get().queuedInputs).toBe(0);
+    const c = await session.followUp("C");
+    const ends: string[] = [];
+    session.subscribe(streamHooks.end, (event) => { ends.push(event.streamId!); });
+    blocker.release("ok");
+    await vi.waitFor(() => expect(ends).toContain(c.streamId));
+    expect(await thread.getStream(b.streamId)).toBeNull();
+    expect(userTexts(provider.calls)).toEqual([
+      { type: "text", text: "A" },
+      { type: "text", text: "A" },
+      { type: "text", text: "C" },
+    ]);
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("cancels a running follow-up through its signal", async () => {
+  const blocker = blockingTool();
+  const { controller } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const abort = new AbortController();
+    const receipt = await session.followUp("go", { signal: abort.signal });
+    await blocker.running;
+    const ended = boundary(session, streamHooks.end);
+    abort.abort("user stop");
+    expect((await ended).payload).toMatchObject({ status: "cancelled", reason: "user stop" });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(session.state.get()).toMatchObject({ status: "cancelled", reason: "user stop" });
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "user stop" });
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("applies per-call model, context and limits to one follow-up", async () => {
+  const contexts: unknown[] = [];
+  const blocker = blockingTool();
+  const { controller, provider } = await fixture(
+    [{ text: "first" }, toolCall("block"), { text: "unused" }],
+    [blocker.plugin, {
+      id: "context-observer",
+      setup(tessar) { tessar.hook(streamHooks.started, (_event, context) => { contexts.push(context.context); }); },
+    }],
+  );
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const before = session.model.info();
+    const ended = boundary(session, streamHooks.end);
+    await session.followUp("one", { model: "other-model", modelOptions: { temperature: 0.5 }, context: { tenant: "acme" } });
+    await ended;
+    expect(provider.calls[0]!.model.modelId).toBe("other-model");
+    expect(provider.calls[0]!.options).toMatchObject({ temperature: 0.5 });
+    expect(contexts).toEqual([{ tenant: "acme" }]);
+    expect(session.model.info()).toEqual(before);
+    // A per-call limit applies to that follow-up only: one tool call stops it.
+    const stopped = boundary(session, streamHooks.end);
+    blocker.release("ok");
+    await session.followUp("two", { limits: { maxTurns: 1 } });
+    expect((await stopped).payload).toMatchObject({ status: "stopped", reason: "MaxTurns" });
+    expect(provider.calls[1]!.model.modelId).toBe("test");
+    expect(provider.calls).toHaveLength(2);
+    await expect(session.followUp("bad", { limits: { maxTurns: 0 } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    expect(session.queue.isEmpty()).toBe(true);
+    void thread;
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("resumes with { interrupt, value } and aborts with { reason }", async () => {
+  const question = defineInterruption({
+    id: "approve", version: 1, responseSchema: z.boolean(), resolve: () => ToolDecision.allow(),
+  });
+  const blocker = blockingTool();
+  let asks = 0;
+  const { controller, provider } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin, {
+    id: "approval",
+    setup(tessar) {
+      tessar.interruptions.register(question);
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+    },
+  }]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const suspended = boundary(session, streamHooks.suspended);
+    const receipt = await session.followUp("go");
+    const event = await suspended;
+    const resumed = await session.resume({ interrupt: event.payload.interrupt, value: true, model: "resumed-model" });
+    expect(resumed).toEqual(receipt);
+    await blocker.running;
+    expect(provider.calls[0]!.model.modelId).toBe("resumed-model");
+    await session.abort({ reason: "Esc" });
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "Esc" });
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("applies per-call modelOptions on resume and recover", async () => {
+  const question = defineInterruption({
+    id: "approve", version: 1, responseSchema: z.boolean(), resolve: () => ToolDecision.allow(),
+  });
+  let asks = 0;
+  const { controller, provider } = await fixture([{ text: "done" }], [{
+    id: "approval",
+    setup(tessar) {
+      tessar.interruptions.register(question);
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+    },
+  }]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const suspended = boundary(session, streamHooks.suspended);
+    await session.followUp("go");
+    const event = await suspended;
+    const again = boundary(session, streamHooks.suspended);
+    await session.recover({ streamId: event.streamId, modelOptions: { temperature: 0.1 } });
+    await again;
+    const ended = boundary(session, streamHooks.end);
+    await session.resume({ interrupt: event.payload.interrupt, value: true, modelOptions: { topP: 0.2 } });
+    await ended;
+    expect(provider.calls[0]!.options).toMatchObject({ temperature: 0.1, topP: 0.2 });
+  } finally { await controller.dispose(); }
+});
+
+it("abort called from a hook of the same follow-up does not wait for itself", async () => {
+  const blocker = blockingTool();
+  let session!: import("../src/session.js").Session;
+  let aborted: Promise<void> | undefined;
+  const { controller } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin, {
+    id: "abort-in-hook",
+    setup(tessar) {
+      tessar.hook(streamHooks.started, async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        aborted = session.abort({ reason: "from hook" });
+        await aborted;
+      });
+    },
+  }]);
+  try {
+    session = await controller.createSession();
+    const thread = await session.thread.create();
+    const ended = boundary(session, streamHooks.end);
+    const receipt = await session.followUp("go");
+    expect((await ended).payload).toMatchObject({ status: "cancelled", reason: "from hook" });
+    await aborted;
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled" });
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("sends a signal to the selected Thread", async () => {
+  const blocker = blockingTool();
+  const { controller, provider } = await fixture([toolCall("block"), { text: "done" }], [blocker.plugin]);
+  try {
+    const session = await controller.createSession();
+    await expect(session.sendSignal({ content: "nowhere" })).rejects.toMatchObject({ code: "ThreadNotSelected" });
+    await session.thread.create();
+    const ended = boundary(session, streamHooks.end);
+    await session.followUp("go");
+    await blocker.running;
+    await session.sendSignal({ content: "Also check the logs" });
+    blocker.release("ok");
+    await ended;
+    expect(provider.calls[1]!.messages.at(-1)!.content).toEqual([
+      { type: "text", text: expect.stringContaining("Also check the logs") },
+    ]);
+  } finally { blocker.release("late"); await controller.dispose(); }
 });

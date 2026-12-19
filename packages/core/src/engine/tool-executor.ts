@@ -463,6 +463,8 @@ export async function callTools(
     failures[0];
   if (failure) {
     frame.stream.status = "interrupted";
+    // Stored with the status, so the record shows the error its outcome reports.
+    frame.stream.error = errorInfo(failure.error);
     await context.commit(frame, EXECUTION_TRANSITION);
     throw failure.error;
   }

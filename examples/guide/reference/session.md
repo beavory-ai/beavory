@@ -22,7 +22,7 @@ const unsubscribe = session.subscribe(event => {
 });
 
 const receipt = await session.followUp("My name is Alex.");
-console.log(receipt.threadId);
+console.log(receipt.streamId, receipt.threadId);
 await session.followUp("What is my name?");
 ```
 
@@ -30,7 +30,7 @@ await session.followUp("What is my name?");
 
 | Task | Member |
 | --- | --- |
-| Send input | [`followUp()`](#followup), `followUp.count()`, `followUp.isEmpty()` |
+| Send input | [`followUp()`](#followup), [`sendSignal()`](#sendsignal), `queue.count()`, `queue.isEmpty()` |
 | Receive events | [`subscribe()`](#subscribe) |
 | Render the current state | [`state.get()`](#stateget) |
 | Answer or continue paused work | [`resume()`](#resume), [`recover()`](#recover) |
@@ -48,7 +48,7 @@ await session.followUp("What is my name?");
 | `agent` | `Agent` | The Controller's Agent. |
 | `controller` | `Controller` | The owning Controller. |
 | `state` | `{ get(): RuntimeState }` | Latest render snapshot. See [state.get()](#stateget). |
-| `followUp` | function | Queues input. See [followUp()](#followup). |
+| `queue` | `{ count(): number; isEmpty(): boolean }` | Length of the follow-up queue. |
 | `model` | object | Model selection. See [model](#model). |
 | `thread` | object | Thread selection and management. See [thread](#thread). |
 
@@ -70,19 +70,35 @@ Control operations run one at a time: Thread create, switch, rename, fork, delet
 ### followUp()
 
 ```ts
-followUp(input: string | MessageData | readonly MessageData[]): Promise<QueuedInputReceipt>
-followUp.count(): number
-followUp.isEmpty(): boolean
+followUp(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions): Promise<ExecutionReceipt>
+queue.count(): number
+queue.isEmpty(): boolean
+
+type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope" | "outputSchema">;
+// { model?, modelOptions?, context?, limits?, signal? }
 ```
 
-Queues input on the selected Thread and resolves with `{ id, threadId }` once queued, not when the model answers. Queued input starts after the current execution and uses the model selected when it was queued. Emits `session.input.queued`.
+Queues input on the selected Thread and resolves with `{ streamId, threadId }` once queued, not when the model answers. The stream id is reserved at queue time: the execution the input starts has that id, so `thread.getStream(receipt.streamId)` reads its record once it has started, and the last `state.get()` after it ends carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` returns. Queued input starts after the current execution and uses the model selected when it was queued. Emits `session.input.queued`.
+
+- `model` applies to this input only and does not change the selected model. A string is read like `model.switch()` reads it (`"model"` or `"provider/model"`); a model object is used as is.
+- `modelOptions` are merged over the options of the model this input runs with. `context` is passed to hooks; `limits` replace the Agent's limits for this execution.
+- `signal`: aborted while the input waits, the input is removed and `session.input.discarded` fires with cause `"cancelled"`; aborted once it runs, the execution is cancelled with the signal's reason. A signal that is already aborted throws `Cancelled`.
 
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
 - The queue lives in memory. Input that has not started is lost if the process stops.
 - If an execution fails, stops or is cancelled, queued input is discarded with `session.input.discarded`.
-- `count()` and `isEmpty()` read the queue length.
+- `queue.count()` and `queue.isEmpty()` read the queue length.
 
-Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
+Throws `ThreadNotSelected` without a selected Thread, `SessionBusy` while a control operation is pending, `InvalidConfiguration` for invalid `limits` or `modelOptions`, and `InputQueueFull` beyond 100 queued admissions or 4 MiB.
+
+### sendSignal()
+
+```ts
+sendSignal(options: Omit<SendSignalOptions, "threadId" | "streamId" | "scope">): Promise<void>
+```
+
+Sends a signal to the selected Thread, like `agent.sendSignal({ threadId })` with this Session's scope: the running execution sees it before its next model request, and an idle Thread starts a new execution with it. Throws `ThreadNotSelected` without a selected Thread. See [Control executions](../docs/executions.md).
+
 
 ### subscribe()
 
@@ -128,16 +144,18 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 ### resume()
 
 ```ts
-resume(options: { interruptId: string; value: JsonValue; model?: Model | ModelRef }): Promise<ExecutionReceipt>
+resume(options: SessionCallOptions & { interrupt: { id: string }; value: JsonValue }): Promise<ExecutionReceipt>
 ```
 
-Answers a pending interrupt on the selected Thread and continues the execution. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given. If the answer is invalid it rejects and the request stays pending.
+Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`, or `{ id }`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is passed to hooks, and `signal` cancels the continued execution. If the answer is invalid it rejects and the request stays pending.
 
 ### recover()
 
 ```ts
-recover(options: { streamId: string; model?: Model | ModelRef }): Promise<ExecutionReceipt>
+recover(options: SessionCallOptions & { streamId: string }): Promise<ExecutionReceipt>
 ```
+
+Call options apply as for `resume()`.
 
 Continues an execution that was interrupted, for example by a process crash, from its last checkpoint. A restored Session never does this by itself. Find the Stream ID with `thread.snapshot()`, whose `activeStreamId` is set while the Thread has unfinished work. What happens depends on where the execution stopped:
 
@@ -153,10 +171,10 @@ The crashed process's lease on the Thread lasts up to 30 seconds. Until it expir
 ### abort()
 
 ```ts
-abort(reason?: string): Promise<void>
+abort(options?: { reason?: string }): Promise<void>
 ```
 
-Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Does nothing if the Thread has no active execution.
+Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; called from an awaited hook of that execution, it resolves without waiting for the end that hook delays. Does nothing if the Thread has no active execution.
 
 ### isIdle()
 

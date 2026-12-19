@@ -448,7 +448,7 @@ What happens:
 
 Things to know:
 
-- In a Session, answer with `session.resume({ interruptId, value })`. An answer that fails `responseSchema` is rejected with `InvalidResumeResponse` and the interrupt stays pending, so the person can try again. Answering twice throws `AlreadyResumed`.
+- In a Session, answer with `session.resume({ interrupt, value })`. An answer that fails `responseSchema` is rejected with `InvalidResumeResponse` and the interrupt stays pending, so the person can try again. Answering twice throws `AlreadyResumed`.
 - `resolve` must be deterministic and must not return `suspend`; a `resolve` that throws rejects the answer with `InvalidResumeResponse`.
 - Pending interrupts survive a restart when the Controller has persistent [storage](../integrations/storage.md). Keep the interruption's `id` and `version`, and the plugin's `id`, unchanged while interrupts are pending; resuming under another version fails with `ResumeIncompatible`.
 - `stream.before`, `turn.decision`, `model.select` and `model.recover` can suspend the same way.

@@ -64,7 +64,7 @@ Here is what happens when it runs:
 1. `new Controller()` checks its options, reserves the ID `terminal-chat` and binds the Agent. It does no I/O.
 2. `initialize()` sets up plugins (none here) and, because no plugin registers a database, creates an in-memory storage backend.
 3. `createSession({ threadId: "terminal" })` stores a new Session, creates a Thread with that ID and selects it. Every message you send goes to that Thread, so the model sees the whole conversation each time.
-4. `followUp(line)` resolves as soon as your message is queued, not when the model answers. The answer arrives as events on `session.subscribe()`: `text.delta` for each piece of text, then `stream.end` with the final `status`. The loop waits for one of those before it asks for the next line.
+4. `followUp(line)` resolves as soon as your message is queued, not when the model answers, with a receipt `{ streamId, threadId }` that names the run the message will start. The answer arrives as events on `session.subscribe()`: `text.delta` for each piece of text, then `stream.end` with the final `status`. The loop waits for one of those before it asks for the next line.
 5. `dispose()` in `finally` closes the Session, shuts down the Agent and disposes the plugins and the in-memory backend. Without storage, the conversation is gone when the process exits; [add a storage plugin](#choose-a-storage-backend) to keep it.
 
 A failed answer, for example when the provider rejects the request, also ends with `stream.end`, with `status: "failed"` and the `error`. `stream.error` is reserved for failures Tessar could not record, such as a database outage. The quickstart handles both.

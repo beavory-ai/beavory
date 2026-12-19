@@ -137,7 +137,7 @@ try {
   });
   if (starting) await session.followUp(new HumanMessage("ask"));
   else if (command === "recover") await session.recover({ streamId: ids.streamId });
-  else await session.resume({ interruptId: ids.interruptId, value: "selected" });
+  else await session.resume({ interrupt: { id: ids.interruptId }, value: "selected" });
   await done;
 } finally {
   await controller.dispose();

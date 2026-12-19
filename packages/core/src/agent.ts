@@ -130,7 +130,8 @@ export interface AgentCallOptions<M = ModelAdapter> {
 export type CallOptionsFor<I extends AgentInput, M = ModelAdapter> =
   I extends StartInput ? AgentCallOptions<M> : Omit<AgentCallOptions<M>, "id">;
 const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls"] as const;
-function validateLimits(limits: Partial<StreamLimits>): void {
+/** @internal */
+export function validateLimits(limits: Partial<StreamLimits>): void {
   for (const [key, value] of Object.entries(limits))
     if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) || value < 1)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be positive integers named " + STREAM_LIMIT_KEYS.join(", "));
@@ -288,13 +289,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     const frame = this.active.get(streamId);
     if (frame && frame.request.threadId === box.threadId) {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
-      this.abortSessionStream(frame.sink.stream, reason);
-      // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
-      // A handler of this execution's awaited hooks cannot wait for the end it delays (shortcut: any running hook skips the wait, so an abort from another caller then resolves once accepted).
-      if (!frame.hooksRunning) {
-        await this.outcomes.get(frame.sink.stream)?.catch(() => undefined);
-        await this.cancellations.get(frame.sink.stream);
-      }
+      await this.abortSessionStream(frame.sink.stream, reason);
       return;
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
@@ -633,10 +628,17 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       runtime.report(errorInfo(error)),
     );
   }
-  /** @internal */ abortSessionStream(stream: Stream, reason: string): void {
-    const frame = stream.id ? this.active.get(stream.id) : undefined;
-    if (frame?.sink.stream === stream) frame.cancelReason = reason;
+  /** @internal Cancel a running stream; resolves once the cancel is committed. Shared by abort() and Session.abort(). */
+  async abortSessionStream(stream: Stream, reason: string): Promise<void> {
+    const found = stream.id ? this.active.get(stream.id) : undefined;
+    const frame = found?.sink.stream === stream ? found : undefined;
+    if (frame) frame.cancelReason = reason;
     stream.abort(reason);
+    // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
+    // A handler of this execution's awaited hooks cannot wait for the end it delays (shortcut: any running hook skips the wait, so an abort from another caller then resolves once accepted).
+    if (frame?.hooksRunning) return;
+    await this.outcomes.get(stream)?.catch(() => undefined);
+    await this.cancellations.get(stream);
   }
   /** @internal */ async cancel(
     threadId: string,

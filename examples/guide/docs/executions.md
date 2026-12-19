@@ -189,14 +189,24 @@ try {
 A failed execution can run again from where it failed, with the same `recover` call that continues an execution after a crash. Its input is not sent again: the Thread already holds it, so a retry adds no second copy of the message. Use it for a "Retry" button after a rate limit (`429`) or a provider outage:
 
 ```ts
-import { TessarClient } from "@tessar/client";
+import { TessarClient, TessarClientError } from "@tessar/client";
 
+const HTTP_CONFLICT = 409;
 const session = new TessarClient({ baseURL: "https://agents.example.com" })
   .getAgent("support")
   .sessions.get(sessionId);
 let failedStreamId: string | null = null;
 retryButton.onclick = async () => {
-  if (failedStreamId) await session.recover({ streamId: failedStreamId });
+  if (!failedStreamId) return;
+  errorText.textContent = "";
+  try {
+    await session.recover({ streamId: failedStreamId });
+  } catch (error) {
+    // The Thread moved on (InvalidTransition) or the execution already ended (AlreadyTerminal): nothing to retry.
+    if (!TessarClientError.isInstance(error) || error.status !== HTTP_CONFLICT) throw error;
+    retryButton.hidden = true;
+    errorText.textContent = error.message;
+  }
 };
 for await (const event of await session.state.stream()) {
   const { status, streamId, error } = event.payload.state;
@@ -217,9 +227,10 @@ if (result.status === "failed") {
 ```
 
 - **It continues the same execution.** The `streamId` stays the same. Events run from `stream.resumed` (reason `"recovery"`) to a new `stream.end`, and the stored Stream goes back to `"running"`; its `endedAt`, `reason` and `error` are replaced by the retry's. `usage` counts every model request of the execution, the failed one included.
-- **It starts at the last step the execution saved.** A model request that failed is sent again with the same history. Tool calls that already finished don't run again. Tools that were still running are handled as after a crash: see [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
-- **Limits carry over.** The failed request counted toward `maxModelAttempts`; pass `limits` to `recover` to raise a limit, and `model` or `modelOptions` to change the model, as for any recover.
-- **Only while it is the Thread's latest work.** Once anything else ran on the Thread, such as the next `followUp()`, `recover` rejects with `InvalidTransition`. An execution that completed, stopped or was cancelled rejects with `AlreadyTerminal`; only `"failed"` can be retried.
+- **Some events repeat for the same ID.** The execution gets a second `stream.end` for its `streamId`. A turn that failed and is retried gets a second `turn.end` for its `turnId`, without a new `turn.start`, and its stored record goes from `"failed"` to `"completed"`. The retried Stream's stored `durationMs` is `null`. A UI that keys its rows by ID should update a row on a later end event instead of expecting one end per ID.
+- **It starts at the last step the execution saved.** A model request that failed is sent again with the same history. Your retry is the decision: `model.recover` hooks are not asked, so a plugin policy that never resends a request doesn't apply to a manual retry. `model.select` and `context.prepare` hooks still run before the request and can block it. Tool calls that already finished don't run again. Tools that were still running are handled as after a crash: see [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
+- **Limits carry over.** The failed request counted toward `maxModelAttempts`. With `session.recover()` or an Agent's `{ recover }`, pass `limits` to raise a limit and `model` or `modelOptions` to change the model, as for any recover. The HTTP route and the client's `recover()` take only `model`.
+- **Only while it is the Thread's latest work.** Once anything else ran on the Thread, such as the next `followUp()`, `recover` rejects with `InvalidTransition`. A plugin that commits Thread plugin state from a `stream.end` handler, with `context.state.commit()`, also moves the Thread on, so the failure can no longer be retried. An execution that completed, stopped or was cancelled rejects with `AlreadyTerminal`; only `"failed"` can be retried.
 - **It needs stored Threads.** A Session or a Controller-bound Agent can retry; a standalone Agent throws `RecoveryUnsupported`. With the default in-memory backend a retry works only while the process runs; add a [storage plugin](../integrations/storage.md) to retry after a restart.
 - **Nothing retries by itself.** Each retry is your call. For automatic retries, use a `model.recover` hook as above.
 

@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { TessarError } from "../errors.js";
-import { assertJson } from "./json.js";
+import { assertJson, type JsonValue } from "./json.js";
 
 const INVALID_DATA = "InvalidData";
 export const DATA_TARGET = {
@@ -15,6 +15,7 @@ export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
 type SchemaDef = { type: string } & Record<string, unknown>;
 const HIDDEN_SEGMENT = "*";
 const ROOT_PATH = "result";
+const NO_PAYLOAD_SCHEMA_ISSUE = "no payloadSchema is declared, so suspend takes no payload";
 const NOT_JSON_ISSUE = "value: expected JSON data";
 // Schema kinds that wrap one inner schema without adding a path segment.
 const INNER_SCHEMA = { optional: "innerType", nullable: "innerType", default: "innerType", prefault: "innerType", catch: "innerType", readonly: "innerType", nonoptional: "innerType", success: "innerType" } as const;
@@ -114,4 +115,15 @@ export async function parseDataAsync<S extends z.ZodType>(
   if (!parsed.success) invalid(target, formatIssues(schema, parsed.error.issues), details);
   checkJson(parsed.data, target, details);
   return parsed.data;
+}
+
+/** @internal A suspend payload: parsed with the payloadSchema; without one only `undefined` is accepted and the stored payload is null. */
+export function parsePayload(
+  schema: z.ZodType | undefined,
+  payload: unknown,
+  details: Record<string, unknown>,
+): JsonValue {
+  if (schema) return parseData(schema, payload, DATA_TARGET.PAYLOAD, details) as JsonValue;
+  if (payload !== undefined) invalid(DATA_TARGET.PAYLOAD, [NO_PAYLOAD_SCHEMA_ISSUE], details);
+  return null;
 }

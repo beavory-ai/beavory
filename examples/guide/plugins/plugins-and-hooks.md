@@ -369,7 +369,7 @@ The new arguments are stored on the call, then checked against the tool's `input
 | Nothing, or `ToolDecision.allow()` | The call runs, unless another handler decides otherwise. |
 | `ToolDecision.deny(reason)` | The call is skipped. The model gets `reason` as the tool result and the run continues. `tool.start` does not fire; `tool.end` fires with `status: "denied"`. |
 | `ToolDecision.stop(reason)` | The whole execution ends with status `"stopped"`. `stream.end` carries `reason`; open tool calls are closed with an `Execution stopped` result. |
-| `execution.suspend(definition, payload)` | The execution pauses until a person answers. See the next section. |
+| `execution.suspend(definition, payload?)` | The execution pauses until a person answers. Pass a payload only when the definition has a `payloadSchema`. See the next section. |
 
 Write the `deny` reason for the model, not for a log: it reads it and decides what to say next. Say what happened and what it may do instead, as the quickstart does. After a `stop`, `agent.generate()` resolves with `status: "stopped"` and the reason in `result.reason`; `stream.end` carries the same outcome when you stream.
 
@@ -444,18 +444,18 @@ if (outcome.status === "suspended" && outcome.interrupt) {
 
 What happens:
 
-1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it. The interrupt also carries `responseJsonSchema`, the JSON Schema of the answer, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
+1. `suspend()` checks the payload against `payloadSchema` and saves a pending interrupt with it (without `payloadSchema` the payload is `null` and `suspend(definition)` takes none). The interrupt also carries `responseJsonSchema`, the JSON Schema of the answer, so a client can build a form without knowing your plugin. The execution ends with status `"suspended"` and nothing has run.
 2. `{ resume }` checks the answer against `responseSchema` and passes it to `resolve`, which turns it into the decision the hook would have returned. Here, `allow` runs the refund and `deny` gives the model the reason.
 3. The decision chain continues with the next handler. The handler that suspended does not run again for this call.
 
 Things to know:
 
-- In a Session, answer with `session.resume({ interrupt, value })`. An answer that fails `responseSchema` is rejected with `InvalidResumeResponse` and the interrupt stays pending, so the person can try again. Answering twice throws `AlreadyResumed`.
-- `resolve` must be deterministic and must not return `suspend`; a `resolve` that throws rejects the answer with `InvalidResumeResponse`.
+- In a Session, answer with `session.resume({ interrupt, value })`. An answer that fails `responseSchema` is rejected with `InvalidData` and the interrupt stays pending, so the person can try again. Answering twice throws `AlreadyResumed`.
+- `resolve` must be deterministic and must not return `suspend`; a `resolve` that throws rejects the answer with `InvalidData`.
 - Pending interrupts survive a restart when the Controller has persistent [storage](../integrations/storage.md). Keep the interruption's `id` and `version`, and the plugin's `id`, unchanged while interrupts are pending; resuming under another version fails with `ResumeIncompatible`.
 - `stream.before`, `turn.decision`, `model.select` and `model.recover` can suspend the same way.
 
-A tool can also pause itself with `context.suspend()` and a `responseSchema`; see [Tools](../docs/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
+A tool can also pause itself with `context.suspend()`, a `payloadSchema` and a `responseSchema`; see [Tools](../docs/tools.md). Ask in a hook when the rule is about tools you did not write or applies to many tools; ask in the tool when the question is part of what the tool does. [Example plugins](examples.md) has a ready-made `ToolApprovalPlugin` that guards any tools you name.
 
 ## Order between plugins
 

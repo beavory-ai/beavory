@@ -48,7 +48,7 @@ A decision hook returns `{ decision, reason? }` or nothing to abstain. Each even
 }
 ```
 
-`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Build it with `context.suspend(definition, payload)` from an interruption your plugin registered; see [`defineInterruption()`](plugin.md#interruptions). Resume with the interrupt id; see [State and checkpoints](../docs/state-and-checkpoints.md#resume-a-paused-answer).
+`pluginId` and `definitionId` must be non-empty strings, `definitionVersion` an integer of at least 1, and `payload` JSON. Build it with `context.suspend(definition, payload)` (no payload when the definition has no `payloadSchema`; the stored payload is then `null`) from an interruption your plugin registered; see [`defineInterruption()`](plugin.md#interruptions). Resume with the interrupt id; see [State and checkpoints](../docs/state-and-checkpoints.md#resume-a-paused-answer).
 
 ## Merge rule
 

@@ -21,7 +21,7 @@ it("types execute and resume against outputSchema", () => {
       // @ts-expect-error A ToolMessage is not an outputSchema value
       execute: async () => new ToolMessage("x"),
     });
-    defineTool({
+    defineTool({ payloadSchema: z.json(),
       name: "t",
       description: "d",
       inputSchema: z.object({}),

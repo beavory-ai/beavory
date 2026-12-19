@@ -89,7 +89,7 @@ it("approves through the plugin", async () => {
 });
 
 it("says a suspending tool without resume cannot continue in a script", async () => {
-  const ask = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
   const data = await drive(new CodeModePlugin({ tools: { mail: [ask] } }), "try { await mail.ask({}); } catch (e) { return e.message; }");
   expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
   expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });

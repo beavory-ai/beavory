@@ -24,6 +24,7 @@ const add = defineTool({
   name: "add",
   description: "Add two numbers and return their sum.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),
+  progressSchema: z.object({ stage: z.string() }),
   execute: ({ a, b }, context) => {
     context.signal.throwIfAborted();
     context.progress({ stage: "calculating" });
@@ -54,7 +55,9 @@ function defineTool<I, R = JsonValue, O = ToolResult, S = undefined>(
 | `contextSchema` | `z.ZodType` | | Parses the execution's `context` for this tool. Like `inputSchema`, it must be representable as JSON Schema. The parsed value is `context.context` in `execute` and `resume`; a tool without it has no `context` key. A context it rejects fails at admission with `InvalidData` (`details.target` `"context"`, `details.tool` the tool name), before any model call; a continuation (resume or recover) is checked against the context it will use, the new one or the stored one. Changing it does not change the tool's `configurationId`. |
 | `outputSchema` | `z.ZodType` | | Validates every result of `execute` and `resume` except a suspension. See [output schema](#output-schema). |
 | `execute` (required) | `(input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Runs the tool with parsed input. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
-| `responseSchema` | `z.ZodType<R>` | | Validates the answer to a suspension. Without it, any JSON value is accepted. Like `inputSchema`, it must be representable as JSON Schema. |
+| `progressSchema` | `z.ZodType` | | Validates each `context.progress()` value. `progress` exists only on a tool that declares it. |
+| `payloadSchema` | `z.ZodType` | | Validates the payload given to `context.suspend()`. Without it, `suspend()` takes no payload and the interrupt payload is `null`. A changed payload shape makes a waiting call `ResumeIncompatible`. |
+| `responseSchema` | `z.ZodType<R>` | | Validates the answer to a suspension; a mismatch rejects the resume with `InvalidData` (`details.target` is `"response"`). Required when the tool has `resume`, or `defineTool` throws `InvalidConfiguration`. Like `inputSchema`, it must be representable as JSON Schema. |
 | `resume` | `(response: R, input: I, context: ToolExecutionContext) => ToolResult \| Promise<ToolResult>` | | Turns the answer into the result, or suspends again. Without it, the validated answer is the result. With `outputSchema`, returns `z.input<outputSchema>` or a suspension. |
 | `retry` | `{ maxRetries: number; delayMs?: number }` | | Retries recognized connection and timeout errors. `maxRetries` counts extra attempts; `delayMs` defaults to `250`. Not applied to `resume`. See [errors and retries](#errors-and-retries). |
 | `exclusive` | `boolean` | `false` | Run alone: earlier calls in the turn finish first, later calls wait. |
@@ -168,21 +171,22 @@ The second argument of `execute` and the third of `resume`.
 | `streamId` | `string` | Current execution. |
 | `turnId` | `string` | Current turn. |
 | `toolExecutionId` | `string` | ID of this tool execution record. |
-| `progress(value)` | `(value: JsonValue) => void` | Emits a `tool.progress` event with JSON progress. |
-| `suspend(payload)` | `(payload: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. |
+| `progress(value)` | `(value: JsonValue) => void` | Present only with `progressSchema`. Parses the value (`InvalidData`, `details.target` `"progress"`, on a mismatch) and emits a `tool.progress` event. Events keep call order and precede `tool.end`; a call after the tool finished is ignored. |
+| `suspend(payload?)` | `(payload?: JsonValue) => ToolSuspension` | Returns a suspension to return from `execute` or `resume`. The payload is parsed with `payloadSchema` (`InvalidData`, `details.target` `"payload"`); without one, call it with no argument. |
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as a nested model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
 | `effects.execute(definition, input, { key })` | `Promise<z.output<outputSchema>>` | Runs an effect, defined with `defineEffect()` and registered by a plugin with `effects.register()`, once per key within a Thread. Its output must be JSON: an `outputSchema` such as `z.date()` is accepted by `defineEffect()` but fails with `InvalidData` when the effect runs. See [plugins and hooks](../plugins/plugins-and-hooks.md). |
 | `events.emit(definition, payload)` | `Promise<void>` | Emits a notification event by name, including custom events declared in `EventMap`. Other event kinds throw `InvalidEvent`. |
 
 ## Suspend and resume
 
-Return `context.suspend(payload)` to ask for input. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
+Return `context.suspend(payload)` to ask for input; declare `payloadSchema` to check the payload and `responseSchema` to check the answer. Tessar saves the request and emits `stream.suspended` with `payload.interrupt`. `execute` does not run again when the answer arrives; `resume` does.
 
 ```ts
 const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report after the user approves.",
   inputSchema: z.object({ reportId: z.string() }),
+  payloadSchema: z.object({ question: z.string(), reportId: z.string() }),
   responseSchema: z.boolean(),
   execute: ({ reportId }, context) =>
     context.suspend({ question: "Publish this report?", reportId }),

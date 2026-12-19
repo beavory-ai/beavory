@@ -155,7 +155,7 @@ Whatever `execute` returns becomes the tool result: a message with the role `"to
 | Any other JSON value: object, array, number, boolean, `null` | One `data` part | The value as JSON text |
 | A `ToolMessage` | Your content parts and metadata, as they are | Depends on the provider; the OpenAI adapter accepts only text and data parts |
 | `undefined` | An error | `Tool failed: Tool execute must return a result` |
-| `context.suspend(payload)` | Nothing yet; the execution pauses | See [Ask the user before continuing](#ask-the-user-before-continuing) |
+| `context.suspend(payload)` (or `context.suspend()` without `payloadSchema`) | Nothing yet; the execution pauses | See [Ask the user before continuing](#ask-the-user-before-continuing) |
 
 You never set a tool call ID: Tessar binds the result to the call that asked for it. The value must be plain JSON data. A `Date`, a class instance or a function inside it fails the call.
 
@@ -391,13 +391,14 @@ When the execution is cancelled while your tool runs, Tessar stops waiting for i
 
 ## Ask the user before continuing
 
-A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`:
+A tool can pause the execution and wait for an answer, for example to get approval before it changes something. Return `context.suspend(payload)` from `execute`; when the answer arrives, `resume` runs instead of `execute`. `payloadSchema` checks the payload and `responseSchema` checks the answer; a tool with `resume` must declare `responseSchema`, or `defineTool` throws `InvalidConfiguration`. Without `payloadSchema`, call `context.suspend()` with no argument: the interrupt payload is `null`, and passing a payload fails the tool with `InvalidData`:
 
 ```ts
 const cancelOrder = defineTool({
   name: "cancel_order",
   description: "Cancel an order after the customer confirms.",
   inputSchema: z.object({ orderId: z.string() }),
+  payloadSchema: z.object({ question: z.string() }),
   responseSchema: z.boolean(),
   execute: ({ orderId }, context) => context.suspend({ question: `Cancel order ${orderId}?` }),
   resume: async (confirmed, { orderId }) => {
@@ -433,7 +434,7 @@ What happens:
 
 The final `stream.end` carries the messages of the whole execution, including the messages from before the pause.
 
-- **An invalid answer** is rejected without changing anything: the stream from `stream({ resume })` emits `stream.error` with the code `InvalidResumeResponse`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
+- **An invalid answer** is rejected without changing anything: the stream from `stream({ resume })` emits `stream.error` with the code `InvalidData`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
 - **Ask again** by returning `context.suspend(...)` from `resume`, for example when the answer is empty. A new interrupt with a new ID replaces the old one.
 - **Without `resume`**, the checked answer itself is the tool result, and it is checked against `outputSchema` if you declared one.
 - **Where the wait lives.** A standalone Agent keeps the waiting execution in memory: it survives as long as the process, and `agent.abort(streamId)` or `agent.shutdown()` cancels it. To wait across a restart, use a [Controller](controller.md) with [storage](../integrations/storage.md) and answer with `session.resume({ interrupt, value })`; see [State and checkpoints](state-and-checkpoints.md). If you change the tool's name or schemas while an interrupt is pending, resuming fails with `ResumeIncompatible`.
@@ -492,13 +493,14 @@ The full list of payloads is in [Events and hooks](../reference/events-and-hooks
 
 ## Report progress and stream tool events
 
-A slow tool can report progress with `context.progress(progress)`. Each call sends a `tool.progress` event with your value, which must be JSON data; a `Date` or class instance inside it throws inside your tool and fails the call.
+A slow tool declares a `progressSchema` and reports progress with `context.progress(progress)`; a tool without `progressSchema` has no `progress` function. Each call sends a `tool.progress` event with the parsed value, which must be JSON data. A value that does not match the schema throws `InvalidData` (`details.target` is `"progress"`) inside your tool and fails the call. Events reach hooks in call order and all before `tool.end`; a call made after the tool has finished is ignored.
 
 ```ts
 const importCatalog = defineTool({
   name: "import_catalog",
   description: "Import products from the supplier feed.",
   inputSchema: z.object({ feedUrl: z.string() }),
+  progressSchema: z.object({ imported: z.number(), total: z.number() }),
   execute: async ({ feedUrl }, { progress, signal }) => {
     const products = await supplier.read(feedUrl, { signal }); // supplier is your client
     for (const [index, product] of products.entries()) {

@@ -606,7 +606,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
         setup(tessar) {
           tessar.interruptions.register(approval);
           tessar.hook(toolHooks.before, (_event, context) =>
-            context.suspend(approval, {}),
+            context.suspend(approval),
           );
         },
       },

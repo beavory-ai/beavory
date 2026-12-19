@@ -52,7 +52,7 @@ it("does not offer suspend on notification hooks", () => {
         context.state.withOwner({ type: "turn", id: "turn" }).snapshots();
       }
     });
-    tessar.hook("model.recover", (_event, context) => context.suspend(retry, {}));
+    tessar.hook("model.recover", (_event, context) => context.suspend(retry));
     tessar.hook(text.delta, (_event, context) => {
       // @ts-expect-error notifications cannot suspend the engine
       context.suspend({}, {});

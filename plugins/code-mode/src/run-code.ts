@@ -38,6 +38,10 @@ const RESERVED_WORDS = new Set([
 ]);
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
 // Progress `codemode` emits around each inner call that runs; a replayed call emits none.
+const PROGRESS = z.union([
+  z.object({ tool: z.string(), seq: z.number(), status: z.string() }),
+  z.object({ tool: z.string(), seq: z.number(), progress: z.json() }),
+]);
 const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
 
 export interface CodeModeOptions {
@@ -314,13 +318,21 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     const call = async (path: string, tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
       signal.throwIfAborted();
       if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${path}`));
-      const inner: ToolExecutionContext = {
-        ...context,
+      const { progress: _outer, ...base } = context;
+      // Like the engine's context: progress exists only for a tool that declares a progressSchema.
+      const inner = {
+        ...base,
         toolExecutionId: `${context.toolExecutionId}:${n}`,
         signal,
-        progress: (value) => context.progress({ tool: path, seq: n, progress: value }),
-        suspend: (payload) => new ToolSuspension(payload),
-      };
+        ...(tool.progressSchema
+          ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.progressSchema!.parse(value) as JsonValue }) }
+          : {}),
+        suspend: (payload?: JsonValue) => {
+          if (!tool.payloadSchema && payload !== undefined)
+            throw new TessarError("InvalidData", `${path} declares no payloadSchema, so suspend takes no payload.`, { details: { target: "payload", tool: tool.name } });
+          return new ToolSuspension(tool.payloadSchema ? tool.payloadSchema.parse(payload) as JsonValue : null);
+        },
+      } as ToolExecutionContext;
       const parsed = tool.inputSchema.safeParse(input);
       // The declaration shows the model what the tool takes without another round to look it up.
       if (!parsed.success)
@@ -384,6 +396,9 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
+    progressSchema: PROGRESS,
+    // Whatever the paused call's own responseSchema accepts; the journal checks it against that call.
+    responseSchema: z.json(),
     execute: ({ code }, context) => run(code, context),
     // Core passes the raw response, not the payload; the journal finds the call it answers.
     resume: (response, { code }, context) => run(code, context, { value: response }),

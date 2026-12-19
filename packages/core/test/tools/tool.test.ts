@@ -91,7 +91,7 @@ it("preserves suspension control values while ordinary JSON stays tool data", as
 });
 
 it("infers parsed resume responses and original tool arguments", () => {
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({ count: z.number() }),
@@ -111,7 +111,7 @@ it("infers parsed resume responses and original tool arguments", () => {
 });
 
 it("accepts a conditional suspension alongside an asynchronous result", async () => {
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({ approval: z.boolean() }),

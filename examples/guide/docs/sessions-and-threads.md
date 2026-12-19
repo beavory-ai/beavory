@@ -320,7 +320,7 @@ declare const interruptId: string;
 ```
 
 - `session.state.get().interrupt` holds the pending question too, so a UI rendering from snapshots shows it without listening for the event.
-- `resume()` checks the answer against the tool's `responseSchema` (or the hook's interruption schema). An invalid answer rejects with `InvalidResumeResponse` and the question stays pending, so the person can try again. Answering the same question twice throws `AlreadyResumed`.
+- `resume()` checks the answer against the tool's `responseSchema` (or the hook's interruption schema). An invalid answer rejects with `InvalidData` and the question stays pending, so the person can try again. Answering the same question twice throws `AlreadyResumed`.
 - `resume()` takes the same call options as `followUp()`; `model` and `modelOptions` apply to the rest of this execution, and given `modelOptions` are merged over the stored ones. `recover({ streamId })` takes them too.
 - `resume()` resolves once the answer is accepted. The rest of the execution arrives as events on your subscribers, ending with `stream.end`.
 - While suspended, the Session counts as idle: you can switch Threads, and queued input waits until the paused answer finishes. `dispose()` is allowed and leaves the question pending in storage.

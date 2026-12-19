@@ -67,7 +67,7 @@ it.each(["resume", "recover"] as const)("holds Session controls while %s reads i
     id: "pause", setup(tessar) {
       tessar.storage.register(backend);
       tessar.interruptions.register(pause);
-      tessar.hook(streamHooks.before, (_, context) => context.suspend(pause, {}));
+      tessar.hook(streamHooks.before, (_, context) => context.suspend(pause));
     },
   }]);
   let continuing: Promise<unknown> | undefined;
@@ -320,7 +320,7 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
         setup(tessar) {
           tessar.interruptions.register(question);
           tessar.hook(streamHooks.before, (_e, context) =>
-            ++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow(),
+            ++asks === 1 ? context.suspend(question) : ToolDecision.allow(),
           );
         },
       },
@@ -339,7 +339,7 @@ it("holds queued input while suspended, preserves it on invalid resume, then dra
         interrupt: { id: event.payload.interrupt.id },
         value: "wrong",
       }),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     expect(provider.calls).toHaveLength(0);
     const done = new Promise<void>((resolve) => {
       let count = 0;
@@ -553,7 +553,7 @@ it("forks without selecting and allows suspended state to survive Session dispos
         setup(tessar) {
           tessar.interruptions.register(question);
           tessar.hook(streamHooks.before, (_e, ctx) =>
-            ctx.suspend(question, {}),
+            ctx.suspend(question),
           );
         },
       },
@@ -706,7 +706,7 @@ it("resumes with { interrupt, value } and aborts with { reason }", async () => {
     id: "approval",
     setup(tessar) {
       tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
     },
   }]);
   try {
@@ -733,7 +733,7 @@ it("applies per-call modelOptions on resume and recover", async () => {
     id: "approval",
     setup(tessar) {
       tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
     },
   }]);
   try {
@@ -762,7 +762,7 @@ it("applies per-call model and context on recover, whose signal no longer cancel
     id: "approval",
     setup(tessar) {
       tessar.interruptions.register(question);
-      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question) : ToolDecision.allow()));
       tessar.hook(streamHooks.suspended, (_e, context) => { contexts.push(context.context); });
     },
   }]);

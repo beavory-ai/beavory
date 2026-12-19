@@ -155,7 +155,7 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
 });
 
 test("independent Agent resumes through generate and stream with core's resume input", async () => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new ScriptedProvider([call, { text: "resumed" }, call, { text: "resumed again" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
@@ -192,7 +192,7 @@ test("client recovers a failed Agent execution through generate and stream", asy
 });
 
 test("Session follow-up, resume and recover send call options and signals reach the selected Thread over HTTP", async () => {
-  const ask = defineTool({ name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   const model = new ScriptedProvider([call, { text: "resumed" }, { text: "noted" }]);
   const host = await start({ controllers: [new Controller({ id: "options", agent: new Agent({ id: "options-agent", model, tools: { ask } }) })] }); server = host.server;

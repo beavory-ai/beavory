@@ -25,7 +25,7 @@ const controller = new Controller({ id: "fixture", agent: new Agent({ id: "assis
         context.interruptions.register(approval);
         context.tools.register(defineTool({ name: "work", description: "Persist one effect", inputSchema: z.object({}),
           execute() { appendFileSync(process.env.TESSAR_FIXTURE_EFFECT!, "effect\n"); return "done"; } }));
-        context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval, {}); });
+        context.hook(turn.decision, (event, execution) => { if (event.payload.hadTools) return execution.suspend(approval); });
       },
     }] : [])],
 });

@@ -53,7 +53,7 @@ it("returns suspended generate with durable interrupt and does not wait for a re
         setup(tessar) {
           tessar.interruptions.register(approval);
           tessar.hook(streamHooks.before, (_e, context) =>
-            context.suspend(approval, {}),
+            context.suspend(approval),
           );
         },
       },

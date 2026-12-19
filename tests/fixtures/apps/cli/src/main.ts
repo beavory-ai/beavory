@@ -111,7 +111,7 @@ try {
         tessar.interruptions.register(question);
         if (approval)
           tessar.hook(toolHooks.before, (_event, context) =>
-            context.suspend(question, {}),
+            context.suspend(question),
           );
       }
     }

@@ -105,7 +105,7 @@ describe("createRunCode", () => {
   it("gives inner tools a derived context", async () => {
     const ids: string[] = [];
     const emitted: JsonValue[] = [];
-    const probe = defineTool({
+    const probe = defineTool({ progressSchema: z.json(),
       name: "probe",
       description: "Probe",
       inputSchema: empty,
@@ -123,7 +123,7 @@ describe("createRunCode", () => {
 
   it("emits a status before and after each inner call", async () => {
     const emitted: JsonValue[] = [];
-    const probe = defineTool({
+    const probe = defineTool({ progressSchema: z.json(),
       name: "probe",
       description: "Probe",
       inputSchema: z.object({ fail: z.boolean() }),
@@ -213,7 +213,7 @@ describe("createRunCode", () => {
   });
 
   it("rejects a suspending inner tool without CodeModePlugin", async () => {
-    const ask = defineTool({ name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
+    const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: empty, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
     const code = "try { await t.ask({}); } catch (e) { return e.message; }";
     expect(await run({ t: [ask] }, code)).toMatchObject({ result: expect.stringContaining("CodeModePlugin") });
   });
@@ -311,6 +311,6 @@ describe("createRunCode", () => {
     expect(tool.inputJsonSchema).toMatchObject({ type: "object", properties: { code: { type: "string" } }, required: ["code"] });
     expect(tool.inputSchema.safeParse({ code: "", extra: 1 }).success).toBe(false);
     expect(tool.resume).toBeTypeOf("function");
-    expect(tool.responseSchema).toBeUndefined();
+    expect(tool.responseSchema).toBeDefined();
   });
 });

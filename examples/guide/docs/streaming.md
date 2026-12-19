@@ -167,7 +167,7 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Returns |
 | `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](state-and-checkpoints.md#recover-after-a-crash) or abort it | Returns |
 | `stream.suspended` | A tool is [waiting for an answer](tools.md#ask-the-user-before-continuing); `payload.interrupt` holds the question | Returns with status `"suspended"` |
-| `stream.error` | No outcome: Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidResumeResponse`) | Throws that error |
+| `stream.error` | No outcome: Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidData`) | Throws that error |
 
 `stream.end` and `stream.suspended` carry the whole outcome, the same object `generate()` resolves with, whatever its status: `status`, `reason`, the `messages`, the token `usage`, the pending `interrupt` and the `error`, plus `threadId`, `streamId`, `startedAt` and `endedAt` (`null` while suspended). `stream.suspended` also carries the `checkpointId`. After a resume, `messages` covers the whole execution, including the messages from before the pause. [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) explains the failure cases in detail.
 

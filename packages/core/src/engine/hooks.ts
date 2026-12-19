@@ -2,6 +2,7 @@ import { ExecutionPhase } from "../state/schema.js";
 import { stream as streamHooks, tool as toolHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
+import { parsePayload } from "../helpers/schema-data.js";
 import {
   type ControlDecision,
   type SuspendDecision,
@@ -93,7 +94,7 @@ export async function hook<D extends AnyEvent>(
       kind === "decision"
         ? (
           def: InterruptionDefinition,
-          data: unknown,
+          data?: unknown,
         ): SuspendDecision => {
           phaseForEvent(definition);
           const binding = frame.registry.find<{
@@ -111,7 +112,7 @@ export async function hook<D extends AnyEvent>(
             definitionVersion: def.version,
             pluginId: binding.pluginId,
             payload: immutable(
-              def.payloadSchema ? def.payloadSchema.parse(data) : data,
+              parsePayload(def.payloadSchema, data, { interruption: def.id }),
             ) as JsonValue,
           };
         }

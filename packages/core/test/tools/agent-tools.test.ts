@@ -309,7 +309,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
           tessar.hook(toolHooks.before, (event, context) => {
             seen.push(event.payload.toolCallId);
             return event.payload.toolCallId === "call-1"
-              ? context.suspend(Approval, {})
+              ? context.suspend(Approval)
               : ToolDecision.allow();
           });
         },
@@ -784,7 +784,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
   let emitError: unknown;
   const harness = await AgentHarness.create({
     tools: {
-      work: defineTool({
+      work: defineTool({ progressSchema: z.json(),
         name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => {
           try { context.progress({ at: new Date() } as never); } catch (error) { emitError = error; }
@@ -815,7 +815,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
 it("publishes tool.progress with the tool's call id and name", async () => {
   const harness = await AgentHarness.create({
     tools: {
-      lookup: defineTool({
+      lookup: defineTool({ progressSchema: z.json(),
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: async (_input, context) => { context.progress({ pct: 50 }); return "done"; },
       }),

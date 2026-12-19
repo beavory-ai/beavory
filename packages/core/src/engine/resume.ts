@@ -16,7 +16,8 @@ import {
 import { planRecovery } from "./recovery.js";
 import { recoverTools } from "./tool-executor.js";
 import { TessarError, fail } from "../errors.js";
-import { assertJson, immutable, type JsonValue } from "../helpers/json.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
+import { checkJson, DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
 import type { Tool } from "../tools/tool.js";
 import { canonicalJson } from "../state/commit.js";
 import type { StorageBackend } from "../state/storage-ports.js";
@@ -30,9 +31,10 @@ import { LEASE_TTL_MS } from "../state/lease.js";
 const EXECUTION_TRANSITION = "ExecutionTransition";
 const TERMINAL_CAUSE = "Terminal";
 
+const RESOLVE_REJECTED_ISSUE = "resolve rejected the response";
+const RESOLVE_SUSPENDED_ISSUE = "resolve must return a resolved decision";
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
-  INVALID_RESUME_RESPONSE: "InvalidResumeResponse",
 } as const;
 export function phaseForEvent(id: string): ExecutionPhase {
   const phases: Record<string, ExecutionPhase> = {
@@ -120,20 +122,12 @@ export async function validateResume(
       canonicalJson(interrupt.responseJsonSchema)
     )
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Waiting tool contract changed");
-    try {
-      const parsed = tool.responseSchema ? tool.responseSchema.parse(value) : value;
-      assertJson(parsed);
-      return {
-        interrupt,
-        decision: null,
-        value: immutable(parsed) as JsonValue,
-      };
-    } catch {
-      fail(
-        ERROR_CODE.INVALID_RESUME_RESPONSE,
-        "Response does not satisfy tool resume schema",
-      );
-    }
+    const details = { tool: tool.name };
+    if (!tool.responseSchema) checkJson(value, DATA_TARGET.RESPONSE, details);
+    const parsed = tool.responseSchema
+      ? parseData(tool.responseSchema, value, DATA_TARGET.RESPONSE, details)
+      : value;
+    return { interrupt, decision: null, value: immutable(parsed) as JsonValue };
   }
   const binding = registry.find<{
     definition: InterruptionDefinition;
@@ -148,19 +142,17 @@ export async function validateResume(
       ERROR_CODE.RESUME_INCOMPATIBLE,
       "Interruption definition is missing or incompatible",
     );
+  const details = { interruption: binding.definition.id };
+  const parsed = parseData(binding.definition.responseSchema, value, DATA_TARGET.RESPONSE, details);
   let decision: ControlDecision;
   try {
-    const parsed = binding.definition.responseSchema.parse(value);
     decision = binding.definition.resolve(parsed, interrupt.payload);
     immutable(decision);
-  } catch (error) {
-    throw new TessarError(
-      ERROR_CODE.INVALID_RESUME_RESPONSE,
-      "Response does not satisfy interruption contract",
-    );
+  } catch {
+    invalid(DATA_TARGET.RESPONSE, [RESOLVE_REJECTED_ISSUE], details);
   }
   if ((decision as ControlDecision).decision === "suspend")
-    fail(ERROR_CODE.INVALID_RESUME_RESPONSE, "Resolver must return a resolved decision");
+    invalid(DATA_TARGET.RESPONSE, [RESOLVE_SUSPENDED_ISSUE], details);
   return { interrupt, decision: immutable(decision) };
 }
 
@@ -398,10 +390,9 @@ async function prepareResumeFrame(
       try {
         validateDecision(eventId, decision);
       } catch {
-        fail(
-          ERROR_CODE.INVALID_RESUME_RESPONSE,
-          "Resolved decision is invalid for " + eventId,
-        );
+        invalid(DATA_TARGET.RESPONSE, ["resolved decision is invalid for " + eventId], {
+          interruption: interrupt.definitionId,
+        });
       }
     }
     const stream = (

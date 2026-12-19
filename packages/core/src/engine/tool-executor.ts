@@ -10,8 +10,8 @@ import type { ExecutionFrame } from "./frame.js";
 import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
-import { assertJson, immutable } from "../helpers/json.js";
-import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
+import { DATA_TARGET, parseData, parsePayload } from "../helpers/schema-data.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { abortable } from "./abort.js";
@@ -380,6 +380,9 @@ export async function callTools(
         if (frame.sink.controller.signal.aborted)
           throw new TessarError(ERROR_CODE.CANCELLED, "Tool cancelled before dispatch");
         let result: ToolMessage | ToolSuspension;
+        // Progress events go out in call order and all before tool.end; a call after the tool settled is dropped.
+        let settled = false;
+        let progressQueue: Promise<void> = Promise.resolve();
         try {
           dispatched = true;
           result = await executeTool(
@@ -395,24 +398,36 @@ export async function callTools(
               streamId: frame.stream.id,
               turnId: record.turnId,
               toolExecutionId: record.id,
-              progress: (progress) => {
-                assertJson(progress);
-                void context.hook(
-                  frame,
-                  toolHooks.progress,
-                  {
-                    toolExecutionId: record.id,
-                    toolCallId: record.toolCallId,
-                    toolName: record.toolName,
-                    progress,
+              ...(tool.progressSchema
+                ? {
+                  progress: (value: unknown) => {
+                    if (settled) return;
+                    const progress = parseData(tool.progressSchema!, value, DATA_TARGET.PROGRESS, { tool: tool.name }) as JsonValue;
+                    progressQueue = progressQueue.then(() =>
+                      context.hook(
+                        frame,
+                        toolHooks.progress,
+                        {
+                          toolExecutionId: record.id,
+                          toolCallId: record.toolCallId,
+                          toolName: record.toolName,
+                          progress,
+                        },
+                        record.id,
+                      ),
+                    ).catch((error) => context.report(error));
                   },
-                  record.id,
-                ).catch((error) => context.report(error));
-              },
-              suspend: (payload) => new ToolSuspension(payload),
-            },
+                }
+                : {}),
+              suspend: (payload?: unknown) =>
+                new ToolSuspension(parsePayload(tool.payloadSchema, payload, { tool: tool.name })),
+            } as ToolExecutionContext,
             continuing ? record.response : undefined,
-          );
+          ).finally(async () => {
+            settled = true;
+            // A slow progress handler must not hold up an abort.
+            if (!frame.sink.controller.signal.aborted) await progressQueue;
+          });
           if (result instanceof ToolSuspension) {
             waitForTool(frame, context, record, tool, result);
             waiting = true;

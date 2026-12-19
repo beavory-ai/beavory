@@ -100,7 +100,7 @@ it("fails at admission when the Agent has no context but a tool needs one", asyn
 });
 
 const needsKey = z.object({ key: z.string() });
-const ask = (contextSchema?: z.ZodType) => defineTool({
+const ask = (contextSchema?: z.ZodType) => defineTool({ payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -134,7 +134,7 @@ it("checks the stored context against tools when a failed stream is recovered", 
   const backend = createMemoryBackend();
   const close = backend.close.bind(backend);
   backend.close = async () => {};
-  const plain = defineTool({ name: "ask", description: "Ask", inputSchema: z.object({}), execute: () => "ok" });
+  const plain = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), execute: () => "ok" });
   const first = await AgentHarness.create({
     backend, contextSchema: z.object({ tenantId: z.string() }), tools: { ask: plain }, modelScripts: [{ error: new Error("boom") }],
   });

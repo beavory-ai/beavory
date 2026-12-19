@@ -115,7 +115,7 @@ it.each(["closed", "legacy", "open"] as const)(
             tessar.interruptions.register(approval);
             tessar.hook(events.before, (_event, ctx) => {
               now += 20;
-              return ctx.suspend(approval, {});
+              return ctx.suspend(approval);
             });
           },
         },

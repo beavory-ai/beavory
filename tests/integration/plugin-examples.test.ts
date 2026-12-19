@@ -50,7 +50,7 @@ test.each([true, false])("sensitive tool waits for a validated human decision (a
     expect(pending.interrupt!.payload).toMatchObject({ toolName: "send_email", arguments: { to: "person@example.test" } });
     expect(send).not.toHaveBeenCalled();
     const interrupt = pending.interrupt!;
-    await expect(h.collect(h.agent.stream({ resume: { interrupt, value: { approved: "yes" } } }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    await expect(h.collect(h.agent.stream({ resume: { interrupt, value: { approved: "yes" } } }))).rejects.toMatchObject({ code: "InvalidData" });
     expect(send).not.toHaveBeenCalled();
     await h.collect(h.agent.stream({ resume: { interrupt, value: { approved } } }));
     expect(send).toHaveBeenCalledTimes(approved ? 1 : 0);

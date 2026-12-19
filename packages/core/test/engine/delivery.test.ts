@@ -140,7 +140,7 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
         setup(tessar) {
           tessar.interruptions.register(Question);
           tessar.hook(streamHooks.before, (_event, ctx) =>
-            ctx.suspend(Question, {}),
+            ctx.suspend(Question),
           );
         },
       },

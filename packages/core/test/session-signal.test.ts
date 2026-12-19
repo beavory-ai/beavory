@@ -86,7 +86,7 @@ it("receives a closing Thread's next message without making its hook wait", asyn
 
 it("coordinates suspended signal writes with an in-flight resume", async () => {
   const backend = createMemoryBackend();
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -217,7 +217,7 @@ it("starts an idle selected thread through its Session subscription and model op
 
 it("accepts signals while suspended without resuming and delivers after the waiting tool result", async () => {
   let executions = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -451,6 +451,7 @@ it("retains transient stream.before input only in memory when resuming later han
   const approval = defineInterruption({
     id: "approval",
     version: 1,
+    payloadSchema: z.object({ question: z.string() }),
     responseSchema: z.unknown(),
     resolve: () => ({ decision: "allow" as const }),
   });
@@ -527,7 +528,7 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
       tessar.hook(stream.before, (_event, context) => {
         if (asked) return;
         asked = true;
-        return context.suspend(pause, {});
+        return context.suspend(pause);
       });
     } },
   ];

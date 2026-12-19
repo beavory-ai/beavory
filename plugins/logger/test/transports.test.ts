@@ -372,7 +372,7 @@ it.each(["warn", "error"] as const)(
   "filters suspended execution warnings at level %s",
   async (level) => {
     const entries: LogEntry[] = [];
-    const ask = defineTool({
+    const ask = defineTool({ payloadSchema: z.json(),
       name: "ask",
       description: "Wait for input",
       inputSchema: z.object({}),

@@ -18,7 +18,7 @@ import {
 } from "../src/index.js";
 import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
 
-const ask = defineTool({
+const ask = defineTool({ payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -450,7 +450,7 @@ it("abort during a slow tool.progress handler resolves after the commit", async 
   const gate = Promise.withResolvers<void>();
   const running = Promise.withResolvers<void>();
   const release = Promise.withResolvers<string>();
-  const progress = defineTool({
+  const progress = defineTool({ progressSchema: z.json(),
     name: "progress",
     description: "Progress",
     inputSchema: z.object({}),

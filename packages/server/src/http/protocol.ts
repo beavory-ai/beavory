@@ -89,7 +89,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
   [HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE],
   ...[
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
-    "InvalidMessage", "InvalidResumeResponse", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
+    "InvalidMessage", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
     "UnsupportedBoundary", "UnsupportedModelSelection", "UnsupportedOption",
     GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME, GRAPH_ERROR_CODE.INVALID,
   ].map(code => [code, HTTP_STATUS.BAD_REQUEST] as const),

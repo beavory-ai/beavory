@@ -220,7 +220,7 @@ The second argument of a hook handler. Which one an event gets is part of its co
 | `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
 | `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key within a Thread. See [effects](#effects). |
 | `events.emit(name, payload)` | `Promise<void>` | Emits a notification event inside the execution. Other kinds throw `InvalidEvent`. |
-| `suspend(definition, payload)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. |
+| `suspend(definition, payload?)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. Pass a payload only when the definition has a `payloadSchema`. |
 
 The `session` and `thread` handles are typed capabilities for trusted plugins, not a sandbox. They are never written into events or checkpoints.
 
@@ -312,18 +312,18 @@ An interruption lets a decision hook pause an execution until someone answers. D
 | `id` (required) | `string` | Interruption ID, unique per Controller. |
 | `version` (required) | `number` | Positive integer. Otherwise `InvalidConfiguration`. |
 | `responseSchema` (required) | `z.ZodType` | Parses the answer. Its input side is saved on the interrupt as JSON Schema, so it must be representable; otherwise `defineInterruption()` throws `InvalidConfiguration`. |
-| `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()`. Without it, any JSON is accepted. |
+| `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()` (`InvalidData`, `details.target` `"payload"`, on a mismatch). Without it, `suspend(definition)` takes no payload, the stored payload is `null`, and passing one throws `InvalidData`. |
 | `resolve` (required) | `(response, payload) => D` | Turns the parsed answer into the decision the hook would have returned, such as `ToolDecision.allow()`. Must be deterministic. |
 
 The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseJsonSchema`.
 
 - `suspend()` throws `ResumeIncompatible` if the interruption is not registered with the same version.
 - The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or [`agent.generate({ resume: { interrupt, value } })`](agent.md#generate).
-- An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidResumeResponse`. The interrupt stays pending.
+- An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidData`. The interrupt stays pending.
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
 
-Tools ask for input differently, with `context.suspend(payload)` and `responseSchema`; see [defineTool](define-tool.md#suspend-and-resume).
+Tools ask for input differently, with `context.suspend(payload)`, `payloadSchema` and `responseSchema`; see [defineTool](define-tool.md#suspend-and-resume).
 
 ## Custom events
 

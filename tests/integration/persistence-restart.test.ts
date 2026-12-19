@@ -246,7 +246,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
           summary: "Session note",
           throughMessageId: "tool-result",
         });
-        return context.suspend(approval, {});
+        return context.suspend(approval);
       });
     },
   });
@@ -425,7 +425,7 @@ it.each(["endpoint", "protocol"])(
             id: "approval",
             setup(tessar) {
               tessar.interruptions.register(approval);
-              tessar.hook(stream.before, (_e, c) => c.suspend(approval, {}));
+              tessar.hook(stream.before, (_e, c) => c.suspend(approval));
             },
           },
         ],

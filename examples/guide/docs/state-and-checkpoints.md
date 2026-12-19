@@ -25,6 +25,7 @@ const publishReport = defineTool({
   name: "publish_report",
   description: "Publish a report. Asks the user for approval first.",
   inputSchema: z.object({ reportId: z.string() }),
+  payloadSchema: z.object({ question: z.string() }),
   responseSchema: z.boolean(),
   execute: ({ reportId }, context) => context.suspend({ question: `Publish ${reportId}?` }),
   resume: (approved, { reportId }) => (approved ? `Published ${reportId}.` : "The user declined."),
@@ -205,7 +206,7 @@ Answer it with:
 await session.resume({ interrupt: session.state.get().interrupt!, value: true });
 ```
 
-- **The answer is validated.** For a tool, `value` is parsed with its `responseSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidResumeResponse`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
+- **The answer is validated.** For a tool, `value` is parsed with its `responseSchema`; for a hook, with the interruption's `responseSchema`. An invalid answer rejects with `InvalidData`, and the question stays pending so the person can try again. The pending interrupt's `responseJsonSchema` field holds the JSON Schema of the expected answer, so a client can build a form from it.
 - **Each question is answered once.** A second `resume()` for the same interrupt throws `AlreadyResumed`.
 - **The answer continues the same execution.** For a tool, `resume()` runs with the answer and the original input, and its return value becomes the tool result. For a hook, the interruption's `resolve()` turns the answer into the decision the hook would have returned, and the remaining hooks run. The model and options are the ones the answer started with, unless you pass `model` to `resume()`.
 - **`resume()` resolves once the answer is admitted.** The rest arrives as events on your subscribers, ending with `stream.end`. Until it resolves, the Session treats it like a Thread operation: `followUp()` and other operations throw `SessionBusy`, so await it first. The same holds for `recover()`.

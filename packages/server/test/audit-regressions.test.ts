@@ -23,7 +23,7 @@ test.each([false, true])("direct Agent resume updates shared Session state (dela
     plugins: [{
       id: "approval", setup(context) {
         context.interruptions.register(approval);
-        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval, {}); } });
+        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval); } });
         context.hook(stateChanged, event => {
           if (delayed && event.handleId) return new Promise<void>(release => pending.push({ event, release }));
         });
@@ -62,7 +62,7 @@ test("delayed snapshots from before resume cannot replace the resumed Session st
     plugins: [{
       id: "delayed-observer", setup(context) {
         context.interruptions.register(approval);
-        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval, {}); } });
+        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval); } });
         context.hook(stateChanged, event => {
           if (event.handleId) return new Promise<void>(release => pending.push({ event, release }));
         });
@@ -103,7 +103,7 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
     plugins: [{
       id: "delay", setup(context) {
         context.interruptions.register(approval);
-        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval, {}); } });
+        context.hook(stream.before, (_, execution) => { if (first) { first = false; return execution.suspend(approval); } });
         context.hook(stateChanged, event => {
           if (event.handleId) return new Promise<void>(release => pending.push({ event, release }));
         });

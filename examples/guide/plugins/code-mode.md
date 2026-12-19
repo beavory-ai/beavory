@@ -362,7 +362,7 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 // { tool: "calendar.listEvents", seq: 1, status: "completed" }
 ```
 
-`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
+`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool that declares a `progressSchema` reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
 
 So control inner calls in Code Mode's own options: a tool that needs a person's approval inside scripts goes in `requireApproval`, and a tool a script must never call does not go in `tools` at all.
 
@@ -421,7 +421,7 @@ The `codemode` description tells the model not to let `Date.now()` or `Math.rand
 
 ### Inner tools that suspend on their own
 
-A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
+A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema` (and a `payloadSchema` if it passes a payload), pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
 
 ### What approval costs
 

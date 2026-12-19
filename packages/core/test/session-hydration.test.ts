@@ -236,7 +236,7 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
 });
 
 it("seeds a restored Session with the suspended execution's stream, status, usage and interrupt", async () => {
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_input, context) => context.suspend({ question: "Choose" }),
   });

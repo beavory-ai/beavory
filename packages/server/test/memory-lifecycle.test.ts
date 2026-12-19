@@ -63,7 +63,7 @@ test("keeps pending interruptions available through cache pressure", async () =>
   const h = await host(new ScriptedProvider([{ text: "done" }]), [{
     id: "pause", setup(p) {
       p.interruptions.register(pause);
-      p.hook(stream.before, (_, context) => { if (first) { first = false; return context.suspend(pause, {}); } return ToolDecision.allow(); });
+      p.hook(stream.before, (_, context) => { if (first) { first = false; return context.suspend(pause); } return ToolDecision.allow(); });
     }
   }]);
   try {

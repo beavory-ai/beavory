@@ -25,7 +25,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   const harness = await AgentHarness.create({
     plugins: [plugin(false), { id: "policy", setup(tessar) {
       tessar.interruptions.register(approval);
-      tessar.hook("tool.before", (_event, context) => context.suspend(approval, {}));
+      tessar.hook("tool.before", (_event, context) => context.suspend(approval));
     } }],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "work", toolName: "work", arguments: {} },
@@ -115,7 +115,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
         setup(tessar) {
           tessar.interruptions.register(Question);
           tessar.hook(streamHooks.before, (_event, context) =>
-            context.suspend(Question, {}),
+            context.suspend(Question),
           );
         },
       },
@@ -264,7 +264,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
     setup(tessar: import("../../src/plugins/context.js").PluginContext) {
       tessar.interruptions.register(Question);
       tessar.hook(streamHooks.before, (_event, context) =>
-        context.suspend(Question, {}),
+        context.suspend(Question),
       );
     },
   });

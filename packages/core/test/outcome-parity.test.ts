@@ -46,7 +46,7 @@ function withoutCheckpointId<T extends object>(payload: T): Omit<T, "checkpointI
   return outcome;
 }
 
-const ask = defineTool({
+const ask = defineTool({ payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -527,7 +527,7 @@ it("an interrupted outcome is reported as a diagnostic and its usage equals the 
 
 it("a recovered interrupted stream drops the error it was interrupted with", async () => {
   let calls = 0;
-  const flaky = defineTool({
+  const flaky = defineTool({ payloadSchema: z.json(),
     name: "flaky",
     description: "Flaky",
     inputSchema: z.object({}),

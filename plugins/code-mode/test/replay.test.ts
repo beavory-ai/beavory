@@ -39,7 +39,7 @@ function fixture() {
       return "ok";
     },
   });
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -90,6 +90,8 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         const later = buildRunCode(resumeOptions, journal);
         tessar.tools.register(defineTool({
           name: first.name,
+          progressSchema: first.progressSchema,
+          responseSchema: first.responseSchema,
           description: first.description,
           inputSchema: first.inputSchema,
           execute: (input, context) => first.execute(input, context),
@@ -256,7 +258,7 @@ it("keeps an inner InvalidToolResult's name on a journaled call", async () => {
 
 it("checks a response to a tool without resume against its outputSchema", async () => {
   const { send } = fixture();
-  const typed = defineTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
+  const typed = defineTool({ payloadSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
   const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
   const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
   expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidToolResult", logs: [] });

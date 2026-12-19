@@ -27,7 +27,7 @@ function calls(names: string[]) {
 it("does not count continuation as another tool call and can suspend again from resume", async () => {
   let executions = 0,
     resumes = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -84,7 +84,7 @@ it("does not count continuation as another tool call and can suspend again from 
 
 it("suspends a tool, rejects invalid answers without consuming, and resumes its result once", async () => {
   let executions = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -122,7 +122,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
           value: false,
         }),
       ),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     expect(
       (await h.queries.getRecord("interrupts", thread.id, pending.id))!.status,
     ).toBe("pending");
@@ -159,7 +159,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
 it("continues approval through the tool resume callback without re-executing its entry", async () => {
   let executions = 0,
     writes = 0;
-  const write = defineTool({
+  const write = defineTool({ payloadSchema: z.json(),
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -210,7 +210,7 @@ it("continues approval through the tool resume callback without re-executing its
 it("preserves completed siblings and two independently waiting tool requests in call order", async () => {
   let executions = 0,
     finished = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -278,7 +278,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
 
 it("keeps queued siblings undispatched until the waiting call is answered", async () => {
   let work = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -334,7 +334,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
         ? z.number()
         : z.string();
       tessar.tools.register(
-        defineTool({
+        defineTool({ payloadSchema: z.json(),
           name: "ask",
           description: "Ask",
           inputSchema: z.object({}),
@@ -393,7 +393,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   let asks = 0,
     writes = 0,
     known = false;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -463,7 +463,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
 });
 
 it("resumes tool questions through separate Sessions without mixing their state", async () => {
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -503,7 +503,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
     expect(one.threadId).not.toBe(two.threadId);
     await expect(
       a.resume({ interrupt: { id: one.id }, value: false }),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     const finished = (session: typeof a) =>
       new Promise<void>((resolve) => {
         const off = session.subscribe(events.end, () => {

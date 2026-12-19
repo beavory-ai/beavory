@@ -47,7 +47,7 @@ async function collect(stream: Stream) {
 }
 function fixture() {
   let calls = 0;
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -86,7 +86,7 @@ it("resumes standalone after an invalid answer without replaying execute", async
     const interrupt = first.interrupt!;
     await expect(
       collect(agent.stream({ resume: { interrupt, value: false } })),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     const next = agent.stream({ resume: { interrupt, value: "chosen" } });
     expect(
       (await collect(next)).find((e) => e.type === events.end)!.payload.status,
@@ -207,7 +207,7 @@ it("consumes competing standalone responses once and ignores stale abort handles
 });
 
 it("isolates simultaneous standalone questions and releases retained runtimes on completion and shutdown", async () => {
-  const ask = defineTool({
+  const ask = defineTool({ payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -281,7 +281,7 @@ it.each(["handle", "signal"])(
       )!.payload.interrupt!;
       await expect(
         collect(agent.stream({ resume: { interrupt: question, value: false } })),
-      ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+      ).rejects.toMatchObject({ code: "InvalidData" });
       if (method === "handle") first.abort("leave");
       else control.abort("leave");
       await expect(
@@ -318,7 +318,7 @@ it.each([
       const leave = () => (method === "handle" ? first.abort("leave") : control.abort("leave"));
       // "while": the abort waits for the continuation's admission, which then fails.
       if (timing === "while") leave();
-      await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+      await expect(invalid).rejects.toMatchObject({ code: "InvalidData" });
       if (timing === "after") leave();
       await vi.waitFor(async () =>
         expect(
@@ -646,7 +646,7 @@ it.each([
 it.each(["handle", "signal"] as const)(
   "the old Controller %s cannot cancel a Session-owned execution that suspends again after the Session resumed it",
   async (method) => {
-    const ask = defineTool({
+    const ask = defineTool({ payloadSchema: z.json(),
       name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
       execute: (_input, context) => context.suspend({ question: "Choose" }),
     });
@@ -732,7 +732,7 @@ it("a stream.cancel handler awaiting abort on the suspended stream it cancels do
 });
 
 it.each([
-  ["an invalid answer", { value: false }, {}, "InvalidResumeResponse", true],
+  ["an invalid answer", { value: false }, {}, "InvalidData", true],
   ["a failed preparation", { value: "chosen" }, { scope: { tenant: "other" } }, "ThreadNotFound", false],
 ] as const)(
   "a stream.error handler awaiting agent.abort does not deadlock a Controller resume rejected for %s",

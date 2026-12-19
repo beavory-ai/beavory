@@ -303,7 +303,7 @@ function pausePlugin(): Plugin {
     setup(tessar) {
       tessar.interruptions.register(question);
       tessar.hook(streamHooks.before, (_event, context) =>
-        context.suspend(question, {}),
+        context.suspend(question),
       );
     },
   };

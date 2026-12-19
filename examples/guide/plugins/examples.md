@@ -117,7 +117,7 @@ What happens next:
 
 - `{ approved: true }` lets the tool run, and the execution continues as if nothing had paused it.
 - `{ approved: false }` gives the model `The user declined this action.` as the tool result. The run continues and the model answers without the tool's effect.
-- The answer must be exactly `{ approved: boolean }`; the schema is strict. Anything else, including extra keys, is rejected with `InvalidResumeResponse` and the interrupt stays pending, so the person can answer again.
+- The answer must be exactly `{ approved: boolean }`; the schema is strict. Anything else, including extra keys, is rejected with `InvalidData` and the interrupt stays pending, so the person can answer again.
 
 Things to keep in mind when you adapt it:
 

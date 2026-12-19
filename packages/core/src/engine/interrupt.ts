@@ -10,10 +10,10 @@ import type {
 import type { PluginStateContext } from "../state/plugin-state.js";
 import type { ExecutionHookContext } from "./tracked-effects.js";
 type PayloadSchema = z.ZodType<JsonValue> | undefined;
-/** What suspend takes: the payloadSchema's input, or any JSON without one. */
-export type PayloadInput<P extends PayloadSchema> = P extends z.ZodType ? z.input<P> : JsonValue;
-/** What resolve gets: the payloadSchema's output, or the JSON given to suspend without one. */
-export type PayloadOutput<P extends PayloadSchema> = P extends z.ZodType ? z.output<P> : JsonValue;
+/** What suspend takes: the payloadSchema's input, or nothing without one. */
+export type PayloadArgs<P extends PayloadSchema> = P extends z.ZodType ? [payload: z.input<P>] : [];
+/** What resolve gets: the payloadSchema's output, or null without one. */
+export type PayloadOutput<P extends PayloadSchema> = P extends z.ZodType ? z.output<P> : null;
 interface InterruptionOptions<
   R extends z.ZodType,
   D extends ResolvedDecision,
@@ -57,7 +57,7 @@ export interface DecisionHookContext<
   readonly streamId: string;
   suspend<R extends z.ZodType, P extends PayloadSchema>(
     definition: InterruptionDefinition<R, Exclude<D, SuspendDecision>, P>,
-    payload: PayloadInput<P>,
+    ...payload: PayloadArgs<P>
   ): SuspendDecision;
 }
 export class Suspension extends Error {

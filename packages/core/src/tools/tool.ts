@@ -41,7 +41,7 @@ export interface ToolRunContext extends TrackedServices {
   readonly turnId: string;
   readonly toolExecutionId: string;
   progress(value: JsonValue): void;
-  suspend(payload: JsonValue): ToolSuspension;
+  suspend(payload?: JsonValue): ToolSuspension;
 }
 /** Without arguments, the untyped context plugins handle; with a tool's contextSchema, its parsed part of the execution context too. */
 export type ToolExecutionContext<C = undefined> = [C] extends [z.ZodType]
@@ -78,6 +78,11 @@ export interface ToolDefinition<
   /** Validates every non-suspension result; a mismatch fails with InvalidToolResult. */
   outputSchema?: S;
   execute(input: I, context: ToolExecutionContext<C>): Returns<S, O>;
+  /** Validates each `progress` value; `progress` exists only on a tool that declares it. */
+  progressSchema?: z.ZodType;
+  /** Validates the payload given to `suspend`; without it `suspend()` takes no payload and stores null. */
+  payloadSchema?: z.ZodType;
+  /** Validates the answer given to a resumed call; required with `resume`. */
   responseSchema?: z.ZodType<R>;
   resume?(
     response: R,
@@ -108,6 +113,10 @@ export class Tool<
     input: I,
     context: ToolExecutionContext,
   ) => Promise<Normalized<Awaited<O>>>;
+  readonly progressSchema?: z.ZodType;
+  readonly progressJsonSchema?: JsonObject;
+  readonly payloadSchema?: z.ZodType;
+  readonly payloadJsonSchema?: JsonObject;
   readonly responseSchema?: z.ZodType<R>;
   readonly responseJsonSchema: JsonObject;
   readonly resume?: (
@@ -129,6 +138,12 @@ export class Tool<
     const outputSchema = definition.outputSchema;
     this.outputSchema = outputSchema;
     this.outputJsonSchema = outputSchema && jsonSchema(outputSchema, "output");
+    this.progressSchema = definition.progressSchema;
+    this.progressJsonSchema = definition.progressSchema && jsonSchema(definition.progressSchema, "input");
+    this.payloadSchema = definition.payloadSchema;
+    this.payloadJsonSchema = definition.payloadSchema && jsonSchema(definition.payloadSchema, "input");
+    if (definition.resume && !definition.responseSchema)
+      fail(INVALID_CONFIGURATION, "Tool resume requires a responseSchema");
     this.responseSchema = definition.responseSchema;
     this.responseJsonSchema = definition.responseSchema
       ? jsonSchema(definition.responseSchema, "input")
@@ -146,11 +161,12 @@ export class Tool<
       : resume;
     if (this.resume !== resume) RAW_FUNCTIONS.set(this.resume!, resume);
     this.configurationId = canonicalJson(
-      definition.responseSchema || resume
+      definition.responseSchema || resume || this.payloadJsonSchema
         ? {
             input: this.inputJsonSchema,
             response: this.responseJsonSchema,
             resume: !!resume,
+            ...(this.payloadJsonSchema ? { payload: this.payloadJsonSchema } : {}),
           }
         : this.inputJsonSchema,
     );

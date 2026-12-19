@@ -100,7 +100,7 @@ it("rejects a ToolMessage", async () => {
 });
 
 it("does not validate a suspension", async () => {
-  const tool = defineTool({
+  const tool = defineTool({ payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -111,7 +111,7 @@ it("does not validate a suspension", async () => {
 });
 
 it("validates resume results", async () => {
-  const tool = defineTool({
+  const tool = defineTool({ payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -126,7 +126,7 @@ it("validates resume results", async () => {
 });
 
 it("validates a resume response that is the result", async () => {
-  const tool = defineTool({
+  const tool = defineTool({ payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -198,7 +198,7 @@ it("reports an invalid result to the model as a tool failure without retrying", 
 
 it("checks a resumed value of a tool without resume or responseSchema", async () => {
   const resumed = async (value: unknown) => {
-    const t = defineTool({
+    const t = defineTool({ payloadSchema: z.json(),
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -260,7 +260,7 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
 });
 
 it("parses the resume result of an aliased tool once", async () => {
-  const alias = await aliased(defineTool({
+  const alias = await aliased(defineTool({ payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -273,7 +273,7 @@ it("parses the resume result of an aliased tool once", async () => {
 });
 
 it("keeps the configurationId of an aliased tool with only a responseSchema", async () => {
-  const t = defineTool({
+  const t = defineTool({ payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),

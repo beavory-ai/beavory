@@ -300,7 +300,7 @@ it(
           setup(tessar) {
             tessar.interruptions.register(pause);
             tessar.hook(hooks.stream.before, (_, context) =>
-              context.suspend(pause, {}),
+              context.suspend(pause),
             );
             tessar.hook(hooks.stream.cancel, (_, context) => {
               seen.push({

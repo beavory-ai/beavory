@@ -11,6 +11,7 @@ export class ToolApprovalPlugin implements Plugin {
   private readonly approval = defineInterruption({
     id: `${this.id}:confirm`,
     version: INTERRUPTION_VERSION,
+    payloadSchema: z.object({ toolName: z.string(), arguments: z.record(z.string(), z.json()) }),
     responseSchema: APPROVAL_RESPONSE,
     resolve: response => response.approved
       ? ToolDecision.allow()
@@ -28,7 +29,7 @@ export class ToolApprovalPlugin implements Plugin {
       if (!this.tools.has(event.payload.tool.name)) return;
       return execution.suspend(this.approval, {
         toolName: event.payload.tool.name,
-        arguments: event.payload.arguments,
+        arguments: event.payload.arguments as Record<string, z.core.util.JSONType>,
       });
     });
   }

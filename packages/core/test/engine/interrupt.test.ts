@@ -17,6 +17,7 @@ import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
   id: "approval.request",
   version: 1,
+  payloadSchema: z.object({ question: z.string() }),
   responseSchema: z.object({ approved: z.boolean() }),
   resolve: (response) =>
     response.approved ? ToolDecision.allow() : ToolDecision.deny("declined"),
@@ -38,13 +39,13 @@ it("keeps an interrupt pending when a JavaScript resolver returns a decision for
   });
   const h = await AgentHarness.create({ plugins: [{ id: "invalid", setup(tessar) {
     tessar.interruptions.register(invalid);
-    tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any, {}));
+    tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
   } }] });
   try {
     const thread = await h.createThread();
     const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "scripted", modelId: "test" } });
     const paused = (await h.collect(first)).find(event => event.type === "stream.suspended")!;
-    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt!.id, value: true }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt!.id, value: true }))).rejects.toMatchObject({ code: "InvalidData" });
     expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt!.id))!.status).toBe("pending");
   } finally { await h.dispose(); }
 });
@@ -133,7 +134,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
           value: { approved: "wrong" },
         }),
       ),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     expect(
       (await harness.queries.getRecord("interrupts", thread.id, interruptId))!
         .status,
@@ -215,7 +216,7 @@ it.each([
           tessar.interruptions.register(Resume);
           tessar.hook(boundary, (_event, context) => {
             asks++;
-            return (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume, {});
+            return (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume);
           });
         },
       },
@@ -265,7 +266,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
             ends.push(event);
           });
           tessar.hook(turnHooks.decision, (_event, context) =>
-            (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume, {}),
+            (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume),
           );
         },
       },
@@ -310,7 +311,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
     modelScripts: [{ text: "done" }],
     plugins: [{ id: "pause", setup(tessar) {
       tessar.interruptions.register(pause);
-      tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause, {}));
+      tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause));
     } }],
   });
   try {
@@ -328,7 +329,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
     releaseSignals(harness.agent, stream.id!);
     const invalid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: true }));
     const valid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: { approved: true } }));
-    await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    await expect(invalid).rejects.toMatchObject({ code: "InvalidData" });
     await valid;
     expect((await harness.records(stream.id!)).stream.status).toBe("completed");
   } finally {

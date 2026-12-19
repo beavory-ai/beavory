@@ -83,7 +83,7 @@ input.prepare -> stream.started -> input.received -> stream.before
 | `stream.resumed` | N | `{ checkpointId, interruptId, reason: ResumeReason }`; `ResumeReason` is `response` or `recovery` (`RESUME_REASON`) |
 | `stream.cancel` | N | `{ reason }` |
 
-An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidResumeResponse`).
+An execution that fails after it started ends with `stream.end` whose `status` is `"failed"` and whose `error` is set. `stream.error` with `target: "execution"` reports a failure Tessar could not record as a normal end, such as an execution that could not be admitted or a rejected resume answer (`InvalidData`).
 
 A consumer `stream.error` (`target: "consumer"`) detaches delivery to one viewer and does not fail the execution. Each reader buffers at most 512 events or 4 MiB (a pending `state.changed` does not count toward the size); beyond that it receives this event with the code `ConsumerTooSlow` and no further events, while the execution keeps running. Read quickly and move heavy work out of the loop. A stream accepts one reader; a second `for await` throws `ConsumerAlreadyAttached`.
 

@@ -39,6 +39,7 @@ export class AgentHarness {
       tools?: AgentTools;
       toolConcurrency?: number;
       contextSchema?: z.ZodType;
+      outputSchema?: z.ZodType;
     } = {},
   ): Promise<AgentHarness> {
     const backend = options.backend ?? createMemoryBackend(),
@@ -51,6 +52,7 @@ export class AgentHarness {
       tools: options.tools,
       toolConcurrency: options.toolConcurrency,
       contextSchema: options.contextSchema,
+      outputSchema: options.outputSchema,
     });
     const controller = new Controller({
       id: "test-controller",

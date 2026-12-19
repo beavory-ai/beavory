@@ -30,6 +30,7 @@ import {
 } from "./frame.js";
 import { closeSignals } from "./signal-delivery.js";
 import { streamOutcome } from "./outcome.js";
+import { finalText, parseFinalOutput } from "./output.js";
 
 export function put(
   frame: ExecutionFrame,
@@ -188,6 +189,12 @@ export async function finish(
     frame.cp.execution!.phase = ExecutionPhase.BeforeTurn;
     return;
   }
+  // Parsed before anything changes: an InvalidData here reaches the execution's catch, which ends it failed with the messages kept.
+  const schema = frame.request.outputSchema;
+  const output = status === "completed" && schema
+    ? parseFinalOutput(schema, finalText(frame.cp.state.messages.filter((message) =>
+      frame.stream.outputMessageIds.includes(message.id))))
+    : null;
   const pending = new Set<string>();
   for (const message of frame.cp.state.messages) {
     for (const part of message.content)
@@ -238,6 +245,7 @@ export async function finish(
   frame.stream.status = status;
   frame.stream.reason = reason;
   frame.stream.error = error;
+  frame.stream.output = output;
   const endedAt = execution.clock.now();
   frame.stream.endedAt = endedAt;
   await execution.updateUsage(frame);

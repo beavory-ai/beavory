@@ -18,7 +18,7 @@ async function toolHistory() {
       model: h.provider.ref, baseInstructions: h.agent.getInstructions(),
       pendingToolExecutionIds: ["active-204"], pendingInterruptId: "question", handlerCursor: null,
       budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
-      registryManifest: [], context: null,
+      registryManifest: [], context: null, output: null,
     },
   };
   const records: RecordEntry[] = [{
@@ -26,7 +26,7 @@ async function toolHistory() {
     data: {
       id: "active", threadId: thread.id, scope: {}, status: "suspended", triggerMessageId: null,
       startedAt: previous.createdAt, endedAt: null, durationMs: null, reason: null, error: null,
-      outputMessageIds: [], directUsage: aggregateUsage([]),
+      outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
     },
   }];
   for (const [streamId, count] of [["old", 210], ["active", 205]] as const) {

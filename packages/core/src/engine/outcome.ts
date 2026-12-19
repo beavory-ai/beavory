@@ -30,7 +30,7 @@ export function streamOutcome(
     messages: frame.cp.state.messages.filter((message) =>
       stream.outputMessageIds.includes(message.id),
     ),
-    output: null,
+    output: status === STREAM_OUTCOME_STATUS.COMPLETED ? stream.output : null,
     usage: stream.directUsage,
     interrupt,
     error: stream.error,

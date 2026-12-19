@@ -53,6 +53,7 @@ A `ModelAdapter` whose `ref` is `{ providerId: "scripted", modelId: "test" }`. M
 | `ModelScript` field | Type | Description |
 | --- | --- | --- |
 | `text` | `string` | Answer with one assistant text message. Default `""`. |
+| `textDeltas` | `readonly string[]` | Answer with one assistant text message streamed as one `text.delta` event per entry; the message text is the entries joined. |
 | `response` | `ModelResponse` | Answer with this exact response instead, such as a message with tool calls. |
 | `usage` | `Partial<TokenCounts>` | Token counts to report. |
 | `chunks` | `readonly ModelChunk[]` | Stream these chunks instead of the generated part events. |
@@ -62,7 +63,7 @@ A `ModelAdapter` whose `ref` is `{ providerId: "scripted", modelId: "test" }`. M
 | Property | Type | Description |
 | --- | --- | --- |
 | `ref` | `ModelRef` | `{ providerId: "scripted", modelId: "test" }`. |
-| `calls` | `ModelRequest[]` | Every request received, in order. Assert on instructions, messages and tools here. |
+| `calls` | `ModelRequest[]` | Every request received, in order. Assert on instructions, messages, tools and `output` (the structured output format of an Agent with `outputSchema`) here. |
 
 ## AgentHarness
 
@@ -74,6 +75,9 @@ AgentHarness.create(options?: {
   instructions?: string;
   limits?: Partial<StreamLimits>;
   tools?: AgentTools;
+  toolConcurrency?: number;
+  contextSchema?: z.ZodType;
+  outputSchema?: z.ZodType;
 }): Promise<AgentHarness>
 ```
 

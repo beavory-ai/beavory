@@ -42,6 +42,7 @@ class OptionsFixture implements ModelAdapter {
 async function run(
   model: OptionsFixture,
   options: JsonObject | undefined,
+  extra: Partial<ModelRequest> = {},
 ): Promise<{ error?: unknown; status: string }> {
   let error: unknown;
   const agent = new Agent({ id: randomUUID(), model });
@@ -60,6 +61,7 @@ async function run(
                 messages: [],
                 tools: [],
                 ...(options ? { options } : {}),
+                ...extra,
               })) {
                 /* Consume the auxiliary call. */
               }
@@ -90,6 +92,13 @@ it("applies the adapter's default options when an auxiliary request has none", a
   const model = new OptionsFixture();
   await run(model, undefined);
   expect(model.requests[1]!.options).toEqual({ temperature: 0.2, store: false });
+});
+
+it("does not carry structured output on an auxiliary request", async () => {
+  const model = new OptionsFixture();
+  await run(model, undefined, { output: { name: "output", jsonSchema: { type: "object" } } });
+  expect(model.requests).toHaveLength(2);
+  expect(model.requests[1]).not.toHaveProperty("output");
 });
 
 it("rejects runtime fields in auxiliary request options", async () => {

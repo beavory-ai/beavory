@@ -106,6 +106,8 @@ export interface StreamRecord {
   durationMs: number | null;
   error: ErrorInfo | null;
   directUsage: UsageSummary;
+  /** The structured output, set only when the stream completed with an outputSchema. */
+  output: JsonValue | null;
 }
 export interface TurnRecord {
   id: string;

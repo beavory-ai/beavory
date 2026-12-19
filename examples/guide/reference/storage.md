@@ -88,7 +88,7 @@ history(threadId: string, options: HistoryOptions, query?: StateQuery): Promise<
 
 `page` returns summaries with `forkable` and `unsafeReason` from `checkpointSafety()`. `history` returns stored messages of the current checkpoint, or of `options.atCheckpointId`, newest page first; it throws `ThreadNotFound` for a deleted Thread or one outside `query.scope`, and `CheckpointNotFound` for an unknown checkpoint. `HistoryDataPage` adds `checkpointId` and `revision` to `Page<MessageData>`.
 
-A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue. Backends store it as JSON and never interpret it.
+A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue, plus `context` (the admitted context, or `null`) and `output` (`ExecutionOutput`: the `outputSchema`'s `jsonSchema` and its `fingerprint`, or `null` without one; a Zod schema cannot be stored). Backends store it as JSON and never interpret it.
 
 ### ExecutionStore
 
@@ -98,7 +98,7 @@ page<K extends RecordKind>(kind: K, threadId: string, query: RecordQuery): Promi
 listRecords<K extends RecordKind>(kind: K, threadId: string, options?: { atCheckpointId?: string }): Promise<readonly RecordTypes[K][]>
 ```
 
-Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `RecordQuery` filters by `streamId`, `turnId` and `status` (a plain string; `Thread.list*()` narrows it to the record kind's status union), and adds `atCheckpointId` and paging.
+Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `StreamRecord.output` is the parsed structured output of a stream that completed with an `outputSchema`, and `null` otherwise. `RecordQuery` filters by `streamId`, `turnId` and `status` (a plain string; `Thread.list*()` narrows it to the record kind's status union), and adds `atCheckpointId` and paging.
 
 ### CommitPort
 

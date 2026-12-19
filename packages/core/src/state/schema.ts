@@ -87,6 +87,13 @@ export interface ExecutionPosition {
   registryManifest: readonly RegistrationRequirement[];
   /** The admitted context; kept while the execution lives, not a secret store. */
   context: JsonObject | null;
+  /** The structured output requested at admission; null without an outputSchema. */
+  output: ExecutionOutput | null;
+}
+/** A Zod schema cannot be stored, so an execution keeps its JSON Schema and that schema's fingerprint. */
+export interface ExecutionOutput {
+  jsonSchema: JsonObject;
+  fingerprint: string;
 }
 export const INTERRUPT_STATUS = {
   PENDING: "pending",

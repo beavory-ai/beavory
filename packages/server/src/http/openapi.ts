@@ -35,7 +35,7 @@ const schemas: Record<string, Schema> = {
     type: "object", required: ["status", "messages"], properties: {
       status: string, threadId: nullableString, streamId: nullableString, messages: array(ref("Message")),
       currentMessage: { anyOf: [ref("Message"), { type: "null" }] }, tools: array(object), interrupt: nullableObject,
-      usage: object, reason: nullableString, queuedInputs: { type: "integer", minimum: 0 },
+      output: {}, usage: object, reason: nullableString, queuedInputs: { type: "integer", minimum: 0 },
       error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
     }, additionalProperties: true
   },

@@ -99,6 +99,7 @@ export function storageConformance(
     });
     it("lists execution records across a Thread with status-bound paging and isolation", async () => {
       const backend = await factory();
+      const storedOutput = { answer: "kept", sources: ["a", "b"], score: 0.5, extra: null, nested: { ok: true } };
       const harness = await AgentHarness.create({ backend });
       try {
         for (const threadId of ["listed", "other"]) {
@@ -117,6 +118,7 @@ export function storageConformance(
                 ...timing, id: streamId, threadId, scope: { userId: "u" },
                 triggerMessageId: null, status, reason: null,
                 outputMessageIds: [], directUsage: aggregateUsage([]),
+                output: index === 2 ? storedOutput : null,
               } },
               { kind: "turns", id: turnId, threadId, data: {
                 ...timing, id: turnId, streamId, scope: { userId: "u" },
@@ -172,6 +174,8 @@ export function storageConformance(
           expect((await other[method]()).items.every((record) => record.id.startsWith("other-"))).toBe(true);
           await expect(wrongScope[method]()).rejects.toMatchObject({ code: "ThreadNotFound" });
         }
+        expect((await thread.getStream("listed-stream-2"))!.output).toEqual(storedOutput);
+        expect((await thread.getStream("listed-stream-1"))!.output).toBeNull();
       } finally {
         await harness.dispose();
         await backend.close();

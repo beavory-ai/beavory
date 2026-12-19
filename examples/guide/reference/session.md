@@ -134,6 +134,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
 | `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. Narrowed by `toolName`, with `progress` and `output` typed from the tool's schemas. |
 | `interrupt` | `InterruptOf<typeof agent> \| null` | The pending interrupt while suspended. |
+| `output` | `JsonValue \| null` | The outcome's structured `output`: set when an execution with an `outputSchema` completes, `null` while it runs and for every other status. |
 | `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |
 | `reason` | `string \| null` | The outcome's `reason`, set when the execution ends or suspends. |
 | `queuedInputs` | `number` | Inputs waiting in the queue. |

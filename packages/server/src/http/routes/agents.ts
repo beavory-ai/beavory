@@ -44,7 +44,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
             // Only this viewer failed; do not publish a failure to the shared Thread state.
             viewer?.(new EventEnvelope(stateChanged, { state: {
               threadId: event.threadId ?? null, streamId: event.streamId ?? null, messages: [], currentMessage: null,
-              tools: [], interrupt: null, usage: aggregateUsage([]), reason: null, queuedInputs: 0,
+              tools: [], interrupt: null, output: null, usage: aggregateUsage([]), reason: null, queuedInputs: 0,
               ...last?.payload.state, status: FAILED_STATUS, error: event.payload.error,
             } }, event));
             break;

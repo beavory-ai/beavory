@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type { Agent } from "../agent.js";
 import type { ExecutionRuntime } from "./runtime.js";
 import { errorInfo, type ErrorInfo } from "../errors.js";
@@ -10,7 +11,7 @@ import {
   type PluginStateDefinition,
 } from "../state/plugin-state.js";
 import type { Lease } from "../state/storage-ports.js";
-import type { Checkpoint, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
+import type { Checkpoint, ExecutionOutput, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
 import type { StreamRecord } from "../trace/records.js";
 import { stateTool } from "../runtime-state.js";
 import { freezeSnapshot } from "../helpers/json-snapshot.js";
@@ -51,6 +52,10 @@ export type ExecutionRequest = (
 ) & {
   /** The admitted context; absent on a continuation that keeps the stored one. */
   context?: JsonObject | null;
+  /** The call's outputSchema, or the Agent's once admitted; parses the final text. */
+  outputSchema?: z.ZodType;
+  /** What a new execution stores for its outputSchema, set at admission. */
+  output?: ExecutionOutput;
   limits?: Partial<StreamLimits>;
   scope?: Scope;
   signal?: AbortSignal;

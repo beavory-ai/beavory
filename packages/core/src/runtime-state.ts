@@ -56,6 +56,8 @@ export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = 
   readonly currentMessage: RuntimeDraft | null;
   readonly tools: readonly Tool[];
   readonly interrupt: Interrupt | null;
+  /** The structured output, set when the execution completes with an outputSchema. */
+  readonly output: Output | null;
   /** Cumulative for the current execution, updated after each model call. */
   readonly usage: UsageSummary;
   /** Set when the execution ends or suspends. */
@@ -105,6 +107,7 @@ export class StateView {
     currentMessage: null,
     tools: [],
     interrupt: null,
+    output: null,
     usage: aggregateUsage([]),
     reason: null,
     queuedInputs: 0,
@@ -145,14 +148,14 @@ export class StateView {
   private endExecution(payload: StreamOutcome): Partial<RuntimeState> {
     this.usageBase = undefined;
     this.attemptUsage.clear();
-    const { status, threadId, streamId, reason, usage, interrupt, error } = payload;
-    return { status, threadId, streamId, reason, usage, interrupt, error };
+    const { status, threadId, streamId, reason, output, usage, interrupt, error } = payload;
+    return { status, threadId, streamId, reason, output, usage, interrupt, error };
   }
   consume(event: StreamEvent): RuntimeState | null {
     switch (event.type) {
       case streamEvents.started:
       case streamEvents.resumed:
-        return this.update({ status: "running", interrupt: null, reason: null, error: null });
+        return this.update({ status: "running", interrupt: null, output: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
         for (const message of event.payload.messages)

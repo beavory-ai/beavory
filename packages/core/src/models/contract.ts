@@ -20,12 +20,21 @@ export interface ToolDescription {
   description: string;
   inputSchema: JsonObject;
 }
+/** Asks the provider for a final assistant text that is JSON matching `jsonSchema`. */
+export interface ModelOutputFormat {
+  name: string;
+  jsonSchema: JsonObject;
+  /** Provider strict mode; core never sets it. */
+  strict?: boolean;
+}
 export interface ModelRequest {
   model: ModelRef;
   instructions: Instruction;
   messages: readonly MessageData[];
   tools: readonly ToolDescription[];
   options?: JsonObject;
+  /** Structured output of the primary loop; an adapter that cannot honor it throws UnsupportedOption in validate(). */
+  output?: ModelOutputFormat;
 }
 export interface ModelCallContext {
   signal: AbortSignal;

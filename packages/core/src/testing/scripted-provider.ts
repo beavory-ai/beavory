@@ -13,6 +13,8 @@ import { normalizeUsage, type TokenCounts } from "../trace/usage.js";
 import { TessarError } from "../errors.js";
 export interface ModelScript {
   text?: string;
+  /** One assistant text message streamed as one `text.delta` per entry. */
+  textDeltas?: readonly string[];
   response?: ModelResponse;
   usage?: Partial<TokenCounts>;
   chunks?: readonly ModelChunk[];
@@ -62,7 +64,7 @@ export class ScriptedProvider implements ModelAdapter {
     if (script.error) throw script.error;
     const usage = normalizeUsage(script.usage ?? {});
     const response = script.response ?? {
-      message: MessageCodec.encode(new AssistantMessage(script.text ?? "")),
+      message: MessageCodec.encode(new AssistantMessage(script.text ?? script.textDeltas?.join("") ?? "")),
       usage,
       finishReason: "stop",
     };
@@ -90,8 +92,9 @@ export class ScriptedProvider implements ModelAdapter {
             ? { toolCallId: part.toolCallId, toolName: part.toolName }
             : {}),
         } as ModelChunk;
-        if (script.text && part.type === "text")
-          yield { type: "text.delta", ...identity, delta: part.text };
+        if (part.type === "text")
+          for (const delta of script.textDeltas ?? (script.text ? [part.text] : []))
+            yield { type: "text.delta", ...identity, delta };
         yield {
           type: `${kind}.end`,
           ...identity,

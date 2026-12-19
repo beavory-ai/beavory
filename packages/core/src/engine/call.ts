@@ -137,6 +137,7 @@ export function callAgent(
         adapter: selected.adapter,
         modelOptions,
         context: options.context,
+        outputSchema: options.outputSchema,
         limits: options.limits,
         signal: options.signal,
       },

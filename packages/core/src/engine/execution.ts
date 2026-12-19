@@ -161,6 +161,7 @@ export async function execute(
       error: null,
       directUsage: usage,
       outputMessageIds: [],
+      output: null,
     };
     frame = createFrame(execution, {
       request,
@@ -187,6 +188,7 @@ export async function execute(
       pendingToolExecutionIds: [],
       pendingInterruptId: null,
       context: request.context ?? null,
+      output: request.output ?? null,
       handlerCursor: null,
       budgets: {
         turns: 0,

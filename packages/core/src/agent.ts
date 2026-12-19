@@ -6,6 +6,7 @@ import {
 import { z } from "zod";
 import type { Controller } from "./controller.js";
 import { admitContext, checkToolContexts } from "./engine/execution-context.js";
+import { checkOutputSupport, outputSpec } from "./engine/output.js";
 import type { Model } from "./models/profile.js";
 import type {
   ModelAdapter,
@@ -128,6 +129,8 @@ export interface AgentOptions<
   toolConcurrency?: number;
   /** Validates every execution's `context` at admission; the parsed value is stored with the execution. */
   contextSchema?: C;
+  /** Sent to the provider as JSON Schema output; the final assistant text is parsed with it when the execution completes. */
+  outputSchema?: z.ZodType;
 }
 export type AgentTools = Readonly<Record<string, Tool>>;
 /**
@@ -254,6 +257,8 @@ interface BaseCallOptions<M> {
   /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
   signal?: AbortSignal;
+  /** Replaces the Agent's outputSchema for this execution. */
+  outputSchema?: z.ZodType;
 }
 /** `context` is required when the Agent's contextSchema has a required key. */
 export type ContextOption<Context> = {} extends Context ? { context?: Context } : { context: Context };
@@ -269,6 +274,10 @@ export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends 
 export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
     fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
+}
+function requireSchema(schema: unknown, name: string): void {
+  if (schema !== undefined && !(schema instanceof z.ZodType))
+    fail(ERROR_CODE.INVALID_CONFIGURATION, name + " must be a Zod schema");
 }
 const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls"] as const;
 /** @internal */
@@ -287,6 +296,7 @@ export class Agent<
   /** @internal */ readonly toolConcurrency: number;
   private readonly model: M;
   readonly contextSchema: z.ZodType | undefined;
+  readonly outputSchema: z.ZodType | undefined;
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)
@@ -339,9 +349,10 @@ export class Agent<
         ERROR_CODE.INVALID_CONFIGURATION,
         "Tool concurrency must be a positive integer",
       );
-    if (options.contextSchema !== undefined && !(options.contextSchema instanceof z.ZodType))
-      fail(ERROR_CODE.INVALID_CONFIGURATION, "contextSchema must be a Zod schema");
+    requireSchema(options.contextSchema, "contextSchema");
     this.contextSchema = options.contextSchema;
+    requireSchema(options.outputSchema, "outputSchema");
+    this.outputSchema = options.outputSchema;
     const values = Object.values(tools);
     if (values.some((tool) => !(tool instanceof Tool)))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Agent tools must be Tool instances");
@@ -549,6 +560,8 @@ export class Agent<
     // Before any Thread lookup, lease or hook; a continuation without context keeps the stored one.
     if (request.kind === "input" || request.context !== undefined)
       request = { ...request, context: admitContext(this, request.context) };
+    requireSchema(request.outputSchema, "outputSchema");
+    request = { ...request, outputSchema: request.outputSchema ?? this.outputSchema };
     const id =
       request.kind === "input"
         ? requireId(request.id ?? this.ids.next("stream"), "stream id")
@@ -651,7 +664,14 @@ export class Agent<
         // Checked before prepare, which may create the Thread for a new execution; execute() rules on Session inputs.
         if (!request.session && sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
         // Here, not in the sync admission above, because plugin tools are only reachable through the captured registry; continuations check in resume.ts, where the stored context is known.
-        if (request.kind === "input") checkToolContexts(registry.list<Tool>("tool"), request.context ?? null);
+        if (request.kind === "input") {
+          checkToolContexts(registry.list<Tool>("tool"), request.context ?? null);
+          if (request.outputSchema) {
+            const output = await outputSpec(request.outputSchema);
+            checkOutputSupport(registry, request, output, this.instructions);
+            request = { ...request, output };
+          }
+        }
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;

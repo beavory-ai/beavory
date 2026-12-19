@@ -16,7 +16,7 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
   first.records = [{ kind: "streams", id: "stream", threadId: "t1", data: {
     id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
     reason: null, startedAt: first.checkpoint.createdAt, endedAt: first.checkpoint.createdAt,
-    durationMs: 0, error: null, directUsage: aggregateUsage([]), outputMessageIds: [],
+    durationMs: 0, error: null, directUsage: aggregateUsage([]), outputMessageIds: [], output: null,
   } }];
   const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
   try {

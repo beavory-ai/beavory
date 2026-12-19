@@ -63,6 +63,8 @@ export interface RuntimeState {
   readonly currentMessage: RuntimeDraft | null;
   readonly tools: readonly StateTool[];
   readonly interrupt: InterruptRecord | null;
+  /** The structured output, set when the execution completes with an outputSchema. */
+  readonly output: JsonValue | null;
   /** Cumulative for the current execution, updated after each model call. */
   readonly usage: UsageSummary;
   /** Set when the execution ends or suspends. */
@@ -191,6 +193,7 @@ export interface StreamRecord {
   durationMs: number | null;
   error: ErrorInfo | null;
   directUsage: UsageSummary;
+  output: JsonValue | null;
 }
 
 export interface UsageSummary {
@@ -358,6 +361,12 @@ export interface ExecutionPosition {
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
   context: JsonObject | null;
+  output: ExecutionOutput | null;
+}
+
+export interface ExecutionOutput {
+  jsonSchema: JsonObject;
+  fingerprint: string;
 }
 
 export type ExecutionPhase = "BeforeTurn" | "BeforeModel" | "ModelPending" | "BeforeTool" | "ToolPending" | "TurnBoundary" | "Suspended";

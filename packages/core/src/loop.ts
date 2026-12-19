@@ -31,6 +31,7 @@ import {
 } from "./models/stream.js";
 import { mergeModelOptions } from "./models/options.js";
 import { providerRequest } from "./engine/provider-request.js";
+import { outputFormat } from "./engine/output.js";
 import { observeParts } from "./engine/model-parts.js";
 import type { TrackedServices } from "./engine/tracked-effects.js";
 
@@ -225,6 +226,7 @@ async function callModel(
   request = { ...request, messages: signalMessages(frame) };
   if (position.modelOptions)
     request = { ...request, options: position.modelOptions };
+  if (position.output) request = { ...request, output: outputFormat(position.output) };
   request = await context.hook(frame, contextHooks.prepare, request);
   if (
     request.tools.some(

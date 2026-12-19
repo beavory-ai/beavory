@@ -68,7 +68,11 @@ The server prints `Tessar listening at http://127.0.0.1:4117`. The `curl` call r
   "threadId": "8f0c…",
   "streamId": "2b7e…",
   "status": "completed",
-  "output": [ …the tool call, the tool result, then the answer… ],
+  "reason": null,
+  "startedAt": "2026-…",
+  "endedAt": "2026-…",
+  "messages": [ …the tool call, the tool result, then the answer… ],
+  "output": null,
   "usage": { … },
   "interrupt": null,
   "error": null
@@ -79,7 +83,7 @@ Here is what happened:
 
 1. `new Tessar()` checked the registration and started initializing. It never opens a port, and it creates no Controllers or Sessions.
 2. `listen()` started a [Fastify](https://fastify.dev) server on `127.0.0.1:4117`, the default address, so only your machine can reach it.
-3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `output` holds every message of the run, as in [Agents](../agents.md#quickstart): read the text parts of the last message to get the answer.
+3. The request matched `POST /api/agents/:agentId/generate`. The server checked the body, called `generate()` and sent the outcome. `messages` holds every message of the run, as in [Agents](../agents.md#quickstart): read the text parts of the last message to get the answer.
 
 `GET /api/agents` lists the registered Agents, and the OpenAPI document is at `/openapi.json`. Without [authentication](auth.md), every route is open to anyone who can reach the port.
 

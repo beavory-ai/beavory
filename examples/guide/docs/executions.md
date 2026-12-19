@@ -101,12 +101,12 @@ const question = new HumanMessage("Name one planet.");
 const first = await agent.generate(question);
 const next = await agent.generate([
   question,
-  ...first.output,
+  ...first.messages,
   new HumanMessage("How far is it from the Sun?"),
 ]);
 ```
 
-`first.output` holds only the messages the execution produced: assistant messages, tool calls and tool results. It doesn't include your input, so add the question yourself, or the model sees an answer with no question. It doesn't include [signals](#send-new-information-to-a-running-execution) either.
+`first.messages` holds only the messages the execution produced: assistant messages, tool calls and tool results. It doesn't include your input, so add the question yourself, or the model sees an answer with no question. It doesn't include [signals](#send-new-information-to-a-running-execution) either.
 
 Each call still starts a new Thread, the record of one conversation, and nothing is kept after the call returns. If you do this for every message, switch to a [Session](sessions-and-threads.md): it stores the history, queues messages that arrive while the model is still answering, and with [storage](../integrations/storage.md) survives a restart. Message classes and content parts are in the [Messages reference](../reference/messages.md).
 
@@ -146,7 +146,7 @@ if (result.status === "stopped") {
 }
 ```
 
-- The execution stops at a boundary: before the next turn (`maxTurns`), before the next model request (`maxModelAttempts`) or before the next tool call (`maxToolCalls`). Work already done is kept. With `maxTurns: 1` and a tool call, `output` ends with the tool's result and holds no answer at all.
+- The execution stops at a boundary: before the next turn (`maxTurns`), before the next model request (`maxModelAttempts`) or before the next tool call (`maxToolCalls`). Work already done is kept. With `maxTurns: 1` and a tool call, `messages` ends with the tool's result and holds no answer at all.
 - Tool calls the model asked for that never ran get the result `Execution stopped`, so the history stays valid if you continue the conversation.
 - The `stream.end` event says why in `reason`: `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. A plugin can also stop an execution, with `ToolDecision.stop(reason)` or `TurnDecision.stop(reason)`; then `reason` is the plugin's. `generate()` doesn't return `reason`; stream the execution when you need it.
 

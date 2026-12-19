@@ -67,7 +67,7 @@ Each model request, together with the tools it asked for, is a **turn**. The who
 // ]
 ```
 
-There is no single answer string on the result: read the text parts, as the loop above does. The input question is not part of `output`.
+There is no single answer string on the result: read the text parts, as the loop above does. The input question is not part of `messages`.
 
 ## When to use Tessar
 

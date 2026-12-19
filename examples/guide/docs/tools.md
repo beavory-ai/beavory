@@ -414,7 +414,7 @@ What happens:
 2. `shop.resume()` checks the answer with `responseSchema` and returns a new stream for the same execution. It starts with `stream.resumed`, then `tool.start` and `tool.end` for the waiting call, then the model's next turn.
 3. `resume(answer, input, context)` turns the answer into the tool result. It receives the original parsed input, so you don't have to put it in the payload. `execute` never runs a second time.
 
-The final `stream.end` carries the output of the whole execution, including the messages from before the pause.
+The final `stream.end` carries the messages of the whole execution, including the messages from before the pause.
 
 - **An invalid answer** is rejected without changing anything: the stream from `resume()` emits `stream.error` with the code `InvalidResumeResponse`, and the interrupt stays pending, so you can ask again and resume with a corrected value.
 - **Ask again** by returning `context.suspend(...)` from `resume`, for example when the answer is empty. A new interrupt with a new ID replaces the old one.

@@ -115,7 +115,7 @@ Node runs the TypeScript file directly, and `--env-file` loads your credentials.
 // ]
 ```
 
-Each message also has an `id` and a `schemaVersion`. Your question is not in `output`; it is the execution's input.
+Each message also has an `id` and a `schemaVersion`. Your question is not in `messages`; it is the execution's input.
 
 The rest of the result:
 
@@ -164,7 +164,7 @@ What the loop handles:
 
 - `tool.start` arrives when a tool begins to run, with the name the model used and the validated `arguments`. Its partner `tool.end` carries the result and a `status` of `succeeded` or `failed`.
 - `text.delta` carries the next piece of the answer in `payload.delta`. Write the pieces as they arrive; together they form the text of the last message.
-- `stream.end` is always the last event. Its payload has the same `status`, `output` and `usage` as a `generate()` result, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
+- `stream.end` is always the last event. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
 
 The two ways to call differ in how they report a failure. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, while `generate()` throws the error. An error that keeps the execution from starting at all arrives as a `stream.error` event instead. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
 
@@ -183,12 +183,12 @@ const question = new HumanMessage("What's the weather like in Paris?");
 const first = await agent.generate(question);
 const second = await agent.generate([
   question,
-  ...first.output,
+  ...first.messages,
   new HumanMessage("And in Tokyo?"),
 ]);
 ```
 
-`first.output` holds only what the execution produced, so add `question` yourself. This works well when your application already stores the history, such as in its own database. You decide what to keep and what to send.
+`first.messages` holds only what the execution produced, so add `question` yourself. This works well when your application already stores the history, such as in its own database. You decide what to keep and what to send.
 
 ### Let a Session keep the history
 

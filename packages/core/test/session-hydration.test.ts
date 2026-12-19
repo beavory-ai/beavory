@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { HumanMessage, MessageCodec, model, stream, session as sessionHooks } from "../src/index.js";
+import { z } from "zod";
+import { AssistantMessage, HumanMessage, MessageCodec, defineTool, model, stream, session as sessionHooks } from "../src/index.js";
 import { AgentHarness } from "../src/testing/harness.js";
 import { ThreadService } from "../src/state/threads.js";
 
@@ -232,4 +233,38 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
     expect(restored.queue.isEmpty()).toBe(true);
     expect(h.provider.calls).toHaveLength(1);
   } finally { releaseRead(); release(); await h.dispose(); }
+});
+
+it("seeds a restored Session with the suspended execution's stream, status, usage and interrupt", async () => {
+  const ask = defineTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
+    execute: (_input, context) => context.suspend({ question: "Choose" }),
+  });
+  const h = await AgentHarness.create({
+    tools: { ask },
+    modelScripts: [{
+      response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) },
+      usage: { inputTokens: 5 },
+    }],
+  });
+  try {
+    const session = await h.controller.createSession();
+    await session.thread.create();
+    const suspended = new Promise<void>((resolve) => {
+      const off = session.subscribe(stream.suspended, () => { off(); resolve(); });
+    });
+    const receipt = await session.followUp("ask");
+    await suspended;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const restored = (await h.controller.getSession(session.id))!;
+    const record = await h.backend.executions.get("streams", receipt.streamId);
+    expect(restored.state.get()).toMatchObject({
+      threadId: receipt.threadId,
+      streamId: receipt.streamId,
+      status: "suspended",
+      usage: record!.directUsage,
+      interrupt: { id: session.state.get().interrupt!.id },
+    });
+    expect(record!.directUsage.metrics.inputTokens).toMatchObject({ knownTotal: 5 });
+  } finally { await h.dispose(); }
 });

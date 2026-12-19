@@ -278,6 +278,14 @@ it("rejects malformed inputs synchronously", async () => {
     expect(() => agent.stream({ resume: { interrupt: { id: "i", threadId: "t" } } } as never)).toThrow(
       expect.objectContaining({ code: "InvalidConfiguration" }),
     );
+    expect(() => agent.stream({ resume: { interrupt: { id: "i", threadId: "t" }, value: undefined } } as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+    // Plain JS may pass null for the options of a start or a continuation.
+    expect(() => agent.stream("ask", null as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+    expect(() => agent.stream({ recover: { threadId: "t", streamId: "s" } }, null as never)).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
   } finally {
     await agent.shutdown();
   }

@@ -46,6 +46,17 @@ import { immutable } from "../helpers/json.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
 import { DEFAULT_CANCEL_REASON } from "./abort.js";
 
+const ERROR_CODE = {
+  CANCELLED: "Cancelled",
+  STORAGE_UNAVAILABLE: "StorageUnavailable",
+  COMMIT_CONFLICT: "CommitConflict",
+  OWNERSHIP_LOST: "OwnershipLost",
+  RECOVERY_REQUIRED: "RecoveryRequired",
+} as const;
+/** Errors that mean another owner may hold the Thread, so this execution cannot finalize it. */
+const OWNERSHIP_ERRORS: readonly string[] = [ERROR_CODE.COMMIT_CONFLICT, ERROR_CODE.OWNERSHIP_LOST];
+const INTERRUPTED_STATUS = "interrupted";
+
 export async function execute(
   execution: ExecutionContext,
   request: ExecutionRequest,
@@ -56,7 +67,7 @@ export async function execute(
   let pendingLease: Lease | undefined;
   try {
     if (sink.controller.signal.aborted)
-      fail("Cancelled", "Execution cancelled before admission");
+      fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
     if (request.kind === "resume") {
       frame = await attachSignals(execution, request.threadId, () =>
         prepareResume(execution, request, sink, registry),
@@ -103,7 +114,7 @@ export async function execute(
         });
         return;
       }
-      if (frame.stream.status === "interrupted") {
+      if (frame.stream.status === INTERRUPTED_STATUS) {
         await finishCancellation(
           execution,
           frame,
@@ -256,18 +267,15 @@ export async function execute(
   } catch (error) {
     if (error instanceof Suspension) return;
     if (frame?.ownershipError)
-      error = new TessarError("OwnershipLost", "Execution ownership was lost");
+      error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);
     const cancelReason = frame?.cancelReason ?? sink.cancelReason;
     if (
       frame?.admitted &&
       info.source !== "storage" &&
-      ![
-        "StorageUnavailable",
-        "CommitConflict",
-        "OwnershipLost",
-      ].includes(info.code) &&
-      (info.code !== "RecoveryRequired" || cancelReason !== undefined)
+      info.code !== ERROR_CODE.STORAGE_UNAVAILABLE &&
+      !OWNERSHIP_ERRORS.includes(info.code) &&
+      (info.code !== ERROR_CODE.RECOVERY_REQUIRED || cancelReason !== undefined)
     ) {
       try {
         if (cancelReason !== undefined && frame.cp.execution) {
@@ -286,25 +294,16 @@ export async function execute(
       }
     }
     const finalError = errorInfo(error);
+    // A Session input its caller cancelled before admission never started: the Session discards it, nothing failed.
+    if (request.session && request.kind === "input" && !frame?.admitted &&
+      sink.cancelReason !== undefined && finalError.code === ERROR_CODE.CANCELLED) {
+      sink.rejected(finalError);
+      return error;
+    }
     // In-memory status may be ahead of a commit that failed; report what storage holds.
     const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
     const persisted = committed ? (JSON.parse(committed) as { data: StreamRecord }).data : null;
     const persistedStatus = persisted?.status ?? null;
-    // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
-    if (
-      frame &&
-      persistedStatus === "interrupted" &&
-      !["CommitConflict", "OwnershipLost"].includes(finalError.code)
-    ) {
-      await execution.updateUsage(frame);
-      await execution.hook(frame, streamHooks.end, {
-        ...streamOutcome(frame, null),
-        status: "interrupted",
-        endedAt: null,
-        error: persisted!.error ?? finalError,
-      });
-      return error;
-    }
     const context = {
       ...eventContext(execution, frame),
       timestamp: execution.clock.now(),
@@ -312,6 +311,21 @@ export async function execute(
       threadId: request.threadId,
       handleId: sink.stream.handleId,
     };
+    execution.runtime.report(finalError, context);
+    // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
+    if (
+      frame &&
+      persistedStatus === INTERRUPTED_STATUS &&
+      !OWNERSHIP_ERRORS.includes(finalError.code)
+    ) {
+      await execution.updateUsage(frame);
+      await execution.hook(frame, streamHooks.end, {
+        ...streamOutcome(frame, null, INTERRUPTED_STATUS),
+        endedAt: null,
+        error: persisted!.error ?? finalError,
+      });
+      return error;
+    }
     const payload = {
       target: "execution" as const,
       error: finalError,
@@ -320,7 +334,6 @@ export async function execute(
       startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
-    execution.runtime.report(finalError, context);
     await awaitedHook(frame, execution.runtime.hooks
       .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));

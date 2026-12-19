@@ -147,7 +147,7 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 resume(options: SessionCallOptions & { interrupt: { id: string }; value: JsonValue }): Promise<ExecutionReceipt>
 ```
 
-Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`, or `{ id }`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is passed to hooks, and `signal` cancels the continued execution. If the answer is invalid it rejects and the request stays pending.
+Answers a pending interrupt on the selected Thread and continues the execution. `interrupt` is the pending interrupt record, such as `state.get().interrupt`, or `{ id }`. Resolves with `{ streamId, threadId }` once admitted; events arrive through `subscribe()`. Uses the execution's original model unless `model` is given; `modelOptions` are merged over the stored options and `limits` replace the stored limits for the rest of the execution, as with an Agent continuation. `context` is passed to hooks, and `signal` cancels the continued execution while it runs. Once the execution suspends again, the call has ended and its `signal` no longer applies (the same holds for `followUp()` and `recover()`): cancel a waiting execution with `abort()`. An Agent's Controller handle differs here and keeps honouring its signal while suspended. If the answer is invalid it rejects and the request stays pending.
 
 ### recover()
 

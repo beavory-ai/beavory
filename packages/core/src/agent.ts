@@ -88,6 +88,7 @@ const ERROR_CODE = {
   DISPOSED: "Disposed",
   THREAD_NOT_FOUND: "ThreadNotFound",
   STREAM_NOT_FOUND: "StreamNotFound",
+  CANCELLED: "Cancelled",
 } as const;
 const SUSPENDED_STATUS = "suspended";
 const DEFAULT_TOOL_CONCURRENCY = 3;
@@ -241,6 +242,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     I extends AgentInput,
     T extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
   >(input: I, options: CallOptionsFor<I, T> = {}): Stream {
+    if (options === null || typeof options !== "object")
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
       return callAgent(this, value as StartInput, options, this.controller);
@@ -254,7 +257,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (recover) requireId(recover.streamId, "stream id");
     else {
       requireId(resume!.interrupt.id, "interrupt id");
-      if (!("value" in resume!)) fail(ERROR_CODE.INVALID_CONFIGURATION, "A resume needs a value");
+      if (resume!.value === undefined) fail(ERROR_CODE.INVALID_CONFIGURATION, "A resume needs a value");
     }
     // Same rule as abort(): Session-owned work is continued through its Session.
     if (findSignalTarget(this, { threadId })?.sessionOwned)
@@ -291,6 +294,12 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       // A Controller handle cancels the stream if it ends suspended while unwinding.
       await this.abortSessionStream(frame.sink.stream, reason);
       return;
+    }
+    // Like a suspended handle's cancel: a pending continuation holds the Thread lease, so wait and abort what it left.
+    const pending = this.continuations.get(box.threadId);
+    if (pending) {
+      await Promise.all(pending);
+      return this.abort(streamId, { reason, scope });
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
   }
@@ -468,17 +477,13 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         if (!pending.size && this.continuations.get(threadId) === pending)
           this.continuations.delete(threadId);
       };
-      // An admitted continuation takes over from the suspended handle, which then lets go of its signal.
-      const notify = sink.admitted;
-      sink.admitted = () => {
-        this.releaseSuspended(sink.stream.id!);
-        settle!();
-        notify();
-      };
     }
     const notifyAdmitted = sink.admitted;
     sink.admitted = () => {
       admittedExecution = true;
+      // An admitted continuation, a Session's too, takes over from the suspended handle, which then lets go of its signal.
+      if (request.kind !== "input") this.releaseSuspended(sink.stream.id!);
+      settle?.();
       admitted?.();
       notifyAdmitted();
     };
@@ -487,6 +492,8 @@ export class Agent<M extends ModelSelection = ModelSelection> {
       let result: StreamOutcome | undefined;
       let failure: unknown;
       try {
+        // Checked before prepare, which may create the Thread for a new execution.
+        if (sink.controller.signal.aborted) fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;

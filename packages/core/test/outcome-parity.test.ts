@@ -398,9 +398,8 @@ it("generate rejects when the signal was aborted before admission", async () => 
     await expect(h.agent.generate("question", { signal: AbortSignal.abort() })).rejects.toMatchObject({
       code: "Cancelled",
     });
-    const threads = await h.backend.threads.list();
-    for (const thread of threads)
-      expect(await h.backend.executions.listRecords("streams", thread.id)).toEqual([]);
+    // Nothing ran, so the Controller-bound Agent did not create a Thread either.
+    expect(await h.backend.threads.list()).toEqual([]);
     expect(h.provider.calls).toHaveLength(0);
   } finally {
     await h.dispose();
@@ -485,7 +484,10 @@ it("delivers stream.error when preparation rejects with undefined", async () => 
       { kind: "iterator" },
       () => Promise.reject(undefined),
     ));
-    expect(events.some((event) => event.type === streamEvents.error)).toBe(true);
+    expect(events.filter((event) => event.type === streamEvents.error).map((event) => event.payload)).toEqual([
+      expect.objectContaining({ target: "execution", persistedStatus: null, error: expect.objectContaining({ message: "undefined" }) }),
+    ]);
+    expect(h.provider.calls).toHaveLength(0);
   } finally {
     await h.dispose();
   }
@@ -500,6 +502,26 @@ it("the stored stream record carries the interrupted outcome's status, reason an
     expect(pick(record!, ["status", "reason", "error"])).toEqual(pick(outcome, ["status", "reason", "error"]));
   } finally {
     await dispose();
+  }
+});
+
+it("an interrupted outcome is reported as a diagnostic and its usage equals the record's directUsage", async () => {
+  const agent = new Agent({
+    id: randomUUID(),
+    model: new ScriptedProvider([call("write", { inputTokens: 3, outputTokens: 2 })]),
+    tools: { write },
+  });
+  const controller = new Controller({ id: randomUUID(), agent });
+  await controller.initialize();
+  try {
+    const outcome = await agent.generate("question");
+    expect(outcome).toMatchObject({ status: "interrupted", error: { code: "StorageUnavailable" } });
+    expect(controller.diagnostics.map((error) => error.code)).toEqual(["StorageUnavailable"]);
+    const record = await agent.backend.executions.get("streams", outcome.streamId);
+    expect(outcome.usage.metrics.inputTokens).toMatchObject({ knownTotal: 3 });
+    expect(record!.directUsage).toEqual(outcome.usage);
+  } finally {
+    await controller.dispose();
   }
 });
 

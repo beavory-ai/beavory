@@ -15,6 +15,7 @@ import {
 } from "../src/index.js";
 import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { standaloneFor } from "../src/engine/continuation.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 
 it("rejects abort before admission without blocking input.prepare", async () => {
   const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
@@ -597,3 +598,135 @@ it.each(["resumed", "aborted", "handle aborted", "disposed"] as const)(
     }
   },
 );
+
+it.each([
+  ["a valid", "chosen"],
+  ["an invalid", false],
+] as const)(
+  "agent.abort on a suspended Controller stream waits for %s pending continuation, then cancels",
+  async (_label, value) => {
+    const { agent } = fixture();
+    const backend = createMemoryBackend();
+    const acquire = backend.ownership.acquire.bind(backend.ownership);
+    const getThread = backend.threads.get.bind(backend.threads);
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    let hold = false;
+    const held = async () => { if (hold) { hold = false; entered.resolve(); await gate.promise; } };
+    // A valid response is held once it owns the Thread lease; an invalid one fails before taking it.
+    if (value === false) backend.threads.get = async (...args) => { await held(); return getThread(...args); };
+    else backend.ownership.acquire = async (...args) => { const lease = await acquire(...args); await held(); return lease; };
+    const controller = new Controller({ id: randomUUID(), agent, plugins: [
+      { id: "held-lease", setup(plugin) { plugin.storage.register(backend); } },
+    ] });
+    try {
+      await controller.initialize();
+      const first = agent.stream("ask");
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt!;
+      hold = true;
+      const continuation = collect(agent.stream({ resume: { interrupt: question, value } })).catch((error) => error);
+      await entered.promise;
+      const aborting = agent.abort(first.id!, { reason: "leave" });
+      await delay(20);
+      gate.resolve();
+      await expect(aborting).resolves.toBeUndefined();
+      await continuation;
+      await vi.waitFor(async () =>
+        expect(
+          await controller.queries.getRecord("streams", first.threadId, first.id!),
+        ).toMatchObject({ status: "cancelled", reason: "leave" }),
+      );
+    } finally {
+      gate.resolve();
+      await controller.dispose();
+    }
+  },
+);
+
+it.each(["handle", "signal"] as const)(
+  "the old Controller %s cannot cancel a Session-owned execution that suspends again after the Session resumed it",
+  async (method) => {
+    const ask = defineTool({
+      name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
+      execute: (_input, context) => context.suspend({ question: "Choose" }),
+    });
+    const askCall = (id: string) => ({ response: { message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolName: "ask", toolCallId: id, arguments: {} },
+    ])) } });
+    const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
+    const controller = new Controller({ id: randomUUID(), agent });
+    try {
+      await controller.initialize();
+      const control = new AbortController();
+      const first = agent.stream("ask", { signal: control.signal });
+      const question = (await collect(first)).find((e) => e.type === events.suspended)!.payload.interrupt!;
+      const session = await controller.createSession();
+      await session.thread.switch(first.threadId);
+      const suspended = new Promise<void>((resolve) => {
+        const off = session.subscribe(events.suspended, () => { off(); resolve(); });
+      });
+      await session.resume({ interrupt: question, value: "chosen" });
+      await suspended;
+      // The Session reports idle once suspended; the execution unwinds just after.
+      await vi.waitFor(() => expect((agent as unknown as { active: Map<string, unknown> }).active.size).toBe(0));
+      const cancel = vi.spyOn(agent, "cancel");
+      if (method === "handle") first.abort("stale");
+      else control.abort("stale");
+      await Promise.all(cancel.mock.results.map((result) => result.value));
+      expect(cancel).not.toHaveBeenCalled();
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.id!),
+      ).toMatchObject({ status: "suspended" });
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it("a successful recover of a suspended Controller stream takes over its handle when it suspends again", async () => {
+  const { agent } = fixture();
+  const controller = new Controller({ id: randomUUID(), agent });
+  try {
+    await controller.initialize();
+    const first = agent.stream("ask");
+    await collect(first);
+    const recovered = agent.stream({ recover: { threadId: first.threadId, streamId: first.id! } });
+    expect((await collect(recovered)).some((e) => e.type === events.suspended)).toBe(true);
+    const cancel = vi.spyOn(agent, "cancel");
+    first.abort("stale");
+    expect(cancel).not.toHaveBeenCalled();
+    recovered.abort("leave");
+    await vi.waitFor(async () =>
+      expect(
+        await controller.queries.getRecord("streams", first.threadId, first.id!),
+      ).toMatchObject({ status: "cancelled", reason: "leave" }),
+    );
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("a stream.cancel handler awaiting abort on the suspended stream it cancels does not deadlock", async () => {
+  const { agent } = fixture();
+  let inner: unknown = "not called";
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+    id: "abort-in-cancel",
+    setup(plugin) {
+      plugin.hook(events.cancel, async (event) => {
+        inner = await Promise.race([agent.abort(event.streamId!).then(() => "resolved", (error) => error), delay(1000, "pending")]);
+      });
+    },
+  }] });
+  try {
+    await controller.initialize();
+    const first = await agent.generate("ask");
+    await agent.abort(first.streamId, { reason: "leave" });
+    // The inner abort settles (it races the outer cancel for the Thread lease) instead of waiting for itself.
+    expect(inner).not.toBe("pending");
+    expect(
+      await controller.queries.getRecord("streams", first.threadId, first.streamId),
+    ).toMatchObject({ status: "cancelled", reason: "leave" });
+  } finally {
+    await controller.dispose();
+  }
+});

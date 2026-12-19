@@ -462,20 +462,24 @@ it("discards queued inputs with lower-case causes", async () => {
     }
   };
   const gate = Promise.withResolvers<void>();
-  const failing = [{ gate: gate.promise, error: new Error("provider failed") }];
-  expect(await discardCause(failing, async () => gate.resolve())).toBe("failed");
   const held = Promise.withResolvers<void>();
-  const waiting = [{ gate: held.promise, text: "never" }];
-  expect(await discardCause(waiting, (session) => session.abort())).toBe("cancelled");
-  const closing = Promise.withResolvers<void>();
-  const closeScripts = [{ gate: closing.promise, text: "first answer" }];
-  // dispose() refuses active work, so close like Controller shutdown does: the queue is dropped once the answer ends.
-  expect(await discardCause(closeScripts, async (session) => {
-    const closed = session.close();
-    closing.resolve();
-    await closed;
-  })).toBe("closed");
-  held.resolve();
+  try {
+    const failing = [{ gate: gate.promise, error: new Error("provider failed") }];
+    expect(await discardCause(failing, async () => gate.resolve())).toBe("failed");
+    const waiting = [{ gate: held.promise, text: "never" }];
+    expect(await discardCause(waiting, (session) => session.abort())).toBe("cancelled");
+    const closing = Promise.withResolvers<void>();
+    const closeScripts = [{ gate: closing.promise, text: "first answer" }];
+    // dispose() refuses active work, so close like Controller shutdown does: the queue is dropped once the answer ends.
+    expect(await discardCause(closeScripts, async (session) => {
+      const closed = session.close();
+      closing.resolve();
+      await closed;
+    })).toBe("closed");
+  } finally {
+    gate.resolve();
+    held.resolve();
+  }
 });
 it("ends an in-flight tool call on explicit abort and keeps the same thread available", async () => {
   const running = Promise.withResolvers<string>();
@@ -748,6 +752,43 @@ it("applies per-call modelOptions on resume and recover", async () => {
   } finally { await controller.dispose(); }
 });
 
+it("applies per-call model and context on recover, whose signal no longer cancels once it suspends again", async () => {
+  const question = defineInterruption({
+    id: "approve", version: 1, responseSchema: z.boolean(), resolve: () => ToolDecision.allow(),
+  });
+  let asks = 0;
+  const contexts: unknown[] = [];
+  const { controller, provider } = await fixture([{ text: "done" }], [{
+    id: "approval",
+    setup(tessar) {
+      tessar.interruptions.register(question);
+      tessar.hook(streamHooks.before, (_e, context) => (++asks === 1 ? context.suspend(question, {}) : ToolDecision.allow()));
+      tessar.hook(streamHooks.suspended, (_e, context) => { contexts.push(context.context); });
+    },
+  }]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const suspended = boundary(session, streamHooks.suspended);
+    const receipt = await session.followUp("go");
+    const event = await suspended;
+    const again = boundary(session, streamHooks.suspended);
+    const abort = new AbortController();
+    await session.recover({ streamId: event.streamId, model: "recovered-model", context: { from: "recover" }, signal: abort.signal });
+    await again;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    // The recover call ended with the suspension; resume and recover take their own signal.
+    abort.abort("late");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "suspended" });
+    const ended = boundary(session, streamHooks.end);
+    await session.resume({ interrupt: event.payload.interrupt, value: true });
+    expect((await ended).payload.status).toBe("completed");
+    expect(contexts.at(-1)).toEqual({ from: "recover" });
+    expect(provider.calls.map((call) => call.model.modelId)).toEqual(["recovered-model"]);
+  } finally { await controller.dispose(); }
+});
+
 it("abort called from a hook of the same follow-up does not wait for itself", async () => {
   const blocker = blockingTool();
   let session!: import("../src/session.js").Session;
@@ -826,9 +867,16 @@ it("discards a follow-up whose signal aborts during its admission and keeps the 
     blocker.release("ok");
     await entered.promise;
     expect(session.queue.count()).toBe(1);
+    // B never starts: no stream.error and no failed snapshot, only its discard.
+    const errors: unknown[] = [];
+    const statuses: string[] = [];
+    session.subscribe(streamHooks.error, (event) => { errors.push(event.payload); });
+    session.subscribe(stateChanged, (event) => { statuses.push(event.payload.state.status); });
     abort.abort("changed my mind");
     gate.resolve();
     await vi.waitFor(() => expect(ends).toContain(c.streamId));
+    expect(errors).toEqual([]);
+    expect(statuses).not.toContain("failed");
     expect(discarded).toEqual([{ receipt: b, cause: "cancelled" }]);
     expect(await thread.getStream(b.streamId)).toBeNull();
     expect(userTexts(provider.calls).at(-1)).toEqual({ type: "text", text: "C" });
@@ -858,6 +906,24 @@ it("cancelling a running follow-up through its signal keeps the inputs queued be
   } finally { blocker.release("late"); await controller.dispose(); }
 });
 
+it("session.abort while a per-call-signalled follow-up runs cancels it and discards the queue", async () => {
+  const blocker = blockingTool();
+  const { controller } = await fixture([toolCall("block"), { text: "unused" }], [blocker.plugin]);
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const a = await session.followUp("A", { signal: new AbortController().signal });
+    await blocker.running;
+    const b = await session.followUp("B");
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    await session.abort({ reason: "Esc" });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(await thread.getStream(a.streamId)).toMatchObject({ status: "cancelled", reason: "Esc" });
+    expect(discarded).toEqual([{ receipt: b, cause: "cancelled" }]);
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
 it("rejects a follow-up whose signal is already aborted without queueing it", async () => {
   const { controller, provider } = await fixture();
   try {
@@ -880,12 +946,18 @@ it("session.abort during a follow-up's admission cancels it and discards the que
     await session.thread.create();
     const discarded: unknown[] = [];
     session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    const errors: unknown[] = [];
+    const statuses: string[] = [];
+    session.subscribe(streamHooks.error, (event) => { errors.push(event.payload); });
     const first = await session.followUp("first");
     const second = await session.followUp("second");
+    session.subscribe(stateChanged, (event) => { statuses.push(event.payload.state.status); });
     // The first input is still being admitted: abort lands before it starts.
     await session.abort();
     await vi.waitFor(() => expect(session.isIdle()).toBe(true));
     expect(discarded).toEqual([{ receipt: first, cause: "cancelled" }, { receipt: second, cause: "cancelled" }]);
+    expect(errors).toEqual([]);
+    expect(statuses).not.toContain("failed");
     expect(session.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }

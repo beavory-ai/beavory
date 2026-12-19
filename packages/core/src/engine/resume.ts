@@ -1,3 +1,4 @@
+import { checkToolContexts } from "./execution-context.js";
 import { bindExecutionModel } from "../models/stream.js";
 import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 
@@ -214,8 +215,10 @@ export async function restoreFrame(
   // The next commit follows the head, carrying the position's history and state without the failure's closing.
   cp.state = position.state;
   cp.execution = position.execution;
-  if (recovering)
+  if (recovering) {
     validateManifest(position.execution.registryManifest, registry, request.model);
+    checkToolContexts(registry.list<Tool>("tool"), request.context ?? position.execution.context);
+  }
   const lease = await backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
@@ -373,6 +376,7 @@ async function prepareResumeFrame(
   )
     fail("InvalidTransition", "Thread is not waiting for this interruption");
   validateManifest(stored.execution.registryManifest, registry, request.model);
+  checkToolContexts(registry.list<Tool>("tool"), request.context ?? stored.execution.context);
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),

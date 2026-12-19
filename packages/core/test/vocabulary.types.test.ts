@@ -1,4 +1,5 @@
 import { expectTypeOf, test } from "vitest";
+import type { StructuredOutputMode } from "../src/state/schema.js";
 import type {
   CheckpointCause,
   CheckpointInfo,
@@ -85,7 +86,7 @@ test("tool events and runtime tools carry the tool name", () => {
 });
 
 test("stream, turn and model events carry required timestamps and the model", () => {
-  expectTypeOf<PayloadOf<"stream.started">>().toEqualTypeOf<{ model: ModelRef; checkpointId: string; startedAt: string; structuredOutput: boolean; outputWrapped: boolean }>();
+  expectTypeOf<PayloadOf<"stream.started">>().toEqualTypeOf<{ model: ModelRef; checkpointId: string; startedAt: string; structuredOutput: StructuredOutputMode | null }>();
   expectTypeOf<ExecutionPosition>().toHaveProperty("model");
   expectTypeOf<ExecutionPosition>().not.toHaveProperty("modelRef");
   expectTypeOf<PayloadOf<"stream.error">["startedAt"]>().toEqualTypeOf<string | null>();

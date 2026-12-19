@@ -7,13 +7,14 @@ import type { ModelOutputFormat } from "../models/contract.js";
 import { providerCall, selectAdapter } from "../models/stream.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import { fingerprint } from "../state/commit.js";
-import { OUTPUT_WRAPPER_KEY, type ExecutionOutput } from "../state/schema.js";
+import { OUTPUT_WRAPPER_KEY, STRUCTURED_OUTPUT, type ExecutionOutput, type StructuredOutputMode } from "../state/schema.js";
 import { jsonSchema } from "../tools/json-schema.js";
 import type { ExecutionRequest } from "./frame.js";
 
 /** The `name` core gives every structured output request. */
 const STRUCTURED_OUTPUT_NAME = "output";
-const NOT_JSON_TEXT_ISSUE = "value: expected JSON text";
+// Not "value:" so it cannot be mistaken for the wrapper key in a path.
+const NOT_JSON_TEXT_ISSUE = "answer: expected JSON text";
 
 /** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input), whether it is wrapped as `{ value }`, and its fingerprint. */
 export async function outputSpec(schema: z.ZodType): Promise<ExecutionOutput> {
@@ -21,18 +22,35 @@ export async function outputSpec(schema: z.ZodType): Promise<ExecutionOutput> {
   const wrapped = rendered.type !== "object";
   let sent: JsonObject = rendered;
   if (wrapped) {
-    // Root-level keywords stay at the root so `$ref`s into `$defs` keep resolving.
+    // Root-level keywords stay at the root so `$ref`s into `$defs` keep resolving; a root self-reference (`#`) now points at the inner schema.
     const { $schema, $defs, ...inner } = rendered;
     sent = immutable({
       ...($schema === undefined ? {} : { $schema }),
       type: "object",
-      properties: { [OUTPUT_WRAPPER_KEY]: inner },
+      properties: { [OUTPUT_WRAPPER_KEY]: moveRootRefs(inner) },
       required: [OUTPUT_WRAPPER_KEY],
       additionalProperties: false,
-      ...($defs === undefined ? {} : { $defs }),
+      ...($defs === undefined ? {} : { $defs: moveRootRefs($defs) }),
     }) as JsonObject;
   }
-  return { jsonSchema: sent, wrapped, fingerprint: await fingerprint(sent) };
+  // The wrap is part of the fingerprint, so `z.array(X)` differs from an object that has its own `value` field.
+  return { jsonSchema: sent, wrapped, fingerprint: await fingerprint({ jsonSchema: sent, wrapped }) };
+}
+
+const ROOT_REF = "#";
+const WRAPPED_ROOT_REF = `#/properties/${OUTPUT_WRAPPER_KEY}`;
+/** A copy of `value` whose `$ref: "#"` entries point at the wrapped schema; the input is not changed. */
+function moveRootRefs(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) return value.map(moveRootRefs);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([key, entry]) =>
+    [key, key === "$ref" && entry === ROOT_REF ? WRAPPED_ROOT_REF : moveRootRefs(entry)]));
+}
+
+/** `stream.started`/`stream.resumed`'s structuredOutput value for an execution's stored output. */
+export function structuredOutputMode(output: ExecutionOutput | null): StructuredOutputMode | null {
+  if (output === null) return null;
+  return output.wrapped ? STRUCTURED_OUTPUT.WRAPPED : STRUCTURED_OUTPUT.OBJECT;
 }
 
 export function outputFormat(output: ExecutionOutput): ModelOutputFormat {
@@ -67,7 +85,8 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
   }
   if (!wrapped) return parseData(schema, value, DATA_TARGET.OUTPUT) as JsonValue;
   const parsed = parseData(z.object({ [OUTPUT_WRAPPER_KEY]: schema }), value, DATA_TARGET.OUTPUT);
-  return (parsed as Record<string, JsonValue>)[OUTPUT_WRAPPER_KEY]!;
+  // An optional root can parse to undefined, which is not JSON.
+  return (parsed as Record<string, JsonValue | undefined>)[OUTPUT_WRAPPER_KEY] ?? null;
 }
 
 /** The text of the last assistant message among `messages`, "" without one. */

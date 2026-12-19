@@ -506,7 +506,7 @@ it("names state tools from tool.start", () => {
 
 it("parses partial output from text deltas only when the stream has structured output", () => {
   const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
-  for (const structuredOutput of [true, false]) {
+  for (const structuredOutput of ["object", null] as const) {
     const view = new StateView();
     const consume = (chunk: ReturnType<typeof start>) => {
       const { type, ...payload } = chunk;
@@ -518,8 +518,8 @@ it("parses partial output from text deltas only when the stream has structured o
     consume(start("answer"));
     const first = consume(partDelta("answer", '{"a":"x'))!;
     const next = consume(partDelta("answer", 'y"}'))!;
-    expect(first.output).toEqual(structuredOutput ? { a: "x" } : null);
-    expect(next.output).toEqual(structuredOutput ? { a: "xy" } : null);
+    expect(first.output).toEqual(structuredOutput !== null ? { a: "x" } : null);
+    expect(next.output).toEqual(structuredOutput !== null ? { a: "xy" } : null);
   }
 });
 
@@ -527,8 +527,8 @@ it("drops partial output when an execution ends with stream.error, and between e
   const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
   const view = new StateView();
   const send = (type: string, payload: object) => view.consume(new EventEnvelope(type, payload, {}) as never);
-  const stream = (structuredOutput: boolean, messageId: string) => {
-    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput, outputWrapped: false });
+  const stream = (structuredOutput: "object" | null, messageId: string) => {
+    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput });
     for (const chunk of [start(messageId), partDelta(messageId, '{"a":"x')]) {
       const { type, ...payload } = chunk;
       send(type, { ...payload, ...part });
@@ -538,11 +538,11 @@ it("drops partial output when an execution ends with stream.error, and between e
   const error = { source: "tessar", name: "TessarError", code: "StorageUnavailable", message: "down", retryable: true };
   const failure = { error, lastKnownCheckpointId: null, persistedStatus: "running", startedAt: null, endedAt: null };
 
-  expect(stream(true, "one").output).toEqual({ a: "x" });
+  expect(stream("object", "one").output).toEqual({ a: "x" });
   // A consumer error detaches a reader without ending the execution, so the partial stays.
   expect(send("stream.error", { ...failure, target: "consumer" })!.output).toEqual({ a: "x" });
   expect(send("stream.error", failure)!.output).toBeNull();
 
-  expect(stream(true, "two").output).toEqual({ a: "x" });
-  expect(stream(false, "three").output).toBeNull();
+  expect(stream("object", "two").output).toEqual({ a: "x" });
+  expect(stream(null, "three").output).toBeNull();
 });

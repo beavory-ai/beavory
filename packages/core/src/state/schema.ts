@@ -92,6 +92,9 @@ export interface ExecutionPosition {
 }
 /** The property that carries the answer when the outputSchema's root is not an object, which providers cannot take as a root. */
 export const OUTPUT_WRAPPER_KEY = "value";
+/** How `stream.started`/`stream.resumed` describe the structured output: the model writes the schema itself, or `{ value: <schema> }` for a root that is not an object. */
+export const STRUCTURED_OUTPUT = { OBJECT: "object", WRAPPED: "wrapped" } as const;
+export type StructuredOutputMode = (typeof STRUCTURED_OUTPUT)[keyof typeof STRUCTURED_OUTPUT];
 /** A Zod schema cannot be stored, so an execution keeps its JSON Schema and that schema's fingerprint. */
 export interface ExecutionOutput {
   jsonSchema: JsonObject;

@@ -26,7 +26,7 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
 export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
 };
-import { OUTPUT_WRAPPER_KEY, type InterruptRecord } from "./state/schema.js";
+import { OUTPUT_WRAPPER_KEY, STRUCTURED_OUTPUT, type InterruptRecord, type StructuredOutputMode } from "./state/schema.js";
 import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
 import type { StreamOutcome } from "./events/type.js";
@@ -121,9 +121,8 @@ export class StateView {
   /** Usage before the first attempt seen here, and each attempt's latest usage since, as `updateUsage` counts them. */
   private usageBase: UsageSummary | undefined;
   private readonly attemptUsage = new Map<string, ModelUsage>();
-  /** Whether the current execution has an outputSchema, from `stream.started`/`stream.resumed`. */
-  private structuredOutput = false;
-  private outputWrapped = false;
+  /** The current execution's structured output mode (null without an outputSchema), from `stream.started`/`stream.resumed`. */
+  private structuredOutput: StructuredOutputMode | null = null;
   private attemptUsed(attemptId: string, usage: ModelUsage): UsageSummary {
     this.usageBase ??= this.value.usage;
     this.attemptUsage.set(attemptId, usage);
@@ -134,7 +133,7 @@ export class StateView {
   private partialOutput(text: string): JsonValue | null {
     const partial = parsePartialJson(text);
     if (partial === undefined) return this.value.output;
-    if (!this.outputWrapped) return partial;
+    if (this.structuredOutput !== STRUCTURED_OUTPUT.WRAPPED) return partial;
     const inner = (partial as Record<string, JsonValue> | null)?.[OUTPUT_WRAPPER_KEY];
     return inner === undefined ? this.value.output : inner;
   }
@@ -171,7 +170,6 @@ export class StateView {
       case streamEvents.started:
       case streamEvents.resumed:
         this.structuredOutput = event.payload.structuredOutput;
-        this.outputWrapped = event.payload.outputWrapped;
         return this.update({ status: "running", interrupt: null, output: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
@@ -273,7 +271,7 @@ export class StateView {
         return this.update({
           currentMessage: draft,
           messages: this.upsert(draft),
-          ...(this.structuredOutput && event.type === textEvents.delta
+          ...(this.structuredOutput !== null && event.type === textEvents.delta
             ? { output: this.partialOutput(draftText(draft)) }
             : {}),
         });

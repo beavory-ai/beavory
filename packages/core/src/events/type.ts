@@ -11,7 +11,7 @@ import type {
 import type { ErrorInfo } from "../errors.js";
 import type { ModelUsage, UsageSummary } from "../trace/usage.js";
 import type { StreamOutcomeStatus, StreamStatus, ToolExecutionStatus } from "../trace/records.js";
-import type { InterruptRecord, ThreadInfo } from "../state/schema.js";
+import type { InterruptRecord, StructuredOutputMode, ThreadInfo } from "../state/schema.js";
 import type { CreateThreadOptions } from "../state/threads.js";
 import type { DecisionHookContext } from "../engine/interrupt.js";
 import type { ExecutionHookContext } from "../engine/tracked-effects.js";
@@ -289,10 +289,8 @@ declare module "./definition.js" {
       model: ModelRef;
       checkpointId: string;
       startedAt: string;
-      /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
-      structuredOutput: boolean;
-      /** True when the outputSchema is not an object, so the model writes `{ "value": ... }` and `RuntimeState.output` is unwrapped. */
-      outputWrapped: boolean;
+      /** Null without an outputSchema; "object", or "wrapped" when the root is not an object and the model writes `{ "value": ... }`. With one, `RuntimeState.output` streams partial (unwrapped) values. */
+      structuredOutput: StructuredOutputMode | null;
     }>;
     "stream.end": HookSpec<StreamOutcome>;
     "stream.error": HookSpec<{
@@ -309,10 +307,8 @@ declare module "./definition.js" {
       checkpointId: string;
       interruptId: string | null;
       reason: ResumeReason;
-      /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
-      structuredOutput: boolean;
-      /** True when the outputSchema is not an object, so the model writes `{ "value": ... }` and `RuntimeState.output` is unwrapped. */
-      outputWrapped: boolean;
+      /** Null without an outputSchema; "object", or "wrapped" when the root is not an object and the model writes `{ "value": ... }`. With one, `RuntimeState.output` streams partial (unwrapped) values. */
+      structuredOutput: StructuredOutputMode | null;
     }>;
     "turn.start": HookSpec<
       {

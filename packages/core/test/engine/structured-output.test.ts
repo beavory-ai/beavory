@@ -73,7 +73,7 @@ it("stores the parsed output on completion", async () => {
 
 it("fails with InvalidData when the final text is not JSON or breaks the schema", async () => {
   const cases = [
-    { text: "Sure!", issues: ["value: expected JSON text"] },
+    { text: "Sure!", issues: ["answer: expected JSON text"] },
     { text: '{"answer": 1}', issues: ["answer: expected string"] },
   ];
   for (const { text, issues } of cases) {
@@ -226,7 +226,7 @@ it("parses the output of an input a plugin handles without a model call", async 
 async function outputsOf(stream: AsyncIterable<{ type: string; payload: unknown }>) {
   const outputs: { output: unknown; afterDelta: boolean }[] = [];
   let afterDelta = false;
-  let started: { structuredOutput: boolean } | undefined;
+  let started: { structuredOutput: string | null } | undefined;
   let end: StreamOutcome | undefined;
   for await (const event of stream) {
     if (event.type === "text.delta") afterDelta = true;
@@ -241,7 +241,7 @@ it("streams increasing partial output", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":"h', "el", 'lo","n":', "2}"] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema }));
-    expect(started).toMatchObject({ structuredOutput: true });
+    expect(started).toMatchObject({ structuredOutput: "object" });
     expect(outputs.filter((value) => !value.afterDelta).every((value) => value.output === null)).toBe(true);
     const changes = outputs.map((value) => value.output).filter((value, index, all) =>
       value !== null && JSON.stringify(value) !== JSON.stringify(all[index - 1]));
@@ -297,7 +297,7 @@ it("leaves output null without outputSchema", async () => {
   const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":', '"hi"}'] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi"));
-    expect(started).toMatchObject({ structuredOutput: false });
+    expect(started).toMatchObject({ structuredOutput: null });
     expect(outputs.some((value) => value.afterDelta)).toBe(true);
     expect(outputs.every((value) => value.output === null)).toBe(true);
     expect(end).toMatchObject({ status: "completed", output: null });
@@ -451,4 +451,64 @@ it("wraps a non-object output schema as { value } and unwraps the answer and the
     await o.agent.generate("hi", { outputSchema: schema });
     expect(o.provider.calls[0]!.output!.jsonSchema).toEqual(rendered(schema));
   } finally { await o.dispose(); }
+});
+
+it("keeps a recursive non-object root resolvable and round-trips it", async () => {
+  type Tree = string | Tree[];
+  const Tree: z.ZodType<Tree> = z.union([z.string(), z.array(z.lazy(() => Tree))]);
+  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":["a",["b"]]}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: Tree });
+    const sent = h.provider.calls[0]!.output!.jsonSchema;
+    const refs = JSON.stringify(sent).match(/"\$ref":"[^"]*"/g) ?? [];
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) expect(ref).toBe('"$ref":"#/properties/value"');
+    expect(outcome.output).toEqual(["a", ["b"]]);
+  } finally { await h.dispose(); }
+});
+
+it("sends $defs of a wrapped root at the wrapper root", async () => {
+  const Node: z.ZodType<{ kids: unknown[] }> = z.object({ kids: z.array(z.lazy(() => Node)) });
+  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":[{"kids":[]}]}' }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: z.array(Node) });
+    expect(outcome.output).toEqual([{ kids: [] }]);
+    const sent = JSON.stringify(h.provider.calls[0]!.output!.jsonSchema);
+    for (const ref of sent.match(/"\$ref":"[^"]*"/g) ?? [])
+      expect(["#/properties/value", "#/$defs/"].some((p) => ref.includes(p))).toBe(true);
+  } finally { await h.dispose(); }
+});
+
+it("wraps a nullable object root and stores null for an undefined result", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":null}' }, { text: '{"value":{"a":1}}' }, { text: '{}' }] });
+  try {
+    const nullable = z.object({ a: z.number() }).nullable();
+    expect((await h.agent.generate("hi", { outputSchema: nullable })).output).toBeNull();
+    expect(h.provider.calls[0]!.output!.jsonSchema).toMatchObject({ required: ["value"] });
+    expect((await h.agent.generate("hi", { outputSchema: nullable })).output).toEqual({ a: 1 });
+    const optional = await h.agent.generate("hi", { outputSchema: z.string().optional() });
+    expect(optional).toMatchObject({ status: "completed", output: null });
+  } finally { await h.dispose(); }
+});
+
+it("fingerprints the wrap, not only the sent schema", async () => {
+  const { outputSpec } = await import("../../src/engine/output.js");
+  const item = z.object({ n: z.number() });
+  const wrapped = await outputSpec(z.array(item));
+  const own = await outputSpec(z.strictObject({ value: z.array(item) }));
+  expect(wrapped.jsonSchema).toMatchObject({ required: ["value"], additionalProperties: false });
+  expect(own.fingerprint).not.toBe(wrapped.fingerprint);
+});
+
+it("keeps state.output null until the wrapper has a value", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"val', 'ue":["x"]}'] }] });
+  try {
+    const states: unknown[] = [];
+    for await (const event of h.agent.stream("hi", { outputSchema: z.array(z.string()) }))
+      if (event.type === "state.changed") states.push(event.payload.state.output);
+    expect(states).toContain(null);
+    expect(states.slice(0, states.indexOf(["x"]) === -1 ? undefined : 0)).not.toContainEqual({ value: ["x"] });
+    expect(states).toContainEqual(["x"]);
+    expect(states).not.toContainEqual(expect.objectContaining({ val: expect.anything() }));
+  } finally { await h.dispose(); }
 });

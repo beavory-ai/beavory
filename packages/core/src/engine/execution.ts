@@ -44,6 +44,7 @@ import {
   signalMessages,
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
+import { structuredOutputMode } from "./output.js";
 import { LEASE_TTL_MS } from "../state/lease.js";
 import { DEFAULT_CANCEL_REASON } from "./abort.js";
 
@@ -80,8 +81,7 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: request.interruptId,
         reason: "response",
-        structuredOutput: frame.cp.execution!.output !== null,
-        outputWrapped: frame.cp.execution!.output?.wrapped ?? false,
+        structuredOutput: structuredOutputMode(frame.cp.execution!.output),
       });
       const cursor = frame.cp.execution!.handlerCursor;
       if (cursor?.eventId === modelHooks.recover) {
@@ -129,8 +129,7 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: null,
         reason: "recovery",
-        structuredOutput: frame.cp.execution!.output !== null,
-        outputWrapped: frame.cp.execution!.output?.wrapped ?? false,
+        structuredOutput: structuredOutputMode(frame.cp.execution!.output),
       });
       await loop(frame, execution);
       return;
@@ -260,8 +259,7 @@ export async function execute(
       model: request.model,
       checkpointId: frame.cp.id,
       startedAt: stream.startedAt,
-      structuredOutput: frame.cp.execution!.output !== null,
-      outputWrapped: frame.cp.execution!.output?.wrapped ?? false,
+      structuredOutput: structuredOutputMode(frame.cp.execution!.output),
     });
     await execution.hook(frame, inputHooks.received, {
       messages: input.messages,

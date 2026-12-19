@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import { assertStorableJson, immutable, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
+import { DATA_TARGET, parseData, requireSchema } from "../helpers/schema-data.js";
 import type { PluginStateSnapshot } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
 
@@ -45,6 +45,8 @@ export function definePluginState<S extends z.ZodType>(
     definition.version < 1
   )
     fail("InvalidConfiguration", "Invalid state version");
+  // A definition needs a schema, so a missing one is checked like any other non-schema value.
+  requireSchema(definition.schema ?? null, "state schema");
   // Stored values are parsed again on every read, so the schema must accept its own output.
   if (!definition.schema.safeParse(parseState(definition, definition.initial)).success)
     fail("InvalidConfiguration", SCHEMA_NOT_REPARSABLE);

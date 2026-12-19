@@ -3,10 +3,11 @@ import {
   stateChanged,
   type StreamOutcome,
 } from "./events/type.js";
-import { z } from "zod";
+import type { z } from "zod";
 import type { Controller } from "./controller.js";
 import { admitContext, checkToolContexts } from "./engine/execution-context.js";
 import { checkOutputSupport, outputSpec } from "./engine/output.js";
+import { requireSchema } from "./helpers/schema-data.js";
 import type { Model } from "./models/profile.js";
 import type {
   ModelAdapter,
@@ -294,11 +295,6 @@ export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends 
 export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
     fail(ERROR_CODE.INVALID_CONFIGURATION, "Call options must be an object");
-}
-/** @internal */
-export function requireSchema(schema: unknown, name: string): void {
-  if (schema !== undefined && !(schema instanceof z.ZodType))
-    fail(ERROR_CODE.INVALID_CONFIGURATION, name + " must be a Zod schema");
 }
 const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls", "outputRetries"] as const;
 // outputRetries 0 turns repair off; every other limit needs room for at least one unit of work.

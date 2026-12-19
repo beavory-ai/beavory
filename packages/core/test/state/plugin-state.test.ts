@@ -243,6 +243,13 @@ const ask = (harness: AgentHarness, threadId: string) =>
     input: [MessageCodec.encode(new HumanMessage("question"))],
   }));
 
+it("rejects at define a schema that is not a Zod schema", () => {
+  for (const schema of [undefined, {}, { safeParse: () => ({ success: true }) }])
+    expect(() =>
+      definePluginState({ pluginId: "test", namespace: "plain", version: 1, schema: schema as never, initial: {} as never }),
+    ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
 it("rejects at define a schema whose output does not parse again as its input", () => {
   expect(() =>
     definePluginState({

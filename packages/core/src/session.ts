@@ -21,7 +21,6 @@ import type { ExecutionReceipt } from "./events/type.js";
 import type { z } from "zod";
 import {
   requireCallOptions,
-  requireSchema,
   validateLimits,
   type Agent,
   type AgentCallOptions,
@@ -68,6 +67,7 @@ import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
 import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
 import { admitContext } from "./engine/execution-context.js";
+import { requireSchema } from "./helpers/schema-data.js";
 import { retryPosition } from "./engine/resume.js";
 import {
   createThread,

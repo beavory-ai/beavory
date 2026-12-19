@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import { assertStorableJson, immutable, randomIds, systemClock, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
+import { DATA_TARGET, parseData, requireSchema } from "../helpers/schema-data.js";
 import { normalizeScope } from "./scope.js";
 import type { Page, PageOptions, Scope, StateQuery } from "./schema.js";
 
@@ -66,6 +66,8 @@ export interface Records {
 
 export function defineRecord<S extends z.ZodType>(definition: RecordDefinition<S>): RecordDefinition<S> {
   requireId(definition.namespace, "record namespace");
+  // A definition needs a schema, so a missing one is checked like any other non-schema value.
+  requireSchema(definition.schema ?? null, "record schema");
   return Object.freeze({ namespace: definition.namespace, schema: definition.schema });
 }
 

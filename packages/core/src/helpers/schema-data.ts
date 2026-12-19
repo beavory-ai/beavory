@@ -1,8 +1,9 @@
-import type { z } from "zod";
-import { TessarError } from "../errors.js";
+import { z } from "zod";
+import { TessarError, fail } from "../errors.js";
 import { assertJson, type JsonValue } from "./json.js";
 
 const INVALID_DATA = "InvalidData";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 export const DATA_TARGET = {
   CONTEXT: "context",
   TOOL_OUTPUT: "toolOutput",
@@ -14,6 +15,12 @@ export const DATA_TARGET = {
   RECORD: "record",
 } as const;
 export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
+
+/** @internal Throws InvalidConfiguration for a value that is not a Zod schema; `undefined` (no schema) passes. */
+export function requireSchema(schema: unknown, name: string): void {
+  if (schema !== undefined && !(schema instanceof z.ZodType))
+    fail(INVALID_CONFIGURATION, name + " must be a Zod schema");
+}
 
 type SchemaDef = { type: string } & Record<string, unknown>;
 const HIDDEN_SEGMENT = "*";

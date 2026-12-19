@@ -34,6 +34,10 @@ it("defines an immutable record and validates its namespace", () => {
   expect(() => defineRecord({ namespace: "", schema: z.string() })).toThrow(
     expect.objectContaining({ code: "InvalidConfiguration" }),
   );
+  for (const schema of [undefined, {}, { safeParse: () => ({ success: true }) }])
+    expect(() => defineRecord({ namespace: "plain", schema: schema as never })).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
 });
 
 it("rejects invalid data on append without storing it", async () => {

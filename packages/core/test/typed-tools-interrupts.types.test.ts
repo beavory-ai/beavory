@@ -8,6 +8,7 @@ import {
   type AgentEvent,
   type AgentState,
   type InterruptOf,
+  type InterruptionMap,
   type InterruptRecord,
   type JsonValue,
   type ModelRef,
@@ -90,7 +91,8 @@ test("plugins handle the untyped tool context", () => {
 });
 
 test("InterruptOf lists each resumable tool and each declared interruption", () => {
-  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | "search" | "approval">();
+  // keyof InterruptionMap: this file's "approval" and the entries other files of the test program declare.
+  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | "search" | keyof InterruptionMap>();
   void ((i: InterruptOf<Shop>) => {
     if (i.definitionId === "refund") {
       expectTypeOf(i.kind).toEqualTypeOf<"tool-result">();
@@ -115,10 +117,10 @@ test("an Agent without tools lists the declared ones; a bare Tool is not resumab
   void (() => {
     const plain = new Agent({ id: "plain", model });
     expectTypeOf<ToolNameOf<typeof plain>>().toEqualTypeOf<keyof ToolMap>();
-    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | "approval">();
+    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | keyof InterruptionMap>();
     const bare: Tool = refund;
     const wrapped = new Agent({ id: "wrapped", model, tools: { bare } });
-    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | "approval">();
+    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | keyof InterruptionMap>();
   });
 });
 

@@ -121,6 +121,8 @@ What happens next:
 
 Things to keep in mind when you adapt it:
 
+- The file declares its interruption in core's `InterruptionMap` under `tool-approval:confirm`, so a typed Agent lists it in `outcome.interrupt` and `resume` checks the `{ approved }` answer at compile time ([Type plugin tools and interruptions](plugins-and-hooks.md#type-plugin-tools-and-interruptions)). Keep the key equal to the interruption's id if you rename the plugin. When your application declares other interruptions or has tools with a `responseSchema`, check `interrupt.definitionId === "tool-approval:confirm"` before you resume.
+
 - The plugin sets `configurationId` from its sorted tool list. If you restart with a different list, interrupts saved under the old list fail to resume with `ResumeIncompatible`. That is deliberate: an approval asked under one policy should not be answered under another. Change the list when no approvals are pending.
 - Pending approvals survive a restart only with a persistent [storage backend](../integrations/storage.md). With the default in-memory storage they are lost when the process exits.
 - The approval is collected from a person. The plugin never asks the model to approve its own action, and it should not: a model that can approve its own calls makes the approval meaningless.

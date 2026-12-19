@@ -503,3 +503,22 @@ it("names state tools from tool.start", () => {
   }, {}) as never);
   expect(view.get().tools[0]).toMatchObject({ id: "te-1", toolCallId: "call-1", toolName: "lookup" });
 });
+
+it("parses partial output from text deltas only when the stream has structured output", () => {
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  for (const structuredOutput of [true, false]) {
+    const view = new StateView();
+    const consume = (chunk: ReturnType<typeof start>) => {
+      const { type, ...payload } = chunk;
+      return view.consume(new EventEnvelope(type, { ...payload, ...part }, {}) as never);
+    };
+    view.consume(new EventEnvelope("stream.started", {
+      model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput,
+    }, {}) as never);
+    consume(start("answer"));
+    const first = consume(partDelta("answer", '{"a":"x'))!;
+    const next = consume(partDelta("answer", 'y"}'))!;
+    expect(first.output).toEqual(structuredOutput ? { a: "x" } : null);
+    expect(next.output).toEqual(structuredOutput ? { a: "xy" } : null);
+  }
+});

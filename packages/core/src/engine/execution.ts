@@ -80,6 +80,7 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: request.interruptId,
         reason: "response",
+        structuredOutput: frame.cp.execution!.output !== null,
       });
       const cursor = frame.cp.execution!.handlerCursor;
       if (cursor?.eventId === modelHooks.recover) {
@@ -127,6 +128,7 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: null,
         reason: "recovery",
+        structuredOutput: frame.cp.execution!.output !== null,
       });
       await loop(frame, execution);
       return;
@@ -256,6 +258,7 @@ export async function execute(
       model: request.model,
       checkpointId: frame.cp.id,
       startedAt: stream.startedAt,
+      structuredOutput: frame.cp.execution!.output !== null,
     });
     await execution.hook(frame, inputHooks.received, {
       messages: input.messages,

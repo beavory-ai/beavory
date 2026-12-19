@@ -85,7 +85,7 @@ test("tool events and runtime tools carry the tool name", () => {
 });
 
 test("stream, turn and model events carry required timestamps and the model", () => {
-  expectTypeOf<PayloadOf<"stream.started">>().toEqualTypeOf<{ model: ModelRef; checkpointId: string; startedAt: string }>();
+  expectTypeOf<PayloadOf<"stream.started">>().toEqualTypeOf<{ model: ModelRef; checkpointId: string; startedAt: string; structuredOutput: boolean }>();
   expectTypeOf<ExecutionPosition>().toHaveProperty("model");
   expectTypeOf<ExecutionPosition>().not.toHaveProperty("modelRef");
   expectTypeOf<PayloadOf<"stream.error">["startedAt"]>().toEqualTypeOf<string | null>();

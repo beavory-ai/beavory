@@ -2,6 +2,7 @@ import { stream as streamEvents, input as inputEvents, model as modelEvents, tex
 import type { ErrorInfo } from "./errors.js";
 import { immutable, type JsonValue } from "./helpers/json.js";
 import { freezeSnapshot, jsonSnapshots } from "./helpers/json-snapshot.js";
+import { parsePartialJson } from "./helpers/partial-json.js";
 import type { ContentPart } from "./messages/parts.js";
 import type { MessageData } from "./messages/message.js";
 export type RuntimePart = {
@@ -56,7 +57,7 @@ export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = 
   readonly currentMessage: RuntimeDraft | null;
   readonly tools: readonly Tool[];
   readonly interrupt: Interrupt | null;
-  /** The structured output, set when the execution completes with an outputSchema. */
+  /** With an outputSchema: the partial value of the answer while it streams (not validated, reset at each model call), then the validated output when the execution completes; null otherwise. */
   readonly output: Output | null;
   /** Cumulative for the current execution, updated after each model call. */
   readonly usage: UsageSummary;
@@ -90,6 +91,10 @@ export function stateTool(record: ToolExecutionRecord): StateTool {
   };
 }
 
+function draftText(draft: RuntimeDraft): string {
+  return draft.content.map((part) => (part.type === "text" ? part.text : "")).join("");
+}
+
 /** Reuse proven JSON snapshots by reference; copy anything else. */
 function owned<T>(value: T): Readonly<T> {
   return value !== null && typeof value === "object" && jsonSnapshots.has(value)
@@ -116,6 +121,8 @@ export class StateView {
   /** Usage before the first attempt seen here, and each attempt's latest usage since, as `updateUsage` counts them. */
   private usageBase: UsageSummary | undefined;
   private readonly attemptUsage = new Map<string, ModelUsage>();
+  /** Whether the current execution has an outputSchema, from `stream.started`/`stream.resumed`. */
+  private structuredOutput = false;
   private attemptUsed(attemptId: string, usage: ModelUsage): UsageSummary {
     this.usageBase ??= this.value.usage;
     this.attemptUsage.set(attemptId, usage);
@@ -155,6 +162,7 @@ export class StateView {
     switch (event.type) {
       case streamEvents.started:
       case streamEvents.resumed:
+        this.structuredOutput = event.payload.structuredOutput;
         return this.update({ status: "running", interrupt: null, output: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
@@ -170,6 +178,7 @@ export class StateView {
         return this.update({
           usage,
           currentMessage: null,
+          output: null,
           error: null,
           messages: draft ? this.value.messages.filter(
             (message) => message.id !== draft.id,
@@ -255,6 +264,9 @@ export class StateView {
         return this.update({
           currentMessage: draft,
           messages: this.upsert(draft),
+          ...(this.structuredOutput && event.type === textEvents.delta
+            ? { output: parsePartialJson(draftText(draft)) ?? this.value.output }
+            : {}),
         });
       }
       case messageEvents.committed: {

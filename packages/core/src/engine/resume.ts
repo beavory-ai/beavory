@@ -157,6 +157,12 @@ export async function validateResume(
   return { interrupt, decision: immutable(decision) };
 }
 
+/** A continuation parses with the schema it is given or the Agent's, which must be the one the execution stored (both absent counts as equal). */
+function checkOutput(position: ExecutionPosition, request: Pick<ExecutionRequest, "output">): void {
+  if ((request.output?.fingerprint ?? null) !== (position.output?.fingerprint ?? null))
+    fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Output schema changed");
+}
+
 /** Overrides given on a continuation replace the stored values for the rest of the execution. */
 function continueWith(
   position: ExecutionPosition,
@@ -211,6 +217,7 @@ export async function restoreFrame(
   if (recovering) {
     validateManifest(position.execution.registryManifest, registry, request.model);
     checkToolContexts(registry.list<Tool>("tool"), request.context ?? position.execution.context);
+    checkOutput(position.execution, request);
   }
   const lease = await backend.ownership.acquire({
     threadId: request.threadId,
@@ -370,6 +377,7 @@ async function prepareResumeFrame(
     fail("InvalidTransition", "Thread is not waiting for this interruption");
   validateManifest(stored.execution.registryManifest, registry, request.model);
   checkToolContexts(registry.list<Tool>("tool"), request.context ?? stored.execution.context);
+  checkOutput(stored.execution, request);
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),

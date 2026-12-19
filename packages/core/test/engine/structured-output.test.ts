@@ -233,3 +233,160 @@ it("parses the output of an input a plugin handles without a model call", async 
     });
   } finally { await prose.dispose(); }
 });
+
+/** Every `state.output` a stream publishes, and whether a text delta had arrived before it. */
+async function outputsOf(stream: AsyncIterable<{ type: string; payload: unknown }>) {
+  const outputs: { output: unknown; afterDelta: boolean }[] = [];
+  let afterDelta = false;
+  let started: { structuredOutput: boolean } | undefined;
+  let end: StreamOutcome | undefined;
+  for await (const event of stream) {
+    if (event.type === "text.delta") afterDelta = true;
+    if (event.type === "stream.started") started = event.payload as typeof started;
+    if (event.type === "state.changed") outputs.push({ output: (event.payload as { state: RuntimeState }).state.output, afterDelta });
+    if (event.type === "stream.end") end = event.payload as StreamOutcome;
+  }
+  return { outputs, started, end: end! };
+}
+
+it("streams increasing partial output", async () => {
+  const h = await AgentHarness.create({
+    outputSchema: schema,
+    modelScripts: [{ textDeltas: ['{"answer":"h', "el", 'lo","n":', "2}"] }],
+  });
+  try {
+    const { outputs, started, end } = await outputsOf(h.agent.stream("hi"));
+    expect(started).toMatchObject({ structuredOutput: true });
+    expect(outputs.filter((value) => !value.afterDelta).every((value) => value.output === null)).toBe(true);
+    const changes = outputs.map((value) => value.output).filter((value, index, all) =>
+      value !== null && JSON.stringify(value) !== JSON.stringify(all[index - 1]));
+    expect(changes).toEqual([{ answer: "h" }, { answer: "hel" }, { answer: "hello" }, { answer: "hello", n: 2 }]);
+    expect(end.output).toEqual({ answer: "hello", n: 2 });
+    expect(outputs.at(-1)!.output).toEqual({ answer: "hello", n: 2 });
+  } finally { await h.dispose(); }
+});
+
+it("resets partial output at each primary model.start", async () => {
+  const first = new AssistantMessage([
+    { type: "text", text: '{"answer":"first"}' },
+    { type: "tool-call", toolName: "noop", toolCallId: "call-0", arguments: {} },
+  ]);
+  const h = await AgentHarness.create({
+    outputSchema: schema,
+    tools: { noop },
+    modelScripts: [
+      { textDeltas: ['{"answer":"first"}'], response: { message: MessageCodec.encode(first) } },
+      { text: '{"answer":"ok"}' },
+    ],
+  });
+  try {
+    let starts = 0;
+    const atStart: unknown[] = [];
+    let beforeSecond: unknown;
+    for await (const event of h.agent.stream("hi")) {
+      if (event.type === "model.start") starts++;
+      if (event.type !== "state.changed") continue;
+      if (starts === 1) beforeSecond = event.payload.state.output;
+      if (starts === 2 && atStart.length === 0) atStart.push(event.payload.state.output);
+    }
+    expect(beforeSecond).toEqual({ answer: "first" });
+    expect(atStart).toEqual([null]);
+  } finally { await h.dispose(); }
+});
+
+it("keeps partial output null for text that is not a JSON value", async () => {
+  for (const textDeltas of [["Sure! ", '{"a"'], ["```json\n", '{"answer":"hi"}', "\n```"]]) {
+    const h = await AgentHarness.create({ outputSchema: schema, modelScripts: [{ textDeltas }] });
+    try {
+      const { outputs, end } = await outputsOf(h.agent.stream("hi"));
+      expect(outputs.every((value) => value.output === null)).toBe(true);
+      expect(end).toMatchObject({
+        status: "failed",
+        output: null,
+        error: { code: "InvalidData", details: { target: "output" } },
+      });
+    } finally { await h.dispose(); }
+  }
+});
+
+it("leaves output null without outputSchema", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":', '"hi"}'] }] });
+  try {
+    const { outputs, started, end } = await outputsOf(h.agent.stream("hi"));
+    expect(started).toMatchObject({ structuredOutput: false });
+    expect(outputs.some((value) => value.afterDelta)).toBe(true);
+    expect(outputs.every((value) => value.output === null)).toBe(true);
+    expect(end).toMatchObject({ status: "completed", output: null });
+  } finally { await h.dispose(); }
+});
+
+it("rejects a continuation whose output schema changed", async () => {
+  const other = z.object({ verdict: z.boolean() });
+  const pending = async (h: AgentHarness, id: string, threadId: string) =>
+    (await h.backend.executions.get("interrupts", id, { threadId }))!.status;
+
+  // A per-call schema differs from the Agent's; the interrupt stays pending until the stored schema comes back.
+  const h = await AgentHarness.create({ outputSchema: schema, tools: { ask }, modelScripts: [toolCall("ask"), { text: '{"answer":"ok"}' }] });
+  try {
+    const suspended = await h.agent.generate("hi");
+    const resume = { resume: { interrupt: { id: suspended.interrupt!.id, threadId: suspended.threadId }, value: "yes" } };
+    await expect(h.agent.generate(resume, { outputSchema: other })).rejects.toMatchObject({ code: "ResumeIncompatible" });
+    expect(await pending(h, suspended.interrupt!.id, suspended.threadId)).toBe("pending");
+    expect(h.provider.calls).toHaveLength(1);
+    expect(await h.agent.generate(resume)).toMatchObject({ status: "completed", output: { answer: "ok", n: 1 } });
+  } finally { await h.dispose(); }
+
+  // A per-call schema must be given again: without it the continuation would parse with the Agent's (none here).
+  const perCall = await AgentHarness.create({ tools: { ask }, modelScripts: [toolCall("ask"), { text: '{"verdict":true}' }] });
+  try {
+    const suspended = await perCall.agent.generate("hi", { outputSchema: other });
+    const resume = { resume: { interrupt: { id: suspended.interrupt!.id, threadId: suspended.threadId }, value: "yes" } };
+    await expect(perCall.agent.generate(resume)).rejects.toMatchObject({ code: "ResumeIncompatible" });
+    expect(await perCall.agent.generate(resume, { outputSchema: other })).toMatchObject({ status: "completed", output: { verdict: true } });
+  } finally { await perCall.dispose(); }
+
+  // Disposing a runtime closes its backend; keep the data open for the next Controller.
+  const reopenable = () => {
+    const memory = createMemoryBackend();
+    return { ...memory, close: async () => {} } as typeof memory;
+  };
+
+  // Stored without a schema, continued by an Agent that now has one.
+  const backend = reopenable();
+  const plain = await AgentHarness.create({ backend, tools: { ask }, modelScripts: [toolCall("ask")] });
+  let interrupt: { id: string; threadId: string };
+  try {
+    const suspended = await plain.agent.generate("hi");
+    interrupt = { id: suspended.interrupt!.id, threadId: suspended.threadId };
+  } finally { await plain.dispose(); }
+  const typed = await AgentHarness.create({ backend, outputSchema: schema, tools: { ask } });
+  try {
+    await expect(typed.agent.generate({ resume: { interrupt, value: "yes" } })).rejects.toMatchObject({ code: "ResumeIncompatible" });
+    expect(await pending(typed, interrupt.id, interrupt.threadId)).toBe("pending");
+  } finally { await typed.dispose(); }
+
+  // Recover of a failed stream by a Controller whose Agent has another (or no) outputSchema.
+  const shared = reopenable();
+  const failing = await AgentHarness.create({ backend: shared, outputSchema: schema, modelScripts: [{ text: "Sure!" }] });
+  let target: { threadId: string; streamId: string };
+  try {
+    const failed = await failing.agent.generate("hi");
+    expect(failed.status).toBe("failed");
+    target = { threadId: failed.threadId, streamId: failed.streamId };
+  } finally { await failing.dispose(); }
+  for (const outputSchema of [other, undefined]) {
+    const next = await AgentHarness.create({ backend: shared, outputSchema, modelScripts: [{ text: '{"verdict":true}' }] });
+    try {
+      await expect(next.agent.generate({ recover: target })).rejects.toMatchObject({ code: "ResumeIncompatible" });
+      expect(next.provider.calls).toHaveLength(0);
+    } finally { await next.dispose(); }
+  }
+  const same = await AgentHarness.create({ backend: shared, outputSchema: schema });
+  try {
+    // The same schema passes the check; the retry re-parses the committed answer, which still is not JSON.
+    expect(await same.agent.generate({ recover: target })).toMatchObject({
+      status: "failed",
+      error: { code: "InvalidData", details: { target: "output" } },
+    });
+  } finally { await same.dispose(); }
+});

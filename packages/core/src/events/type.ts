@@ -289,6 +289,8 @@ declare module "./definition.js" {
       model: ModelRef;
       checkpointId: string;
       startedAt: string;
+      /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
+      structuredOutput: boolean;
     }>;
     "stream.end": HookSpec<StreamOutcome>;
     "stream.error": HookSpec<{
@@ -305,6 +307,8 @@ declare module "./definition.js" {
       checkpointId: string;
       interruptId: string | null;
       reason: ResumeReason;
+      /** True when the execution has an outputSchema, so `RuntimeState.output` streams partial values. */
+      structuredOutput: boolean;
     }>;
     "turn.start": HookSpec<
       {

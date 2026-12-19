@@ -54,7 +54,7 @@ export type ExecutionRequest = (
   context?: JsonObject | null;
   /** The call's outputSchema, or the Agent's once admitted; parses the final text. */
   outputSchema?: z.ZodType;
-  /** What a new execution stores for its outputSchema, set at admission. */
+  /** The spec of `outputSchema`, set at admission: a new execution stores it, a continuation must match the stored one. */
   output?: ExecutionOutput;
   limits?: Partial<StreamLimits>;
   scope?: Scope;

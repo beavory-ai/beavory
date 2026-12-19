@@ -134,7 +134,7 @@ The latest render snapshot. It never reads storage: it is restored once when the
 | `currentMessage` | `RuntimeDraft \| null` | The assistant message being streamed. |
 | `tools` | `readonly StateTool[]` | Tool calls of the current execution: `id`, `toolCallId`, `toolName`, `status` (`ToolExecutionStatus`), `progress`, `result`, `output` (the validated value the tool returned, `null` until then and for a `ToolMessage` result), `error`. Narrowed by `toolName`, with `progress` and `output` typed from the tool's schemas. |
 | `interrupt` | `InterruptOf<typeof agent> \| null` | The pending interrupt while suspended. |
-| `output` | `JsonValue \| null` | The outcome's structured `output`: set when an execution with an `outputSchema` completes, `null` while it runs and for every other status. |
+| `output` | `JsonValue \| null` | With an `outputSchema`: the answer's JSON parsed so far while it streams (not validated, `null` again at each model request), then the outcome's validated `output` when the execution completes; `null` for every other status and without an `outputSchema`. |
 | `usage` | `UsageSummary` | Token usage of the current execution, summed after each model call; the outcome's exact `usage` when it ends or suspends. |
 | `reason` | `string \| null` | The outcome's `reason`, set when the execution ends or suspends. |
 | `queuedInputs` | `number` | Inputs waiting in the queue. |
@@ -170,7 +170,7 @@ Continues an execution that was interrupted, for example by a process crash, fro
 | Suspended | `stream.suspended` is emitted again with the pending interrupt. Answer it with `resume()`. |
 | Failed | The execution is retried from its last saved step with the same `streamId`: a failed model request is sent again without asking `model.recover` (only `model.select` and `context.prepare` hooks can still block it), finished tools don't run again, and the input is not added twice. The failed request counts toward the stored limits and the outcome's `usage`. Only while the failure is the Thread's latest work; otherwise rejects with `InvalidTransition`. See [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). |
 
-The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
+The crashed process's lease on the Thread lasts up to 30 seconds. Until it expires, `recover()` rejects with `OwnerActive`. It rejects with `StreamNotFound` for an unknown Stream, `AlreadyTerminal` for one that completed, stopped or was cancelled, and `ResumeIncompatible` when a plugin, tool or provider the execution needs is no longer registered, the Agent's `outputSchema` differs from the one the execution started with, or a failed execution's last saved step cannot be continued. With the default in-memory backend, a failed execution can be retried only while the process runs.
 
 ### abort()
 

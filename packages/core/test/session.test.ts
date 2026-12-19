@@ -996,3 +996,23 @@ it("rejects null call options on followUp, resume and recover with InvalidConfig
     expect(provider.calls).toHaveLength(0);
   } finally { await controller.dispose(); }
 });
+
+it("runs a followUp sent from the listener of a failed stream.end instead of discarding it with the failure", async () => {
+  const { controller } = await fixture([{ error: new Error("429 Provider returned error") }, { text: "answer" }]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload.cause); });
+    const ends: string[] = [];
+    let again: Promise<unknown> | undefined;
+    session.subscribe(streamHooks.end, (event) => {
+      ends.push(event.payload.status);
+      if (event.payload.status === "failed") again = session.followUp("again");
+    });
+    await session.followUp("first");
+    await vi.waitFor(() => expect(ends).toEqual(["failed", "completed"]));
+    await again;
+    expect(discarded).toEqual([]);
+  } finally { await controller.dispose(); }
+});

@@ -838,6 +838,8 @@ export class Session {
       ...(input ? { streamId: receipt?.streamId ?? null, usage: aggregateUsage([]), reason: null } : {}),
     });
     let discardQueued = true;
+    // The inputs queued when the foreground's end was observed; input sent after it, even from its listener, still runs.
+    let queuedAtEnd: readonly QueuedInput[] | undefined;
     return new Promise((resolve, reject) => {
       const rejected = (error: ErrorInfo) => {
         reject(errorFromInfo(error));
@@ -867,8 +869,11 @@ export class Session {
             this.blocked.add(thread.id);
           else {
             this.foreground = undefined;
-            if (foreground.status !== "completed" && discardQueued)
-              this.discard(discardCause(foreground.status));
+            if (foreground.status !== "completed" && discardQueued) {
+              const cause = discardCause(foreground.status);
+              if (queuedAtEnd) for (const entry of queuedAtEnd) this.discard(cause, entry);
+              else this.discard(cause);
+            }
           }
         }
         queueMicrotask(() => this.pump());
@@ -885,6 +890,7 @@ export class Session {
             },
             rejected,
             observe: (event) => {
+              if (event.type === streamHooks.end || event.type === streamHooks.error) queuedAtEnd = [...this.queued];
               if (event.type === streamHooks.end) {
                 foreground.status = event.payload.status;
                 discardQueued = (!options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN) &&

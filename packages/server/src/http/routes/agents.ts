@@ -79,15 +79,16 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   });
   app.post(AGENT_PATH + "/signals", async c => {
     const value = await body(c, ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"]);
+    if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
     const agent = getAgent(c);
     value.scope = scoped(c.scope, value.scope);
     await agent.sendSignal(value as Parameters<typeof agent.sendSignal>[0]); return noContent();
   });
   app.post(AGENT_PATH + "/streams/:streamId/abort", async c => {
-    const { reason } = await body(c, ["reason"]);
+    const { reason, scope } = await body(c, ["reason", "scope"]);
     if (reason !== undefined && typeof reason !== "string") bad(HTTP_ERROR_MESSAGE.REASON_MUST_BE_STRING);
     const agent = getAgent(c), streamId = c.param(ROUTE_PARAM.STREAM_ID)!;
-    await agent.abort(streamId, { reason, scope: c.scope });
+    await agent.abort(streamId, { reason, scope: scoped(c.scope, scope) });
     return noContent();
   });
 }
@@ -95,16 +96,16 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
 async function executionBody(c: EndpointRequest): Promise<{ input: AgentInput; options: Record<string, any> }> {
   const value = await body(c, ["input", "resume", "recover", "options"]);
   const given = EXECUTION_INPUTS.filter(key => value[key] !== undefined);
-  if (given.length !== 1) bad(given.length ? HTTP_ERROR_MESSAGE.ONE_EXECUTION_INPUT : HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
+  if (given.length !== 1) bad(HTTP_ERROR_MESSAGE.ONE_EXECUTION_INPUT);
   const options = callOptions(value.options, AGENT_CALL_OPTION_FIELDS);
   options.scope = scoped(c.scope, options.scope);
   if (value.resume !== undefined) {
-    const resume = continuationTarget(value.resume, ["interrupt", "value"]);
-    continuationTarget(resume.interrupt, ["id", "threadId"]);
+    const resume = continuationTarget(value.resume, "resume", ["interrupt", "value"]);
+    continuationTarget(resume.interrupt, "resume.interrupt", ["id", "threadId"]);
     return { input: { resume: resume as ResumeTarget }, options };
   }
   if (value.recover !== undefined)
-    return { input: { recover: continuationTarget(value.recover, ["threadId", "streamId"]) as RecoverTarget }, options };
+    return { input: { recover: continuationTarget(value.recover, "recover", ["threadId", "streamId"]) as RecoverTarget }, options };
   options.id ??= crypto.randomUUID();
   return { input: value.input, options };
 }

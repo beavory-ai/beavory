@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, TessarError, defineTool } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, Session, TessarError, defineTool } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
@@ -67,6 +67,51 @@ test("continuation bodies are validated and the resume route is gone", async () 
   expect((await removed.json()).error.code).toBe("NotFound");
 });
 
+test("rejected bodies name what is wrong", async () => {
+  const { path } = await controlled([]);
+  const message = async (route: string, value: unknown) => (await (await post(route, value)).json()).error.message;
+  expect(await message(path + "/generate", {})).toBe("Provide exactly one of input, resume or recover");
+  expect(await message(path + "/generate", { resume: { interrupt: { id: "i", threadId: "t", extra: 1 }, value: true } }))
+    .toBe("resume.interrupt must be exactly { id, threadId }");
+  expect(await message(path + "/stream", { resume: { interrupt: { id: "i", threadId: "t" } } })).toBe("resume must be exactly { interrupt, value }");
+  expect(await message(path + "/stream", { recover: { threadId: "t" } })).toBe("recover must be exactly { threadId, streamId }");
+  expect(await message(path + "/signals", { streamId: "s" })).toBe("content is required");
+  const { data: session } = await host!.request(path + "/sessions", "POST", {});
+  const s = path + "/sessions/" + session.id;
+  expect(await message(s + "/signals", {})).toBe("content is required");
+  expect(await message(s + "/resume", { interrupt: { id: "i", threadId: "t" }, value: 1 })).toBe("interrupt must be exactly { id }");
+});
+
+test("a continuation stream can be aborted through the abort route", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { model, path } = await controlled([askCall, { gate: gate.promise, text: "never" }]);
+  try {
+    const suspended = await (await post(path + "/generate", { input: "choose" })).json();
+    const streaming = await post(path + "/stream", { resume: { interrupt: { id: suspended.interrupt.id, threadId: suspended.threadId }, value: "yes" } });
+    expect(streaming.status).toBe(200);
+    await expect.poll(() => model.calls.length).toBe(2);
+    expect((await post(path + "/streams/" + suspended.streamId + "/abort", { reason: "stop" })).status).toBe(204);
+    expect(frames(await streaming.text()).at(-1)!.payload.state.status).toBe("cancelled");
+  } finally { gate.resolve(); }
+});
+
+test("abort accepts a scope filter like signals", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ gate: gate.promise, text: "later" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  host = await start({ agents: [agent] });
+  const path = `/api/agents/${agent.id}`;
+  try {
+    const streaming = await post(path + "/stream", { input: "work", options: { id: "abort-scoped", scope: { tenant: "a" } } });
+    await expect.poll(() => model.calls.length).toBe(1);
+    const abort = path + "/streams/abort-scoped/abort";
+    expect((await post(abort, { scope: { tenant: "b" } })).status).toBe(404);
+    expect((await post(abort, { scope: "a" })).status).toBe(400);
+    expect((await post(abort, { scope: { tenant: "a" } })).status).toBe(204);
+    expect(frames(await streaming.text()).at(-1)!.payload.state.status).toBe("cancelled");
+  } finally { gate.resolve(); }
+});
+
 test("Agent signals accept a scope filter like abort", async () => {
   const gate = Promise.withResolvers<void>();
   const model = new ScriptedProvider([{ gate: gate.promise, text: "later" }]);
@@ -90,8 +135,11 @@ test("Session follow-up, resume and recover take call options; signals reach the
   expect((await host!.request(s + "/signals", "POST", { content: "early" })).status).toBe(409);
   await host!.request(s + "/threads", "POST", {});
   const options = { modelOptions: { temperature: 0.1 }, context: { tenant: "a" }, limits: { maxTurns: 4 } };
+  const followUp = vi.spyOn(Session.prototype, "followUp");
   const receipt = await host!.request(s + "/follow-up", "POST", { input: "choose", options });
   expect(receipt.status).toBe(202);
+  expect(followUp).toHaveBeenCalledWith("choose", options);
+  followUp.mockRestore();
   await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("suspended");
   expect(model.calls[0]!.options).toEqual({ temperature: 0.1 });
   const state = (await host!.request(s + "/state")).data;

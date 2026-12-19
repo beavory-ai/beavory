@@ -22,6 +22,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => agent.sendSignal({ threadId: "t", content: "hey" }), "POST", A + "/signals", { threadId: "t", content: "hey" }],
     [() => agent.sendSignal({ streamId: "run", scope: { team: "a" }, content: "hey" }), "POST", A + "/signals", { streamId: "run", scope: { team: "a" }, content: "hey" }],
     [() => agent.abort("run", { reason: "stop" }), "POST", A + "/streams/run/abort", { reason: "stop" }],
+    [() => agent.abort("run", { scope: { team: "a" } }), "POST", A + "/streams/run/abort", { scope: { team: "a" } }],
     [() => agent.sessions.create({ id: "new" }), "POST", A + "/sessions", { id: "new" }],
     [() => agent.sessions.list({ limit: 2 }), "GET", A + "/sessions?limit=2"],
     [() => agent.records.append({ namespace: "notes", data: { a: 1 } }), "POST", A + "/records/notes", { data: { a: 1 } }],
@@ -113,6 +114,15 @@ test("request cancellation is never serialized into execution/domain bodies", as
   const signal = new AbortController().signal;
   await agent.generate("hi", { signal });
   expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, body: '{"input":"hi","options":{}}' });
+});
+
+test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } } as never;
+  for (const call of [() => agent.generate(both), () => agent.stream(both)])
+    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "Choose resume or recover" });
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("call types follow core: continuations take no id and Sessions own id and scope", () => {

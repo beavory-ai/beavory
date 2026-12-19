@@ -37,6 +37,7 @@ export const HTTP_ERROR_MESSAGE = {
   INPUT_REQUIRED: "input is required",
   CONTINUATION_REQUIRED: "Missing continuation fields",
   ONE_EXECUTION_INPUT: "Provide exactly one of input, resume or recover",
+  CONTENT_REQUIRED: "content is required",
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;
 
@@ -196,10 +197,10 @@ export function callOptions(options: unknown, allowed: readonly string[]): Recor
   validateFields(options as Record<string, unknown>);
   return options as Record<string, any>;
 }
-/** A continuation target must have exactly these fields; their types are checked by `validateFields`. */
-export function continuationTarget(value: unknown, fields: readonly string[]): Record<string, any> {
+/** The body field `name` must have exactly these fields; their types are checked by `validateFields`. */
+export function continuationTarget(value: unknown, name: string, fields: readonly string[]): Record<string, any> {
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== fields.length ||
-    fields.some(field => !Object.hasOwn(value, field))) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
+    fields.some(field => !Object.hasOwn(value, field))) bad(`${name} must be exactly { ${fields.join(", ")} }`);
   validateFields(value as Record<string, unknown>);
   return value as Record<string, any>;
 }

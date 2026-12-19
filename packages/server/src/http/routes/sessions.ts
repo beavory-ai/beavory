@@ -51,7 +51,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   });
   app.post(SESSION_PATH + "/resume", async c => {
     const value = await body(c, ["interrupt", "value", "options"]);
-    const { id } = continuationTarget(value.interrupt, ["id"]);
+    const { id } = continuationTarget(value.interrupt, "interrupt", ["id"]);
     if (!Object.hasOwn(value, "value")) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
     const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
     return json(await (await get(c)).resume({ ...options, interrupt: { id }, value: value.value }), HTTP_STATUS.ACCEPTED);
@@ -64,7 +64,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   });
   app.post(SESSION_PATH + "/signals", async c => {
     const value = await body(c, ["content", "persist", "tagName", "attributes", "metadata"]);
-    if (value.content === undefined) bad("content is required");
+    if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
     await (await get(c)).sendSignal(value as Parameters<Session["sendSignal"]>[0]); return noContent();
   });
   app.post(SESSION_PATH + "/abort", async c => {

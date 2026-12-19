@@ -73,6 +73,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
   if (path.endsWith("/follow-up")) return shape({ input: ref("Input"), options: shape(sessionOptions) }, ["input"]);
   if (path.endsWith("/resume")) return shape({ interrupt: shape({ id: string }, ["id"]), value: {}, options: shape(sessionOptions) }, ["interrupt", "value"]);
   if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
+  if (/\/agents\/:agentId\/streams\/:streamId\/abort$/.test(path)) return shape({ reason: string, scope: object });
   if (path.endsWith("/abort")) return shape({ reason: string });
   if (path.endsWith("/model")) return shape({ modelId: string, options: object }, ["modelId"]);
   if (path.endsWith("/model/effort")) return shape({ level: string }, ["level"]);

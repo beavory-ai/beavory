@@ -7,6 +7,7 @@ import {
   type OpenAIAPI,
   type OpenAIChatOptions,
 } from "./provider.js";
+import { OPENAI_PROVIDER_ID } from "./adapter.js";
 export type OpenAIPluginOptions =
   | Omit<OpenAIChatOptions<"responses">, "model">
   | Omit<OpenAIChatOptions<"chat-completions">, "model">;
@@ -17,7 +18,7 @@ export class OpenAIPlugin implements Plugin {
 
   constructor(options: OpenAIPluginOptions) {
     this.options = { ...options };
-    this.providerId = options.providerId ?? "openai";
+    this.providerId = options.providerId ?? OPENAI_PROVIDER_ID;
     this.id = "provider." + this.providerId;
   }
 

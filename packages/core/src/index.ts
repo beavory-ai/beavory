@@ -129,7 +129,6 @@ export {
 } from "./engine/tracked-effects.js";
 export {
   Agent,
-  type ModelSelection,
   type AgentInput,
   type StartInput,
   type ResumeTarget,
@@ -163,6 +162,7 @@ export * from "./controller.js";
 export { Thread, type AgentThread, type ExecutionListOptions } from "./thread.js";
 export { ProfileResolver } from "./models/resolver.js";
 export { snapshotModelOptions } from "./models/options.js";
+export { resolveModelSelection } from "./models/selection.js";
 export * from "./session.js";
 export type {
   PartialOutput,

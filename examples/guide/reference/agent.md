@@ -39,7 +39,7 @@ new Agent(options: AgentOptions)
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` (required) | `string` | | Non-empty ID. Only one live Agent per ID is allowed in a process. |
-| `model` (required) | `ModelAdapter \| Model \| ModelRef` | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) is resolved by the Controller's providers. |
+| `model` (required) | [`ModelSelection`](model-provider.md#modelselection) | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) or a `"providerId/modelId"` string is resolved by the Controller's providers; a bare `"modelId"` has no model to take a provider from and throws `InvalidConfiguration`. |
 | `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128, outputRetries: 1 }` | Per-execution loop limits. Values must be integers of at least 1; `outputRetries` may be 0. |
 | `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). A tool with a `contextSchema` must be satisfied by this Agent's `contextSchema` output; otherwise its entry is a type error naming it (`tool <alias> needs context the Agent does not provide`), including on an Agent without `contextSchema`. |
@@ -160,10 +160,10 @@ Tools from the constructor, before plugin tools or execution-time selection.
 ### getModel()
 
 ```ts
-getModel(): ModelAdapter | Model | ModelRef
+getModel(): ModelSelection
 ```
 
-The default model. Per-call overrides do not change it.
+The default model, as given to the constructor (a string stays a string). Per-call overrides do not change it.
 
 ### getInstructions()
 
@@ -198,8 +198,8 @@ Options for `generate()` and `stream()`.
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | generated | Stream ID of a new execution. Must not be in use by this Agent. Not accepted with `{ resume }` or `{ recover }`, where it is a type error. |
-| `model` | `ModelAdapter \| Model \| ModelRef \| string` | Agent default | Model for this execution. A string is a model ID on the default connection. On a continuation, the execution keeps using it for the rest of its turns; without one, a continuation keeps the model it had. A standalone Agent needs an adapter instance or a model ID its adapter can switch to (`MissingProvider` otherwise). |
-| `modelOptions` | `ModelOptions` | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. On a continuation, the given keys replace the stored options for the rest of the execution; switching to another provider or connection first drops the stored options. |
+| `model` | [`ModelSelection`](model-provider.md#modelselection) | Agent default | Model for this execution. A string is read against the Agent's default: `"modelId"` keeps its provider and connection, `"providerId/modelId"` names a provider. On a continuation, the execution keeps using it for the rest of its turns; without one, a continuation keeps the model it had. A standalone Agent needs an adapter instance or a model ID its adapter can switch to with `withModel()`: another provider's string throws `InvalidConfiguration` and a `ModelRef` `MissingProvider`, both before any provider call. |
+| `modelOptions` | [`ModelOptionsFor<typeof model>`](model-provider.md#modeloptionsmap) | adapter options | Provider options for this execution. Top-level keys replace the adapter's values; nothing is deep-merged. On a continuation, the given keys replace the stored options for the rest of the execution; switching to another provider or connection first drops the stored options. |
 | `scope` | `Scope` | `{}` | On a new execution, the scope stored on its Thread; on a continuation, a filter: it continues only when the Thread matches (`ThreadNotFound` otherwise). `Scope` is `Record<string, string \| number \| boolean>`. |
 | `context` | `ContextInput<typeof agent>` | | Required on a new execution when the Agent's `contextSchema` has a required key; then the options argument itself is required. Execution data, checked by the Agent's `contextSchema` (or as a plain JSON object without one) before any Thread is touched; an invalid value rejects with `InvalidData` and `details.target` `"context"`. Hooks read it as `context.context`. It is stored in the checkpoint while the execution lives, so a continuation without `context` keeps it, and one with `context` replaces it. Every checkpoint the execution writes stores it, and they stay in the Thread's history (`listCheckpoints`, `getCheckpoint` and the HTTP checkpoint routes) until the Thread is deleted; only the `Terminal` checkpoint has `execution: null`. Do not put secrets in it. |
 | `signal` | `AbortSignal` | | Aborts the execution. |

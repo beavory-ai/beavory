@@ -61,6 +61,10 @@ SDK protocol. `providerId` remains optional and defaults to `"openai"`, includin
 when using a compatible endpoint. It identifies a Controller registration, not
 the HTTP protocol.
 
+`@tessar/openai` declares `ModelOptionsMap` entry `openai` as `OpenAIModelOptions`, so a call or
+`session.model.switch()` with `model: "openai/<model>"` types `modelOptions` as Responses options.
+A provider registered under another `providerId` has no entry, so its string selections take `JsonObject`.
+
 `withModel()` and model-ID overrides preserve the selected API and connection.
 To change API, endpoint, credentials or headers, pass a different provider instance
 as the execution's `model`. `api` never enters the request body and cannot be

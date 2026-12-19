@@ -73,9 +73,38 @@ await controller.initialize();
 interface ModelRef { providerId: string; modelId: string; connectionId?: string }
 ```
 
-Names a model without credentials. Wherever Tessar takes a model (`ModelSelection`), it accepts a `ModelAdapter`, a `Model` or a `ModelRef`. Sessions store it and show it as `providerId/modelId`. `connectionId` is a non-secret name for one configured connection, such as one API key and endpoint; keep it stable across restarts so stored Sessions can be restored.
+Names a model without credentials. Sessions store it and show it as `providerId/modelId`. `connectionId` is a non-secret name for one configured connection, such as one API key and endpoint; keep it stable across restarts so stored Sessions can be restored.
 
 `ModelConnectionDescriptor` (`{ providerId, connectionId, protocol, endpoint }`) describes a connection without secrets. An adapter that sets `connection` has it saved with each Session; restoring a Session whose connection changed throws `ModelContextIncompatible`.
+
+## ModelSelection
+
+```ts
+type ModelSelection = ModelAdapter | Model | ModelRef | string;
+```
+
+Every place that takes a model accepts it: `new Agent({ model })`, the `model` option of every Agent and Session call, `createSession({ model })` and `session.model.switch(model)`. A string is `"modelId"`, on the provider and connection of the current selection (the Agent's default, or the Session's selected model), or `"providerId/modelId"`, split at the first slash, so `"gateway/vendor/model"` is model `vendor/model` of provider `gateway`. `"providerId/modelId"` keeps the current connection when the provider is the current one. `resolveModelSelection(selection, current)` reads a selection the same way; it throws `InvalidConfiguration` for an empty part and for a bare `"modelId"` without a current model, such as an Agent's own default.
+
+A string names a model the Controller's providers create, so a standalone Agent takes one only when its adapter can switch to it (`withModel()`, same provider and connection); any other string throws `InvalidConfiguration` before the call starts.
+
+## ModelOptionsMap
+
+```ts
+interface ModelOptionsMap {}
+type ModelOptionsFor<S> = /* the options type of selection S */;
+```
+
+`modelOptions` is typed by the call's `model`, or the Agent's default without one: an adapter instance gives its own `options` type, a `"providerId/modelId"` string or a `ModelRef` whose `providerId` is a literal gives the provider's `ModelOptionsMap` entry, anything else (a bare `"modelId"`, an unknown provider) gives `JsonObject`. Every key is optional. Provider packages declare their entry; `@tessar/openai` declares `openai`:
+
+```ts
+declare module "@tessar/core" {
+  interface ModelOptionsMap {
+    echo: { temperature?: number };
+  }
+}
+```
+
+The types do not change runtime checks: the adapter still validates the options it receives.
 
 ## ModelAdapter
 

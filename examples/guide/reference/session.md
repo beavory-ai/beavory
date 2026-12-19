@@ -229,10 +229,10 @@ isDisposed(): boolean
 | `model.name()` | `string` | Selected model ID without the provider. |
 | `model.info()` | `SessionModelInfo & { options? }` | Selected model `{ id, name, profile }` and its stored options. |
 | `model.list()` | `readonly SessionModelInfo[]` | Models known to the Controller's providers, plus the selected one. |
-| `model.switch(modelId, options?)` | `Promise<void>` | Selects another model for future input. A bare ID keeps the provider and connection; `providerId/modelId` changes provider. `options` are applied over the destination's defaults and replace earlier overrides. |
+| `model.switch(model, modelOptions?)` | `Promise<void>` | Selects another model for future input. `model` is a [`ModelSelection`](model-provider.md#modelselection): a bare ID keeps the provider and connection, `providerId/modelId` changes provider, a model object is used as is. `modelOptions` (typed by [`ModelOptionsFor`](model-provider.md#modeloptionsmap)) are applied over the destination's defaults and replace earlier overrides. |
 | `model.setEffort(level)` | `Promise<void>` | Maps an effort level to provider options. Throws `UnsupportedOption` if the provider has no effort mapping. |
 
-`switch()` throws `UnsupportedOption` for connection or request fields in `options`, such as `apiKey` or `messages`. A switch that changes nothing does nothing. Changes emit `session.model.changed`. A `session.model.before-change` hook can veto them with `OperationDenied`.
+`switch()` throws `UnsupportedOption` for connection or request fields in `modelOptions`, such as `apiKey` or `messages`. A switch that changes nothing does nothing. Changes emit `session.model.changed`. A `session.model.before-change` hook can veto them with `OperationDenied`.
 
 ## thread
 

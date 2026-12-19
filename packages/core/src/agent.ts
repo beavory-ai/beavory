@@ -10,9 +10,11 @@ import { checkOutputSupport, outputSpec } from "./engine/output.js";
 import type { Model } from "./models/profile.js";
 import type {
   ModelAdapter,
-  ModelOptions,
+  ModelOptionsFor,
   ModelRef,
+  ModelSelection,
 } from "./models/contract.js";
+import { refOf, resolveModelSelection } from "./models/selection.js";
 import type { InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
 import type { ToolExecutionRecord } from "./trace/records.js";
 import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
@@ -67,7 +69,7 @@ import {
   finish,
 } from "./engine/checkpoint.js";
 import { services } from "./engine/services.js";
-import { callAgent, continuationModel, refOf } from "./engine/call.js";
+import { callAgent, continuationModel } from "./engine/call.js";
 import type { ExecutionRuntime } from "./engine/runtime.js";
 import { isModelAdapter } from "./models/stream.js";
 import { reserveId } from "./helpers/identity.js";
@@ -101,7 +103,6 @@ const SUSPENDED_STATUS = "suspended";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
 
-export type ModelSelection = ModelAdapter | Model | ModelRef;
 export type StartInput = string | MessageData | readonly MessageData[];
 /**
  * What `{ resume }` takes: the interrupt, which an outcome's record satisfies, and the answer its responseSchema's
@@ -268,8 +269,8 @@ export type AgentStream<A, Output = JsonValue, Partial = never> = Stream<AgentEv
 interface BaseCallOptions<M, S> {
   /** New executions only. */
   id?: string;
-  model?: M | Model | ModelRef | string;
-  modelOptions?: ModelOptions<M>;
+  model?: M;
+  modelOptions?: ModelOptionsFor<M>;
   limits?: Partial<StreamLimits>;
   /** Assigned on new executions, a filter on continuations. */
   scope?: Scope;
@@ -279,13 +280,13 @@ interface BaseCallOptions<M, S> {
 }
 /** `context` is required when the Agent's contextSchema has a required key. */
 export type ContextOption<Context> = {} extends Context ? { context?: Context } : { context: Context };
-/** Options of a new execution. */
-export type AgentCallOptions<M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+/** Options of a new execution; `M` is the call's model selection, which types `modelOptions`. */
+export type AgentCallOptions<M = ModelSelection, Context = JsonObject, S = z.ZodType> =
   BaseCallOptions<M, S> & ContextOption<Context>;
 /** Options of a continuation: no `id`, and `context` stays optional because the stored one is kept unless given. */
-export type ContinuationCallOptions<M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+export type ContinuationCallOptions<M = ModelSelection, Context = JsonObject, S = z.ZodType> =
   Omit<BaseCallOptions<M, S>, "id"> & { context?: Context };
-export type CallOptionsFor<I, M = ModelAdapter, Context = JsonObject, S = z.ZodType> =
+export type CallOptionsFor<I, M = ModelSelection, Context = JsonObject, S = z.ZodType> =
   I extends StartInput ? AgentCallOptions<M, Context, S> : ContinuationCallOptions<M, Context, S>;
 /** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
@@ -320,6 +321,7 @@ export class Agent<
   private readonly tools: readonly Tool[];
   /** @internal */ readonly toolConcurrency: number;
   private readonly model: M;
+  /** @internal The default model with a string read as a ModelRef. */ readonly defaultModel: ModelAdapter | Model | ModelRef;
   readonly contextSchema: z.ZodType | undefined;
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
@@ -385,10 +387,10 @@ export class Agent<
       }),
     );
     this.toolConcurrency = toolConcurrency ?? DEFAULT_TOOL_CONCURRENCY;
-    this.model = (
-      "ref" in options.model ? options.model : immutable(options.model)
-    ) as M;
-    const ref = refOf(this.model);
+    const model: ModelSelection = options.model;
+    this.model = (typeof model === "string" || "ref" in model ? model : immutable(model)) as M;
+    this.defaultModel = resolveModelSelection(this.model, null);
+    const ref = refOf(this.defaultModel);
     requireId(ref.providerId, "provider id");
     requireId(ref.modelId, "model id");
     this.ids = randomIds;
@@ -422,11 +424,11 @@ export class Agent<
   }
   stream<
     I extends AgentInput<Agent<M, T, C>>,
-    A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
+    Selected extends ModelSelection = M,
     S extends z.ZodType | undefined = undefined,
   >(
     input: I,
-    ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>, S>>
+    ...args: CallArguments<CallOptionsFor<I, Selected, ContextInputOf<C>, S>>
   ): AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>> {
     type Typed = AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
@@ -461,13 +463,13 @@ export class Agent<
   }
   async generate<
     I extends AgentInput<Agent<M, T, C>>,
-    A extends ModelAdapter = M extends ModelAdapter ? M : ModelAdapter,
+    Selected extends ModelSelection = M,
     S extends z.ZodType | undefined = undefined,
   >(
     input: I,
-    ...args: CallArguments<CallOptionsFor<I, A, ContextInputOf<C>, S>>
+    ...args: CallArguments<CallOptionsFor<I, Selected, ContextInputOf<C>, S>>
   ): Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>> {
-    const stream = this.stream<I, A, S>(input, ...args);
+    const stream = this.stream<I, Selected, S>(input, ...args);
     for await (const _event of stream);
     // The engine stores records; the Agent's types say which ones its tools, interruptions and outputSchema produce.
     return this.outcomes.get(stream as Stream)! as Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>>;

@@ -1,17 +1,13 @@
 import type { Controller } from "../controller.js";
-import type {
-  Agent,
-  AgentCallOptions,
-  StartInput,
-  ModelSelection,
-} from "../agent.js";
+import type { Agent, AgentCallOptions, StartInput } from "../agent.js";
 import { HumanMessage } from "../messages/message.js";
 import { inputMessages } from "../messages/codec.js";
 import { fail, requireId, errorInfo } from "../errors.js";
 import { immutable, type JsonObject } from "../helpers/json.js";
 import { isModelAdapter, matchingAdapter } from "../models/stream.js";
 import { mergeModelOptions } from "../models/options.js";
-import type { ModelAdapter, ModelRef } from "../models/contract.js";
+import { refOf, resolveModelSelection } from "../models/selection.js";
+import type { ModelAdapter, ModelRef, ModelSelection } from "../models/contract.js";
 import { ThreadService } from "../state/threads.js";
 import { prepareThread } from "../state/thread-operations.js";
 import { standaloneRuntime } from "./runtime.js";
@@ -21,37 +17,20 @@ import { normalizeScope } from "../state/scope.js";
 
 const MISSING_PROVIDER = "MissingProvider";
 const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
+const STRING_MODEL_MESSAGE =
+  "A model id string needs a Controller's model providers; a standalone Agent can only change the model ID of its adapter";
 
-export function refOf(model: ModelSelection): ModelRef {
-  return "ref" in model ? model.ref : model;
-}
-
+/** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
 function chooseModel(
   agent: Agent<any, any, any>,
-  selection: ModelSelection | string,
+  selection: ModelSelection,
+  controller: Controller | undefined,
 ): { ref: ModelRef; adapter?: ModelAdapter } {
-  const model = agent.getModel();
-  if (typeof selection === "string") {
-    requireId(selection, "model id");
-    if (isModelAdapter(model)) {
-      if (selection === model.ref.modelId)
-        return { ref: model.ref, adapter: model };
-      if (!model.withModel)
-        fail(
-          "UnsupportedModelSelection",
-          "This adapter does not support changing the model ID",
-        );
-      const adapter = matchingAdapter(model.withModel(selection), {
-        ...model.ref,
-        modelId: selection,
-      });
-      return { ref: adapter.ref, adapter };
-    }
-    return { ref: { ...refOf(model), modelId: selection } };
-  }
-  if (isModelAdapter(selection))
-    return { ref: selection.ref, adapter: selection };
-  const ref = refOf(selection);
+  const model = agent.defaultModel;
+  const resolved = resolveModelSelection(selection, refOf(model));
+  if (isModelAdapter(resolved)) return { ref: resolved.ref, adapter: resolved };
+  const ref = refOf(resolved);
   if (
     isModelAdapter(model) &&
     model.ref.providerId === ref.providerId &&
@@ -63,8 +42,12 @@ function chooseModel(
         ref,
         adapter: matchingAdapter(model.withModel(ref.modelId), ref),
       };
+    if (typeof selection === "string")
+      fail("UnsupportedModelSelection", "This adapter does not support changing the model ID");
   }
-  return { ref };
+  if (!controller && typeof selection === "string") fail(INVALID_CONFIGURATION, STRING_MODEL_MESSAGE);
+  if (!controller) fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
+  return { ref: controller.resolveModel(ref).ref };
 }
 
 /** A continuation's model override, resolved like a start input's but without the Agent default. */
@@ -75,12 +58,8 @@ export function continuationModel(
 ): { model?: ModelRef; adapter?: ModelAdapter; modelOptions?: JsonObject } {
   const modelOptions = mergeModelOptions(undefined, options.modelOptions);
   if (options.model === undefined) return { modelOptions };
-  const selected = chooseModel(agent, options.model);
-  if (!controller && !selected.adapter) fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
-  const model = immutable(
-    selected.adapter ? selected.ref : controller!.resolveModel(selected.ref).ref,
-  );
-  return { model, adapter: selected.adapter, modelOptions };
+  const selected = chooseModel(agent, options.model, controller);
+  return { model: immutable(selected.ref), adapter: selected.adapter, modelOptions };
 }
 
 export function callAgent(
@@ -89,18 +68,12 @@ export function callAgent(
   options: AgentCallOptions<any>,
   controller?: Controller,
 ): Stream {
-  const selected = chooseModel(agent, options.model ?? agent.getModel());
+  const selected = chooseModel(agent, options.model ?? agent.getModel(), controller);
   const runtime = controller ?? standaloneRuntime(agent.id, agent.listTools());
   let lifecycle: ReturnType<typeof retainStandalone> | undefined;
   try {
     controller?.requireReady();
-    if (!controller && !selected.adapter)
-      fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
-    const ref = immutable(
-      selected.adapter
-        ? selected.ref
-        : controller!.resolveModel(selected.ref).ref,
-    );
+    const ref = immutable(selected.ref);
     requireId(ref.providerId, "provider id");
     requireId(ref.modelId, "model id");
     const modelOptions =

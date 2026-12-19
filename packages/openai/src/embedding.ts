@@ -4,13 +4,12 @@ import type OpenAI from "openai";
 import type { ClientOptions } from "openai";
 import type { EmbeddingCreateParams } from "openai/resources/embeddings";
 import { fail, requireId, snapshotModelOptions, TessarError, type JsonObject, type ModelRef } from "@tessar/core";
-import { clientKeys, createClient, OPENAI_ENDPOINT } from "./adapter.js";
+import { clientKeys, createClient, OPENAI_ENDPOINT, OPENAI_PROVIDER_ID } from "./adapter.js";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
   INVALID_DATA: "InvalidData",
 } as const;
-const OPENAI_PROVIDER_ID = "openai";
 const ENDPOINT_HASH_ALGORITHM = "sha256";
 
 export type OpenAIEmbeddingOptions = ClientOptions & Omit<EmbeddingCreateParams, "input"> & {

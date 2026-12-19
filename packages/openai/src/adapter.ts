@@ -33,6 +33,8 @@ import { decodeOutput, encodeInput } from "./codec.js";
 
 const UNSUPPORTED_OPTION = "UnsupportedOption";
 export const OPENAI_ENDPOINT = "https://api.openai.com/v1";
+/** The provider id OpenAIChat, OpenAIPlugin and OpenAIEmbedding use unless given another. */
+export const OPENAI_PROVIDER_ID = "openai";
 export const OPENAI_API = { RESPONSES: "responses", CHAT_COMPLETIONS: "chat-completions" } as const;
 /** Provider strict mode for structured output unless a request sets its own. */
 const DEFAULT_STRICT_OUTPUT = true;

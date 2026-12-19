@@ -20,6 +20,7 @@ import {
   clientKeys,
   OPENAI_API,
   OPENAI_ENDPOINT,
+  OPENAI_PROVIDER_ID,
   type OpenAIOptions,
 } from "./adapter.js";
 import { OpenAIChatAdapter } from "./chat-adapter.js";
@@ -41,6 +42,12 @@ export type OpenAIModelOptions = Omit<
   | "previous_response_id"
   | "context_management"
 >;
+declare module "@tessar/core" {
+  interface ModelOptionsMap {
+    /** Responses API options; a Chat Completions adapter types its own options. */
+    [OPENAI_PROVIDER_ID]: OpenAIModelOptions;
+  }
+}
 export type OpenAIAPI = "responses" | "chat-completions";
 export type OpenAIChatModelOptions = Omit<
   ChatCompletionCreateParamsStreaming,
@@ -119,7 +126,7 @@ export class OpenAIChat<
   ) {
     const {
       model,
-      providerId = "openai",
+      providerId = OPENAI_PROVIDER_ID,
       metadataPartition,
       connectionId,
       api = OPENAI_API.RESPONSES,

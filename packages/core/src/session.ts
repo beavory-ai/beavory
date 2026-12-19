@@ -55,7 +55,8 @@ import {
   snapshotModelOptions,
   validateModelOptions,
 } from "./models/options.js";
-import type { ModelAdapter, ModelRef } from "./models/contract.js";
+import type { ModelAdapter, ModelOptionsFor, ModelRef, ModelSelection } from "./models/contract.js";
+import { resolveModelSelection } from "./models/selection.js";
 import { HumanMessage, type MessageData } from "./messages/message.js";
 import type { Scope, PageOptions, SessionRecord, StreamLimits, ThreadInfo } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -101,7 +102,7 @@ function discardCause(status: StreamStatus): DiscardCause {
 export interface SessionOptions {
   id?: string;
   scope?: Scope;
-  model?: Model | ModelRef;
+  model?: ModelSelection;
   metadata?: JsonObject;
   threadId?: string;
 }
@@ -118,9 +119,9 @@ export interface ThreadTarget {
   threadId?: string;
 }
 /** The Agent's call options without those a Session owns: its stream ids and scope. */
-export type SessionCallOptions<A = Agent> = Omit<AgentCallOptions<ModelAdapter, ContextInput<A>>, "id" | "scope">;
+export type SessionCallOptions<A = Agent> = Omit<AgentCallOptions<ModelSelection, ContextInput<A>>, "id" | "scope">;
 /** Options of a Session resume or recover: `context` stays optional because the stored one is kept unless given. */
-export type SessionContinuationOptions<A = Agent> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
+export type SessionContinuationOptions<A = Agent> = Omit<ContinuationCallOptions<ModelSelection, ContextInput<A>>, "scope">;
 /** What `session.resume` takes: an interrupt of the selected Thread and its answer, correlated like ResumeTarget. */
 export type SessionResumeTarget<A = Agent> = InterruptAnswer<A, {}>;
 type Observer = (event: StreamEvent) => unknown;
@@ -404,8 +405,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         })),
       );
     },
-    switch: (modelId: string, options?: JsonObject): Promise<void> =>
-      this.control(() => this.changeModel(modelId, options)),
+    /** A string is read against the selected model like every `model` option; `modelOptions` apply over its defaults. */
+    switch: <S extends ModelSelection>(model: S, modelOptions?: ModelOptionsFor<S>): Promise<void> =>
+      this.control(() => this.changeModel(model, modelOptions as JsonObject | undefined)),
     setEffort: (level: string): Promise<void> =>
       this.control(async () => {
         requireId(level, "effort level");
@@ -453,32 +455,18 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     if (!thread) fail("ThreadNotFound", "Thread does not match Session scope");
     return thread;
   }
-  /** A model id, bare or "provider/model", relative to the selected model. */
-  private parseModel(modelId: string): ModelRef {
-    requireId(modelId, "model id");
-    const previous = this.selectedModel.ref;
-    const slash = modelId.indexOf("/");
-    return slash < 0
-      ? { ...previous, modelId }
-      : modelId.slice(0, slash) === previous.providerId
-        ? { ...previous, modelId: modelId.slice(slash + 1) }
-        : {
-          providerId: modelId.slice(0, slash),
-          modelId: modelId.slice(slash + 1),
-        };
-  }
   /** A per-call model; it does not change the selected model. */
-  private callModel(model: NonNullable<SessionCallOptions["model"]>) {
-    return this.controller.sessionModel(typeof model === "string" ? this.parseModel(model) : model);
+  private callModel(model: ModelSelection) {
+    return this.controller.sessionModel(resolveModelSelection(model, this.selectedModel.ref));
   }
   private async changeModel(
-    modelId: string,
+    model: ModelSelection,
     options?: JsonObject,
   ): Promise<void> {
-    const ref = this.parseModel(modelId);
+    const resolved = resolveModelSelection(model, this.selectedModel.ref);
     validateModelOptions(options);
     const previous = this.selectedModel.ref;
-    const selected = this.controller.sessionAdapter(ref);
+    const selected = this.controller.sessionAdapter(resolved);
     const effective =
       options === undefined
         ? selected.stored.options

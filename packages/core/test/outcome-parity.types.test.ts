@@ -7,7 +7,7 @@ import type {
   AgentState,
   ContextInput,
   ContinuationCallOptions,
-  ModelAdapter,
+  ModelSelection,
   SessionContinuationOptions,
   ExecutionReceipt,
   Session,
@@ -49,8 +49,8 @@ test("the operation is the first argument of generate and stream", () => {
 
 test("a Session takes the Agent's call options and returns execution receipts", () => {
   expectTypeOf<SessionCallOptions>().toEqualTypeOf<Omit<AgentCallOptions, "id" | "scope">>();
-  expectTypeOf<SessionCallOptions<Agent>>().toEqualTypeOf<Omit<AgentCallOptions<ModelAdapter, ContextInput<Agent>>, "id" | "scope">>();
-  expectTypeOf<SessionContinuationOptions<Agent>>().toEqualTypeOf<Omit<ContinuationCallOptions<ModelAdapter, ContextInput<Agent>>, "scope">>();
+  expectTypeOf<SessionCallOptions<Agent>>().toEqualTypeOf<Omit<AgentCallOptions<ModelSelection, ContextInput<Agent>>, "id" | "scope">>();
+  expectTypeOf<SessionContinuationOptions<Agent>>().toEqualTypeOf<Omit<ContinuationCallOptions<ModelSelection, ContextInput<Agent>>, "scope">>();
   expectTypeOf<Awaited<ReturnType<Session["followUp"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["resume"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["recover"]>>>().toEqualTypeOf<ExecutionReceipt>();

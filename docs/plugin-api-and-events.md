@@ -449,7 +449,7 @@ Generic `<T>` là type assertion của caller, không phải runtime validation.
 | `model.info()` | Snapshot `{ id, name, profile, options? }` hiện tại |
 | `model.setEffort(level)` | `string` → `Promise<void>`; mapping thuộc provider |
 | `model.list()` | `readonly SessionModelInfo[]` với `id/name/profile` |
-| `model.switch(modelId, options?)` | `string`, `JsonObject?` → `Promise<void>` |
+| `model.switch(model, modelOptions?)` | `ModelSelection`, `ModelOptionsFor<S>?` → `Promise<void>` |
 | `thread.create(options?)` | `SessionThreadOptions?` → `Promise<Thread>` |
 | `thread.switch(id)` / `get(id)` | `string` → `Promise<Thread>` / `Promise<Thread \| null>` |
 | `thread.getId()` | `string \| null` của Thread đang chọn |

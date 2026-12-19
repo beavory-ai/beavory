@@ -87,7 +87,7 @@ Creates and stores a new Session for this Controller's Agent.
 | --- | --- | --- | --- |
 | `id` | `string` | generated | Session ID. Throws `RegistrationConflict` if it exists. |
 | `scope` | `Scope` | `{}` | Filters every Thread the Session reads or creates. Values must be strings, finite numbers or booleans; otherwise `InvalidConfiguration`. |
-| `model` | `Model \| ModelRef` | Agent default | Initially selected model. |
+| `model` | [`ModelSelection`](model-provider.md#modelselection) | Agent default | Initially selected model. A bare `"modelId"` is read against the Agent's default model. |
 | `metadata` | `JsonObject` | `{}` | Stored with the Session. Read it with `session.metadata()`. |
 | `threadId` | `string` | | Creates a new Thread with this ID and selects it. Throws `RegistrationConflict` if the Thread exists. Without it, call `session.thread.create()` or `session.thread.switch()` before the first `followUp()`. |
 

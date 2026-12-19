@@ -71,6 +71,8 @@ export interface ExecutionFrame {
   cancelReason?: string;
   /** Hook dispatches in flight: an abort requested from one cannot wait for the execution to end. */
   hooksRunning?: number;
+  /** The position's context, kept when the Terminal checkpoint clears the position so end hooks still see it. */
+  endedContext?: JsonObject | null;
   request: ExecutionRequest;
   sink: Attachment;
   registry: RegistryLease;

@@ -301,7 +301,7 @@ const result = await agent.generate("Refund order 42.", { context: { plan: "free
 
 Use it for facts your app knows and the model should not decide: the user's plan, their locale, a request ID. Give the Agent a `contextSchema` (a Zod schema) to check it: an invalid value rejects the call with `InvalidData` before anything runs, and hooks see the parsed value, defaults included. Without a schema any plain JSON object is accepted, and `execution.context` is `null` when no context was passed.
 
-The context is saved in the checkpoint while the execution lives, so a resume or recovery, even in a new process, sees it without passing it again. Pass `context` to a continuation to replace it. It is dropped when the execution ends, so it is not part of the conversation and not a place for secrets. After the final checkpoint, `stream.end` and error hooks see `null`.
+The context is saved in the checkpoint while the execution lives, so a resume or recovery, even in a new process, sees it without passing it again. Pass `context` to a continuation to replace it. It is dropped when the execution ends, so it is not part of the conversation and not a place for secrets. Hooks that run while the execution ends, such as `turn.end`, `tool.end` and `stream.end`, and `stream.error` handlers still see it.
 
 ### What context.prepare does not change
 

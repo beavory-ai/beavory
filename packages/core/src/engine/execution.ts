@@ -314,6 +314,7 @@ export async function execute(
       streamId: sink.stream.id,
       threadId: request.threadId,
       handleId: sink.stream.handleId,
+      context: frame?.cp.execution?.context ?? frame?.endedContext ?? null,
     };
     execution.runtime.report(finalError, context);
     // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.

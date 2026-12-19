@@ -73,13 +73,15 @@ export function formatIssues(schema: z.ZodType, issues: readonly z.core.$ZodIssu
   );
 }
 
-function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>): never {
+/** @internal */
+export function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>): never {
   throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issues.join("; ")}`, {
     details: { target, issues, ...details },
   });
 }
 
-function checkJson(output: unknown, target: DataTarget, details?: Record<string, unknown>): void {
+/** @internal Asserts JSON output, reporting only a fixed issue as InvalidData with `details`. */
+export function checkJson(output: unknown, target: DataTarget, details?: Record<string, unknown>): void {
   try {
     assertJson(output);
   } catch (error) {

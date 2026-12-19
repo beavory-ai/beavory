@@ -270,6 +270,7 @@ export async function finish(
       (entry.ownerType === "stream" && entry.ownerId === frame.stream.id) ||
       (entry.ownerType === "turn" && turnIds.has(entry.ownerId)),
   );
+  frame.endedContext = frame.cp.execution?.context ?? null;
   frame.cp.execution = null;
   await execution.commit(frame, "Terminal");
   for (const tool of cancelledTools) {

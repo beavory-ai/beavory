@@ -722,7 +722,7 @@ export class Session {
     const { signal, context, limits } = options;
     validateLimits(limits ?? {});
     // Rejected now so nothing is queued; the engine parses the original value again at admission.
-    if (context !== undefined) admitContext(this.agent, context);
+    admitContext(this.agent, context);
     const called = options.model === undefined ? undefined : this.callModel(options.model);
     const modelOptions = mergeModelOptions(
       called ? called.stored.options : this.record.selectedModel.options,

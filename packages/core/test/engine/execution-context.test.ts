@@ -22,18 +22,18 @@ const askCall = {
   },
 };
 
-function observer(seen: unknown[]): Plugin {
+function observer(seen: unknown[], events: string[] = ["turn.start"]): Plugin {
   return {
     id: "context-observer",
     setup(tessar) {
-      tessar.hook("turn.start", (_event, context) => { seen.push(context.context); });
+      for (const name of events) tessar.hook(name as "turn.start", (_event, context) => { seen.push(context.context); });
     },
   };
 }
 
 async function suspended(h: AgentHarness) {
   const outcome = await h.agent.generate("hi", { context: { tenantId: "t1" } });
-  return { threadId: outcome.threadId, interruptId: outcome.interrupt!.id };
+  return { threadId: outcome.threadId, streamId: outcome.streamId, interruptId: outcome.interrupt!.id };
 }
 
 it("rejects invalid context before a Thread exists", async () => {
@@ -85,13 +85,14 @@ it("keeps context on recover", async () => {
   const h = await AgentHarness.create({
     contextSchema: schema,
     modelScripts: [{ error: new Error("boom") }, { text: "ok" }],
-    plugins: [observer(seen)],
+    plugins: [observer(seen, ["model.start"])],
   });
   try {
     const failed = await h.agent.generate("hi", { context: { tenantId: "t1" } });
     expect(failed.status).toBe("failed");
+    seen.length = 0;
     await h.agent.generate({ recover: { threadId: failed.threadId, streamId: failed.streamId } });
-    expect(seen.at(-1)).toEqual({ tenantId: "t1", plan: "free" });
+    expect(seen).toEqual([{ tenantId: "t1", plan: "free" }]);
   } finally { await h.dispose(); }
 });
 
@@ -120,7 +121,10 @@ it("leaves stored context untouched when a continuation's context is invalid", a
     const target = await suspended(h);
     seen.length = 0;
     const resume = { resume: { interrupt: { id: target.interruptId, threadId: target.threadId }, value: "ok" } };
-    await expect(h.agent.generate(resume, { context: {} as never })).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(h.agent.generate(resume, { context: {} as never })).rejects.toMatchObject({
+      code: "InvalidData",
+      details: { target: "context", issues: expect.any(Array) },
+    });
     expect((await h.backend.executions.get("interrupts", target.interruptId, { threadId: target.threadId }))!.status).toBe("pending");
     await h.agent.generate(resume);
     expect(seen).toEqual([{ tenantId: "t1", plan: "free" }]);
@@ -140,6 +144,7 @@ it("rejects a non-JSON context output", async () => {
   try {
     await expect(h.agent.generate("hi", { context: { at: new Date() } as never })).rejects.toMatchObject({
       code: "InvalidData",
+      details: { target: "context", issues: expect.any(Array) },
     });
   } finally { await h.dispose(); }
 });
@@ -154,6 +159,8 @@ it("passes context through Session followUp", async () => {
       code: "InvalidData",
     });
     expect(session.queue.count()).toBe(0);
+    await expect(session.followUp("hi")).rejects.toMatchObject({ code: "InvalidData" });
+    expect(session.queue.count()).toBe(0);
     await session.followUp("hi", { context: { tenantId: "t1" } });
     await expect.poll(() => seen).toEqual([{ tenantId: "t1", plan: "free" }]);
   } finally { await h.dispose(); }
@@ -167,7 +174,28 @@ it("accepts JSON context without a schema", async () => {
     await h.agent.generate("hi");
     await expect(h.agent.generate("hi", { context: { f: () => 1 } as never })).rejects.toMatchObject({
       code: "InvalidData",
+      details: { target: "context", issues: ["value: expected JSON data"] },
+    });
+    await expect(h.agent.generate("hi", { context: [1] as never })).rejects.toMatchObject({
+      details: { target: "context", issues: ["value: expected object"] },
     });
     expect(seen).toEqual([{ a: 1 }, null]);
+  } finally { await h.dispose(); }
+});
+
+it("keeps context for the end hooks of a completed and a cancelled run", async () => {
+  const seen: unknown[] = [];
+  const h = await AgentHarness.create({
+    contextSchema: schema, tools: { ask }, modelScripts: [{ text: "x" }, askCall],
+    plugins: [observer(seen, ["turn.end", "stream.end"])],
+  });
+  try {
+    await h.agent.generate("hi", { context: { tenantId: "t1" } });
+    expect(seen).toEqual(Array(2).fill({ tenantId: "t1", plan: "free" }));
+    seen.length = 0;
+    const target = await suspended(h);
+    await h.agent.cancel(target.threadId, target.streamId, "stop");
+    expect(seen.length).toBeGreaterThanOrEqual(2);
+    expect(seen).toEqual(seen.map(() => ({ tenantId: "t1", plan: "free" })));
   } finally { await h.dispose(); }
 });

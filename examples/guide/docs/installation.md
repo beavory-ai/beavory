@@ -37,6 +37,7 @@ if (!apiKey || !model) throw new Error("Set OPENAI_API_KEY and OPENAI_MODEL in .
 
 const agent = new Agent({ id: "assistant", model: new OpenAIChat({ apiKey, model }) });
 const result = await agent.generate("Say hello in five words.");
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
 for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
@@ -50,7 +51,7 @@ Run it:
 node --env-file=.env hello.ts
 ```
 
-It prints the model's greeting, such as `Hello! Nice to meet you.` If it does, Node can run TypeScript, the packages resolve, and your credentials reach the provider. Every example that runs an agent makes real model requests, which can cost money.
+It prints the model's greeting, such as `Hello! Nice to meet you.` If it does, Node can run TypeScript, the packages resolve, and your credentials reach the provider. A failed model request, for example with a wrong key, does not throw from `generate()`: it returns `status: "failed"` with the provider's `error`, so the script throws that error itself. Every example that runs an agent makes real model requests, which can cost money.
 
 What each step did:
 

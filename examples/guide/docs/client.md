@@ -203,6 +203,8 @@ It prints `idle` for the current state, then `running` for each change of the tu
 - **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ streamId, threadId }`, not the answer. The stream id is reserved when the input is queued, so `session.thread.get(threadId).getStream(streamId)` reads that run once it has started. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
 - **The stream stays open between turns.** A `completed` status ends one turn, not the stream. Each `followUp()` starts a new turn, or waits in the queue if one is running; `state.queuedInputs` counts the waiting ones.
 - **Create a Thread before the first input.** A new Session has no Thread, and `followUp()` then fails with 409 `ThreadNotSelected`. `thread.create()` selects the new Thread for you. Pass `threadId` to `sessions.create()` to start on an existing one instead.
+- **Pass call options per turn.** `followUp(input, { model, modelOptions, context, limits })` applies them to that turn only, as in core; the Session owns the stream id and scope.
+- **Signal the selected Thread.** `session.sendSignal({ content })` adds a user message the model sees before its next request, or starts a turn when the Thread is idle.
 - **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.dispose()` releases the server's handle; the Session stays stored and reopens on its next request.
 
 `sessions.create()` also takes an `id`, `metadata` and a `model`, and `agent.sessions.list()` pages through the Sessions you may see.
@@ -286,13 +288,23 @@ A tool can pause a run to ask a person, for example to approve a refund. The run
 ```ts
 const state = await session.state.get();
 if (state.status === "suspended" && state.interrupt) {
-  await session.resume({ interruptId: state.interrupt.id, value: { approved: true } });
+  await session.resume({ interrupt: state.interrupt, value: { approved: true } });
 }
 ```
 
-`resume()` returns a receipt; the rest of the turn arrives on the state stream. For a direct run, `agent.resume({ threadId, interruptId, value })` returns a new state stream instead.
+`resume()` returns a receipt; the rest of the turn arrives on the state stream. A direct run is answered like in core, through `generate()` or `stream()` with a `resume` input; the outcome's `interrupt` carries the `threadId` it needs:
 
-`session.recover({ streamId })` continues a turn that was cut off, for example by a server restart, and retries one that ended `failed`, for a Retry button, as long as it is still the Thread's latest work; otherwise it fails with 409 `InvalidTransition`, or 409 `AlreadyTerminal` for a turn that completed, stopped or was cancelled. It takes `{ streamId, model? }`, returns a receipt and never happens by itself. See [Retry a failed execution](executions.md#retry-a-failed-execution) and [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
+```ts
+const outcome = await agent.generate("Refund order 42.");
+if (outcome.status === "suspended" && outcome.interrupt) {
+  const done = await agent.generate({ resume: { interrupt: outcome.interrupt, value: { approved: true } } });
+  console.log(done.status);
+}
+```
+
+`stream({ resume })` returns a new state stream instead, and `generate({ recover: { threadId, streamId } })` or `stream({ recover })` continues or retries a direct run of an Agent the server registered through a Controller.
+
+`session.recover({ streamId })` continues a turn that was cut off, for example by a server restart, and retries one that ended `failed`, for a Retry button, as long as it is still the Thread's latest work; otherwise it fails with 409 `InvalidTransition`, or 409 `AlreadyTerminal` for a turn that completed, stopped or was cancelled. It takes `{ streamId }` and the same call options as `followUp()`, so `{ limits: { maxModelAttempts: 8 } }` can raise a limit the failed turn hit; it returns a receipt and never happens by itself. See [Retry a failed execution](executions.md#retry-a-failed-execution) and [Recover after a crash](state-and-checkpoints.md#recover-after-a-crash).
 
 ## Handle errors
 

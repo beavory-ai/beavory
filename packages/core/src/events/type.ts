@@ -85,7 +85,7 @@ export interface StreamOutcome {
   endedAt: string | null;
   /** Messages this execution added to the Thread. */
   messages: readonly MessageData[];
-  /** Structured output; null without an output schema. */
+  /** Structured output; always null until structured output is supported. */
   output: JsonValue | null;
   usage: UsageSummary;
   /** The pending interrupt while suspended. */

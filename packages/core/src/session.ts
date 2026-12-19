@@ -102,8 +102,8 @@ export interface SessionModelInfo {
 export interface ThreadTarget {
   threadId?: string;
 }
-/** The Agent's call options without those a Session owns: its stream ids, scope and output. */
-export type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope" | "outputSchema">;
+/** The Agent's call options without those a Session owns: its stream ids and scope. */
+export type SessionCallOptions = Omit<AgentCallOptions, "id" | "scope">;
 export interface SessionResumeTarget {
   interrupt: { id: string };
   value: JsonValue;

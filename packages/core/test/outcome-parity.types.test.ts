@@ -40,7 +40,7 @@ test("the operation is the first argument of generate and stream", () => {
 });
 
 test("a Session takes the Agent's call options and returns execution receipts", () => {
-  expectTypeOf<SessionCallOptions>().toEqualTypeOf<Omit<AgentCallOptions, "id" | "scope" | "outputSchema">>();
+  expectTypeOf<SessionCallOptions>().toEqualTypeOf<Omit<AgentCallOptions, "id" | "scope">>();
   expectTypeOf<Awaited<ReturnType<Session["followUp"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["resume"]>>>().toEqualTypeOf<ExecutionReceipt>();
   expectTypeOf<Awaited<ReturnType<Session["recover"]>>>().toEqualTypeOf<ExecutionReceipt>();

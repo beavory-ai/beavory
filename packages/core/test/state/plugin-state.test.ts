@@ -242,3 +242,41 @@ const ask = (harness: AgentHarness, threadId: string) =>
     kind: "input", threadId, model: harness.provider.ref,
     input: [MessageCodec.encode(new HumanMessage("question"))],
   }));
+
+it("rejects at define a schema whose output does not parse again as its input", () => {
+  expect(() =>
+    definePluginState({
+      pluginId: "test", namespace: "tags", version: 1,
+      schema: z.string().transform((value) => value.split(",")), initial: "a,b",
+    }),
+  ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  const trimmed = definePluginState({
+    pluginId: "test", namespace: "name", version: 1, schema: z.string().trim(), initial: "  ada ",
+  });
+  const access = new PluginStateAccess([trimmed], { type: "thread", id: "t" });
+  expect(access.get(trimmed)).toBe("ada");
+  access.update(trimmed, " grace ");
+  expect(access.get(trimmed)).toBe("grace");
+});
+
+it("migrates the source value before the fork function and stores its result at the current version", async () => {
+  const backend = createMemoryBackend();
+  const source = await new ThreadService(backend).create({}, { pluginStates: [{
+    pluginId: "test", namespace: "labelled", ownerType: "thread", ownerId: "source",
+    version: 1, revision: 1, data: 4,
+  }] });
+  let received: unknown;
+  const definition = definePluginState({
+    pluginId: "test", namespace: "labelled", version: 2, schema: labelledSchema, initial: { count: 0 },
+    migrate: (value) => ({ count: value as number, label: "migrated" }),
+    fork: (value) => {
+      received = value;
+      return { count: value.count + 1 };
+    },
+  });
+  const fork = await new ForkService(backend, [definition]).fork(source.id, {});
+  const checkpoint = (await backend.checkpoints.get(fork.currentCheckpointId))!;
+  expect(received).toEqual({ count: 4, label: "migrated" });
+  expect(checkpoint.state.pluginStates[0]).toMatchObject({ version: 2, revision: 0, data: { count: 5, label: "none" } });
+  await backend.close();
+});

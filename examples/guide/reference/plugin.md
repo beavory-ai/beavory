@@ -244,7 +244,7 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 | --- | --- | --- | --- |
 | `namespace` (required) | `string` | | Unique within the plugin. |
 | `version` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
-| `schema` (required) | `z.ZodType` | | Parses every value written and read. Its output is what is stored, and it must be JSON. |
+| `schema` (required) | `z.ZodType` | | Parses every value written and read. Its output is what is stored, and it must be JSON. Because stored values are parsed again, the schema must accept its own output: no transforms that change the type. Otherwise `InvalidConfiguration` at define. |
 | `initial` (required) | `z.input<S>` | | Value used before the first update. Parsed when the state is defined; a mismatch throws `InvalidData`. |
 | `migrate` | `(value, fromVersion) => z.input<S>` | | Upgrades data saved with an older `version`; the result is parsed with `schema`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
 | `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. A function's result is parsed with `schema`. |

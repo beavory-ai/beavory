@@ -1,4 +1,3 @@
-import { z } from "zod";
 import {
   input,
   stream,
@@ -10,9 +9,7 @@ import {
   type PluginContext,
 } from "@tessar/core";
 import type { TraceRuntime } from "./trace.js";
-import type { ThreadTraceState } from "./types.js";
-
-const THREAD_TRACE_SCHEMA = z.object({ turnCount: z.number(), turnId: z.string() });
+import { THREAD_TRACE_SCHEMA, type ThreadTraceState } from "./types.js";
 
 /** Persists Thread Turn counters and observes each execution segment. */
 export function registerLifecycleHooks(

@@ -178,7 +178,7 @@ Các method bên dưới thuộc cùng instance context truyền vào `setup()`.
 | `tessar.storage.records.get(namespace, id, query?)` | Hai string; `{ scope? }` tùy chọn | `Promise<StoredRecord \| null>` | Đọc một record đúng namespace/ID và scope |
 | `tessar.storage.records.list(query)` | `{ namespace, scope?, limit?, cursor? }` | `Promise<Page<StoredRecord>>` | Đọc phân trang; mặc định 50, tối đa 200, tăng dần theo createdAt/ID |
 | `tessar.agent.register(agent)` | `Agent` | `void` | Đăng ký Agent độc lập; host đăng ký `agent.shutdown()` khi plugin được giải phóng |
-| `tessar.state.define(definition)` | `Omit<PluginStateDefinition<T>, "pluginId">`, `T extends JsonValue` | `PluginStateDefinition<T>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
+| `tessar.state.define(definition)` | `Omit<PluginStateDefinition<S>, "pluginId">`, `S extends z.ZodType` (bắt buộc `schema`) | `PluginStateDefinition<S>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
 | `tessar.effects.register(definition)` | `EffectDefinition` | `void` | Đăng ký external effect có contract phục hồi |
 | `tessar.interruptions.register(definition)` | `InterruptionDefinition` | `void` | Đăng ký câu hỏi/approval tại decision boundary |
 | `tessar.registry.register(kind, id, value, version?)` | `kind: string`, `id: string`, `value: unknown`, `version?: number` | `void` | Chia sẻ capability do plugin tự định nghĩa; version mặc định 1 |

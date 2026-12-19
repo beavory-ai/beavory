@@ -6,6 +6,8 @@ import type { PluginStateSnapshot } from "./schema.js";
 import type { StorageBackend } from "./storage-ports.js";
 
 const UNSUPPORTED_BOUNDARY = "UnsupportedBoundary";
+const SCHEMA_NOT_REPARSABLE =
+  "The state schema's output must parse again as its input";
 /** Plugin state typed by its schema: writers pass `z.input`, readers get `z.output`, and the output is what is stored. */
 export interface PluginStateDefinition<S extends z.ZodType = z.ZodType> {
   pluginId: string;
@@ -43,7 +45,9 @@ export function definePluginState<S extends z.ZodType>(
     definition.version < 1
   )
     fail("InvalidConfiguration", "Invalid state version");
-  parseState(definition, definition.initial);
+  // Stored values are parsed again on every read, so the schema must accept its own output.
+  if (!definition.schema.safeParse(parseState(definition, definition.initial)).success)
+    fail("InvalidConfiguration", SCHEMA_NOT_REPARSABLE);
   return Object.freeze({
     ...definition,
     initial: immutable(definition.initial) as z.input<S>,

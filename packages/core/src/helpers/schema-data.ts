@@ -124,6 +124,6 @@ export function parsePayload(
   details: Record<string, unknown>,
 ): JsonValue {
   if (schema) return parseData(schema, payload, DATA_TARGET.PAYLOAD, details) as JsonValue;
-  if (payload !== undefined) invalid(DATA_TARGET.PAYLOAD, [NO_PAYLOAD_SCHEMA_ISSUE], details);
+  if (payload !== undefined && payload !== null) invalid(DATA_TARGET.PAYLOAD, [NO_PAYLOAD_SCHEMA_ISSUE], details);
   return null;
 }

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AgentHarness } from "../../src/testing/harness.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { defineTool, type Tool } from "../../src/tools/tool.js";
+import { defineTool, ToolSuspension, type Tool } from "../../src/tools/tool.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import type { Plugin } from "../../src/plugins/context.js";
@@ -49,21 +49,73 @@ it("fails the tool on invalid progress", async () => {
 });
 
 it("drops progress after the tool settled", async () => {
-  const rejections: unknown[] = [];
-  const spy = (reason: unknown) => rejections.push(reason);
-  process.on("unhandledRejection", spy);
-  const { h, events } = await start(
-    defineTool({
-      ...base,
-      progressSchema: z.object({ pct: z.number() }),
-      execute: (_i, ctx) => { setTimeout(() => (ctx as any).progress({ pct: 1 }), 0); return "ok"; },
-    }),
-  );
+  const order: string[] = [];
+  let late: { threw: boolean } | undefined;
+  const watcher: Plugin = {
+    id: "watcher",
+    setup: (tessar) => {
+      tessar.hook("tool.progress", () => { order.push("progress"); });
+      tessar.hook("tool.end", () => { order.push("end"); });
+    },
+  };
+  const tool = defineTool({
+    ...base,
+    progressSchema: z.object({ pct: z.number() }),
+    execute: (_i, ctx) => {
+      setTimeout(() => {
+        try { (ctx as any).progress({ pct: 1 }); late = { threw: false }; } catch { late = { threw: true }; }
+      }, 5);
+      return "ok";
+    },
+  });
+  const h = await AgentHarness.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
   try {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(events.filter((e) => e.type === "tool.progress")).toEqual([]);
-    expect(rejections).toEqual([]);
-  } finally { process.off("unhandledRejection", spy); await h.dispose(); }
+    const thread = await h.createThread();
+    await h.collect(h.admit({ kind: "input", threadId: thread.id, input, model: h.provider.ref }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(late).toEqual({ threw: false });
+    expect(order).toEqual(["end"]);
+  } finally { await h.dispose(); }
+});
+
+it("fails a returned ToolSuspension whose payload breaks the payload rule", async () => {
+  const bare = await start(defineTool({ ...base, responseSchema: z.string(), execute: () => new ToolSuspension({ x: 1 }) }));
+  try {
+    expect(bare.end).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "payload" } } });
+  } finally { await bare.h.dispose(); }
+  const typed = await start(defineTool({
+    ...base, payloadSchema: z.object({ a: z.number() }), responseSchema: z.string(), execute: () => new ToolSuspension({ a: "x" }),
+  }));
+  try {
+    expect(typed.end).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "payload" } } });
+  } finally { await typed.h.dispose(); }
+  const empty = await start(defineTool({ ...base, responseSchema: z.string(), execute: () => new ToolSuspension(null) }));
+  try { expect(empty.pending!.payload).toBeNull(); } finally { await empty.h.dispose(); }
+});
+
+it("does not wait for a slow progress handler when an abort lands after execute returned", async () => {
+  const gate = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+  const watcher: Plugin = {
+    id: "slow",
+    setup: (tessar) => tessar.hook("tool.progress", () => { reached.resolve(); return gate.promise; }),
+  };
+  const tool = defineTool({
+    ...base,
+    progressSchema: z.object({ pct: z.number() }),
+    execute: (_i, ctx) => { (ctx as any).progress({ pct: 1 }); return "ok"; },
+  });
+  const h = await AgentHarness.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
+  try {
+    const stream = h.agent.stream("go");
+    const done = (async () => { for await (const _ of stream) { /* drain */ } })().catch(() => undefined);
+    await reached.promise;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await Promise.race([h.agent.abort(stream.id!), new Promise((_, reject) => setTimeout(() => reject(new Error("abort waited for the handler")), 2000))]);
+    expect((await h.backend.executions.get("streams", stream.id!))!.status).toBe("cancelled");
+    gate.resolve();
+    await done;
+  } finally { gate.resolve(); await h.dispose(); }
 });
 
 it("has no progress without progressSchema", async () => {

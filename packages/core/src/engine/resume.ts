@@ -32,6 +32,7 @@ const EXECUTION_TRANSITION = "ExecutionTransition";
 const TERMINAL_CAUSE = "Terminal";
 
 const RESOLVE_REJECTED_ISSUE = "resolve rejected the response";
+const RESOLVED_DECISION_ISSUE = "resolved decision is invalid for ";
 const RESOLVE_SUSPENDED_ISSUE = "resolve must return a resolved decision";
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
@@ -390,7 +391,7 @@ async function prepareResumeFrame(
       try {
         validateDecision(eventId, decision);
       } catch {
-        invalid(DATA_TARGET.RESPONSE, ["resolved decision is invalid for " + eventId], {
+        invalid(DATA_TARGET.RESPONSE, [RESOLVED_DECISION_ISSUE + eventId], {
           interruption: interrupt.definitionId,
         });
       }

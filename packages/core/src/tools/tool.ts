@@ -7,7 +7,7 @@ import {
   type JsonObject,
   type JsonValue,
 } from "../helpers/json.js";
-import { formatIssues } from "../helpers/schema-data.js";
+import { DATA_TARGET, formatIssues, invalid, parseData, parsePayload } from "../helpers/schema-data.js";
 import { ToolMessage, withWellFormedText } from "../messages/message.js";
 import type { TrackedServices } from "../engine/tracked-effects.js";
 import { ToolSuspension } from "./suspension.js";
@@ -18,6 +18,7 @@ export { ToolSuspension } from "./suspension.js";
 const DEFAULT_RETRY_DELAY_MS = 250;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 const INVALID_CONFIGURATION = "InvalidConfiguration";
+const NO_PROGRESS_SCHEMA_ISSUE = "no progressSchema is declared, so there is no progress";
 const INVALID_TOOL_RESULT = "InvalidToolResult";
 // Each wrapper a Tool builds maps to the definition function it wraps (undefined for a responseSchema-only resume),
 // so a Tool built from a spread of another Tool (an alias) wraps the raw functions, not the wrappers.
@@ -195,6 +196,15 @@ export class Tool<
         fail(INVALID_CONFIGURATION, "Tool retry delayMs must be within the timer range");
       this.retry = Object.freeze({ maxRetries, delayMs });
     }
+  }
+  /** The parsed progress value; every `progress` call goes through this. Throws InvalidData (target "progress"). */
+  checkProgress(value: unknown): JsonValue {
+    if (!this.progressSchema) invalid(DATA_TARGET.PROGRESS, [NO_PROGRESS_SCHEMA_ISSUE], { tool: this.name });
+    return parseData(this.progressSchema, value, DATA_TARGET.PROGRESS, { tool: this.name }) as JsonValue;
+  }
+  /** The parsed suspend payload, or null for no payload without a payloadSchema; anything else throws InvalidData (target "payload"). */
+  checkPayload(value: unknown): JsonValue {
+    return parsePayload(this.payloadSchema, value, { tool: this.name });
   }
   /** The parsed result under outputSchema (a suspension passes); the result itself without one. Also checks a resume response that is the result. */
   async checkResult(result: unknown): Promise<ToolResult> {

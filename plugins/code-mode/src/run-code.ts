@@ -37,12 +37,20 @@ const RESERVED_WORDS = new Set([
   "true", "try", "typeof", "var", "void", "while", "with", "yield",
 ]);
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
+const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
 // Progress `codemode` emits around each inner call that runs; a replayed call emits none.
 const PROGRESS = z.union([
-  z.object({ tool: z.string(), seq: z.number(), status: z.string() }),
+  z.object({ tool: z.string(), seq: z.number(), status: z.enum(Object.values(CALL_STATUS)) }),
   z.object({ tool: z.string(), seq: z.number(), progress: z.json() }),
 ]);
-const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
+// The CodeModePending payload of a suspended run.
+const PENDING = z.union([
+  z.object({ tool: z.string(), input: z.json(), kind: z.literal("approval"), invalidResponse: z.string().optional() }),
+  z.object({
+    tool: z.string(), input: z.json(), kind: z.literal("suspension"), payload: z.json(),
+    responseJsonSchema: z.record(z.string(), z.json()), invalidResponse: z.string().optional(),
+  }),
+]);
 
 export interface CodeModeOptions {
   /** Namespace to its tools; a script calls a tool as `<namespace>.<toolName>(input)`, its path. */
@@ -318,20 +326,16 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     const call = async (path: string, tool: Tool, n: number, input: JsonValue): Promise<JsonValue> => {
       signal.throwIfAborted();
       if (size(input) > MAX_VALUE_LENGTH) end(tooLarge(`The input of ${path}`));
-      const { progress: _outer, ...base } = context;
+      const { progress: _outer, suspend: _suspend, ...base } = context;
       // Like the engine's context: progress exists only for a tool that declares a progressSchema.
       const inner = {
         ...base,
         toolExecutionId: `${context.toolExecutionId}:${n}`,
         signal,
         ...(tool.progressSchema
-          ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.progressSchema!.parse(value) as JsonValue }) }
+          ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.checkProgress(value) }) }
           : {}),
-        suspend: (payload?: JsonValue) => {
-          if (!tool.payloadSchema && payload !== undefined)
-            throw new TessarError("InvalidData", `${path} declares no payloadSchema, so suspend takes no payload.`, { details: { target: "payload", tool: tool.name } });
-          return new ToolSuspension(tool.payloadSchema ? tool.payloadSchema.parse(payload) as JsonValue : null);
-        },
+        suspend: (payload?: JsonValue) => new ToolSuspension(tool.checkPayload(payload)),
       } as ToolExecutionContext;
       const parsed = tool.inputSchema.safeParse(input);
       // The declaration shows the model what the tool takes without another round to look it up.
@@ -373,7 +377,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
 
     // The run's own stop wins however the executor settled, unless the caller aborted.
     if (!context.signal.aborted) {
-      if (reason instanceof PendingCall) return new ToolSuspension(reason.payload as JsonValue);
+      if (reason instanceof PendingCall) return context.suspend(reason.payload as JsonValue);
       if (reason instanceof TessarCodeModeError) return failure(reason, []);
     }
     if ("error" in settled) throw settled.error;
@@ -397,6 +401,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
     progressSchema: PROGRESS,
+    payloadSchema: PENDING,
     // Whatever the paused call's own responseSchema accepts; the journal checks it against that call.
     responseSchema: z.json(),
     execute: ({ code }, context) => run(code, context),

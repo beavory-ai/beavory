@@ -10,8 +10,8 @@ import type { ExecutionFrame } from "./frame.js";
 import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
-import { immutable, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, parseData, parsePayload } from "../helpers/schema-data.js";
+import { immutable } from "../helpers/json.js";
+import { DATA_TARGET, parseData } from "../helpers/schema-data.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { abortable } from "./abort.js";
@@ -77,6 +77,19 @@ async function waitForRetry(delayMs: number, signal: AbortSignal): Promise<void>
   } finally {
     clearTimeout(timer);
   }
+}
+
+const checked = new WeakSet<ToolSuspension>();
+
+/** Waits for the promise, or returns as soon as the signal aborts, so a slow progress handler cannot hold up an abort. */
+function untilAborted(work: Promise<void>, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  let onAbort!: () => void;
+  const aborted = new Promise<void>((resolve) => {
+    onAbort = () => resolve();
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([work, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
 }
 
 export async function executeTool(
@@ -402,7 +415,7 @@ export async function callTools(
                 ? {
                   progress: (value: unknown) => {
                     if (settled) return;
-                    const progress = parseData(tool.progressSchema!, value, DATA_TARGET.PROGRESS, { tool: tool.name }) as JsonValue;
+                    const progress = tool.checkProgress(value);
                     progressQueue = progressQueue.then(() =>
                       context.hook(
                         frame,
@@ -419,16 +432,20 @@ export async function callTools(
                   },
                 }
                 : {}),
-              suspend: (payload?: unknown) =>
-                new ToolSuspension(parsePayload(tool.payloadSchema, payload, { tool: tool.name })),
+              suspend: (payload?: unknown) => {
+                const suspension = new ToolSuspension(tool.checkPayload(payload));
+                checked.add(suspension);
+                return suspension;
+              },
             } as ToolExecutionContext,
             continuing ? record.response : undefined,
           ).finally(async () => {
             settled = true;
-            // A slow progress handler must not hold up an abort.
-            if (!frame.sink.controller.signal.aborted) await progressQueue;
+            await untilAborted(progressQueue, frame.sink.controller.signal);
           });
           if (result instanceof ToolSuspension) {
+            // A suspension built outside ctx.suspend is held to the same payload rule.
+            if (!checked.has(result)) result = new ToolSuspension(tool.checkPayload(result.payload));
             waitForTool(frame, context, record, tool, result);
             waiting = true;
             await context.commit(frame, EXECUTION_TRANSITION);

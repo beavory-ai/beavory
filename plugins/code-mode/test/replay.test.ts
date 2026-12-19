@@ -91,6 +91,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         tessar.tools.register(defineTool({
           name: first.name,
           progressSchema: first.progressSchema,
+          payloadSchema: first.payloadSchema,
           responseSchema: first.responseSchema,
           description: first.description,
           inputSchema: first.inputSchema,

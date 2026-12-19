@@ -26,6 +26,8 @@ const BANNED = [
   { pattern: /\bQueuedInputReceipt\b|\bInputReceipt\b|\bContinuationReceipt\b/, reason: "replaced by ExecutionReceipt" },
   { pattern: /\bInvalidResumeResponse\b/, reason: "schema failures are InvalidData with details.target (spec R3)" },
   { pattern: /"tool\.update"|"node\.event"|"run\.start"/, reason: "renamed tool.progress, node.progress, graph.started" },
+  { pattern: /modelId: string, options\?: JsonObject/, reason: "session.model.switch takes a ModelSelection and typed modelOptions (spec 6.6)" },
+  { pattern: /\bModelOptions</, reason: "ModelOptionsFor replaces ModelOptions (spec 6.6)" },
   { pattern: /\b(payload|data|progress|output|response|result)\??: unknown\b/, reason: "public payloads are typed" },
 ] as const;
 

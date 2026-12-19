@@ -171,7 +171,7 @@ tessar.hook(session.model.beforeChange, event => console.log(event.payload.model
 
 Keys start lowercase and use camelCase for hyphens in the string identifier:
 `thread.beforeDelete === "thread.before-delete"`. There is no `events` prefix.
-Session selection policies are asynchronous: use `await session.model.switch(modelId, options)`
+Session selection policies are asynchronous: use `await session.model.switch(model, modelOptions)`
 before queuing input that should use the new model. See
 [plugin authoring](../../examples/guide/plugins/authoring.md) for decisions and capabilities.
 

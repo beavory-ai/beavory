@@ -511,8 +511,8 @@ Custom events khai báo bằng module augmentation của `EventMap`. `HookSpec<P
 
 Context nền có `registry`, `sessionId?`, `signal?`, `session?`, `thread?`. Các identity khác xem EventContext; execution context bổ sung state và TrackedServices cho transformation/decision hooks.
 
-`context.registry.get<T>(kind: string, id: string): T | undefined`.
-`context.registry.list<T>(kind: string): readonly T[]`.
+`context.registry.get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined`.
+`context.registry.list<K extends string>(kind: K): readonly CapabilityOf<K>[]`.
 
 Session hook handle cung cấp identity `id`, method `scope()`, namespace `model`/`thread`, method `followUp()` với chữ ký như Session. Thread hook handle cung cấp `id` và các method `scope()`, `snapshot()`, `getHistory()`, `getCheckpoint()`, `listCheckpoints()`, `listInterrupts()` với chữ ký như Thread.
 
@@ -1554,8 +1554,8 @@ Nguồn: [packages/core/src/plugins/context.ts](packages/core/src/plugins/contex
 export type Disposer = () => void | Promise<void>;
 /** Read access to capabilities captured for the current hook execution. */
 export interface CapabilityRegistry {
-    get<T = unknown>(kind: string, id: string): T | undefined;
-    list<T = unknown>(kind: string): readonly T[];
+    get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined;
+    list<K extends string>(kind: K): readonly CapabilityOf<K>[];
 }
 /** Controls that do not wait for completion of the active execution. */
 export type SessionHookHandle = Pick<Session, "id" | "scope" | "model" | "thread" | "followUp" | "state" | "isIdle" | "isDisposed">;

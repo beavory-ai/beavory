@@ -428,8 +428,8 @@ cho `input.prepare`, không trả `ControlDecision`.
 
 | API | Return / ghi chú |
 | --- | --- |
-| `context.registry.get<T>(kind, id)` | `T \| undefined` |
-| `context.registry.list<T>(kind)` | `readonly T[]` |
+| `context.registry.get(kind, id)` | `CapabilityOf<K> \| undefined`, typed by `CapabilityMap` |
+| `context.registry.list(kind)` | `readonly CapabilityOf<K>[]`, typed by `CapabilityMap` |
 | `context.session` | Optional ở H/E/D, bắt buộc ở S; handle giới hạn bên dưới |
 | `context.thread` | Optional ở H/E/D, bắt buộc ở T; handle đọc giới hạn bên dưới |
 | `context.signal` | `AbortSignal` bắt buộc ở E/D; optional ở H/S/T |

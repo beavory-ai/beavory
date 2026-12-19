@@ -70,7 +70,7 @@ Control operations run one at a time: Thread create, switch, rename, fork, delet
 ### followUp()
 
 ```ts
-followUp(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions<typeof agent>): Promise<ExecutionReceipt>
+followUp<M extends ModelSelection>(input: string | MessageData | readonly MessageData[], options?: SessionCallOptions<typeof agent, M>): Promise<ExecutionReceipt>
 queue.count(): number
 queue.isEmpty(): boolean
 
@@ -146,7 +146,7 @@ A `RuntimePart` is a streamed `text`, `reasoning` or `tool-call` part with `part
 ### resume()
 
 ```ts
-resume(options: SessionContinuationOptions<typeof agent> & SessionResumeTarget<typeof agent>): Promise<ExecutionReceipt>
+resume<M extends ModelSelection>(options: SessionContinuationOptions<typeof agent, M> & SessionResumeTarget<typeof agent>): Promise<ExecutionReceipt>
 
 type SessionContinuationOptions<A> = Omit<ContinuationCallOptions<ModelAdapter, ContextInput<A>>, "scope">;
 ```
@@ -156,10 +156,10 @@ Answers a pending interrupt on the selected Thread and continues the execution. 
 ### recover()
 
 ```ts
-recover(options: SessionContinuationOptions<typeof agent> & { streamId: string }): Promise<ExecutionReceipt>
+recover<M extends ModelSelection>(options: SessionContinuationOptions<typeof agent, M> & { streamId: string }): Promise<ExecutionReceipt>
 ```
 
-Call options apply as for `resume()`.
+Call options apply as for `resume()`. `M` is inferred from the call's `model`, which types `modelOptions` ([ModelSelection](model-provider.md#modelselection)); you never write it.
 
 Continues an execution that was interrupted, for example by a process crash, from its last checkpoint, or retries one that failed. A restored Session never does this by itself. Find the Stream ID with `thread.snapshot()`, whose `activeStreamId` is set while the Thread has unfinished work. What happens depends on where the execution stopped:
 

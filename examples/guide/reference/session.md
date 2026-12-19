@@ -82,7 +82,7 @@ Queues input on the selected Thread and resolves with `{ streamId, threadId }` o
 
 - `model` applies to this input only and does not change the selected model. A string is read like `model.switch()` reads it (`"model"` or `"provider/model"`); a model object is used as is.
 - `modelOptions` are merged over the options of the model this input runs with. `context` is passed to hooks; `limits` replace the Agent's limits for this execution.
-- `signal`: aborted while the input waits, the input is removed and `session.input.discarded` fires with cause `"cancelled"`; aborted once it runs, the execution is cancelled with the signal's reason. A signal that is already aborted throws `Cancelled`.
+- `signal`: aborted while the input waits, the input is removed and `session.input.discarded` fires with cause `"cancelled"`; aborted once it runs, the execution is cancelled with the signal's reason and the inputs queued behind it still run (unlike `abort()`, which discards the queue). An input whose signal aborts while it is being admitted is discarded the same way, without starting. A signal that is already aborted throws `Cancelled`.
 
 - While an execution is suspended, queued input waits for `resume()`. After `controller.getSession()`, input on a Thread with unfinished work waits until `resume()`, `recover()` or `abort()` ends it.
 - The queue lives in memory. Input that has not started is lost if the process stops.
@@ -174,7 +174,7 @@ The crashed process's lease on the Thread lasts up to 30 seconds. Until it expir
 abort(options?: { reason?: string }): Promise<void>
 ```
 
-Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; called from an awaited hook of that execution, it resolves without waiting for the end that hook delays. Does nothing if the Thread has no active execution.
+Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; an abort that arrives while one of the execution's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Does nothing if the Thread has no active execution.
 
 ### isIdle()
 

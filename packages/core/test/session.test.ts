@@ -789,3 +789,84 @@ it("sends a signal to the selected Thread", async () => {
     ]);
   } finally { blocker.release("late"); await controller.dispose(); }
 });
+
+it("discards a follow-up whose signal aborts during its admission and keeps the rest of the queue", async () => {
+  const backend = createMemoryBackend();
+  const getThread = backend.threads.get.bind(backend.threads);
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  let hold = false;
+  backend.threads.get = async (...args) => {
+    if (hold) { hold = false; entered.resolve(); await gate.promise; }
+    return getThread(...args);
+  };
+  const blocker = blockingTool();
+  const { controller, provider } = await fixture(
+    [toolCall("block"), { text: "A done" }, { text: "C done" }],
+    [blocker.plugin, { id: "held-admission", setup(tessar) { tessar.storage.register(backend); } }],
+  );
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const a = await session.followUp("A");
+    await blocker.running;
+    const abort = new AbortController();
+    const b = await session.followUp("B", { signal: abort.signal });
+    const c = await session.followUp("C");
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    const ends: string[] = [];
+    session.subscribe(streamHooks.end, (event) => {
+      ends.push(event.streamId!);
+      // The next Thread read after A ends is B's admission check.
+      if (event.streamId === a.streamId) hold = true;
+    });
+    blocker.release("ok");
+    await entered.promise;
+    expect(session.queue.count()).toBe(1);
+    abort.abort("changed my mind");
+    gate.resolve();
+    await vi.waitFor(() => expect(ends).toContain(c.streamId));
+    expect(discarded).toEqual([{ receipt: b, cause: "cancelled" }]);
+    expect(await thread.getStream(b.streamId)).toBeNull();
+    expect(userTexts(provider.calls).at(-1)).toEqual({ type: "text", text: "C" });
+    expect(session.state.get()).toMatchObject({ status: "completed", streamId: c.streamId });
+  } finally { gate.resolve(); blocker.release("late"); await controller.dispose(); }
+});
+
+it("cancelling a running follow-up through its signal keeps the inputs queued behind it", async () => {
+  const blocker = blockingTool();
+  const { controller, provider } = await fixture([toolCall("block"), { text: "B done" }], [blocker.plugin]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const abort = new AbortController();
+    const a = await session.followUp("A", { signal: abort.signal });
+    await blocker.running;
+    const b = await session.followUp("B");
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    const ends: { streamId: string; status: string }[] = [];
+    session.subscribe(streamHooks.end, (event) => { ends.push({ streamId: event.streamId!, status: event.payload.status }); });
+    abort.abort("stop A");
+    await vi.waitFor(() => expect(ends.map((end) => end.streamId)).toContain(b.streamId));
+    expect(ends).toEqual([{ streamId: a.streamId, status: "cancelled" }, { streamId: b.streamId, status: "completed" }]);
+    expect(discarded).toEqual([]);
+    expect(userTexts(provider.calls).at(-1)).toEqual({ type: "text", text: "B" });
+  } finally { blocker.release("late"); await controller.dispose(); }
+});
+
+it("rejects a follow-up whose signal is already aborted without queueing it", async () => {
+  const { controller, provider } = await fixture();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const queued: unknown[] = [];
+    session.subscribe(sessionHooks.input.queued, (event) => { queued.push(event.payload); });
+    await expect(session.followUp("late", { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "Cancelled" });
+    expect(queued).toEqual([]);
+    expect(session.queue.isEmpty()).toBe(true);
+    expect(session.isIdle()).toBe(true);
+    expect(provider.calls).toHaveLength(0);
+  } finally { await controller.dispose(); }
+});

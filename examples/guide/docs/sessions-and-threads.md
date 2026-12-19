@@ -121,7 +121,7 @@ Content parts are in the [Messages reference](../reference/messages.md).
 
 `followUp()` returns a receipt `{ streamId, threadId }`. The stream id is reserved when the input is queued, so you can match the receipt to its `stream.started` and `stream.end` events and read the stored result later with `thread.getStream(receipt.streamId)`. When the answer ends, the last `session.state.get()` carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` would return.
 
-A second argument takes the same call options as `agent.generate()`, except `id` and `scope`, which the Session owns:
+A second argument takes the same call options as `agent.generate()`, except `id`, `scope` and `outputSchema`, which the Session owns:
 
 ```ts
 const controller = new AbortController();
@@ -134,7 +134,7 @@ const receipt = await session.followUp("Summarize this ticket.", {
 });
 ```
 
-`model` takes an id like `session.model.switch()` does, or a model object. Aborting `signal` while the input waits in the queue drops it with a `session.input.discarded` event whose `cause` is `"cancelled"`. Once it runs, aborting cancels that answer with the signal's reason.
+`model` takes an id like `session.model.switch()` does, or a model object. Aborting `signal` while the input waits in the queue drops it with a `session.input.discarded` event whose `cause` is `"cancelled"`. Once it runs, aborting cancels that answer with the signal's reason, and input queued behind it still runs: a call's signal stops only its own work. `session.abort()` cancels the answer and discards the whole queue.
 
 ### Queueing while busy
 
@@ -152,7 +152,7 @@ console.log(session.queue.count()); // 1: the second message is still waiting
 ```
 
 - **Each entry keeps the model that was selected when you queued it.** Switching the model afterwards affects only later input.
-- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
+- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. An answer cancelled through its own call's `signal` is the exception: the entries behind it still run. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
 - **A paused answer holds the queue.** While an execution waits for [input from a person](#pause-for-input-inside-a-session), queued messages wait too, and run after it completes.
 - **The queue lives in memory.** Input that has not started yet is lost if the process stops. Once an entry starts, its message is in the Thread.
 - **The queue is bounded.** It holds at most 100 entries and 4 MiB per Session. Beyond that, `followUp()` throws `InputQueueFull`.
@@ -335,7 +335,7 @@ await session.abort({ reason: "user pressed stop" }); // cancel the current answ
 await session.dispose();                  // close this Session handle
 ```
 
-`abort({ reason })` cancels the running or paused answer on the selected Thread and resolves once the cancellation is stored. Called from an awaited hook of that answer, it resolves without waiting, because the answer cannot end while the hook runs. The answer ends with `stream.end`, `status: "cancelled"` and your `reason` (default `"Cancelled"`), and input waiting in the queue is discarded with `cause: "cancelled"`. A tool call that was running gets a result telling the model it was cancelled, so the next answer sees a consistent history. When nothing is active, `abort()` does nothing.
+`abort({ reason })` cancels the running or paused answer on the selected Thread and resolves once the cancellation is stored. An abort that arrives while one of the answer's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not stored, because the answer cannot end until that hook returns. The answer ends with `stream.end`, `status: "cancelled"` and your `reason` (default `"Cancelled"`), and input waiting in the queue is discarded with `cause: "cancelled"`. A tool call that was running gets a result telling the model it was cancelled, so the next answer sees a consistent history. When nothing is active, `abort()` does nothing.
 
 `dispose()` closes the handle: it discards queued input, emits `session.closed` and removes your subscribers. The stored Session and its Threads stay, so you can restore it later. It throws `SessionBusy` while an answer is running, so call `abort()` first; a paused answer does not block it. After `dispose()`, every method throws `Disposed`. `controller.dispose()` closes every live Session for you.
 

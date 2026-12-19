@@ -127,6 +127,8 @@ interface Foreground {
   close: () => void;
   admitted: boolean;
   closed: boolean;
+  /** Set by session.abort(), which drops the queue; a call's own signal cancels only its execution. */
+  abortedBySession?: boolean;
 }
 
 export class Session {
@@ -804,14 +806,17 @@ export class Session {
         signal: entry.signal,
       },
       true,
+      entry.receipt,
     ).catch(() => { });
   }
   private attach(
     thread: Thread,
     options: ThreadStreamOptions,
     input: boolean,
+    receipt?: ExecutionReceipt,
   ): Promise<ExecutionReceipt> {
     const previous = this.foreground;
+    const before = this.view.get();
     const { promise: done, resolve: close } = Promise.withResolvers<void>();
     const foreground: Foreground = {
       thread,
@@ -833,6 +838,14 @@ export class Session {
         foreground.close();
         if (!foreground.admitted && !input) {
           this.foreground = previous;
+          return;
+        }
+        // A queued input whose signal aborted before admission never started: drop only that input.
+        if (receipt && !foreground.admitted && options.signal?.aborted) {
+          if (this.foreground === foreground) this.foreground = previous;
+          this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
+          this.publishState({ status: before.status, interrupt: before.interrupt, error: before.error });
+          queueMicrotask(() => this.pump());
           return;
         }
         if (this.foreground === foreground) {
@@ -863,7 +876,8 @@ export class Session {
             observe: (event) => {
               if (event.type === streamHooks.end) {
                 foreground.status = event.payload.status;
-                discardQueued = !options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN;
+                discardQueued = (!options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN) &&
+                  !(event.payload.status === "cancelled" && options.signal?.aborted && !foreground.abortedBySession);
               }
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
@@ -929,6 +943,7 @@ export class Session {
     this.check();
     const foreground = this.foreground;
     if (foreground?.status === "running") {
+      foreground.abortedBySession = true;
       if (foreground.stream) await this.agent.abortSessionStream(foreground.stream, reason);
       else await foreground.done;
       return;

@@ -146,7 +146,7 @@ Every list returns `{ items, nextCursor }`, 50 items by default and at most 200 
 
 ## What a checkpoint holds while an answer runs
 
-A checkpoint also records where the running answer is. That includes the `context` passed to `generate()` or `followUp()`, after the Agent's `contextSchema` has checked it. It lets a resume or recovery, even after a restart, continue with the same context. The `Terminal` checkpoint carries no running answer, so the context is gone once the answer ends. It is stored as plain data: do not put secrets in it.
+A checkpoint also records where the running answer is. That includes the `context` passed to `generate()` or `followUp()`, after the Agent's `contextSchema` has checked it. It lets a resume or recovery, even after a restart, continue with the same context. Every checkpoint the answer writes stores it, and those checkpoints stay in the Thread's history after the answer ends: `thread.listCheckpoints()`, `thread.getCheckpoint(id)` and the HTTP checkpoint routes return them until the Thread is deleted. Only the `Terminal` checkpoint, which becomes the current one, has `execution: null`. It is stored as plain data: do not put secrets or data you must not keep in it.
 
 ## How checkpoints are written
 

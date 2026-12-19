@@ -141,13 +141,16 @@ it("checks the stored context against tools when a failed stream is recovered", 
   const failed = await first.agent.generate("hi", { context: { tenantId: "t1" } }).finally(() => first.dispose());
   expect(failed.status).toBe("failed");
   const second = await AgentHarness.create({
-    backend, contextSchema: z.object({ tenantId: z.string() }), tools: { ask: ask(needsKey) }, modelScripts: [{ text: "ok" }],
+    backend, contextSchema: z.object({ tenantId: z.string() }).loose(), tools: { ask: ask(needsKey) }, modelScripts: [{ text: "ok" }],
   });
   try {
-    await expect(
-      second.agent.generate({ recover: { threadId: failed.threadId, streamId: failed.streamId } }),
-    ).rejects.toMatchObject({ code: "InvalidData", details: { target: "context", tool: "ask" } });
+    const recover = { threadId: failed.threadId, streamId: failed.streamId };
+    await expect(second.agent.generate({ recover })).rejects.toMatchObject({ code: "InvalidData", details: { target: "context", tool: "ask" } });
     expect(second.provider.calls).toHaveLength(0);
+    // The rejection left the failed stream as it was: a context the tool accepts recovers it.
+    const recovered = await second.agent.generate({ recover }, { context: { tenantId: "t1", key: "k" } });
+    expect(recovered).toMatchObject({ status: "completed", streamId: failed.streamId });
+    expect(second.provider.calls).toHaveLength(1);
   } finally { await second.dispose(); await close(); }
 });
 

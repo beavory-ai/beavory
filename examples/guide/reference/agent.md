@@ -214,6 +214,7 @@ An Agent's types come from the schemas you give it; you never write a type argum
 | Alias | Type |
 | --- | --- |
 | `ContextInput<typeof agent>` | What calls pass as `context`: the `contextSchema` input, `JsonObject` without one. |
+| `ContextInputOf<typeof schema>` | The same from a schema instead of an Agent: `z.input` of a Zod schema, `JsonObject` for `undefined`. Use it where the Agent does not exist yet, such as a helper that builds the `context` for a `contextSchema` it shares with the Agent. |
 | `ContextOutput<typeof agent>` | What hooks and tools read: the `contextSchema` output (defaults applied), `JsonObject` without one. |
 | `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools` and the tools declared in `ToolMap`. An Agent created without `tools` has none of its own and still lists `ToolMap`'s. |
 | `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. |

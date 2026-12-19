@@ -1,0 +1,242 @@
+import { randomUUID } from "node:crypto";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import {
+  Agent,
+  HumanMessage,
+  normalizeInstruction,
+  type JsonObject,
+  type ModelCallContext,
+  type ModelRequest,
+} from "@tessar/core";
+import { OpenAIChat } from "../src/index.js";
+
+type Protocol = "responses" | "chat-completions";
+const jsonSchema: JsonObject = {
+  type: "object",
+  properties: { answer: { type: "string" } },
+  required: ["answer"],
+  additionalProperties: false,
+};
+const output = { name: "result", jsonSchema };
+const ANSWER = '{"answer":"ok"}';
+const REFUSAL = "I cannot help with that.";
+
+function sse(lines: string[]) {
+  return new Response(lines.join(""), {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+function responsesEvents(events: { type: string }[]) {
+  return sse(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+}
+function responsesMessage(content: object) {
+  return [{ type: "message", id: "m1", status: "completed", role: "assistant", content: [content] }];
+}
+function responsesCompleted(content: object) {
+  return responsesEvents([
+    {
+      type: "response.completed",
+      response: { id: "r1", status: "completed", output: responsesMessage(content), usage: null },
+    } as { type: string },
+  ]);
+}
+function chatChunks(delta: object, finish: string) {
+  const chunk = (d: object, finish_reason: string | null) => ({
+    id: "c1",
+    object: "chat.completion.chunk",
+    model: "fixture",
+    created: 1,
+    choices: [{ index: 0, delta: d, finish_reason, logprobs: null }],
+  });
+  return sse([
+    `data: ${JSON.stringify(chunk({ role: "assistant", ...delta }, null))}\n\n`,
+    `data: ${JSON.stringify(chunk({}, finish))}\n\n`,
+    "data: [DONE]\n\n",
+  ]);
+}
+/** A JSON answer in the selected protocol. */
+function answer(api: Protocol, text = ANSWER) {
+  return api === "responses"
+    ? responsesCompleted({ type: "output_text", text, annotations: [] })
+    : chatChunks({ content: text }, "stop");
+}
+
+function fixture(api: Protocol, options: object = {}, reply: () => Response = () => answer(api)) {
+  const sent: any[] = [];
+  const model = new OpenAIChat({
+    api,
+    apiKey: "test",
+    model: "fixture",
+    maxRetries: 0,
+    ...options,
+    fetch: async (_url: unknown, init?: RequestInit) => {
+      sent.push(JSON.parse(init!.body as string));
+      return reply();
+    },
+  } as ConstructorParameters<typeof OpenAIChat>[0]);
+  const request: ModelRequest = {
+    model: model.ref,
+    instructions: normalizeInstruction(""),
+    messages: [new HumanMessage("hi")],
+    tools: [],
+  };
+  return { model, request, sent };
+}
+
+async function consume(
+  model: OpenAIChat<Protocol>,
+  request: ModelRequest,
+  context: ModelCallContext = { signal: new AbortController().signal },
+) {
+  for await (const _chunk of model.stream(request, context)) {
+    /* Consume SDK output. */
+  }
+}
+
+const NATIVE_KEY = { responses: "text", "chat-completions": "response_format" } as const;
+function nativeField(api: Protocol, strict: boolean) {
+  return api === "responses"
+    ? { format: { type: "json_schema", name: "result", schema: jsonSchema, strict } }
+    : { type: "json_schema", json_schema: { name: "result", schema: jsonSchema, strict } };
+}
+
+for (const api of ["responses", "chat-completions"] as const) {
+  const key = NATIVE_KEY[api];
+
+  it(`${api} sends output as the native JSON Schema field, strict by default`, async () => {
+    const f = fixture(api);
+    await consume(f.model, { ...f.request, output });
+    expect(f.sent[0][key]).toEqual(nativeField(api, true));
+
+    const relaxed = fixture(api, { strictOutput: false });
+    await consume(relaxed.model, { ...relaxed.request, output });
+    expect(relaxed.sent[0][key]).toEqual(nativeField(api, false));
+    // withModel keeps the connection's setting.
+    const other = relaxed.model.withModel("other");
+    await consume(other, { ...relaxed.request, model: other.ref, output });
+    expect(relaxed.sent[1][key]).toEqual(nativeField(api, false));
+
+    // A request's own strict wins over the adapter's.
+    await consume(relaxed.model, { ...relaxed.request, output: { ...output, strict: true } });
+    expect(relaxed.sent[2][key]).toEqual(nativeField(api, true));
+
+    await consume(f.model, f.request);
+    expect(f.sent[1]).not.toHaveProperty(key);
+    expect(f.sent[1]).not.toHaveProperty("strictOutput");
+    expect(f.sent[0]).not.toHaveProperty("strictOutput");
+  });
+
+  it(`${api} rejects a strictOutput that is not a boolean`, () => {
+    expect(() => fixture(api, { strictOutput: "yes" })).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+  });
+
+  it(`${api} rejects developer ${key} when output is set`, async () => {
+    const native: JsonObject = api === "responses"
+      ? { text: { format: { type: "text" } } }
+      : { response_format: { type: "json_object" } };
+    const f = fixture(api);
+    expect(() => f.model.validate({ ...f.request, options: native, output })).toThrow(
+      expect.objectContaining({ code: "UnsupportedOption" }),
+    );
+    // Without output the option passes through unchanged.
+    await consume(f.model, { ...f.request, options: native });
+    expect(f.sent[0][key]).toEqual(native[key]);
+
+    // A constructor option reaches the request the same way: the Agent rejects before anything runs.
+    const configured = fixture(api, native);
+    const agent = new Agent({ id: randomUUID(), model: configured.model, outputSchema: z.object({ answer: z.string() }) });
+    await expect(agent.generate("hi")).rejects.toMatchObject({ code: "UnsupportedOption" });
+    expect(configured.sent).toEqual([]);
+  });
+
+  it(`${api} rejects a request hook that removes or changes ${key}`, async () => {
+    for (const change of [
+      (body: JsonObject) => { const { [key]: _removed, ...rest } = body; return rest; },
+      (body: JsonObject) => ({ ...body, [key]: { type: "json_object" } }),
+    ]) {
+      const f = fixture(api);
+      await expect(
+        consume(f.model, { ...f.request, output }, {
+          signal: new AbortController().signal,
+          prepareRequest: async (_protocol, body) => change(body),
+        }),
+      ).rejects.toMatchObject({ code: "UnsupportedOption" });
+      expect(f.sent).toEqual([]);
+    }
+    // Without output a hook may still add the field.
+    const f = fixture(api);
+    await consume(f.model, f.request, {
+      signal: new AbortController().signal,
+      prepareRequest: async (_protocol, body) => ({ ...body, [key]: { type: "json_object" } }),
+    });
+    expect(f.sent[0][key]).toEqual({ type: "json_object" });
+  });
+
+  it(`${api} parses a streamed JSON answer into the Agent's output`, async () => {
+    const f = fixture(api);
+    const agent = new Agent({ id: randomUUID(), model: f.model, outputSchema: z.object({ answer: z.string() }) });
+    expect(await agent.generate("hi")).toMatchObject({ status: "completed", output: { answer: "ok" } });
+    expect(f.sent[0][key]).toEqual(
+      api === "responses"
+        ? { format: expect.objectContaining({ type: "json_schema", name: "output", strict: true }) }
+        : { type: "json_schema", json_schema: expect.objectContaining({ name: "output", strict: true }) },
+    );
+  });
+
+  it(`${api} fails a refusal with ProviderRefusal only when output is set`, async () => {
+    const refusal = () => api === "responses"
+      ? responsesCompleted({ type: "refusal", refusal: REFUSAL })
+      : chatChunks({ refusal: REFUSAL }, "stop");
+    const typed = fixture(api, {}, refusal);
+    const agent = new Agent({ id: randomUUID(), model: typed.model, outputSchema: z.object({ answer: z.string() }) });
+    expect(await agent.generate("hi")).toMatchObject({
+      status: "failed",
+      output: null,
+      error: { code: "ProviderRefusal", source: "provider", message: expect.stringContaining(REFUSAL) },
+    });
+
+    const plain = fixture(api, {}, refusal);
+    const text = new Agent({ id: randomUUID(), model: plain.model });
+    const outcome = await text.generate("hi");
+    expect(outcome.status).toBe("completed");
+    expect(outcome.messages[0]!.content[0]).toMatchObject({ text: REFUSAL });
+  });
+
+  const limits = api === "responses"
+    ? ["max_output_tokens", "content_filter"]
+    : ["length", "content_filter"];
+  it.each(limits)(`${api} fails an incomplete answer (%s) with ProviderIncomplete when output is set`, async (reason) => {
+    const reply = () => api === "responses"
+      ? responsesEvents([
+          {
+            type: "response.incomplete",
+            response: {
+              id: "r1",
+              status: "incomplete",
+              output: responsesMessage({ type: "output_text", text: '{"ans', annotations: [] }),
+              usage: null,
+              incomplete_details: { reason },
+            },
+          } as { type: string },
+        ])
+      : chatChunks({ content: '{"ans' }, reason);
+    const typed = fixture(api, {}, reply);
+    const agent = new Agent({ id: randomUUID(), model: typed.model, outputSchema: z.object({ answer: z.string() }) });
+    expect(await agent.generate("hi")).toMatchObject({
+      status: "failed",
+      output: null,
+      error: { code: "ProviderIncomplete", source: "provider", message: expect.stringContaining(reason) },
+    });
+  });
+}
+
+it("chat-completions keeps a plain text answer that hits the length limit", async () => {
+  const f = fixture("chat-completions", {}, () => chatChunks({ content: "partial" }, "length"));
+  const agent = new Agent({ id: randomUUID(), model: f.model });
+  const outcome = await agent.generate("hi");
+  expect(outcome.status).toBe("completed");
+  expect(outcome.messages[0]!.content[0]).toMatchObject({ text: "partial" });
+});

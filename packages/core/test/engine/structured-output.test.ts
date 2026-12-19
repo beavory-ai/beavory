@@ -367,7 +367,7 @@ it("rejects a continuation whose output schema changed", async () => {
 
   // Recover of a failed stream by a Controller whose Agent has another (or no) outputSchema.
   const shared = reopenable();
-  const failing = await AgentHarness.create({ backend: shared, outputSchema: schema, modelScripts: [{ text: "Sure!" }] });
+  const failing = await AgentHarness.create({ backend: shared, outputSchema: schema, modelScripts: [{ error: new TessarError("ProviderError", "down") }] });
   let target: { threadId: string; streamId: string };
   try {
     const failed = await failing.agent.generate("hi");
@@ -381,12 +381,24 @@ it("rejects a continuation whose output schema changed", async () => {
       expect(next.provider.calls).toHaveLength(0);
     } finally { await next.dispose(); }
   }
-  const same = await AgentHarness.create({ backend: shared, outputSchema: schema });
+  const same = await AgentHarness.create({ backend: shared, outputSchema: schema, modelScripts: [{ text: '{"answer":"ok"}' }] });
   try {
-    // The same schema passes the check; the retry re-parses the committed answer, which still is not JSON.
-    expect(await same.agent.generate({ recover: target })).toMatchObject({
-      status: "failed",
-      error: { code: "InvalidData", details: { target: "output" } },
-    });
+    // The same schema passes the check and the retry asks the model again.
+    expect(await same.agent.generate({ recover: target })).toMatchObject({ status: "completed", output: { answer: "ok", n: 1 } });
   } finally { await same.dispose(); }
+});
+
+it("rejects recover of an execution that failed on its output", async () => {
+  const h = await AgentHarness.create({ outputSchema: schema, modelScripts: [{ text: "Sure!" }] });
+  try {
+    const failed = await h.agent.generate("hi");
+    expect(failed.error).toMatchObject({ code: "InvalidData", details: { target: "output" } });
+    const target = { threadId: failed.threadId, streamId: failed.streamId };
+    await expect(h.agent.generate({ recover: target })).rejects.toMatchObject({
+      code: "AlreadyTerminal",
+      message: expect.stringContaining("new input"),
+    });
+    expect(h.provider.calls).toHaveLength(1);
+    expect((await h.records(failed.streamId)).stream).toMatchObject({ status: "failed" });
+  } finally { await h.dispose(); }
 });

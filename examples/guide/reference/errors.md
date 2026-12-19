@@ -39,7 +39,7 @@ An execution does not throw its failures: `agent.generate()` resolves with `stat
 
 `generate()` and `stream()` with `{ recover }` on an Agent without a [Controller](controller.md) throw `RecoveryUnsupported`: recovery reads the execution back from storage, which a standalone Agent does not keep.
 
-`recover` rejects with `AlreadyTerminal` for an execution that completed, stopped or was cancelled. A `"failed"` one can be [retried](../docs/executions.md#retry-a-failed-execution); that rejects with `InvalidTransition` once other work ran on the Thread, and with `ResumeIncompatible` when the failure's last saved step cannot be continued.
+`recover` rejects with `AlreadyTerminal` for an execution that completed, stopped or was cancelled, and for one that failed because its answer did not match the `outputSchema` (`InvalidData`, `details.target` `"output"`). Any other `"failed"` one can be [retried](../docs/executions.md#retry-a-failed-execution); that rejects with `InvalidTransition` once other work ran on the Thread, and with `ResumeIncompatible` when the failure's last saved step cannot be continued.
 
 ## Define your own
 

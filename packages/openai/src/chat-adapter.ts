@@ -12,8 +12,12 @@ import type { ChatCompletionCreateParamsStreaming } from "openai/resources/chat/
 import { OpenAIError } from "openai";
 import { OpenAIAdapter, validateRequest, OPENAI_API } from "./adapter.js";
 import { Parts } from "./parts.js";
-import { functionArguments } from "./response-error.js";
-import { responseError } from "./response-error.js";
+import {
+  functionArguments,
+  responseError,
+  PROVIDER_INCOMPLETE,
+  PROVIDER_REFUSAL,
+} from "./response-error.js";
 import {
   decodeChatMessage,
   encodeChatMessages,
@@ -38,6 +42,9 @@ function usage(value?: CompletionUsage | null) {
     value ? JSON.parse(JSON.stringify(value)) : null,
   );
 }
+
+/** Finish reasons that cut an answer short; with structured output it cannot be complete JSON. */
+const INCOMPLETE_FINISH_REASONS = ["length", "content_filter"];
 
 /** Streamed calls by their provider index, the order of the committed message. */
 function ordered<T>(calls: Map<number, T>): [number, T][] {
@@ -76,6 +83,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
               }
             : {}),
           stream: true,
+          ...this.outputBody(request, OPENAI_API.CHAT_COMPLETIONS),
         },
         OPENAI_API.CHAT_COMPLETIONS,
         context,
@@ -171,7 +179,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
         throw responseError(
           this.ref,
           "Chat stream ended before completion",
-          "ProviderIncomplete",
+          PROVIDER_INCOMPLETE,
         );
       if (finishReason === "tool_calls" && !calls.size)
         throw responseError(
@@ -207,6 +215,18 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
           "observed",
         );
       yield { type: "usage", usage: normalized };
+      if (request.output && refusal)
+        throw responseError(
+          this.ref,
+          "OpenAI model refused: " + refusal,
+          PROVIDER_REFUSAL,
+        );
+      if (request.output && INCOMPLETE_FINISH_REASONS.includes(finishReason))
+        throw responseError(
+          this.ref,
+          "Chat completion did not complete: " + finishReason,
+          PROVIDER_INCOMPLETE,
+        );
       yield {
         type: "response",
         response: {

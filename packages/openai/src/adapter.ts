@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import OpenAI, { OpenAIError, type ClientOptions } from "openai";
 import type {
   ResponseUsage,
@@ -23,15 +24,29 @@ import {
   functionArguments,
   functionIdentity,
   responseError,
+  PROVIDER_INCOMPLETE,
+  PROVIDER_REFUSAL,
 } from "./response-error.js";
 import { decodeOutput, encodeInput } from "./codec.js";
 
 const UNSUPPORTED_OPTION = "UnsupportedOption";
 export const OPENAI_ENDPOINT = "https://api.openai.com/v1";
 export const OPENAI_API = { RESPONSES: "responses", CHAT_COMPLETIONS: "chat-completions" } as const;
+/** Provider strict mode for structured output unless a request sets its own. */
+const DEFAULT_STRICT_OUTPUT = true;
+const JSON_SCHEMA_FORMAT = "json_schema";
+/** The body field each protocol uses for structured output. */
+const OUTPUT_KEY = {
+  [OPENAI_API.RESPONSES]: "text",
+  [OPENAI_API.CHAT_COMPLETIONS]: "response_format",
+} as const;
+const OUTPUT_OWNED_MESSAGE = " is set from the Agent's outputSchema";
+const OUTPUT_CHANGED_MESSAGE = "Provider request cannot change the structured output format";
 export interface OpenAIOptions extends ClientOptions {
   providerId?: string;
   metadataPartition?: string;
+  /** Strict mode for structured output (default true): the provider enforces the schema but rejects schemas strict mode does not support. */
+  strictOutput?: boolean;
 }
 // Connection settings must never enter either protocol's request body.
 export const clientKeys = [
@@ -57,7 +72,7 @@ export const clientKeys = [
   "x509Transport",
 ] as const satisfies readonly (keyof ClientOptions)[];
 export function createClient(options: OpenAIOptions): OpenAI {
-  const { providerId, metadataPartition, ...clientOptions } = options;
+  const { providerId, metadataPartition, strictOutput, ...clientOptions } = options;
   return new OpenAI(clientOptions);
 }
 export function validateRequest(
@@ -103,6 +118,8 @@ export function validateRequest(
           ? " is owned by the connection or Agent runtime"
           : " is owned by the model connection or Agent runtime"),
       );
+  if (request.output && request.options && OUTPUT_KEY[api] in request.options)
+    fail(UNSUPPORTED_OPTION, OUTPUT_KEY[api] + OUTPUT_OWNED_MESSAGE);
   validateLoopOptions(request.options ?? {}, api);
 }
 function validateLoopOptions(
@@ -153,6 +170,7 @@ function usage(value: ResponseUsage | null | undefined) {
 }
 export class OpenAIAdapter implements ModelAdapter {
   protected readonly client: OpenAI;
+  private readonly strictOutput: boolean;
   constructor(
     options: OpenAIOptions,
     readonly ref: ModelRef,
@@ -160,6 +178,22 @@ export class OpenAIAdapter implements ModelAdapter {
     readonly connection?: ModelConnectionDescriptor,
   ) {
     this.client = client ?? createClient(options);
+    this.strictOutput = options.strictOutput ?? DEFAULT_STRICT_OUTPUT;
+  }
+  /** The native structured output field, set after the request options so it cannot be replaced. */
+  protected outputBody(
+    request: ModelRequest,
+    api: "responses" | "chat-completions",
+  ): JsonObject {
+    if (!request.output) return {};
+    const format = {
+      name: request.output.name,
+      schema: request.output.jsonSchema,
+      strict: request.output.strict ?? this.strictOutput,
+    };
+    return api === OPENAI_API.RESPONSES
+      ? { [OUTPUT_KEY[api]]: { format: { type: JSON_SCHEMA_FORMAT, ...format } } }
+      : { [OUTPUT_KEY[api]]: { type: JSON_SCHEMA_FORMAT, json_schema: format } };
   }
   protected async prepareBody(
     body: object,
@@ -167,10 +201,8 @@ export class OpenAIAdapter implements ModelAdapter {
     context: ModelCallContext,
   ): Promise<JsonObject> {
     if (!context.prepareRequest) return body as JsonObject;
-    const prepared = await context.prepareRequest(
-      api,
-      snapshotModelOptions(body),
-    );
+    const snapshot = snapshotModelOptions(body);
+    const prepared = await context.prepareRequest(api, snapshot);
     context.signal.throwIfAborted();
     try {
       assertJson(prepared);
@@ -184,6 +216,9 @@ export class OpenAIAdapter implements ModelAdapter {
         UNSUPPORTED_OPTION,
         "Provider request cannot change the model or disable streaming",
       );
+    const outputKey = OUTPUT_KEY[api];
+    if (outputKey in snapshot && !isDeepStrictEqual(prepared[outputKey], snapshot[outputKey]))
+      fail(UNSUPPORTED_OPTION, OUTPUT_CHANGED_MESSAGE);
     // Native OpenRouter routing may use a body field named provider; it is not
     // the SDK client's workload-identity provider option at this boundary.
     for (const key of [
@@ -238,6 +273,7 @@ export class OpenAIAdapter implements ModelAdapter {
             }
             : {}),
           stream: true,
+          ...this.outputBody(request, OPENAI_API.RESPONSES),
         },
         OPENAI_API.RESPONSES,
         context,
@@ -377,6 +413,16 @@ export class OpenAIAdapter implements ModelAdapter {
               }
             }
             yield { type: "usage", usage: normalized };
+            if (request.output)
+              for (const item of event.response.output)
+                if (item.type === "message")
+                  for (const content of item.content)
+                    if (content.type === "refusal")
+                      throw responseError(
+                        this.ref,
+                        "OpenAI model refused: " + content.refusal,
+                        PROVIDER_REFUSAL,
+                      );
             yield {
               type: "response",
               response: {
@@ -404,7 +450,7 @@ export class OpenAIAdapter implements ModelAdapter {
               (event.response.incomplete_details?.reason
                 ? `OpenAI response did not complete: ${event.response.incomplete_details.reason}`
                 : "OpenAI response did not complete"),
-              event.response.error?.code ?? "ProviderIncomplete",
+              event.response.error?.code ?? PROVIDER_INCOMPLETE,
             );
           case "error":
             throw responseError(
@@ -418,7 +464,7 @@ export class OpenAIAdapter implements ModelAdapter {
         throw responseError(
           this.ref,
           "OpenAI stream ended before completion",
-          "ProviderIncomplete",
+          PROVIDER_INCOMPLETE,
         );
     } catch (error) {
       if (context.signal.aborted) throw context.signal.reason;

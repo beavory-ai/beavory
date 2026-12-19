@@ -36,7 +36,10 @@ const RESOLVED_DECISION_ISSUE = "resolved decision is invalid for ";
 const RESOLVE_SUSPENDED_ISSUE = "resolve must return a resolved decision";
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
+  ALREADY_TERMINAL: "AlreadyTerminal",
+  INVALID_DATA: "InvalidData",
 } as const;
+const OUTPUT_FAILURE_MESSAGE = "An execution that failed on its output cannot be retried; send new input instead";
 export function phaseForEvent(id: string): ExecutionPhase {
   const phases: Record<string, ExecutionPhase> = {
     [streamHooks.before]: ExecutionPhase.BeforeTurn,
@@ -206,7 +209,10 @@ export async function restoreFrame(
   if (!stored) fail("StreamNotFound", "Execution not found");
   const retry = recovering && stored.status === STREAM_STATUS.FAILED;
   if (!retry && TERMINAL_STREAM_STATUSES.includes(stored.status))
-    fail("AlreadyTerminal", "Execution already ended");
+    fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
+  // The retry position follows the committed answer, so a retry would only parse the same text again.
+  if (retry && stored.error?.code === ERROR_CODE.INVALID_DATA && stored.error.details?.target === DATA_TARGET.OUTPUT)
+    fail(ERROR_CODE.ALREADY_TERMINAL, OUTPUT_FAILURE_MESSAGE);
   const cp = structuredClone((await backend.checkpoints.get(head.currentCheckpointId))!);
   const position = retry ? await retryPosition(backend, cp) : cp;
   if (position?.execution?.streamId !== request.streamId)

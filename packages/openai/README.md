@@ -130,6 +130,52 @@ or credentials. Changing the endpoint or protocol under that ID is rejected.
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for complete contracts.
 
+## Structured output
+
+An Agent with an `outputSchema` sends its JSON Schema as the protocol's native
+field: `text.format` (`{ type: "json_schema", name, schema, strict }`) for
+Responses and `response_format` (`{ type: "json_schema", json_schema: { name,
+schema, strict } }`) for Chat Completions. Tessar still parses and checks the
+final answer with the schema.
+
+```ts
+import { z } from "zod";
+
+const agent = new Agent({
+  id: "triage",
+  model,
+  outputSchema: z.strictObject({
+    category: z.enum(["bug", "question"]),
+    assignee: z.string().nullable(),
+  }),
+});
+const { output } = await agent.generate("The export button does nothing");
+```
+
+Strict mode is on by default (`strictOutput: true` in the constructor or
+plugin options), so the provider constrains the answer to the schema. Strict
+mode needs every field required and `additionalProperties: false`: build
+objects with `z.strictObject()` (a `z.object()` renders without
+`additionalProperties`), use `.nullable()` instead of `.optional()`, and avoid
+`.default()`, which makes the field optional on the schema's input side. The provider rejects a schema strict
+mode does not support on the first request, and the execution fails with the
+provider's error. `strictOutput: false` sends `strict: false`; the provider
+then gives no schema guarantee and only Tessar's check remains.
+
+With an `outputSchema`, the execution fails with an error naming the reason,
+source `"provider"`, when the model gives no complete answer:
+
+| Response | Error code |
+| --- | --- |
+| A refusal (a Responses `refusal` content part, Chat `message.refusal`) | `ProviderRefusal`, the refusal text in the message |
+| Responses `status: "incomplete"` (`max_output_tokens`, `content_filter`) | `ProviderIncomplete` |
+| Chat `finish_reason` `length` or `content_filter` | `ProviderIncomplete` |
+
+Without an `outputSchema`, a refusal is ordinary text and a Chat answer cut at
+`length` completes as before. `text` (Responses) and `response_format` (Chat)
+in `modelOptions` or the constructor are rejected with `UnsupportedOption` when
+the Agent has an `outputSchema`; without one they pass through unchanged.
+
 ## Embeddings
 
 ```ts

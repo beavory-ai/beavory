@@ -154,7 +154,7 @@ The message lists field paths and expected types, never the received values. Key
 
 The parsed output must be JSON: a schema whose output is not JSON, such as `z.date()` or `z.bigint()`, fails with `InvalidData`.
 
-A `recovery.reconcile` result marked `completed` is not checked against `outputSchema`.
+A `recovery.reconcile` result marked `completed` is checked against `outputSchema` like any other result.
 
 `tool.outputJsonSchema` is the schema's JSON Schema for its output side (fields with defaults are required; a transformed field has no type, `{}`); it is `undefined` without an `outputSchema`. `GET /api/agents/:agentId/tools` includes it as `outputSchema`.
 

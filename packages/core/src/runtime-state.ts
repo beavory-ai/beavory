@@ -83,6 +83,7 @@ export function stateTool(record: ToolExecutionRecord): StateTool {
     status: record.status,
     progress: null,
     result: record.result,
+    // Records stored before `output` existed have no such field.
     output: record.output ?? null,
     error: record.error,
   };

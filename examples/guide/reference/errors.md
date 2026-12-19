@@ -111,7 +111,7 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 | 413 | `PayloadTooLarge` (body over 16 MiB on Tessar routes; the Fastify adapter uses your app's `bodyLimit`) |
 | 415 | `UnsupportedMediaType` (a `POST`, `PUT` or `PATCH` without a JSON `content-type`) |
 | 429 | `InputQueueFull` |
-| 500 | `AdmissionFailed`, `InvalidHookResult`, `InvalidToolResult` (developer errors: a hook or tool returned an invalid result, or an engine invariant broke) |
+| 500 | `AdmissionFailed`, `InvalidHookResult`, `InvalidToolResult` (developer errors: a hook returned an invalid result, a tool returned no result or text that cannot be stored, or an engine invariant broke). A result that fails `outputSchema` is `InvalidData` (`target: "toolOutput"`, 400) |
 | 502 | `InvalidModelStream` (a provider adapter yielded an invalid part sequence) |
 | 503 | `ControllerNotReady`, `Disposed`, `MissingModel`, `MissingProvider`, `StorageUnavailable` |
 

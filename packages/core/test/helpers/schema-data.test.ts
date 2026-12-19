@@ -22,10 +22,19 @@ describe("schema-data", () => {
       expect.objectContaining({ details: expect.objectContaining({ issues: ["*: expected number"] }) }),
     );
   });
-  it("rejects a non-JSON output", () => {
-    expect(() => parseData(z.date(), new Date(), "context")).toThrow(
-      expect.objectContaining({ code: "InvalidData", details: { target: "context" } }),
-    );
+  it("rejects a non-JSON output with a fixed issue", () => {
+    let error: any;
+    try {
+      parseData(z.date(), new Date(), "context");
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toMatchObject({
+      code: "InvalidData",
+      message: "context does not match its schema: value: expected JSON data",
+      details: { target: "context", issues: ["value: expected JSON data"] },
+    });
+    expect(error.cause).toBeUndefined();
   });
   it("passes extra details", () => {
     expect(() => parseData(z.string(), 1, "context", { tool: "lookup" })).toThrow(

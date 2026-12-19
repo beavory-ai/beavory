@@ -15,6 +15,7 @@ export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
 type SchemaDef = { type: string } & Record<string, unknown>;
 const HIDDEN_SEGMENT = "*";
 const ROOT_PATH = "result";
+const NOT_JSON_ISSUE = "value: expected JSON data";
 // Schema kinds that wrap one inner schema without adding a path segment.
 const INNER_SCHEMA = { optional: "innerType", nullable: "innerType", default: "innerType", prefault: "innerType", catch: "innerType", readonly: "innerType", nonoptional: "innerType", success: "innerType" } as const;
 const defOf = (schema: unknown) => (schema as { _zod?: { def?: SchemaDef } })?._zod?.def;
@@ -83,10 +84,8 @@ function checkJson(output: unknown, target: DataTarget, details?: Record<string,
     assertJson(output);
   } catch (error) {
     if (!(error instanceof TessarError) || error.code !== INVALID_DATA) throw error;
-    throw new TessarError(INVALID_DATA, `${target} must be JSON data: ${error.message}`, {
-      details: { target, ...details },
-      cause: error,
-    });
+    // assertJson's message may describe the data, so only a fixed issue is reported.
+    invalid(target, [NOT_JSON_ISSUE], details);
   }
 }
 

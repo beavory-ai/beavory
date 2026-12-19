@@ -29,7 +29,10 @@ import type { InterruptRecord } from "./state/schema.js";
 import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
 import type { StreamOutcome } from "./events/type.js";
-import { addAttemptUsage, aggregateUsage, type ModelUsage, type UsageSummary } from "./trace/usage.js";
+import { addAttemptUsage, aggregateUsage, normalizeUsage, type ModelUsage, type UsageSummary } from "./trace/usage.js";
+
+/** What an attempt counts before it reports usage, as its record starts. */
+const NO_USAGE = normalizeUsage({});
 
 export interface StateTool {
   readonly id: string;
@@ -104,9 +107,16 @@ export class StateView {
     queuedInputs: 0,
     error: null,
   });
-  /** Usage before the first attempt reported here, and each attempt's latest report since. */
+  /** Usage before the first attempt seen here, and each attempt's latest usage since, as `updateUsage` counts them. */
   private usageBase: UsageSummary | undefined;
   private readonly attemptUsage = new Map<string, ModelUsage>();
+  private attemptUsed(attemptId: string, usage: ModelUsage): UsageSummary {
+    this.usageBase ??= this.value.usage;
+    this.attemptUsage.set(attemptId, usage);
+    let total = this.usageBase;
+    for (const value of this.attemptUsage.values()) total = addAttemptUsage(total, value);
+    return total;
+  }
   get(): RuntimeState {
     return this.value;
   }
@@ -128,8 +138,8 @@ export class StateView {
       : [...this.value.messages, message];
     return freezeSnapshot(messages, true);
   }
-  /** The outcome's own fields replace the running values; usage becomes exact. */
-  private outcomeFields(payload: StreamOutcome): Partial<RuntimeState> {
+  /** Ends this execution's usage tracking and returns the outcome's fields, which replace the running values. */
+  private endExecution(payload: StreamOutcome): Partial<RuntimeState> {
     this.usageBase = undefined;
     this.attemptUsage.clear();
     const { status, threadId, streamId, reason, usage, interrupt, error } = payload;
@@ -148,9 +158,11 @@ export class StateView {
         return this.update({ messages });
       }
       case modelEvents.start: {
-        if (event.payload.purpose === "auxiliary") return null;
+        const usage = this.attemptUsed(event.payload.attemptId, NO_USAGE);
+        if (event.payload.purpose === "auxiliary") return this.update({ usage });
         const draft = this.value.currentMessage;
         return this.update({
+          usage,
           currentMessage: null,
           error: null,
           messages: draft ? this.value.messages.filter(
@@ -291,13 +303,13 @@ export class StateView {
               : tool,
           ),
         });
-      case modelEvents.usage: {
-        // A provider may report one attempt more than once; its latest report replaces the earlier one.
-        this.usageBase ??= this.value.usage;
-        this.attemptUsage.set(event.payload.attemptId, event.payload.usage);
-        let usage = this.usageBase;
-        for (const value of this.attemptUsage.values()) usage = addAttemptUsage(usage, value);
-        return this.update({ usage });
+      // Every attempt counts from its start; a later report or the response's usage replaces the earlier one.
+      case modelEvents.usage:
+        return this.update({ usage: this.attemptUsed(event.payload.attemptId, event.payload.usage) });
+      case modelEvents.end: {
+        const { attemptId, response } = event.payload;
+        const usage = response.usage ?? this.attemptUsage.get(attemptId) ?? NO_USAGE;
+        return this.update({ usage: this.attemptUsed(attemptId, usage) });
       }
       case modelEvents.error:
         if (event.payload.purpose === "auxiliary") return null;
@@ -305,7 +317,7 @@ export class StateView {
       case streamEvents.suspended: {
         const interrupt = event.payload.interrupt;
         return this.update({
-          ...this.outcomeFields(event.payload),
+          ...this.endExecution(event.payload),
           tools: this.value.tools.map((tool) =>
             tool.id === interrupt?.actionRef?.toolExecutionId
               ? { ...tool, status: "suspended" }
@@ -318,7 +330,7 @@ export class StateView {
         for (const message of event.payload.messages)
           if (!messages.some((value) => value.id === message.id))
             messages = [...messages, message];
-        return this.update({ ...this.outcomeFields(event.payload), messages });
+        return this.update({ ...this.endExecution(event.payload), messages });
       }
       case streamEvents.error:
         return this.update({

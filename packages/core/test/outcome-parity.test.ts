@@ -12,7 +12,10 @@ import {
   normalizeUsage,
   stateChanged,
   stream as streamEvents,
+  TessarError,
   type AgentOptions,
+  type ModelAdapter,
+  type ModelChunk,
   type ModelSelection,
   type Plugin,
   type Stream,
@@ -65,6 +68,27 @@ function call(name: string, usage?: ModelScript["usage"]): ModelScript {
     ...(usage ? { usage } : {}),
   };
 }
+/** An adapter that reports usage only on its response, never as a `usage` chunk. */
+function responseUsageOnly(responses: ModelScript[]): ModelAdapter {
+  let index = 0;
+  return {
+    ref: { providerId: "response-usage", modelId: "test" },
+    validate() {},
+    async *stream(): AsyncIterable<ModelChunk> {
+      const { response, usage } = responses[index++]!;
+      yield { type: "response", response: { ...response!, usage: normalizeUsage(usage ?? {}) } };
+    },
+  };
+}
+function text(value: string): ModelScript["response"] {
+  return { message: MessageCodec.encode(new AssistantMessage(value)) };
+}
+const retryPlugin: Plugin = {
+  id: "retry",
+  setup(tessar) {
+    tessar.hook(modelEvents.recover, () => ({ decision: "retry" }));
+  },
+};
 const stopPlugin: Plugin = {
   id: "stop",
   setup(tessar) {
@@ -112,6 +136,15 @@ function lastEnd(events: readonly StreamEvent[]) {
 }
 function states(events: readonly StreamEvent[]) {
   return events.flatMap((event) => (event.type === stateChanged ? [event.payload.state] : []));
+}
+/** The snapshot `model.end` produces holds usage as `updateUsage` counts it; after the last call, the outcome's. */
+function usageAtModelEnd(events: readonly StreamEvent[], index: number) {
+  const next = events[events.flatMap((event, at) => (event.type === modelEvents.end ? [at] : [])).at(index)! + 1];
+  if (next?.type !== stateChanged) throw new Error("model.end did not update the state");
+  return next.payload.state.usage;
+}
+function expectUsageBeforeOutcome(events: readonly StreamEvent[]) {
+  expect(usageAtModelEnd(events, -1)).toEqual(lastEnd(events).payload.usage);
 }
 function expectStateMirrors(events: readonly StreamEvent[]) {
   const end = lastEnd(events);
@@ -197,6 +230,23 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
     }
   });
 
+  it("state usage reported only on a model response counts after that model call", async () => {
+    const { agent, dispose } = await start(mode, [], {
+      model: responseUsageOnly([
+        { ...call("echo"), usage: { inputTokens: 6 } },
+        { response: text("done"), usage: { inputTokens: 1 } },
+      ]),
+    });
+    try {
+      const events = await collect(agent.stream("question"));
+      expect(events.some((event) => event.type === modelEvents.usage)).toBe(false);
+      expect(usageAtModelEnd(events, 0).metrics.inputTokens.knownTotal).toBe(6);
+      expectUsageBeforeOutcome(events);
+    } finally {
+      await dispose();
+    }
+  });
+
   it("a resumed viewer's usage includes attempts before the suspension", async () => {
     const { agent, dispose } = await start(mode, [
       call("ask", { inputTokens: 3 }),
@@ -218,4 +268,25 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
       await dispose();
     }
   });
+});
+
+it("state usage counts a failed, retried attempt like the outcome", async () => {
+  const { agent, dispose } = await start("controller", [
+    { error: new TessarError("ProviderError", "failed") },
+    { text: "done", usage: { inputTokens: 4 } },
+  ], {}, [retryPlugin]);
+  try {
+    const events = await collect(agent.stream("question"));
+    expect(events.filter((event) => event.type === modelEvents.error)).toHaveLength(1);
+    const report = events.findIndex((event) => event.type === modelEvents.usage);
+    expect(states(events.slice(report))[0]!.usage.metrics.inputTokens).toMatchObject({
+      totalAttempts: 2, coverage: "partial",
+    });
+    expect(lastEnd(events).payload.usage.metrics.inputTokens).toEqual({
+      knownTotal: 4, knownAttempts: 1, totalAttempts: 2, coverage: "partial",
+    });
+    expectUsageBeforeOutcome(events);
+  } finally {
+    await dispose();
+  }
 });

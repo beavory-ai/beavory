@@ -71,7 +71,7 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 ### generate()
 
 ```ts
-generate(input: AgentInput, options?: AgentCallOptions): Promise<AgentOutcome<typeof agent>>
+generate(input: AgentInput, options?: AgentCallOptions): Promise<AgentOutcome<typeof agent, CallOutput<typeof options.outputSchema>>>
 ```
 
 Runs one execution until it ends or suspends, and resolves with the outcome, the same object as the stream's last `stream.end` or `stream.suspended` event, whatever its status: a provider failure resolves with `status: "failed"` and `error` set (`source: "provider"`), a cancel with `"cancelled"`, and a tool whose outcome is unknown with `"interrupted"`. Rejects only when the execution has no outcome: invalid options, a `signal` already aborted before admission (`Cancelled`), or a `stream.error` such as `StorageUnavailable` or `OwnershipLost`, with that event's error. Check `status` as well as catching.
@@ -99,7 +99,7 @@ Without a Controller, only executions this Agent still holds in memory can be re
 ### stream()
 
 ```ts
-stream(input: AgentInput, options?: AgentCallOptions): AgentStream<typeof agent>
+stream(input: AgentInput, options?: AgentCallOptions): AgentStream<typeof agent, CallOutput<typeof options.outputSchema>, ...>
 ```
 
 Runs the same input as `generate()` and returns a [`Stream`](#stream-handle) of events. A continuation keeps the stream ID of the execution it continues. See [streaming](../docs/streaming.md) for the event order.
@@ -218,12 +218,12 @@ An Agent's types come from the schemas you give it; you never write a type argum
 | `ContextInputOf<typeof schema>` | The same from a schema instead of an Agent: `z.input` of a Zod schema, `JsonObject` for `undefined`. Use it where the Agent does not exist yet, such as a helper that builds the `context` for a `contextSchema` it shares with the Agent. |
 | `ContextOutput<typeof agent>` | What hooks and tools read: the `contextSchema` output (defaults applied), `JsonObject` without one. |
 | `ToolNameOf<typeof agent>` | The union of the tool aliases in `tools` and the tools declared in `ToolMap`. An Agent created without `tools` has none of its own and still lists `ToolMap`'s. |
-| `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. |
+| `AgentOutcome<typeof agent>` | What `generate()` resolves with and `stream.end` carries. A call's own type is `AgentOutcome<typeof agent, CallOutput<typeof schema>>`, with `output` typed from its `outputSchema` (see `CallOutput` below); the one-argument form types `output` as `JsonValue`. |
 | `AgentState<typeof agent>` | The render state. `tools` is a union with one member per tool, discriminated by `toolName`: `progress` is the `progressSchema` output (always `null` without one) and `output` the `outputSchema` output (`JsonValue` without one). |
 | `AgentEvent<typeof agent>` | A stream event: `tool.start`, `tool.progress` and `tool.end` are narrowed by `toolName` like the state's tools, `stream.end` and `stream.suspended` carry `AgentOutcome`, `state.changed` carries `AgentState`. Every other event is unchanged. |
 | `AgentStream<typeof agent>` | The `Stream` returned by `stream()`, iterating `AgentEvent`. |
-| `CallOutput<typeof schema>` | The `output` of a call given `outputSchema: schema`: `z.output` of the schema (without `undefined`, which is stored as `null`), `never` (so `output` is `null`) for a call without one, and `JsonValue` for a schema typed only as `z.ZodType`. `generate()` returns `AgentOutcome<typeof agent, CallOutput<typeof schema>>` and `stream()` an `AgentStream` with the same second argument, which types `stream.end`, `stream.suspended` and the state's `output`. Without it, `AgentOutcome`, `AgentState`, `AgentEvent` and `AgentStream` type `output` as `JsonValue`, because they do not know which call made the execution. See [Structured output](../docs/structured-output.md). |
-| `DeepPartial<T>` | The state's `output` while the answer streams: `T` with every object key optional, at any depth. With a call's schema the state's `output` is `DeepPartial<CallOutput<typeof schema>> \| CallOutput<typeof schema> \| null`. |
+| `CallOutput<typeof schema>` | The `output` of a call given `outputSchema: schema`: `z.output` of the schema (without `undefined`, which is stored as `null`), `never` (so `output` is `null`) for a call without one, and `JsonValue` for a schema typed only as `z.ZodType`, or as `z.any()` or `z.unknown()`. `generate()` returns `AgentOutcome<typeof agent, CallOutput<typeof schema>>` and `stream()` an `AgentStream` with the same second argument (and the partial type as the third), which types `stream.end`, `stream.suspended` and the state's `output`. Without them, `AgentOutcome`, `AgentState`, `AgentEvent` and `AgentStream` type `output` as `JsonValue`, because they do not know which call made the execution. See [Structured output](../docs/structured-output.md). |
+| `PartialOutput<T>` | The state's `output` while the answer streams, for a schema input `T`: the model's JSON parsed so far, before validation, transforms and defaults. Every object key is optional at any depth, and string literals (enum values) widen to `string` because a string can be cut short. With a call's schema the state's `output` is `PartialOutput<z.input<typeof schema>> \| CallOutput<typeof schema> \| null`. |
 | `InterruptOf<typeof agent>` | The interrupt in an outcome, a `stream.suspended` event or the state: one `InterruptView` per tool with a `responseSchema` (`kind: "tool-result"`, `definitionId` the tool alias) and per interruption declared in `InterruptionMap` (`kind: "decision"`). `payload` is the `payloadSchema` output and `response` the `responseSchema` output, each or `null`. With no such tool or interruption it is `never`, so `interrupt` is `null`. |
 | `ResumeTarget<typeof agent>` | What `{ resume }` takes: each interrupt of `InterruptOf` paired with the input of its `responseSchema`. |
 | `ToolExecutionOf<typeof agent>` | A [Thread](thread.md)'s tool execution record, narrowed by `toolName` with `output` typed like the state's tools. |

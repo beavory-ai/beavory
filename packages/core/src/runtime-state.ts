@@ -48,14 +48,17 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
 }
 
 /**
- * A value whose object keys may all be missing, at any depth: what the partial structured output parsed from a
- * streaming answer can be. Strings may be cut short and arrays may lack their last items, but neither changes type.
+ * The partial structured output while the answer streams, for a schema input `T`: the model's JSON parsed so far,
+ * not validated or transformed. Object keys may be missing at any depth and arrays may lack items; a string may be
+ * cut short, so string literals (enum values) widen to `string`.
  */
-export type DeepPartial<T> = T extends readonly (infer E)[]
-  ? DeepPartial<E>[]
-  : T extends object
-    ? { [K in keyof T]?: DeepPartial<T[K]> }
-    : T;
+export type PartialOutput<T> = T extends string
+  ? string
+  : T extends readonly (infer E)[]
+    ? PartialOutput<E>[]
+    : T extends object
+      ? { [K in keyof T]?: PartialOutput<T[K]> }
+      : T;
 
 /** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types the structured output. */
 export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {

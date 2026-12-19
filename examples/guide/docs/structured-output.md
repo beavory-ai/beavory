@@ -62,7 +62,9 @@ const fields = await agent.generate("Extract the browser and the steps.", { outp
 fields.output; // { browser: string; steps: string[] } | null
 ```
 
-The types come from the schema you pass; you never write a type argument. `generate()`, the `stream.end` event of `stream()` and the state snapshots all use the call's type. `AgentOutcome<typeof agent>` and `AgentState<typeof agent>` do not know which call made an execution, so their `output` stays any JSON. To name the type of one schema's output, use `z.output<typeof schema>`.
+The types come from the schema you pass; you never write a type argument. `generate()`, the `stream.end` event of `stream()` and the state snapshots all use the call's type. `AgentOutcome<typeof agent>` and `AgentState<typeof agent>` do not know which call made an execution, so their `output` stays any JSON. To name the type of one call's output, use `CallOutput<typeof schema>` ([Types from your Agent](../reference/agent.md#types-from-your-agent)).
+
+Pick the schema, not the options object: `agent.generate(input, { outputSchema: detailed ? long : short })` compiles, while `agent.generate(input, detailed ? { outputSchema: long } : { outputSchema: short })` does not, because TypeScript cannot infer one schema type from a union of two option objects.
 
 The same option works on [Session](sessions-and-threads.md) calls: `session.followUp()`, `session.resume()` and `session.recover()` take `outputSchema` for that one execution. A Session's `state.get()` and `subscribe()` serve every call of the Session, so their `output` is any JSON there too.
 
@@ -74,11 +76,11 @@ While the answer streams, the snapshot's `output` holds the JSON parsed so far, 
 import { stateChanged } from "@tessar/core";
 
 for await (const event of agent.stream("Extract the browser and the steps.", { outputSchema: report })) {
-  if (event.type === stateChanged) render(event.payload.state.output); // { browser?: string; steps?: string[] } | { ... } | null
+  if (event.type === stateChanged) render(event.payload.state.output); // { browser?: string; steps?: string[] } | { browser: string; steps: string[] } | null
 }
 ```
 
-A partial value is not checked: fields are missing until the model writes them, and the last string or array can still grow. Its type is `DeepPartial` of the schema's output (every key optional at any depth). It goes back to `null` at each model request, and only the value of a completed execution is checked. The `stream.started` and `stream.resumed` events carry `structuredOutput`: `null` without a schema, `"object"` or `"wrapped"` with one. See [Streaming: render from snapshots](streaming.md#render-from-snapshots) for the rest of the snapshot.
+A partial value is the model's JSON parsed so far, before any check: fields are missing until the model writes them, the last string or array can still grow, and transforms and defaults have not run. Its type is `PartialOutput` of the schema's input side: every key optional at any depth, and enum values and other string literals widened to `string`, because a partial `"bu"` is on its way to `"bug"`. With `z.string().transform((s) => s.length)`, the partial is the string and the completed value the number. The partial goes back to `null` at each model request, and only the value of a completed execution is checked and has the schema's output type. The `stream.started` and `stream.resumed` events carry `structuredOutput`: `null` without a schema, `"object"` or `"wrapped"` with one. See [Streaming: render from snapshots](streaming.md#render-from-snapshots) for the rest of the snapshot.
 
 ## Schemas that are not objects
 
@@ -121,13 +123,27 @@ Details are in [OpenAI: structured output](../../../packages/openai/README.md#st
 
 ## Resume and recover with the same schema
 
-A suspended or interrupted execution continues with the schema it started with, and Tessar cannot store a Zod schema. Pass the same `outputSchema` again on `{ resume }` and `{ recover }` (or none, when it started without one):
+A suspended or interrupted execution continues with the schema it started with, and Tessar cannot store a Zod schema. Pass the same `outputSchema` again on `{ resume }` and `{ recover }` (or none, when it started without one). Here a tool waits for approval ([Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing)) before the Agent reports what it did:
 
 ```ts
-const first = await agent.generate("Refund order 42, then report what you did.", { outputSchema: report });
-if (first.status === "suspended") {
-  const done = await agent.generate({ resume: { interrupt: first.interrupt!, value: true } }, { outputSchema: report });
-  done.output; // typed from report again
+import { defineTool } from "@tessar/core/tool";
+
+const refundOrder = defineTool({
+  name: "refund_order",
+  description: "Refund an order after a person approves.",
+  inputSchema: z.object({ orderId: z.string() }),
+  payloadSchema: z.object({ question: z.string() }),
+  responseSchema: z.boolean(),
+  execute: ({ orderId }, context) => context.suspend({ question: `Refund order ${orderId}?` }),
+  resume: (approved, { orderId }) => ({ orderId, refunded: approved }),
+});
+const refunds = new Agent({ id: "refunds", model, tools: { refund_order: refundOrder } });
+const result = z.object({ orderId: z.string(), refunded: z.boolean() });
+
+const first = await refunds.generate("Refund order 42, then report what you did.", { outputSchema: result });
+if (first.status === "suspended" && first.interrupt?.definitionId === "refund_order") {
+  const done = await refunds.generate({ resume: { interrupt: first.interrupt, value: true } }, { outputSchema: result });
+  done.output; // { orderId: string; refunded: boolean } | null
 }
 ```
 

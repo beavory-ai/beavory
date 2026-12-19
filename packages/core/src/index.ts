@@ -154,7 +154,7 @@ export { ProfileResolver } from "./models/resolver.js";
 export { snapshotModelOptions } from "./models/options.js";
 export * from "./session.js";
 export type {
-  DeepPartial,
+  PartialOutput,
   RuntimeState,
   StateTool,
   RuntimePart,

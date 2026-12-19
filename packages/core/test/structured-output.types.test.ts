@@ -7,7 +7,7 @@ import {
   stream as streamEvents,
   type AgentOutcome,
   type AgentState,
-  type DeepPartial,
+  type PartialOutput,
   type ExecutionReceipt,
   type JsonValue,
   type ModelRef,
@@ -49,6 +49,9 @@ test("generate types output from the call's outputSchema, null without one", () 
     expectTypeOf(unknownSchema.output).toEqualTypeOf<JsonValue | null>();
     const maybeSchema = await agent.generate("q", { outputSchema: undefined as z.ZodType | undefined });
     expectTypeOf(maybeSchema.output).toEqualTypeOf<JsonValue | null>();
+    // z.any() and z.unknown() say nothing either: the stored output is JSON.
+    expectTypeOf((await agent.generate("q", { outputSchema: z.any() })).output).toEqualTypeOf<JsonValue | null>();
+    expectTypeOf((await agent.generate("q", { outputSchema: z.unknown() })).output).toEqualTypeOf<JsonValue | null>();
     expectTypeOf<AgentOutcome<typeof agent>["output"]>().toEqualTypeOf<JsonValue | null>();
   });
 });
@@ -75,11 +78,27 @@ test("a stream's state, events and outcome share the call's output type", () => 
   });
 });
 
-test("DeepPartial makes every nested key optional, keeping array items and primitives", () => {
-  expectTypeOf<DeepPartial<{ a: { b: string[] }; c: number }>>()
-    .toEqualTypeOf<{ a?: { b?: string[] }; c?: number }>();
-  expectTypeOf<DeepPartial<{ a: string }[]>>().toEqualTypeOf<{ a?: string }[]>();
-  expectTypeOf<DeepPartial<never>>().toEqualTypeOf<never>();
+test("the streaming partial is the model's JSON (input side, strings cut short), the final value the output", () => {
+  void (async () => {
+    const agent = new Agent({ id: "out-partial", model });
+    // The partial holds the raw string "abc"; only the completed value is transformed.
+    for await (const event of agent.stream("q", { outputSchema: z.string().transform((value) => value.length) }))
+      if (event.type === "state.changed") expectTypeOf(event.payload.state.output).toEqualTypeOf<string | number | null>();
+    // A partial enum value can be "bu" on its way to "bug".
+    for await (const event of agent.stream("q", { outputSchema: z.object({ kind: z.enum(["bug", "question"]) }) }))
+      if (event.type === "state.changed")
+        expectTypeOf(event.payload.state.output).toEqualTypeOf<{ kind?: string } | { kind: "bug" | "question" } | null>();
+    for await (const event of agent.stream("q", { outputSchema: z.any() }))
+      if (event.type === "state.changed") expectTypeOf(event.payload.state.output).toEqualTypeOf<JsonValue | null>();
+  });
+});
+
+test("PartialOutput makes every nested key optional and widens string literals, keeping other primitives", () => {
+  expectTypeOf<PartialOutput<{ a: { b: string[] }; c: number; d: boolean }>>()
+    .toEqualTypeOf<{ a?: { b?: string[] }; c?: number; d?: boolean }>();
+  expectTypeOf<PartialOutput<{ a: "x" | "y" }[]>>().toEqualTypeOf<{ a?: string }[]>();
+  expectTypeOf<PartialOutput<1 | true>>().toEqualTypeOf<1 | true>();
+  expectTypeOf<PartialOutput<never>>().toEqualTypeOf<never>();
   // Without a call: the state's output stays any JSON.
   expectTypeOf<AgentState<Agent>["output"]>().toEqualTypeOf<JsonValue | null>();
 });
@@ -107,7 +126,8 @@ test("Session calls take outputSchema and return receipts; the shared state keep
     expectTypeOf(await session.followUp("q", { outputSchema })).toEqualTypeOf<ExecutionReceipt>();
     expectTypeOf(await session.recover({ streamId: "s", outputSchema })).toEqualTypeOf<ExecutionReceipt>();
     const interrupt = session.state.get().interrupt;
-    if (interrupt?.definitionId === "approve") void session.resume({ interrupt, value: { ok: true }, outputSchema });
+    if (interrupt?.definitionId === "approve")
+      expectTypeOf(await session.resume({ interrupt, value: { ok: true }, outputSchema })).toEqualTypeOf<ExecutionReceipt>();
     // One state serves every call of the Session, so its output is not narrowed by one call's schema.
     expectTypeOf(session.state.get().output).toEqualTypeOf<JsonValue | null>();
   });

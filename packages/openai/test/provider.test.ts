@@ -382,9 +382,10 @@ it("leaves retry defaults to the SDK and preserves exhausted SDK errors", async 
       );
     },
   });
-  await expect(
-    new Agent({ id: randomUUID(), model }).generate("hello"),
-  ).rejects.toBeInstanceOf(OpenAI.RateLimitError);
+  expect(await new Agent({ id: randomUUID(), model }).generate("hello")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", name: "RateLimitError" },
+  });
   expect(calls).toBe(3); // SDK default: first request plus two retries.
 });
 
@@ -407,9 +408,10 @@ it("passes timeout to the SDK and leaves the model reusable after timeout", asyn
     },
   });
   const agent = new Agent({ id: randomUUID(), model });
-  await expect(agent.generate("one")).rejects.toBeInstanceOf(
-    OpenAI.APIConnectionTimeoutError,
-  );
+  expect(await agent.generate("one")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", name: "APIConnectionTimeoutError" },
+  });
   expect((await agent.generate("two")).status).toBe("completed");
   expect(calls).toBe(2);
 });
@@ -442,8 +444,9 @@ it("does not silently restart a stream after a delta has been emitted", async ()
       );
     },
   });
-  await expect(
-    new Agent({ id: randomUUID(), model }).generate("hello"),
-  ).rejects.toMatchObject({ code: "server_error" });
+  expect(await new Agent({ id: randomUUID(), model }).generate("hello")).toMatchObject({
+    status: "failed",
+    error: { code: "server_error" },
+  });
   expect(calls).toBe(1);
 });

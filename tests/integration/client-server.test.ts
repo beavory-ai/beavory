@@ -33,7 +33,7 @@ test("client supports direct Agents without inventing Controllers and preserves 
   const result = await last(await client.getAgent("direct").stream("two"));
   expect(result.payload.state.status).toBe("completed");
   expect(JSON.stringify(result)).toContain("streamed");
-  await expect(client.getAgent("direct").generate("three")).rejects.toMatchObject({ status: 502, remote: { source: "provider" } });
+  expect(await client.getAgent("direct").generate("three")).toMatchObject({ status: "failed", error: { source: "provider" } });
   const failed = await last(await client.getAgent("direct").stream("four"));
   expect(failed.payload.state.status).toBe("failed");
   expect(failed.payload.state.error?.source).toBe("provider");
@@ -186,7 +186,7 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
 
-test("generate rejects a provider failure but resolves any other failed run with its error", async () => {
+test("generate resolves a failed run that is not a provider failure with its error", async () => {
   // A model adapter that fails with a Tessar error, not a provider error: core reports the run as failed data.
   const model = { ref: { providerId: "test", modelId: "fixture" }, validate() { }, async *stream() { throw new TessarError("InvalidUsage", "bad usage"); } } as unknown as ModelAdapter;
   const host = await start({ agents: [new Agent({ id: "fails", model })] }); server = host.server;

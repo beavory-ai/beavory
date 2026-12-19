@@ -99,11 +99,13 @@ import { HumanMessage } from "@tessar/core";
 
 const question = new HumanMessage("Name one planet.");
 const first = await agent.generate(question);
+if (first.status !== "completed") throw new Error(`First answer ${first.status}`);
 const next = await agent.generate([
   question,
   ...first.messages,
   new HumanMessage("How far is it from the Sun?"),
 ]);
+console.log(next.status);
 ```
 
 `first.messages` holds only the messages the execution produced: assistant messages, tool calls and tool results. It doesn't include your input, so add the question yourself, or the model sees an answer with no question. It doesn't include [signals](#send-new-information-to-a-running-execution) either.
@@ -128,7 +130,8 @@ const agent = new Agent({
 });
 
 // Tighter limits for one call only:
-await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
+const quick = await agent.generate("Quick question.", { limits: { maxTurns: 2 } });
+console.log(quick.status); // "stopped" if two turns were not enough
 ```
 
 Per-call limits are merged over the Agent's, key by key, and may be higher or lower. Each value must be a positive integer; anything else throws `InvalidConfiguration` before the execution starts. `agent.getLimits()` returns the Agent's limits including defaults.
@@ -152,27 +155,29 @@ if (result.status === "stopped") {
 
 ## Handle a failed execution
 
-An execution fails when something other than a tool breaks: the model provider returns an error, a plugin throws, or storage is unavailable. Failures inside a tool go to the model instead; see [Tools: handle errors](tools.md#handle-errors).
+An execution fails when something other than a tool breaks: the model provider returns an error, a plugin throws, or storage is unavailable. Failures inside a tool go to the model instead; see [Tools: handle errors](tools.md#handle-errors). A tool whose outcome became unknown, for example because the execution stopped while it ran, ends the execution with status `"interrupted"` instead; recover or abort it (see [State and checkpoints](state-and-checkpoints.md#recover-after-a-crash)).
 
 How you learn about a failure depends on what failed:
 
 | What failed | `stream()` delivers | `generate()` |
 | --- | --- | --- |
-| The model provider, such as a rate limit or a network error | `model.error`, then `stream.end` with status `"failed"` and `error` set | Throws the provider's own error object, such as the OpenAI SDK's `RateLimitError` |
+| The model provider, such as a rate limit or a network error | `model.error`, then `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set (`source: "provider"`, with the provider's error name, such as `RateLimitError`); it does not throw |
 | Something else inside the execution, such as a plugin error or an invalid model response | `stream.end` with status `"failed"` and `error` set | Returns `status: "failed"` with `result.error` set; it does not throw |
-| Tessar could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws |
+| A tool was running when the execution stopped, and its outcome is unknown | `stream.end` with status `"interrupted"`, `endedAt: null` and `error` set | Returns `status: "interrupted"`; it does not throw |
+| Tessar could not start or record the execution, such as `StorageUnavailable` or a lost ownership lease | `stream.error` with `target: "execution"`; no `stream.end` | Throws that error |
+| A `signal` that was already aborted, so nothing ran | `stream.error` with `Cancelled`; no `stream.end` | Throws `Cancelled` |
 | An invalid option, such as `limits: { maxTurns: 0 }` | Nothing: `stream()` throws before returning | Throws |
 
-So a robust caller does both:
+`generate()` resolves whenever the execution reached an outcome, and the result is the same object as the last `stream.end` or `stream.suspended` event. It rejects only when nothing ran or the outcome couldn't be recorded. So a robust caller does both:
 
 ```ts
 try {
   const result = await agent.generate("Summarize yesterday's support tickets.");
-  if (result.status === "failed") {
-    console.error(`Failed: ${result.error?.code}: ${result.error?.message}`);
+  if (result.status !== "completed") {
+    console.error(`${result.status}: ${result.error?.code}: ${result.error?.message}`);
   }
 } catch (error) {
-  console.error("Failed before or outside the execution:", error); // provider errors arrive here unchanged
+  console.error("The execution did not run or could not be recorded:", error);
 }
 ```
 
@@ -183,10 +188,11 @@ try {
 The second argument of `generate()` and `stream()` can switch the model or its provider options for that execution only:
 
 ```ts
-await agent.generate("Summarize this 40-page report.", {
+const summary = await agent.generate("Summarize this 40-page report.", {
   model: "another-model-id",
   modelOptions: { max_output_tokens: 1024 },
 });
+if (summary.status === "failed") console.error(summary.error?.message); // for example, an unknown model ID
 ```
 
 - **A string `model`** is a model ID on the same connection: the same endpoint, API key and headers. `OpenAIChat` supports this; an adapter without `withModel()` throws `UnsupportedModelSelection`.
@@ -221,8 +227,11 @@ The execution stops at once: a model response being written is cut off, and tool
 You can also cancel from the handle with `run.abort(reason)`, or pass an `AbortSignal` as `signal` in the options to tie the execution to something else, such as an HTTP request:
 
 ```ts
-await agent.generate("Draft a reply to this email.", { signal: request.signal });
+const draft = await agent.generate("Draft a reply to this email.", { signal: request.signal });
+if (draft.status === "cancelled") return; // the request was closed
 ```
+
+A `signal` that is already aborted when you call `generate()` starts nothing: the call rejects with `Cancelled`.
 
 The handle and the `signal` keep this power while the execution is [waiting for a person](tools.md#ask-the-user-before-continuing), with or without a Controller: aborting either one cancels the waiting execution with your reason, like `agent.abort()`. Once the execution is resumed, the handle that `resume()` returned takes over, and the old handle and `signal` do nothing.
 
@@ -273,10 +282,11 @@ Two more options carry your application's data into the execution:
 - `scope` is a set of key-value pairs saved with the new Thread, such as `{ tenantId: "acme" }`. Later queries, `abort()` and `sendSignal()` calls can pass a `scope` and only reach Threads that match it.
 
 ```ts
-await agent.generate("What does my plan include?", {
+const answer = await agent.generate("What does my plan include?", {
   context: { plan: "pro", requestId: "req-981" },
   scope: { tenantId: "acme" },
 });
+console.log(answer.status);
 ```
 
 ## Choosing how to cancel

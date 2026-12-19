@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import OpenAI from "openai";
 import { expect, it } from "vitest";
 import {
   Agent,
@@ -8,7 +7,6 @@ import {
   ToolDecision,
   defineTool,
   defineInterruption,
-  errorInfo,
   normalizeInstruction,
   stream as streamHooks,
   tool as toolHooks,
@@ -298,9 +296,10 @@ it("retains Chat SDK errors and retries without restarting partially emitted str
         { status: 429 },
       ),
   });
-  await expect(
-    new Agent({ id: randomUUID(), model: exhausted }).generate("fail"),
-  ).rejects.toBeInstanceOf(OpenAI.RateLimitError);
+  expect(await new Agent({ id: randomUUID(), model: exhausted }).generate("fail")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", name: "RateLimitError" },
+  });
   let partialCalls = 0;
   const partial = new OpenAIChat({
     api: "chat-completions",
@@ -312,9 +311,10 @@ it("retains Chat SDK errors and retries without restarting partially emitted str
       return sse([chunk("partial", { content: "partial" })]);
     },
   });
-  await expect(
-    new Agent({ id: randomUUID(), model: partial }).generate("fail"),
-  ).rejects.toMatchObject({ code: "ProviderIncomplete" });
+  expect(await new Agent({ id: randomUUID(), model: partial }).generate("fail")).toMatchObject({
+    status: "failed",
+    error: { code: "ProviderIncomplete" },
+  });
   expect(partialCalls).toBe(1);
 });
 
@@ -391,15 +391,10 @@ it("rejects malformed streamed function arguments as provider response errors", 
         chunk("bad", {}, "tool_calls"),
       ]),
   });
-  try {
-    await new Agent({ id: randomUUID(), model }).generate("bad");
-    throw Error("Expected failure");
-  } catch (error) {
-    expect(errorInfo(error)).toMatchObject({
-      code: "ProviderResponse",
-      source: "provider",
-    });
-  }
+  expect(await new Agent({ id: randomUUID(), model }).generate("bad")).toMatchObject({
+    status: "failed",
+    error: { code: "ProviderResponse", source: "provider" },
+  });
 });
 
 it.each(["missing", "duplicate"])(
@@ -437,11 +432,10 @@ it.each(["missing", "duplicate"])(
         ]);
       },
     });
-    await expect(
-      new Agent({ id: randomUUID(), model, tools: { tool } })
-        .generate("bad")
-        .then(() => undefined),
-    ).rejects.toMatchObject({ code: "ProviderResponse" });
+    expect(await new Agent({ id: randomUUID(), model, tools: { tool } }).generate("bad")).toMatchObject({
+      status: "failed",
+      error: { code: "ProviderResponse" },
+    });
     expect(executions).toBe(0);
   },
 );

@@ -249,7 +249,7 @@ it.each(["debug", "info", "warn", "error"] as const)(
       expect(result.status).toBe("completed");
       await expect(
         harness.agent.generate("fail", { model: harness.provider.ref }),
-      ).rejects.toThrow("provider unavailable");
+      ).resolves.toMatchObject({ status: "failed", error: { message: "provider unavailable" } });
       expect(
         entries.some(
           (value) => value.type === "model.error" && value.level === "error",

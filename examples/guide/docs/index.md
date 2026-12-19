@@ -251,8 +251,11 @@ An execution ends with one of these statuses on `stream.end` and on the `generat
 | `completed` | The model gave a final answer. |
 | `stopped` | A limit or a hook ended the run early. `reason` says why, for example `MaxTurns`. |
 | `suspended` | A tool or hook is waiting for an answer, such as a person's approval. Resume it with that answer. |
-| `failed` | Something broke, such as the model request. `error` has the details. `generate()` throws when the model request fails. |
-| `cancelled` | The run was aborted, for example through the `signal` option. `generate()` throws the abort error instead of returning. |
+| `failed` | Something broke, such as the model request. `error` has the details. |
+| `cancelled` | The run was aborted, for example through the `signal` option. |
+| `interrupted` | A tool was running when the execution stopped, so its outcome is unknown. Recover or abort it. |
+
+`generate()` resolves with every one of these; it throws only when nothing ran or the outcome couldn't be recorded, so check `result.status`.
 
 ## Who owns what
 

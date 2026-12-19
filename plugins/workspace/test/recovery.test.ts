@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, HumanMessage, MessageCodec, TessarError, type PluginContext } from "@tessar/core";
+import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type PluginContext, type StreamEvent } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
 import { defineTool, type Tool } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -10,6 +10,12 @@ import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDe
 const temporaryRoot = resolve(tmpdir());
 const path = "orders.ts";
 const input = { path, edits: [{ oldText: "pending", newText: "paid" }] };
+/** A tool whose result was lost leaves the stream interrupted, to be recovered. */
+function interruptedError(events: readonly StreamEvent[]) {
+  const end = events.find((event) => event.type === streamEvents.end);
+  if (end?.type !== streamEvents.end || end.payload.status !== "interrupted") throw new Error("Expected an interrupted outcome");
+  return end.payload.error;
+}
 let root: string;
 
 beforeEach(async () => {
@@ -72,7 +78,7 @@ it.each([
       input: [MessageCodec.encode(new HumanMessage("Update the order status"))],
       model: harness.provider.ref,
     });
-    await expect(harness.collect(stream)).rejects.toThrow("Tool result was lost");
+    expect(interruptedError(await harness.collect(stream))).toMatchObject({ message: "Tool result was lost" });
     const streamId = stream.id!;
     const record = (await harness.records(streamId)).tools[0]!;
     expect(record.idempotencyKey).toBe(record.id);
@@ -177,7 +183,7 @@ it.each([
       input: [MessageCodec.encode(new HumanMessage("Update the order and add a test"))],
       model: harness.provider.ref,
     });
-    await expect(harness.collect(stream)).rejects.toThrow("Patch result was lost");
+    expect(interruptedError(await harness.collect(stream))).toMatchObject({ message: "Patch result was lost" });
     const streamId = stream.id!;
     const { tools: [record] } = await harness.records(streamId);
     expect(record?.idempotencyKey).toBe(record?.id);

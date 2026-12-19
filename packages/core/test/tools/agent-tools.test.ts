@@ -367,7 +367,10 @@ it("recovers every dispatched tool and preserves completed siblings without redi
   });
   try {
     const { thread, stream, collected } = await start(harness);
-    await expect(collected).rejects.toThrow("lost acknowledgement");
+    expect((await collected).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "interrupted",
+      error: { message: "lost acknowledgement" },
+    });
     await harness.collect(
       harness.admit({
         kind: "recover",

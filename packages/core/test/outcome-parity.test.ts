@@ -22,6 +22,8 @@ import {
   type StreamEvent,
 } from "../src/index.js";
 import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
+import { AgentHarness } from "../src/testing/harness.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
 
 const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
 const VOLATILE_KEYS = new Set([
@@ -57,6 +59,15 @@ const echo = defineTool({
   description: "Echo",
   inputSchema: z.object({}),
   execute: () => "echoed",
+});
+/** A tool whose external acknowledgement is lost, so its outcome is unknown (as in recovery.test.ts). */
+const write = defineTool({
+  name: "write",
+  description: "Write",
+  inputSchema: z.object({}),
+  execute: () => {
+    throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+  },
 });
 function call(name: string, usage?: ModelScript["usage"]): ModelScript {
   return {
@@ -104,7 +115,7 @@ async function start(
   options: Partial<AgentOptions<ModelSelection>> = {},
   plugins: Plugin[] = [],
 ) {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider(scripts), tools: { ask, echo }, ...options });
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider(scripts), tools: { ask, echo, write }, ...options });
   if (mode === "standalone") return { agent, dispose: () => agent.shutdown() };
   const controller = new Controller({ id: randomUUID(), agent, plugins });
   await controller.initialize();
@@ -124,6 +135,12 @@ async function collect(stream: Stream): Promise<StreamEvent[]> {
     if (event.type === streamEvents.error) throw errorFromInfo(event.payload.error);
     events.push(event);
   }
+  return events;
+}
+/** Every event, including a trailing `stream.error`. */
+async function drain(stream: Stream): Promise<StreamEvent[]> {
+  const events: StreamEvent[] = [];
+  for await (const event of stream) events.push(event);
   return events;
 }
 function lastEnd(events: readonly StreamEvent[]) {
@@ -268,6 +285,70 @@ describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
       await dispose();
     }
   });
+
+  it("generate resolves a failed outcome when the provider fails", async () => {
+    const scripts = () => [{ error: new Error("provider failed") }];
+    const first = await start(mode, scripts()), second = await start(mode, scripts());
+    try {
+      const generated = await first.agent.generate("question");
+      const events = await drain(second.agent.stream("question"));
+      expect(generated).toMatchObject({ status: "failed", error: { source: "provider" } });
+      expect(events.some((event) => event.type === streamEvents.error)).toBe(false);
+      expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+      expectStateMirrors(events);
+    } finally {
+      await first.dispose();
+      await second.dispose();
+    }
+  });
+
+  it("generate resolves a cancelled outcome when its signal aborts mid-run", async () => {
+    const started = Promise.withResolvers<void>();
+    const block = defineTool({
+      name: "block",
+      description: "Block",
+      inputSchema: z.object({}),
+      execute: (_input, context) => {
+        started.resolve();
+        return new Promise<string>((_resolve, reject) =>
+          context.signal.addEventListener("abort", () => reject(context.signal.reason), { once: true }),
+        );
+      },
+    });
+    const { agent, dispose } = await start(mode, [call("block"), { text: "unused" }], { tools: { block } });
+    try {
+      const abort = new AbortController();
+      const generated = agent.generate("question", { signal: abort.signal });
+      await started.promise;
+      abort.abort("user");
+      await expect(generated).resolves.toMatchObject({ status: "cancelled" });
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("generate resolves an interrupted outcome when a tool outcome is unknown", async () => {
+    const first = await start(mode, [call("write")]), second = await start(mode, [call("write")]);
+    try {
+      const generated = await first.agent.generate("question");
+      const events = await drain(second.agent.stream("question"));
+      expect(generated).toMatchObject({
+        status: "interrupted",
+        endedAt: null,
+        error: { code: "StorageUnavailable" },
+      });
+      // Like the `stream.error` it replaces, the outcome ends the stream's signal target.
+      await expect(first.agent.sendSignal({ streamId: generated.streamId, content: "late" })).rejects.toMatchObject({
+        code: "StreamNotFound",
+      });
+      expect(events.some((event) => event.type === streamEvents.error)).toBe(false);
+      expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+      expectStateMirrors(events);
+    } finally {
+      await first.dispose();
+      await second.dispose();
+    }
+  });
 });
 
 it("state usage counts a failed, retried attempt like the outcome", async () => {
@@ -289,4 +370,92 @@ it("state usage counts a failed, retried attempt like the outcome", async () => 
   } finally {
     await dispose();
   }
+});
+
+it("generate rejects when the signal was aborted before admission", async () => {
+  const h = await AgentHarness.create({ modelScripts: [{ text: "unused" }] });
+  try {
+    await expect(h.agent.generate("question", { signal: AbortSignal.abort() })).rejects.toMatchObject({
+      code: "Cancelled",
+    });
+    const threads = await h.backend.threads.list();
+    for (const thread of threads)
+      expect(await h.backend.executions.listRecords("streams", thread.id)).toEqual([]);
+    expect(h.provider.calls).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+describe("a stream that ends with stream.error after admission", () => {
+  /** Fails every commit once `armed` is set by a hook that runs after admission. */
+  async function failingHarness(after: typeof streamEvents.started | typeof streamEvents.resumed) {
+    const backend = createMemoryBackend(), stage = backend.commits.stage;
+    let armed = false;
+    backend.commits.stage = async (batch) => {
+      if (armed) throw new TessarError("CommitConflict", "another writer committed");
+      return stage(batch);
+    };
+    const h = await AgentHarness.create({
+      backend,
+      tools: { ask },
+      modelScripts: [call("ask"), { text: "unused" }],
+      plugins: [{ id: "arm", setup(tessar) { tessar.hook(after, () => { armed = true; }); } }],
+    });
+    return h;
+  }
+
+  it("rejects generate with that error once, without another diagnostic", async () => {
+    const h = await failingHarness(streamEvents.started);
+    try {
+      await expect(h.agent.generate("question")).rejects.toMatchObject({ code: "CommitConflict" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.controller.diagnostics.map((error) => error.code)).toEqual(["CommitConflict"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("rejects an observer once", async () => {
+    const h = await failingHarness(streamEvents.started);
+    try {
+      const thread = await h.createThread();
+      const rejected: string[] = [];
+      const closed = Promise.withResolvers<void>();
+      h.admit(
+        { kind: "input", threadId: thread.id, model: h.provider.ref, input: [] },
+        {
+          kind: "observer",
+          observe: () => {},
+          rejected: (error) => rejected.push(error.code),
+          closed: () => closed.resolve(),
+        },
+      );
+      await closed.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(rejected).toEqual(["CommitConflict"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("releases a continuation's signal target and stream id", async () => {
+    const h = await failingHarness(streamEvents.resumed);
+    try {
+      const suspended = await h.agent.generate("question");
+      const events = await drain(h.agent.resume({
+        threadId: suspended.threadId,
+        interruptId: suspended.interrupt!.id,
+        value: { a: 1 },
+      }));
+      expect(events.find((event) => event.type === streamEvents.error)).toMatchObject({ payload: { error: { code: "CommitConflict" } } });
+      expect(h.controller.diagnostics.map((error) => error.code)).not.toContain("AdmissionFailed");
+      await expect(h.agent.sendSignal({ streamId: suspended.streamId, content: "late" })).rejects.toMatchObject({
+        code: "StreamNotFound",
+      });
+      expect(() => h.agent.stream("again", { id: suspended.streamId }).abort()).not.toThrow();
+    } finally {
+      await h.dispose();
+    }
+  });
 });

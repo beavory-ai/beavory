@@ -658,7 +658,7 @@ it("retains the actual Turn input and an empty output when its model fails", asy
   try {
     await expect(
       harness.agent.generate("hello", { model: harness.provider.ref }),
-    ).rejects.toThrow("provider unavailable");
+    ).resolves.toMatchObject({ status: "failed", error: { message: "provider unavailable" } });
   } finally {
     await harness.dispose();
   }

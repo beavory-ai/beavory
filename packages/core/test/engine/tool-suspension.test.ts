@@ -430,8 +430,9 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       input: [MessageCodec.encode(new HumanMessage("ask"))],
       model: h.provider.ref,
     });
-    await expect(h.collect(first)).rejects.toMatchObject({
-      code: "RecoveryRequired",
+    expect((await h.collect(first)).find((event) => event.type === events.end)?.payload).toMatchObject({
+      status: "interrupted",
+      error: { code: "RecoveryRequired" },
     });
     known = true;
     const recovered = h.admit({

@@ -164,11 +164,12 @@ Every stream ends with exactly one of these events, and the loop finishes after 
 | `stream.end`, status `"completed"` | The model gave its final answer | Returns |
 | `stream.end`, status `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, or a plugin stopped the run; `reason` says which | Returns |
 | `stream.end`, status `"cancelled"` | The execution was [cancelled](executions.md#cancel-an-execution); `reason` holds the reason | Returns |
-| `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Throws for provider errors, otherwise returns |
+| `stream.end`, status `"failed"` | The model provider or a plugin failed; `error` is set | Returns |
+| `stream.end`, status `"interrupted"` | A tool was running when the execution stopped, so its outcome is unknown; `error` is set and `endedAt` is `null`. [Recover](state-and-checkpoints.md#recover-after-a-crash) or abort it | Returns |
 | `stream.suspended` | A tool is [waiting for an answer](tools.md#ask-the-user-before-continuing); `payload.interrupt` holds the question | Returns with status `"suspended"` |
-| `stream.error` | Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidResumeResponse`) | Throws |
+| `stream.error` | No outcome: Tessar could not start, record or resume the execution, such as `StorageUnavailable` or a rejected resume answer (`InvalidResumeResponse`) | Throws that error |
 
-`stream.end` and `stream.suspended` carry the whole outcome, the same object `generate()` returns: `status`, `reason`, the `messages`, the token `usage`, the pending `interrupt` and the `error`, plus `threadId`, `streamId`, `startedAt` and `endedAt` (`null` while suspended). `stream.suspended` also carries the `checkpointId`. After a resume, `messages` covers the whole execution, including the messages from before the pause. [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) explains the failure cases in detail.
+`stream.end` and `stream.suspended` carry the whole outcome, the same object `generate()` resolves with, whatever its status: `status`, `reason`, the `messages`, the token `usage`, the pending `interrupt` and the `error`, plus `threadId`, `streamId`, `startedAt` and `endedAt` (`null` while suspended). `stream.suspended` also carries the `checkpointId`. After a resume, `messages` covers the whole execution, including the messages from before the pause. [Control executions: handle a failed execution](executions.md#handle-a-failed-execution) explains the failure cases in detail.
 
 A `stream.error` whose `payload.target` is `"consumer"` is different: your loop fell behind and was detached, but the execution itself is still running; see [Keep up with the stream](#keep-up-with-the-stream).
 
@@ -286,7 +287,7 @@ To show a run in a browser, put the Agent behind the [server](server/index.md) a
 | Good for | Scripts, jobs, API handlers | Logs, terminals, reacting to one event such as `tool.start` | Chat UIs, dashboards |
 | Text | Read `result.messages` | Append `text.delta` yourself | Read `messages`; the draft is included |
 | Tool progress | None | `tool.start`, `tool.progress`, `tool.end` | `tools[].status` and `progress` |
-| Failure | Throws or returns `"failed"` | `stream.end` with `error`, or `stream.error` | `status` and `error` |
+| Failure | Returns `"failed"` or `"interrupted"`; throws only without an outcome | `stream.end` with `error`, or `stream.error` | `status` and `error` |
 | Falling behind | Not possible | Detached with `ConsumerTooSlow` | Older snapshots are skipped |
 
 ## Expand your streaming

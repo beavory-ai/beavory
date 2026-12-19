@@ -31,7 +31,9 @@ function handle(error: unknown): void {
 }
 ```
 
-The guard returns false for null, primitives, JSON data and a class loaded from another copy of the package. External SDK exceptions keep their native classes.
+The guard returns false for null, primitives, JSON data and a class loaded from another copy of the package. External SDK exceptions keep their native classes where they are thrown, such as a direct call to a model adapter.
+
+An execution does not throw its failures: `agent.generate()` resolves with `status: "failed"` and the failure as `result.error`, an `ErrorInfo`, including when the model provider fails (its `source` is `"provider"` and its `name` is the SDK's class name, such as `RateLimitError`). `generate()` rejects only when nothing ran or the outcome couldn't be recorded, for example an invalid option, an already aborted `signal` (`Cancelled`) or `StorageUnavailable`; pass those to a function like `handle()`.
 
 ## Define your own
 
@@ -87,7 +89,7 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 
 ## HTTP status mapping
 
-The server converts any thrown error into `{ "error": ErrorInfo }`. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
+The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/agents/:agentId/generate` answers 200 with the outcome for a `"failed"`, `"cancelled"` or `"interrupted"` execution, provider failures included; it uses the mapping below only when `generate()` rejects. Errors with source `provider` give 502 and source `storage` give 503. For a `TessarError` with source `tessar`, the status comes from `code` using the table below; an unknown code, or any other error, gives 500. For 5xx responses the message is replaced with a generic one.
 
 | Status | Codes |
 | --- | --- |

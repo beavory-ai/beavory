@@ -168,9 +168,9 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
   }
 });
 it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the thread", async () => {
-  let started!: () => void, release!: () => void, errored!: () => void;
+  let started!: () => void, release!: () => void, ended!: () => void;
   const start = new Promise<void>((resolve) => (started = resolve)),
-    done = new Promise<void>((resolve) => (errored = resolve)),
+    done = new Promise<void>((resolve) => (ended = resolve)),
     gate = new Promise<void>((resolve) => (release = resolve));
   const harness = await AgentHarness.create({
     plugins: [
@@ -221,7 +221,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
         {
           kind: "observer",
           observe: (event) => {
-            if (event.type === streamHooks.error) errored();
+            if (event.type === streamHooks.end && event.payload.status === "interrupted") ended();
           },
         },
       );

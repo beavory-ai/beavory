@@ -24,7 +24,8 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("Explain what an agent loop does.");
-console.log(result.status, result.messages);
+if (result.status !== "completed") throw new Error(`${result.status}: ${result.error?.message}`);
+console.log(result.messages);
 ```
 
 ## Constructor
@@ -72,7 +73,7 @@ Returns `{ sections }` sorted by `order` (an omitted `order` counts as `0`), wit
 generate(input: AgentInput, options?: AgentExecutionOptions): Promise<StreamOutcome>
 ```
 
-Runs one execution until it completes, stops or suspends, and returns the outcome. Throws the provider's own error when a model request fails, throws when a `stream.error` event reports a failure (for example `StorageUnavailable` or `RecoveryRequired`), and throws for invalid options. Other failures resolve with `status: "failed"` and `error` set, so check `status` as well as catching. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
+Runs one execution until it ends or suspends, and resolves with the outcome, the same object as the stream's last `stream.end` or `stream.suspended` event, whatever its status: a provider failure resolves with `status: "failed"` and `error` set (`source: "provider"`), a cancel with `"cancelled"`, and a tool whose outcome is unknown with `"interrupted"`. Rejects only when the execution has no outcome: invalid options, a `signal` already aborted before admission (`Cancelled`), or a `stream.error` such as `StorageUnavailable` or `OwnershipLost`, with that event's error. Check `status` as well as catching. `AgentInput` is `string | MessageData | readonly MessageData[]`; a string becomes a [`HumanMessage`](messages.md).
 
 Each call starts a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 

@@ -110,6 +110,7 @@ const analyst = new Agent({
 
 export const analyze: Node = async (state, ctx) => {
   const result = await analyst.generate(state.notes.join("\n"), { signal: ctx.signal });
+  if (result.status !== "completed") throw new Error(`analyst ${result.status}: ${result.error?.message ?? ""}`);
   const summary = result.messages
     .flatMap((message) => message.content)
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
@@ -452,7 +453,7 @@ export const save: Node = async (state) => {
 
 - **Pass `ctx.signal`.** Then a cancelled run, or a failure in another node of the same step, also stops the model call.
 - **Read the text from `result.messages`.** Store the text or a decision in state, not the whole result: state is merged, stored and sent to clients.
-- **Failures.** `generate()` throws when the execution fails, and the graph turns that into `GraphNodeFailed`. `stream()` does not throw for a failed model call: it ends with a `stream.end` event whose `error` is set. Check it, as `research` does, or a failed call looks like an empty answer.
+- **Failures.** Neither `generate()` nor `stream()` throws for a failed model call: `generate()` resolves with `status: "failed"` and `error` set, and `stream()` ends with a `stream.end` event whose `error` is set. Check it, as `analyze` and `research` do, and throw, so the graph turns it into `GraphNodeFailed`; otherwise a failed call looks like an empty answer.
 - **Status.** An execution that ends early has `result.status` `"stopped"` (a limit ended it) or `"suspended"` (a tool is waiting for an answer). The graph cannot answer an Agent's tool interruption. Check the status and throw, or route on it. For an approval step, use a [graph interruption](#wait-for-a-person) instead of a tool that waits.
 - **No memory between calls.** Each call is a new execution. Put everything the Agent needs into the prompt from state, as `research` does with the notes it already has.
 

@@ -278,7 +278,9 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         input: [MessageCodec.encode(new HumanMessage("ask"))],
         model: { providerId: "scripted", modelId: "test" },
       });
-    await expect(harness.collect(stream)).rejects.toThrow();
+    expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
+    });
     await harness.collect(
       harness.admit({
         kind: "recover",
@@ -359,7 +361,9 @@ it("closes recovery with an unknown tool result and accepts another message in t
         input: [MessageCodec.encode(new HumanMessage("ask"))],
         model: { providerId: "scripted", modelId: "test" },
       });
-    await expect(harness.collect(stream)).rejects.toThrow();
+    expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
+    });
     const session = await harness.controller.createSession();
     await session.thread.switch(thread.id);
     const recoveredReceipt = await session.recover({ streamId: stream.id! });

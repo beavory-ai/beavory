@@ -288,6 +288,24 @@ export async function execute(
     const finalError = errorInfo(error);
     // In-memory status may be ahead of a commit that failed; report what storage holds.
     const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
+    const persistedStatus = committed
+      ? (JSON.parse(committed) as { data: StreamRecord }).data.status
+      : null;
+    // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
+    if (
+      frame &&
+      persistedStatus === "interrupted" &&
+      !["CommitConflict", "OwnershipLost"].includes(finalError.code)
+    ) {
+      await execution.updateUsage(frame);
+      await execution.hook(frame, streamHooks.end, {
+        ...streamOutcome(frame, null),
+        status: "interrupted",
+        endedAt: null,
+        error: finalError,
+      });
+      return error;
+    }
     const context = {
       ...eventContext(execution, frame),
       timestamp: execution.clock.now(),
@@ -299,9 +317,7 @@ export async function execute(
       target: "execution" as const,
       error: finalError,
       lastKnownCheckpointId: frame?.cp.id ?? null,
-      persistedStatus: committed
-        ? (JSON.parse(committed) as { data: StreamRecord }).data.status
-        : null,
+      persistedStatus,
       startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };

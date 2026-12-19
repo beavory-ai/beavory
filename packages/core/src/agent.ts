@@ -23,7 +23,6 @@ export type { Stream, DeliveryTarget } from "./engine/delivery.js";
 import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./engine/abort.js";
 import {
   errorInfo,
-  errorFromInfo,
   fail,
   requireId,
 } from "./errors.js";
@@ -241,9 +240,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     options: AgentExecutionOptions<T> = {},
   ): Promise<StreamOutcome> {
     const stream = this.stream(input, options);
-    for await (const event of stream)
-      if (event.type === streamHooks.error)
-        throw errorFromInfo(event.payload.error);
+    for await (const _event of stream);
     return this.outcomes.get(stream)!;
   }
   resume(options: AgentResumeOptions): Stream {
@@ -434,6 +431,7 @@ export class Agent<M extends ModelSelection = ModelSelection> {
     if (request.kind === "input") this.reservedStreamIds.add(id!);
     reserveSignals(this, request, environment);
     let settle: (() => void) | undefined;
+    let admittedExecution = false;
     if (handled && request.kind !== "input") {
       // Until this continuation is admitted or rejected, the suspended handle's cancel waits for it.
       const threadId = request.threadId,
@@ -454,33 +452,36 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         notify();
       };
     }
-    if (admitted) {
-      const notify = sink.admitted;
-      sink.admitted = () => {
-        admitted();
-        notify();
-      };
-    }
+    const notifyAdmitted = sink.admitted;
+    sink.admitted = () => {
+      admittedExecution = true;
+      admitted?.();
+      notifyAdmitted();
+    };
     const outcome = (async () => {
       let entered = false;
       let result: StreamOutcome | undefined;
+      let failure: unknown;
       try {
         await prepare?.();
         if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
         entered = true;
-        const failure = await execute(
+        failure = await execute(
           this.executionContext(environment),
           request,
           sink,
           registry,
         );
-        if (failure !== undefined && errorInfo(failure).source === "provider")
-          throw failure;
-        if (!sink.outcome) fail("AdmissionFailed", "Execution was not admitted");
+        if (!sink.outcome) {
+          if (failure !== undefined) throw failure;
+          fail("AdmissionFailed", "Execution was not admitted");
+        }
         result = sink.outcome;
         if (handled) this.holdSuspended(sink.stream, result, requested, request.signal, environment);
         return result;
       } catch (error) {
+        // execute() already delivered its failure as `stream.error`.
+        if (error === failure) throw error;
         environment.report(errorInfo(error));
         const context = {
           controllerId: environment.id,
@@ -510,10 +511,10 @@ export class Agent<M extends ModelSelection = ModelSelection> {
         throw error;
       } finally {
         settle?.();
-        if (sink.stream.id && (request.kind === "input" || result))
+        if (sink.stream.id && (request.kind === "input" || admittedExecution))
           releaseSignals(this, sink.stream.id, result);
         if (
-          (request.kind === "input" || result) &&
+          (request.kind === "input" || admittedExecution) &&
           result?.status !== SUSPENDED_STATUS &&
           sink.stream.id
         )

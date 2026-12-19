@@ -149,7 +149,7 @@ it("runs tools and the next model step through the existing standalone loop", as
   });
 });
 
-it("preserves native model errors and can be reused after a failed call", async () => {
+it("reports native model errors in a failed outcome and can be reused after a failed call", async () => {
   const failure = new Error("provider down");
   let calls = 0;
   const model: ModelAdapter = {
@@ -164,7 +164,10 @@ it("preserves native model errors and can be reused after a failed call", async 
     },
   };
   const agent = new Agent({ id: randomUUID(), model });
-  await expect(agent.generate("one")).rejects.toBe(failure);
+  expect(await agent.generate("one")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", message: "provider down" },
+  });
   expect((await agent.generate("two")).status).toBe("completed");
 });
 

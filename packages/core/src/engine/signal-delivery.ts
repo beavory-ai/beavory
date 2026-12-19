@@ -133,7 +133,7 @@ export function releaseSignals(
   const box = mailboxes.get(agent)?.get(id);
   if (!box) return;
   box.frame = undefined;
-  if (outcome?.status === "suspended" || outcome?.status === "interrupted")
+  if (outcome?.status === "suspended")
     return;
   box.accepting = false;
   box.reject(

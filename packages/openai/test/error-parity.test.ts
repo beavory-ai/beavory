@@ -23,12 +23,9 @@ for (const api of ["responses", "chat-completions"] as const) {
     });
     const agent = new Agent({ id: crypto.randomUUID(), model });
     try {
-      const failure = await agent.generate("task").then(
-        () => null,
-        (error) => error,
-      );
-      expect(failure).not.toBeNull();
-      expect(errorInfo(failure)).toMatchObject({
+      const outcome = await agent.generate("task");
+      expect(outcome.status).toBe("failed");
+      expect(outcome.error).toMatchObject({
         code: "ProviderResponse",
         source: "provider",
       });
@@ -57,12 +54,9 @@ for (const api of ["responses", "chat-completions"] as const) {
       });
       const agent = new Agent({ id: crypto.randomUUID(), model });
       try {
-        const failure = await agent.generate("task").then(
-          () => null,
-          (error) => error,
-        );
-        expect(failure).not.toBeNull();
-        expect(errorInfo(failure)).toMatchObject({
+        const outcome = await agent.generate("task");
+        expect(outcome.status).toBe("failed");
+        expect(outcome.error).toMatchObject({
           code: "ProviderResponse",
           source: "provider",
         });
@@ -90,12 +84,9 @@ for (const api of ["responses", "chat-completions"] as const) {
       });
       const agent = new Agent({ id: crypto.randomUUID(), model });
       try {
-        const error = await agent.generate("task").then(
-          () => null,
-          (error) => error,
-        );
-        expect(error).not.toBeNull();
-        expect(errorInfo(error)).toMatchObject({
+        const outcome = await agent.generate("task");
+        expect(outcome.status).toBe("failed");
+        expect(outcome.error).toMatchObject({
           code: "ProviderResponse",
           source: "provider",
           providerId: "openai",

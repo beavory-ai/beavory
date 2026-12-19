@@ -10,6 +10,7 @@ import { TessarError, errorInfo, errorFromInfo, fail } from "../errors.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { Lease } from "../state/storage-ports.js";
 import {
+  TERMINAL_STREAM_STATUSES,
   TOOL_OUTCOME_UNKNOWN,
   type ModelAttemptRecord,
   type StreamRecord,
@@ -344,12 +345,7 @@ export async function execute(
     return error;
   } finally {
     if (frame) {
-      if (
-        ["completed", "failed", "stopped", "cancelled"].includes(
-          frame.stream.status,
-        ) ||
-        !frame.admitted
-      )
+      if (TERMINAL_STREAM_STATUSES.includes(frame.stream.status) || !frame.admitted)
         execution.pendingModels.delete(frame.request.threadId);
       if (frame.heartbeat) clearInterval(frame.heartbeat);
       execution.active.delete(frame.stream.id);

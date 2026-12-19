@@ -3,7 +3,7 @@ import { assertJson, assertStorableJson, hasUnstorableText } from "../helpers/js
 import { validateMessage } from "../messages/codec.js";
 import type { MessageData } from "../messages/message.js";
 import type { ThreadInfo } from "./schema.js";
-import type { StreamRecord } from "../trace/records.js";
+import { TERMINAL_STREAM_STATUSES, type StreamRecord } from "../trace/records.js";
 import type {
   CommitBatch,
   CommitReceipt,
@@ -27,7 +27,7 @@ export function buildThreadInfo(
     currentCheckpointId: cp.id,
     activeStreamId:
       stream &&
-        !["completed", "failed", "stopped", "cancelled"].includes(stream.status)
+        !TERMINAL_STREAM_STATUSES.includes(stream.status)
         ? stream.id
         : null,
     createdAt: head?.createdAt ?? cp.createdAt,

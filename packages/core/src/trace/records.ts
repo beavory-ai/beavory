@@ -51,6 +51,10 @@ export const STREAM_STATUS = {
   CANCELLED: "cancelled",
 } as const;
 export type StreamStatus = (typeof STREAM_STATUS)[keyof typeof STREAM_STATUS];
+/** Statuses after which a Stream holds no execution position. */
+export const TERMINAL_STREAM_STATUSES: readonly StreamStatus[] = [
+  STREAM_STATUS.COMPLETED, STREAM_STATUS.FAILED, STREAM_STATUS.STOPPED, STREAM_STATUS.CANCELLED,
+];
 /** Statuses a Stream outcome reports; a suspended or interrupted Stream may resume. */
 export const STREAM_OUTCOME_STATUS = {
   COMPLETED: "completed",

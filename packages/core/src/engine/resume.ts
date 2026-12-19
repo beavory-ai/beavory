@@ -1,7 +1,7 @@
 import { bindExecutionModel } from "../models/stream.js";
 import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 
-import type { StreamRecord, ToolExecutionRecord } from "../trace/records.js";
+import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
   createFrame,
@@ -28,8 +28,6 @@ import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
 const TERMINAL_CAUSE = "Terminal";
-const FAILED_STATUS = "failed";
-const TERMINAL_STATUSES: readonly string[] = ["completed", FAILED_STATUS, "stopped", "cancelled"];
 
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
@@ -196,8 +194,8 @@ export async function restoreFrame(
     { threadId: request.threadId },
   );
   if (!stored) fail("StreamNotFound", "Execution not found");
-  const retry = recovering && stored.status === FAILED_STATUS;
-  if (!retry && TERMINAL_STATUSES.includes(stored.status))
+  const retry = recovering && stored.status === STREAM_STATUS.FAILED;
+  if (!retry && TERMINAL_STREAM_STATUSES.includes(stored.status))
     fail("AlreadyTerminal", "Execution already ended");
   const cp = structuredClone((await backend.checkpoints.get(head.currentCheckpointId))!);
   // A retry needs the Thread head to still be the failure's Terminal checkpoint, whose parent holds the position.
@@ -259,7 +257,15 @@ export async function prepareRecovery(
   registry: RegistryLease,
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
-  const retry = frame.stream.status === FAILED_STATUS;
+  const retry = frame.stream.status === STREAM_STATUS.FAILED;
+  if (retry) {
+    // The failure's end is replaced by the retry's own, whichever way it continues; its closing tool results were not restored.
+    frame.stream.reason = null;
+    frame.stream.endedAt = null;
+    frame.stream.durationMs = null;
+    frame.stream.outputMessageIds = frame.stream.outputMessageIds.filter((id) =>
+      frame.cp.state.messages.some((message) => message.id === id));
+  }
   try {
     watchLease(execution, frame);
     // restoreFrame has bound the model, which drops stored options when the provider changes.
@@ -306,14 +312,6 @@ export async function prepareRecovery(
       return frame;
     frame.stream.status = "running";
     frame.stream.error = null;
-    if (retry) {
-      // The failure's end is replaced by the retry's own; its closing tool results were not restored.
-      frame.stream.reason = null;
-      frame.stream.endedAt = null;
-      frame.stream.durationMs = null;
-      frame.stream.outputMessageIds = frame.stream.outputMessageIds.filter((id) =>
-        frame.cp.state.messages.some((message) => message.id === id));
-    }
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {

@@ -7,6 +7,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
+  TessarError,
   defineTool,
   stream as streamHooks,
   type StreamOutcome,
@@ -140,5 +141,41 @@ it("still refuses to recover a completed or cancelled execution", async () => {
     for (const stream of [completed, cancelled])
       await expect(h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! })))
         .rejects.toMatchObject({ code: "AlreadyTerminal" });
+  } finally { await h.dispose(); }
+});
+
+it("clears the failure's end when a retry ends at a tool whose outcome is unknown", async () => {
+  const call: ModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
+    { type: "tool-call", toolName: "charge", toolCallId: "call", arguments: {} },
+  ])) } };
+  const h = await AgentHarness.create({ modelScripts: [call], plugins: [{
+    id: "charge",
+    setup(tessar) {
+      tessar.tools.register(defineTool({
+        name: "charge", description: "Charge", inputSchema: z.object({}),
+        // A plugin-sourced error escapes the tool and fails the execution while the call is in flight.
+        execute: () => { throw new TessarError("GatewayDown", "gateway down", { source: "plugin" }); },
+      }));
+    },
+  }] });
+  try {
+    const thread = await h.createThread();
+    const failed = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("pay"))] });
+    await h.collect(failed);
+    const before = (await h.records(failed.id!)).stream;
+    expect(before.status).toBe("failed");
+    const terminal = (await h.checkpoint(thread.id)).revision;
+    await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: failed.id! }));
+    const after = await h.records(failed.id!);
+    expect(after.stream).toMatchObject({ status: "cancelled", reason: "ToolOutcomeUnknown" });
+    const ids = new Set(after.messages.map((message) => message.id));
+    expect(after.stream.outputMessageIds.every((id) => ids.has(id))).toBe(true);
+    // Every record written while the retry ran carries no end of the failure.
+    const head = (await h.checkpoint(thread.id)).revision;
+    const during = (await h.backend.checkpoints.list(thread.id)).filter((cp) => cp.revision > terminal && cp.revision < head);
+    expect(during.length).toBeGreaterThan(0);
+    for (const checkpoint of during)
+      expect(await h.backend.executions.get("streams", failed.id!, { threadId: thread.id, atCheckpointId: checkpoint.id }))
+        .toMatchObject({ status: "interrupted", endedAt: null, reason: null });
   } finally { await h.dispose(); }
 });

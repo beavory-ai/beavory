@@ -11,7 +11,8 @@ import type { RuntimeState } from "../../src/runtime-state.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { getThread } from "../../src/state/thread-operations.js";
 import { defineTool } from "../../src/tools/tool.js";
-import type { StreamOutcome } from "../../src/events/type.js";
+import { InputDecision, context as contextHooks, input as inputHooks, type StreamOutcome } from "../../src/events/type.js";
+import type { Plugin } from "../../src/plugins/context.js";
 
 const schema = z.object({ answer: z.string(), n: z.number().default(1) });
 // The model writes what the schema parses, so the provider gets the schema's input side.
@@ -191,4 +192,44 @@ it("rejects an outputSchema that is not a Zod schema", () => {
   expect(() => new Agent({ id: "bad-output", model: adapter, outputSchema: {} as never })).toThrowError(
     expect.objectContaining({ code: "InvalidConfiguration" }),
   );
+});
+
+it("fails when a context.prepare hook removes or changes output", async () => {
+  const transforms = [
+    ({ output: _output, ...request }: { output?: unknown }) => request,
+    (request: object) => ({ ...request, output: { name: "output", jsonSchema: { type: "string" } } }),
+  ];
+  for (const transform of transforms) {
+    const plugin: Plugin = {
+      id: "output-transform",
+      setup: (tessar) => tessar.hook(contextHooks.prepare, (event) => transform(event.payload) as never),
+    };
+    const h = await AgentHarness.create({ outputSchema: schema, plugins: [plugin], modelScripts: [{ text: '{"answer":"hi"}' }] });
+    try {
+      const outcome = await h.agent.generate("hi");
+      expect(outcome).toMatchObject({ status: "failed", output: null, error: { code: "ModelContextIncompatible" } });
+      expect(h.provider.calls).toHaveLength(0);
+    } finally { await h.dispose(); }
+  }
+});
+
+it("parses the output of an input a plugin handles without a model call", async () => {
+  const handled = (text: string): Plugin => ({
+    id: "handled",
+    setup: (tessar) => tessar.hook(inputHooks.prepare, () =>
+      InputDecision.handled({ output: [MessageCodec.encode(new AssistantMessage(text))] })),
+  });
+  const valid = await AgentHarness.create({ outputSchema: schema, plugins: [handled('{"answer":"cached"}')] });
+  try {
+    expect(await valid.agent.generate("hi")).toMatchObject({ status: "completed", output: { answer: "cached", n: 1 } });
+    expect(valid.provider.calls).toHaveLength(0);
+  } finally { await valid.dispose(); }
+  const prose = await AgentHarness.create({ outputSchema: schema, plugins: [handled("cached answer")] });
+  try {
+    expect(await prose.agent.generate("hi")).toMatchObject({
+      status: "failed",
+      output: null,
+      error: { code: "InvalidData", details: { target: "output" } },
+    });
+  } finally { await prose.dispose(); }
 });

@@ -100,7 +100,7 @@ An adapter passed as an Agent's `model` is registered as a provider for that Con
 | `messages` | `readonly MessageData[]` | Conversation messages. See [messages](messages.md). |
 | `tools` | `readonly ToolDescription[]` | `{ name, description, inputSchema }`, with `inputSchema` as JSON Schema. |
 | `options` | `JsonObject` | Request options for this call, over the adapter's `options`. |
-| `output` | `ModelOutputFormat` | Optional. Present when the Agent (or the call) has an `outputSchema`: `{ name, jsonSchema, strict? }`. Send it as the provider's native JSON Schema output so the final assistant text is JSON matching `jsonSchema`. Tessar sets `name` to `"output"` and never sets `strict`. Only the Agent loop's requests carry it; Tessar removes it from auxiliary requests made through `context.models`. |
+| `output` | `ModelOutputFormat` | Optional. Present when the Agent (or the call) has an `outputSchema`: `{ name, jsonSchema, strict? }`. Send it as the provider's native JSON Schema output so the final assistant text is JSON matching `jsonSchema`. Tessar sets `name` to `"output"` and never sets `strict`. The Agent loop's requests carry it; an auxiliary request made through `context.models` never gets the Agent's, and carries `output` only when the plugin sets it. A `context.prepare` hook that removes or changes it fails the execution with `ModelContextIncompatible`. |
 
 An adapter that cannot honor `output` throws `UnsupportedOption` from `validate()`. For a new execution with an `outputSchema`, Tessar calls `validate()` with the first request before the Thread is created, so `generate()` rejects with that error and nothing is stored.
 

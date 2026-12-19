@@ -87,9 +87,7 @@ async function* auxiliary(
       frame.request.adapter,
     ),
     options = mergeModelOptions(adapter.options, supplied.options),
-    // Structured output belongs to the primary loop; a copied primary request must not carry it.
-    { output: _output, ...auxiliaryRequest } = supplied,
-    request = immutable(options ? { ...auxiliaryRequest, options } : auxiliaryRequest);
+    request = immutable(options ? { ...supplied, options } : supplied);
   // Reserve after awaited hooks so concurrent auxiliary calls cannot oversubscribe.
   if (
     position.budgets.modelAttempts >= position.budgets.limits.maxModelAttempts

@@ -12,7 +12,7 @@ import { jsonSchema } from "../tools/json-schema.js";
 import type { ExecutionRequest } from "./frame.js";
 
 /** The `name` core gives every structured output request. */
-export const STRUCTURED_OUTPUT_NAME = "output";
+const STRUCTURED_OUTPUT_NAME = "output";
 const NOT_JSON_TEXT_ISSUE = "value: expected JSON text";
 
 /** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input) and its fingerprint. */

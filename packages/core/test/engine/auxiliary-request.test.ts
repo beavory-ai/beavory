@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
+import { z } from "zod";
 import {
   Agent,
   AssistantMessage,
@@ -43,9 +44,10 @@ async function run(
   model: OptionsFixture,
   options: JsonObject | undefined,
   extra: Partial<ModelRequest> = {},
+  outputSchema?: z.ZodType,
 ): Promise<{ error?: unknown; status: string }> {
   let error: unknown;
-  const agent = new Agent({ id: randomUUID(), model });
+  const agent = new Agent({ id: randomUUID(), model, outputSchema });
   const controller = new Controller({
     id: randomUUID(),
     agent,
@@ -94,10 +96,19 @@ it("applies the adapter's default options when an auxiliary request has none", a
   expect(model.requests[1]!.options).toEqual({ temperature: 0.2, store: false });
 });
 
-it("does not carry structured output on an auxiliary request", async () => {
+it("sends the output a plugin sets on its own auxiliary request", async () => {
   const model = new OptionsFixture();
-  await run(model, undefined, { output: { name: "output", jsonSchema: { type: "object" } } });
+  const output = { name: "summary", jsonSchema: { type: "object" } };
+  await run(model, undefined, { output });
   expect(model.requests).toHaveLength(2);
+  expect(model.requests[1]!.output).toEqual(output);
+});
+
+it("does not give an auxiliary request the Agent's output", async () => {
+  const model = new OptionsFixture();
+  await run(model, undefined, {}, z.object({ answer: z.string() }));
+  expect(model.requests).toHaveLength(2);
+  expect(model.requests[0]!.output).toMatchObject({ name: "output" });
   expect(model.requests[1]).not.toHaveProperty("output");
 });
 

@@ -32,6 +32,7 @@ import {
 import { mergeModelOptions } from "./models/options.js";
 import { providerRequest } from "./engine/provider-request.js";
 import { outputFormat } from "./engine/output.js";
+import { canonicalJson } from "./state/commit.js";
 import { observeParts } from "./engine/model-parts.js";
 import type { TrackedServices } from "./engine/tracked-effects.js";
 
@@ -226,7 +227,8 @@ async function callModel(
   request = { ...request, messages: signalMessages(frame) };
   if (position.modelOptions)
     request = { ...request, options: position.modelOptions };
-  if (position.output) request = { ...request, output: outputFormat(position.output) };
+  const output = position.output ? outputFormat(position.output) : undefined;
+  if (output) request = { ...request, output };
   request = await context.hook(frame, contextHooks.prepare, request);
   if (
     request.tools.some(
@@ -243,6 +245,8 @@ async function callModel(
       "ModelContextIncompatible",
       "Request transform must not bypass ModelSelect",
     );
+  if (canonicalJson(request.output ?? null) !== canonicalJson(output ?? null))
+    fail("ModelContextIncompatible", "Request transform must not change structured output");
   providerCall(position.model, () => adapter.validate(request));
   const attempt = createModelAttempt(
     context,

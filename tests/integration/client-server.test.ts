@@ -186,8 +186,8 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
 
-test("generate resolves a failed run that is not a provider failure with its error", async () => {
-  // A model adapter that fails with a Tessar error, not a provider error: core reports the run as failed data.
+test("generate resolves a run that fails with a Tessar error as failed data", async () => {
+  // The provider failure case is in the first test; both resolve as failed outcomes.
   const model = { ref: { providerId: "test", modelId: "fixture" }, validate() { }, async *stream() { throw new TessarError("InvalidUsage", "bad usage"); } } as unknown as ModelAdapter;
   const host = await start({ agents: [new Agent({ id: "fails", model })] }); server = host.server;
   const result = await new TessarClient({ baseURL: host.url }).getAgent("fails").generate("hi");

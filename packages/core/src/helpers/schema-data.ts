@@ -1,0 +1,116 @@
+import type { z } from "zod";
+import { TessarError } from "../errors.js";
+import { assertJson } from "./json.js";
+
+const INVALID_DATA = "InvalidData";
+export const DATA_TARGET = {
+  CONTEXT: "context",
+  TOOL_OUTPUT: "toolOutput",
+  PROGRESS: "progress",
+  PAYLOAD: "payload",
+  RESPONSE: "response",
+} as const;
+export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
+
+type SchemaDef = { type: string } & Record<string, unknown>;
+const HIDDEN_SEGMENT = "*";
+const ROOT_PATH = "result";
+// Schema kinds that wrap one inner schema without adding a path segment.
+const INNER_SCHEMA = { optional: "innerType", nullable: "innerType", default: "innerType", prefault: "innerType", catch: "innerType", readonly: "innerType", nonoptional: "innerType", success: "innerType" } as const;
+const defOf = (schema: unknown) => (schema as { _zod?: { def?: SchemaDef } })?._zod?.def;
+
+/** The object, array, tuple, record and map schemas a value at this position may be checked against. */
+function containers(schemas: readonly unknown[]): SchemaDef[] {
+  const found: SchemaDef[] = [];
+  const seen = new Set<unknown>();
+  const visit = (schema: unknown): void => {
+    const def = defOf(schema);
+    if (!def || seen.has(schema)) return;
+    seen.add(schema);
+    if (def.type in INNER_SCHEMA) visit(def[INNER_SCHEMA[def.type as keyof typeof INNER_SCHEMA]]);
+    else if (def.type === "pipe") (visit(def.in), visit(def.out));
+    else if (def.type === "lazy") visit((def.getter as () => unknown)());
+    else if (def.type === "union") (def.options as unknown[]).forEach(visit);
+    else if (def.type === "intersection") (visit(def.left), visit(def.right));
+    else found.push(def);
+  };
+  schemas.forEach(visit);
+  return found;
+}
+
+/** An issue path with schema field names and array indexes; keys taken from the data (record, map, catchall) become "*". */
+function issuePath(schema: z.ZodType, path: readonly PropertyKey[]): string {
+  let current: unknown[] = [schema];
+  return path
+    .map((segment) => {
+      const next: unknown[] = [];
+      let named = false;
+      for (const def of containers(current)) {
+        const shape = def.shape as Record<string, unknown> | undefined;
+        if (def.type === "object" && typeof segment === "string" && shape && Object.hasOwn(shape, segment)) {
+          next.push(shape[segment]);
+          named = true;
+        } else if (def.type === "object" && def.catchall) next.push(def.catchall);
+        else if ((def.type === "array" || def.type === "tuple") && typeof segment === "number") {
+          next.push(def.type === "array" ? def.element : ((def.items as unknown[])[segment] ?? def.rest));
+          named = true;
+        } else if (def.type === "record" || def.type === "map") next.push(def.valueType);
+      }
+      current = next;
+      return named ? String(segment) : HIDDEN_SEGMENT;
+    })
+    .join(".");
+}
+
+/** @internal "path: expected x" strings; keys taken from data become "*". */
+export function formatIssues(schema: z.ZodType, issues: readonly z.core.$ZodIssue[]): string[] {
+  return issues.map(
+    (issue) =>
+      (issuePath(schema, issue.path) || ROOT_PATH) +
+      ": " +
+      ("expected" in issue ? "expected " + issue.expected : issue.code),
+  );
+}
+
+function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>): never {
+  throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issues.join("; ")}`, {
+    details: { target, issues, ...details },
+  });
+}
+
+function checkJson(output: unknown, target: DataTarget, details?: Record<string, unknown>): void {
+  try {
+    assertJson(output);
+  } catch (error) {
+    if (!(error instanceof TessarError) || error.code !== INVALID_DATA) throw error;
+    throw new TessarError(INVALID_DATA, `${target} must be JSON data: ${error.message}`, {
+      details: { target, ...details },
+      cause: error,
+    });
+  }
+}
+
+/** Parses with the schema, then assertJson on the output. Throws InvalidData with details { target, issues, ...details }. */
+export function parseData<S extends z.ZodType>(
+  schema: S,
+  value: unknown,
+  target: DataTarget,
+  details?: Record<string, unknown>,
+): z.output<S> {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalid(target, formatIssues(schema, parsed.error.issues), details);
+  checkJson(parsed.data, target, details);
+  return parsed.data;
+}
+
+export async function parseDataAsync<S extends z.ZodType>(
+  schema: S,
+  value: unknown,
+  target: DataTarget,
+  details?: Record<string, unknown>,
+): Promise<z.output<S>> {
+  const parsed = await schema.safeParseAsync(value);
+  if (!parsed.success) invalid(target, formatIssues(schema, parsed.error.issues), details);
+  checkJson(parsed.data, target, details);
+  return parsed.data;
+}

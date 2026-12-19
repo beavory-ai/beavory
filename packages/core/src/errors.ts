@@ -65,9 +65,9 @@ export class TessarError extends Error {
 export function fail(code: string, message: string): never {
   throw new TessarError(code, message);
 }
-export function requireId(id: string, name = "id"): string {
+export function requireId(id: string, name = "id", code = "InvalidConfiguration"): string {
   if (typeof id !== "string" || !id.trim())
-    fail("InvalidConfiguration", name + " must be a nonempty string");
+    fail(code, name + " must be a nonempty string");
   return id;
 }
 export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {

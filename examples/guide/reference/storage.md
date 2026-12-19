@@ -194,7 +194,7 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 | `normalizeScope(scope?)`, `matchesScope(state, filter?)` | Validate a scope (scalar values only) and test whether a row matches a filter. |
 | `assertJson(value)`, `immutable(value)`, `deepFreeze(value)` | Check plain JSON data (`InvalidData` otherwise); clone and freeze it; freeze without cloning. |
 | `randomIds`, `systemClock` | Default `IdGenerator` (`next(kind)`) and `Clock` (`now()` as an ISO string). |
-| `requireId(id, name?)`, `fail(code, message)` | Throw `InvalidConfiguration` for an empty ID; throw a `TessarError`. |
+| `requireId(id, name?, code?)`, `fail(code, message)` | Throw `InvalidConfiguration`, or the given `code`, for an empty ID; throw a `TessarError`. |
 
 ## Related
 

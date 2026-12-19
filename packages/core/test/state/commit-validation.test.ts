@@ -25,14 +25,14 @@ it("validates proven message snapshots without constructing and cloning Messages
 it("still validates schema, roles and content semantics in proven JSON snapshots", () => {
   const message = MessageCodec.encode(new HumanMessage("valid", { id: "message" }));
   for (const [patch, code] of [
-    [{ schemaVersion: 99 }, "SchemaIncompatible"], [{ id: "" }, "InvalidConfiguration"],
-    [{ role: "unknown" }, "InvalidMessage"], [{ role: "tool" }, "InvalidConfiguration"],
+    [{ schemaVersion: 99 }, "SchemaIncompatible"], [{ id: "" }, "InvalidMessage"],
+    [{ role: "unknown" }, "InvalidMessage"], [{ role: "tool" }, "InvalidMessage"],
     [{ content: [{ type: "unknown" }] }, "InvalidMessage"],
     [{ content: [{ type: "text", text: 1 }] }, "InvalidMessage"],
     [{ content: [{ type: "text", text: "x", metadata: [] }] }, "InvalidMessage"],
     [{ content: [{ type: "tool-call", toolCallId: "c", toolName: "work", arguments: [] }] }, "InvalidMessage"],
     [{ content: [{ type: "data" }] }, "InvalidMessage"],
-    [{ content: [{ type: "file", mediaType: "", data: "x" }] }, "InvalidConfiguration"],
+    [{ content: [{ type: "file", mediaType: "", data: "x" }] }, "InvalidMessage"],
   ] as const) {
     const invalid = immutable({ ...message, ...patch });
     expect(() => validateBatch(batch([invalid as never]))).toThrowError(expect.objectContaining({ code }));

@@ -36,7 +36,7 @@ new AssistantMessage(content: string | readonly ContentPart[], options?: Message
 new ToolMessage(content: string | readonly ContentPart[], options?: MessageOptions & { toolCallId?: string })
 ```
 
-A string becomes one `text` part. Content is validated and frozen; an invalid part throws `InvalidMessage`.
+A string becomes one `text` part. Content is validated and frozen; an invalid part, an empty `id` or an empty `toolCallId` throws `InvalidMessage`.
 
 ### MessageOptions
 
@@ -101,7 +101,7 @@ MessageCodec.encode(message: Message): MessageData
 MessageCodec.decode(data: unknown): Message
 ```
 
-`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1`, `InvalidMessage` for an unknown role or invalid content, and `InvalidConfiguration` for a missing `id` or a tool message without `toolCallId`.
+`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1`, and `InvalidMessage` for any other malformed message: an unknown role, invalid content, a missing `id` or a tool message without `toolCallId`.
 
 ## Related
 

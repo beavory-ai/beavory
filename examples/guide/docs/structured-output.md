@@ -149,10 +149,66 @@ if (first.status === "suspended" && first.interrupt?.definitionId === "refund_or
 
 Tessar stores a fingerprint of the schema's JSON Schema and of whether it was wrapped. A continuation with a different schema, a missing one, or one where the execution had none rejects with `ResumeIncompatible` before anything runs, and the interrupt stays pending.
 
-Structured output is in-process only: the server and client cannot ask for it, so an execution started with `outputSchema` must be resumed or recovered in-process, and over HTTP it fails `ResumeIncompatible`.
+## Over HTTP and the client
+
+A client cannot send a Zod schema, so over HTTP the call option is `outputJsonSchema`: a JSON Schema object. The server turns it into a Zod schema with Zod's `z.fromJSONSchema` and runs the call with it as `outputSchema`, so everything above applies: strict mode, wrapping of non-object schemas, repair turns, the partial `output` while streaming, and the fingerprint a continuation must match.
+
+Every call that runs the Agent takes it in `options`: `POST /api/agents/:agentId/generate` and `/stream` with `input`, `resume` or `recover`, and the Session routes `follow-up`, `resume` and `recover`. With [`@tessar/client`](client.md), pass it to `agent.generate()`, `agent.stream()`, `session.followUp()`, `session.resume()` and `session.recover()`:
+
+```ts
+import { TessarClient } from "@tessar/client";
+
+const client = new TessarClient({ baseURL: "http://127.0.0.1:4117" });
+const triageJsonSchema = {
+  type: "object",
+  properties: {
+    category: { type: "string", enum: ["bug", "question", "feature"] },
+    assignee: { type: ["string", "null"] },
+  },
+  required: ["category", "assignee"],
+  additionalProperties: false,
+};
+
+const result = await client.getAgent("triage").generate("The export button does nothing.", { outputJsonSchema: triageJsonSchema });
+if (result.status === "completed") console.log(result.output); // { category: "bug", assignee: null }
+```
+
+The request body the client sends is plain JSON, so any HTTP client can do the same:
+
+```json
+{
+  "input": "The export button does nothing.",
+  "options": {
+    "outputJsonSchema": {
+      "type": "object",
+      "properties": { "category": { "type": "string", "enum": ["bug", "question", "feature"] }, "assignee": { "type": ["string", "null"] } },
+      "required": ["category", "assignee"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
+- **Pass it again to continue.** A `resume` or `recover` of an execution that started with `outputJsonSchema` needs the same schema again, as in [Resume and recover with the same schema](#resume-and-recover-with-the-same-schema); without it, or with another one, the call answers 409 `ResumeIncompatible`.
+- **Only `description` reaches the model.** Zod keeps a schema's checks and its `description`s; other annotations such as `title` and `examples` are not sent to the provider.
+
+The server checks the schema before anything runs. Each of these answers 400 `InvalidRequest` with a message that names `options.outputJsonSchema`, and no model is called:
+
+| Rule | Limit |
+| --- | --- |
+| The value is a JSON Schema object | an array, a string, `null` or a boolean schema (`true`) is rejected |
+| Serialized size | at most 65536 bytes of UTF-8 JSON |
+| Nesting | at most 32 levels of JSON objects and arrays, counting the root |
+| `$ref` | only `#/$defs/<name>` or `#/definitions/<name>` of the root schema; the server never fetches a URL |
+| No cycles | a `$ref` that leads back to itself, directly or through others, is rejected, so a recursive schema such as a tree cannot be sent |
+| Keywords Zod can convert | `if`/`then`/`else`, `not` (other than `{ "not": {} }`), `unevaluatedProperties`, `unevaluatedItems`, `dependentSchemas`, `dependentRequired` and unknown `type` values are rejected |
+
+A schema that passes can still fail at admission, for example with `UnsupportedOption` when the provider's strict mode needs a field to be required.
 
 ## Related
 
+- [HTTP API: execution options](../reference/http-api.md) and [client reference: `ExecutionOptions`](../reference/client.md)
 - [Agent reference: `outputSchema`](../reference/agent.md#agentcalloptions), [`limits.outputRetries`](../reference/agent.md#limits) and [StreamOutcome](../reference/agent.md#streamoutcome)
 - [Session reference: `followUp()`](../reference/session.md#followup) and [`state.get()`](../reference/session.md#stateget)
 - [Events and hooks: `stream.started`](../reference/events-and-hooks.md#input-and-stream)

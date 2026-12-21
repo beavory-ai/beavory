@@ -26,6 +26,8 @@ export interface ExecutionOptions extends RequestOptions {
   scope?: Scope;
   context?: JsonObject;
   limits?: Partial<StreamLimits>;
+  /** A JSON Schema object the final answer must match; the result's `output` holds the parsed JSON. */
+  outputJsonSchema?: JsonObject;
   /** New executions only. */
   id?: string;
 }

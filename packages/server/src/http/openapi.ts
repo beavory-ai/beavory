@@ -50,8 +50,8 @@ const schemas: Record<string, Schema> = {
   },
 };
 
-/** AgentCallOptions as JSON: Sessions own `id` and `scope`; continuations take no `id`. */
-const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object };
+/** AgentCallOptions as JSON (`outputJsonSchema` for `outputSchema`): Sessions own `id` and `scope`; continuations take no `id`. */
+const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object, outputJsonSchema: object };
 const continuationOptions: Record<string, Schema> = { ...sessionOptions, scope: object };
 const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
 

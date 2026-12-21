@@ -43,7 +43,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 | Graph run | info, steps, resume, resumeStream, abort, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
-All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`); Agent calls also take `scope`, and `id` for new input. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
+All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`), with `outputJsonSchema`, a JSON Schema, in place of `outputSchema`; Agent calls also take `scope`, and `id` for new input. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
 
 ## Streams and errors
 

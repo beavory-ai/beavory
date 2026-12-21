@@ -75,8 +75,8 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   for (const route of ["/generate", "/stream"]) {
     const variants = body(agentPath + route).oneOf!;
     expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"], ["recover"]]);
-    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["id", "model", "modelOptions", "context", "limits", "scope"]);
-    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "scope"]);
+    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["id", "model", "modelOptions", "context", "limits", "outputJsonSchema", "scope"]);
+    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "outputJsonSchema", "scope"]);
   }
   expect(body(agentPath + "/signals").properties).toHaveProperty("scope");
   expect(Object.keys(body(agentPath + "/streams/{streamId}/abort").properties)).toEqual(["reason", "scope"]);
@@ -84,7 +84,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(body(sessionPath + "/follow-up").properties).toHaveProperty("options");
   expect(body(sessionPath + "/resume").required).toEqual(["interrupt", "value"]);
   expect(body(sessionPath + "/recover").required).toEqual(["streamId"]);
-  expect(Object.keys(body(sessionPath + "/recover").properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits"]);
+  expect(Object.keys(body(sessionPath + "/recover").properties.options!.properties!)).toEqual(["model", "modelOptions", "context", "limits", "outputJsonSchema"]);
   expect(body(sessionPath + "/signals").required).toEqual(["content"]);
   expect(body(sessionPath + "/signals").properties).not.toHaveProperty("threadId");
   expect(Object.keys(op(sessionPath + "/signals", "post").responses)).toContain("204");

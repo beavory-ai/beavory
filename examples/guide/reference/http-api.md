@@ -26,7 +26,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 - `resume` is `{ interrupt: { id, threadId }, value }` and answers a pending interrupt.
 - `recover` is `{ threadId, streamId }` and continues an unfinished execution or retries a failed one. Only an Agent registered through a Controller can recover; otherwise it answers 409 `RecoveryUnsupported`.
 
-`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context` and `limits`. Structured output (`outputSchema`) is in-process only: no route takes one, and an execution started in-process with `outputSchema` cannot be resumed or recovered over HTTP (`ResumeIncompatible`). `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
+`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. A schema over 65536 bytes, nested deeper than 32 levels, with a `$ref` outside the root `$defs`/`definitions` or a `$ref` cycle, or one Zod cannot convert answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
 
 `signals` takes exactly one of `streamId` or `threadId`; `scope` filters the target like abort, and with `auth` it must agree with the authenticated scope.
 
@@ -51,7 +51,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. |
 | GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Disconnecting detaches the viewer and does not abort execution. |
 
-Paths marked `...` start with `/api/agents/:agentId`. Session `options` accepts `model`, `modelOptions`, `context` and `limits`; the Session owns the execution id and scope.
+Paths marked `...` start with `/api/agents/:agentId`. Session `options` accepts `model`, `modelOptions`, `context`, `limits` and `outputJsonSchema`; the Session owns the execution id and scope.
 
 Open `state/stream` before sending input: `follow-up` answers with a receipt, and the answer arrives as state. Reconnecting the stream never resubmits input. Persisted unfinished work continues only through an explicit `resume` or `recover`.
 

@@ -161,6 +161,32 @@ test("Session follow-up, resume and recover take call options; signals reach the
   gate.resolve();
 });
 
+test("Session follow-up, resume and recover take outputJsonSchema", async () => {
+  const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
+  const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
+  const { model, path } = await controlled([askCall, { text: '{"n":3}' }, failure, { text: '{"n":4}' }]);
+  const { data: session } = await host!.request(path + "/sessions", "POST", {});
+  const s = path + "/sessions/" + session.id;
+  await host!.request(s + "/threads", "POST", {});
+  const state = async () => (await host!.request(s + "/state")).data;
+  expect((await host!.request(s + "/follow-up", "POST", { input: "choose", options: { outputJsonSchema } })).status).toBe(202);
+  await expect.poll(async () => (await state()).status).toBe("suspended");
+  const resumed = await host!.request(s + "/resume", "POST", { interrupt: { id: (await state()).interrupt.id }, value: "yes", options: { outputJsonSchema } });
+  expect(resumed.status).toBe(202);
+  await expect.poll(async () => (await state()).status).toBe("completed");
+  expect((await state()).output).toEqual({ n: 3 });
+  // Recover must ask for the output the failed execution asked for.
+  const failed = await host!.request(s + "/follow-up", "POST", { input: "again", options: { outputJsonSchema } });
+  await expect.poll(async () => (await state()).status).toBe("failed");
+  expect((await host!.request(s + "/recover", "POST", { streamId: failed.data.streamId, options: { outputJsonSchema } })).status).toBe(202);
+  await expect.poll(async () => (await state()).status).toBe("completed");
+  expect((await state()).output).toEqual({ n: 4 });
+  expect(model.calls.map(call => call.output?.jsonSchema.required ?? null)).toEqual([["n"], ["n"], ["n"], ["n"]]);
+  const rejected = await host!.request(s + "/follow-up", "POST", { input: "x", options: { outputJsonSchema: { type: "object", properties: { a: { $ref: "https://schemas.invalid/a.json" } } } } });
+  expect(rejected).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
+  expect(model.calls).toHaveLength(4);
+});
+
 test("core error codes that used to answer 500 have deliberate statuses", () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => { });
   try {

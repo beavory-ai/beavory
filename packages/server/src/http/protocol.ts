@@ -2,6 +2,7 @@ import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope,
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
+import { outputSchemaFromJson } from "./output-schema.js";
 
 export const HTTP_STATUS = {
   OK: 200,
@@ -184,8 +185,8 @@ export function validateFields(data: Record<string, unknown>): void {
     if (key === "content") normalizeContent(field as Parameters<typeof normalizeContent>[0]);
   }
 }
-/** AgentCallOptions as JSON; Sessions own `id` and `scope`, so their calls take the smaller list. */
-export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits"] as const;
+/** AgentCallOptions as JSON, with `outputJsonSchema` for `outputSchema`; Sessions own `id` and `scope`, so their calls take the smaller list. */
+export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "outputJsonSchema"] as const;
 export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const;
 export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
   if (options === undefined) return {};
@@ -193,7 +194,8 @@ export function callOptions(options: unknown, allowed: readonly string[]): Recor
     Object.keys(options).some(key => !allowed.includes(key))) bad("Invalid execution options");
   wireModel((options as Record<string, unknown>).model, true);
   validateFields(options as Record<string, unknown>);
-  return options as Record<string, any>;
+  const { outputJsonSchema, ...call } = options as Record<string, any>;
+  return outputJsonSchema === undefined ? call : { ...call, outputSchema: outputSchemaFromJson(outputJsonSchema) };
 }
 /** The body field `name` must have exactly these fields; their types are checked by `validateFields`. */
 export function continuationTarget(value: unknown, name: string, fields: readonly string[]): Record<string, any> {

@@ -134,6 +134,7 @@ console.log(result.status, result.threadId);
 - **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one.
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [execution limits](executions.md).
+- **`outputJsonSchema`** asks for a JSON answer that matches a JSON Schema and returns it parsed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
 - **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
@@ -203,7 +204,7 @@ It prints `idle` for the current state, then `running` for each change of the tu
 - **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ streamId, threadId }`, not the answer. The stream id is reserved when the input is queued, so `session.thread.get(threadId).getStream(streamId)` reads that run once it has started. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
 - **The stream stays open between turns.** A `completed` status ends one turn, not the stream. Each `followUp()` starts a new turn, or waits in the queue if one is running; `state.queuedInputs` counts the waiting ones.
 - **Create a Thread before the first input.** A new Session has no Thread, and `followUp()` then fails with 409 `ThreadNotSelected`. `thread.create()` selects the new Thread for you. Pass `threadId` to `sessions.create()` to start on an existing one instead.
-- **Pass call options per turn.** `followUp(input, { model, modelOptions, context, limits })` applies them to that turn only, as in core; the Session owns the stream id and scope.
+- **Pass call options per turn.** `followUp(input, { model, modelOptions, context, limits, outputJsonSchema })` applies them to that turn only, as in core; the Session owns the stream id and scope.
 - **Signal the selected Thread.** `session.sendSignal({ content })` adds a user message the model sees before its next request, or starts a turn when the Thread is idle.
 - **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.dispose()` releases the server's handle; the Session stays stored and reopens on its next request.
 

@@ -40,6 +40,18 @@ test("client supports direct Agents without inventing Controllers and preserves 
   await expect(client.getAgent("missing").info()).rejects.toMatchObject({ status: 404, remote: { code: "NotFound" } });
 });
 
+test("client asks for structured output with a JSON Schema", async () => {
+  const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
+  const model = new ScriptedProvider([{ text: '{"n":3}' }, { text: '{"n":4}' }]);
+  const host = await start({ agents: [new Agent({ id: "structured", model })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("structured");
+  expect(await agent.generate("count", { outputJsonSchema })).toMatchObject({ status: "completed", output: { n: 3 } });
+  expect((await last(await agent.stream("count", { outputJsonSchema }))).payload.state.output).toEqual({ n: 4 });
+  await expect(agent.generate("count", { outputJsonSchema: { type: "object", $ref: "https://schemas.invalid/a.json" } }))
+    .rejects.toMatchObject({ status: 400, remote: { code: "InvalidRequest" } });
+  expect(model.calls).toHaveLength(2);
+});
+
 test("client receives a complete large answer without a false slow-consumer failure", async () => {
   const agent = new Agent({ id: "large-answer", model: new ScriptedProvider([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]) });
   const host = await start({ agents: [agent] }); server = host.server;

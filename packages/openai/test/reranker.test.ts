@@ -128,3 +128,10 @@ it("rejects with an aborted signal's reason, before or during the request", asyn
   controller.abort(reason);
   await expect(pending).rejects.toBe(reason);
 });
+
+it("rejects malformed call options with InvalidConfiguration before calling the provider", async () => {
+  const { reranker, fetch } = fixture();
+  for (const options of [null, "options", [], { signal: "stop" }, { signal: {} }])
+    await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "TessarError", code: "InvalidConfiguration" });
+  expect(fetch).not.toHaveBeenCalled();
+});

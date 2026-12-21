@@ -158,6 +158,7 @@ it("rejects embedQuery and embedDocuments with an already aborted signal's reaso
 
 it("rejects invalid embedding call options", async () => {
   const embedding = new OpenAIEmbedding({ apiKey: "test", model: "fixture", fetch: async () => response(["0"]) });
-  await expect(embedding.embedQuery("0", null as never)).rejects.toMatchObject({ code: "InvalidData" });
-  await expect(embedding.embedDocuments(["0"], { signal: "stop" } as never)).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(embedding.embedQuery("0", null as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(embedding.embedQuery("0", "options" as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(embedding.embedDocuments(["0"], { signal: "stop" } as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
 });

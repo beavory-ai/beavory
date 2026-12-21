@@ -53,8 +53,10 @@ export class OpenAIReranker {
     if (typeof query !== "string" || !Array.isArray(candidates))
       throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
     if (!options || typeof options !== "object" || Array.isArray(options))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank options must be an object");
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
     const { topK = 5, scoreThreshold, signal } = options;
+    if (signal !== undefined && !(signal instanceof AbortSignal))
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
     if (!Number.isSafeInteger(topK) || topK < 1)
       throw new TessarError(ERROR_CODE.INVALID_DATA, "topK must be a positive safe integer");
     if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))

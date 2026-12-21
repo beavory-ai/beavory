@@ -38,10 +38,11 @@ try {
 
 ```ts
 new DocumentReader()
-load<Metadata extends JsonObject = JsonObject>(input: ReadInput, options?: ReadOptions<Metadata>): ReadTask<Metadata>
+load<Metadata extends JsonObject>(input: ReadInput, options: ReadOptions<Metadata> & { metadata: Metadata }): ReadTask<Metadata>
+load(input: ReadInput, options?: ReadOptions): ReadTask
 ```
 
-`load()` validates the input, starts the read and returns a task at once. Invalid input throws synchronously.
+`load()` validates the input, starts the read and returns a task at once. Invalid input throws synchronously. The metadata type is inferred from `metadata`; if you pass a type argument, `metadata` is required.
 
 | `ReadInput` field | Type | Description |
 | --- | --- | --- |
@@ -158,7 +159,7 @@ Implement this interface to store vectors in another database. The built-in stor
 
 `VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@tessar/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it.
 
-`VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store, `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly.
+`VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store (metadata type `JsonObject`), `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly. A value of `undefined` is rejected with `InvalidData` by the built-in stores; TypeScript catches it at compile time only with `exactOptionalPropertyTypes`.
 
 A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
 

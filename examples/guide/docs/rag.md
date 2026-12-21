@@ -463,6 +463,7 @@ export class LocalReranker implements Reranker {
 
 - Return the original candidates as `document`, best first, at most `topK` of them.
 - Pass `signal` to your requests, so a cancelled run stops the call.
+
 ## Use another database
 
 All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own.

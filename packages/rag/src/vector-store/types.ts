@@ -6,10 +6,14 @@ type MetadataScalar = string | number | boolean | null;
 /** Keys of `M` whose values are JSON scalars: string, number, boolean or null. */
 export type ScalarKeys<M> = { [K in keyof M]-?: Exclude<M[K], undefined> extends MetadataScalar ? K : never }[keyof M];
 
-/** Exact-match metadata conditions: any scalar key on an untyped store, the scalar keys of `M` on a typed one. */
-export type MetadataFilter<M> = string extends keyof M
+/**
+ * Exact-match metadata conditions: any scalar key on an untyped (`JsonObject`) store, the scalar keys of `M`
+ * with their value types on a typed one. Values exclude `undefined`; under `exactOptionalPropertyTypes: false`
+ * TypeScript still allows an explicit `undefined` on optional keys, and the built-in stores reject it at runtime.
+ */
+export type MetadataFilter<M> = [JsonObject] extends [M]
   ? Readonly<Record<string, MetadataScalar>>
-  : Readonly<Partial<Pick<M, ScalarKeys<M>>>>;
+  : { readonly [K in ScalarKeys<M>]?: Exclude<M[K], undefined> };
 
 export interface VectorCollectionInfo {
   collection: string;

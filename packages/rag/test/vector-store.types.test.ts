@@ -96,3 +96,29 @@ it("lets developers implement Reranker", () => {
     void ranked; void results;
   }
 });
+
+it("keeps typed filters for metadata with an index signature", () => {
+  expect(true).toBe(true);
+  if (false) {
+    const open = {} as VectorStore<{ team: string; [key: string]: string }>;
+    open.list({ filter: { metadata: { team: "core" } } });
+    // @ts-expect-error known keys keep their value type next to an index signature
+    open.list({ filter: { metadata: { team: 1 } } });
+    const store = {} as VectorStore<Metadata>;
+    store.list({ filter: { metadata: { archived: true } } });
+    // An explicit undefined on an optional key is a type error only under exactOptionalPropertyTypes;
+    // this repository compiles with it off, so the built-in stores reject it at runtime (InvalidData).
+  }
+});
+
+it("requires metadata when load is given an explicit metadata type", () => {
+  expect(true).toBe(true);
+  if (false) {
+    const reader = new DocumentReader();
+    reader.load<{ team: string }>({ source: { text: "x" } }, { metadata: { team: "core" } });
+    // @ts-expect-error an explicit metadata type needs the metadata value
+    reader.load<{ team: string }>({ source: { text: "x" } });
+    // @ts-expect-error an explicit metadata type needs the metadata value
+    reader.load<{ team: string }>({ source: { text: "x" } }, { maxBytes: 10 });
+  }
+});

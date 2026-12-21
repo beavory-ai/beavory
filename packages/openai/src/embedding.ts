@@ -141,9 +141,9 @@ export class OpenAIEmbedding {
 
 function callSignal(options: CallOptions): AbortSignal | undefined {
   if (!options || typeof options !== "object" || Array.isArray(options))
-    fail(ERROR_CODE.INVALID_DATA, "Embedding call options must be an object");
+    fail(ERROR_CODE.INVALID_CONFIGURATION, "Embedding call options must be an object");
   if (options.signal !== undefined && !(options.signal instanceof AbortSignal))
-    fail(ERROR_CODE.INVALID_DATA, "signal must be an AbortSignal");
+    fail(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
   return options.signal;
 }
 

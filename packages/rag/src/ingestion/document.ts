@@ -10,9 +10,12 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 export class DocumentReader {
   readonly #active = new Set<string>();
 
-  load<Metadata extends JsonObject = JsonObject>(input: ReadInput, options: ReadOptions<Metadata> = {}): ReadTask<Metadata> {
+  /** The metadata type is inferred from `metadata`; an explicit type argument requires the value. */
+  load<Metadata extends JsonObject>(input: ReadInput, options: ReadOptions<Metadata> & { metadata: Metadata }): ReadTask<Metadata>;
+  load(input: ReadInput, options?: ReadOptions): ReadTask;
+  load(input: ReadInput, options: ReadOptions = {}): ReadTask {
     try {
-      return this.#start(input, options) as ReadTask<Metadata>;
+      return this.#start(input, options);
     } catch (error) {
       throw asRagError(error);
     }

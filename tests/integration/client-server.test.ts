@@ -79,17 +79,9 @@ test("zod string formats pass and come back parsed by the full schema", async ()
   expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
 });
 
-test("a string format the server does not know is checked by the client only", async () => {
-  const model = new ScriptedProvider([{ text: '{"code":"b"}' }]);
-  const host = await start({ agents: [new Agent({ id: "starts", model })] }); server = host.server;
-  const agent = new TessarClient({ baseURL: host.url }).getAgent("starts");
-  await expect(agent.generate("go", { outputSchema: z.object({ code: z.string().startsWith("a") }) }))
-    .rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
-  expect(model.calls).toHaveLength(1);
-});
-
 test.each([
   ["a pattern", z.object({ a: z.string().regex(/^a+$/) }), '"pattern"'],
+  ["a string check the server cannot run", z.object({ a: z.string().startsWith("x") }), '"pattern"'],
   ["a union of objects", z.object({ a: z.union([z.object({ b: z.string() }), z.object({ c: z.number() })]) }), '"anyOf"'],
   ["a record", z.object({ a: z.record(z.string(), z.number()) }), '"propertyNames"'],
 ])("a zod schema with %s is refused with a 400 naming the keyword, before any model call", async (_, outputSchema, keyword) => {

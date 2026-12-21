@@ -420,13 +420,17 @@ test("an outputSchema JSON Schema cannot represent is rejected before any reques
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-test("a string format is sent without its pattern, which the server refuses, and checked by its format", async () => {
+test("a string format the server checks is sent without its pattern, which the server refuses", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ status: "cancelled", output: null }));
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-  await agent.generate("go", { outputSchema: z.object({ email: z.email(), id: z.uuid(), at: z.iso.datetime(), date: z.iso.date(), code: z.string().regex(/^a+$/) }) });
+  await agent.generate("go", { outputSchema: z.object({
+    email: z.email(), id: z.uuid(), at: z.iso.datetime(), date: z.iso.date(), code: z.string().regex(/^a+$/), prefixed: z.string().startsWith("x"),
+  }) });
   const { properties } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.outputJsonSchema;
   expect(properties).toMatchObject({ email: { format: "email" }, id: { format: "uuid" }, at: { format: "date-time" }, date: { format: "date" } });
   for (const name of ["email", "id", "at", "date"]) expect(properties[name], name).not.toHaveProperty("pattern");
   // A pattern without a format is the developer's regular expression: it is sent, and the server refuses it.
   expect(properties.code).toEqual({ type: "string", pattern: "^a+$" });
+  // A format the server does not check keeps its pattern, so the server refuses it before the model is asked without it.
+  expect(properties.prefixed).toEqual({ type: "string", format: "starts_with", pattern: "^x.*" });
 });

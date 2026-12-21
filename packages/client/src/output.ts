@@ -3,16 +3,21 @@ import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
 import type { JsonObject, JsonValue, RuntimeState } from "./wire.js";
 
 const COMPLETED = "completed";
+/** The `format`s the server's `z.fromJSONSchema` turns into Zod's own check; any other format is not checked there. */
+const SERVER_CHECKED_FORMATS = new Set([
+  "email", "uri", "uri-reference", "uuid", "guid", "date-time", "date", "time", "duration", "hostname", "ipv4", "ipv6", "mac",
+  "cidr", "cidr-v6", "base64", "base64url", "e164", "iban", "jwt", "emoji", "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
+]);
 /**
  * The model writes what the schema outputs: a defaulted key is required, so its default tells it nothing, and the server
- * takes no `default`. The server refuses a `pattern` (a caller's regular expression), so a string format such as
- * `z.email()` is sent as its `format` only, which the server checks with Zod's own; the client parses with the full schema.
+ * takes no `default`. The server refuses a `pattern` (a caller's regular expression), so a format it checks, such as
+ * `z.email()`'s, is sent without its pattern; any other pattern is sent, and refused, rather than dropped unchecked.
  */
 const OUTPUT_JSON_SCHEMA: z.core.ToJSONSchemaParams = {
   io: "output",
   override: ({ jsonSchema }) => {
     delete jsonSchema.default;
-    if (jsonSchema.format !== undefined) delete jsonSchema.pattern;
+    if (typeof jsonSchema.format === "string" && SERVER_CHECKED_FORMATS.has(jsonSchema.format)) delete jsonSchema.pattern;
   },
 };
 

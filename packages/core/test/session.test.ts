@@ -1102,3 +1102,53 @@ it("a follow-up aborted by the Session before admission, whose admission then th
     expect(provider.calls).toHaveLength(1);
   } finally { gate.resolve(); await controller.dispose(); }
 });
+
+/** A follow-up whose admission fails asynchronously (its Thread lookup rejects), seen by Session observers and by hooks. */
+async function asyncAdmissionFailure(abortFrom: "running" | "error hook") {
+  const hooked: string[] = [];
+  let session!: Awaited<ReturnType<Controller["createSession"]>>;
+  let aborted: Promise<void> | undefined;
+  const { controller, provider } = await fixture([{ text: "unused" }], [{
+    id: "admission-reports", setup(tessar) {
+      tessar.hook(streamHooks.error, () => {
+        hooked.push("error");
+        if (abortFrom === "error hook") aborted ??= session.abort({ reason: "stop" });
+      });
+      tessar.hook(sessionHooks.input.discarded, (event) => { hooked.push("discarded " + event.payload.cause); });
+    },
+  }]);
+  try {
+    session = await controller.createSession();
+    await session.thread.create();
+    const observed: string[] = [];
+    session.subscribe(streamHooks.error, (event) => { observed.push("error " + event.payload.error.code); });
+    session.subscribe(sessionHooks.input.discarded, (event) => { observed.push("discarded " + event.payload.cause); });
+    const queries = controller.queries, requireThread = queries.requireThread.bind(queries);
+    let fail = false;
+    queries.requireThread = async (...args: Parameters<typeof requireThread>) => {
+      if (!fail) return requireThread(...args);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw Object.assign(new Error("thread gone"), { code: "ThreadNotFound" });
+    };
+    if (abortFrom === "running")
+      session.subscribe(stateChanged, (event) => { if (event.payload.state.status === "running") aborted ??= session.abort({ reason: "stop" }); });
+    fail = true;
+    await session.followUp("x").catch(() => undefined);
+    await vi.waitFor(() => expect(aborted).toBeDefined());
+    await aborted;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(provider.calls).toHaveLength(0);
+    return { observed, hooked };
+  } finally { await controller.dispose(); }
+}
+
+it("a follow-up aborted by the Session before its admission fails asynchronously is reported once, as cancelled", async () => {
+  // The Session abort wins before admission, as for a synchronous failure: no stream.error, to observers or hooks.
+  expect(await asyncAdmissionFailure("running")).toEqual({ observed: ["discarded cancelled"], hooked: ["discarded cancelled"] });
+});
+
+it("a Session abort after an admission failure was reported does not report the input again as cancelled", async () => {
+  // The stream.error hook saw the failure first; the abort it sends cannot also discard the input.
+  expect(await asyncAdmissionFailure("error hook")).toEqual({ observed: ["error ThreadNotFound"], hooked: ["error"] });
+});

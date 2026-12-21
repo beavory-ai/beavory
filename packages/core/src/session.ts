@@ -152,6 +152,8 @@ interface Foreground {
   closed: boolean;
   /** Set by session.abort(), which drops the queue; a call's own signal cancels only its execution. */
   abortedBySession?: boolean;
+  /** Set once its failed admission was reported as stream.error: a later abort cannot also report it as cancelled. */
+  failureReported?: boolean;
 }
 
 /** Carries its Controller's Agent types: call options, state and events. */
@@ -884,7 +886,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       const rejected = (error: ErrorInfo) => {
         reject(errorFromInfo(error));
       };
-      const cancelledBeforeAdmission = () => !foreground.admitted && !!(foreground.abortedBySession || (receipt && options.signal?.aborted));
+      const cancelledBeforeAdmission = () => !foreground.admitted && !foreground.failureReported &&
+        !!(foreground.abortedBySession || (receipt && options.signal?.aborted));
       const closed = () => {
         foreground.closed = true;
         foreground.close();
@@ -939,8 +942,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
               }
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
-              if (event.type === streamHooks.error)
+              if (event.type === streamHooks.error) {
                 foreground.status = statusAfterError(event.payload.persistedStatus);
+                if (!foreground.admitted) foreground.failureReported = true;
+              }
               this.emit(event);
             },
             closed,
@@ -953,9 +958,12 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         this.publishState({ status: "failed", error: info });
         // Reported like a failed admission that admit() delivers itself, so observers, a waiting abort and hooks see it. An
         // input already cancelled is reported once, by closed(), as discarded: the abort wins before admission.
-        if (!(input && cancelledBeforeAdmission())) void this.notify(streamHooks.error, {
-          target: "execution", error: info, lastKnownCheckpointId: null, persistedStatus: null, startedAt: null, endedAt: null,
-        }, { threadId: thread.id, streamId: receipt?.streamId ?? options.recover?.streamId, thread });
+        if (!(input && cancelledBeforeAdmission())) {
+          foreground.failureReported = true;
+          void this.notify(streamHooks.error, {
+            target: "execution", error: info, lastKnownCheckpointId: null, persistedStatus: null, startedAt: null, endedAt: null,
+          }, { threadId: thread.id, streamId: receipt?.streamId ?? options.recover?.streamId, thread });
+        }
         rejected(info);
         closed();
       }

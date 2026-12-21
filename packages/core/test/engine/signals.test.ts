@@ -14,6 +14,7 @@ import {
 import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
 import type { Stream } from "../../src/agent.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
+import { Suspension } from "../../src/engine/interrupt.js";
 
 async function collect(stream: Stream) {
   const events = [];
@@ -641,6 +642,37 @@ it("preserves concurrently committed plugin state and arrivals during message pr
     ).toHaveLength(1);
   } finally {
     barrier.resolve();
+    await controller.dispose();
+  }
+});
+
+it("a suspension before admission fails the admission, so a signal waiting for it settles", async () => {
+  // Only engine code throws Suspension; a hook stands in for a pre-admission path that would, to pin the handling.
+  const provider = new ScriptedProvider([{ text: "unused" }]);
+  const agent = new Agent({ id: "pre-admission-suspension", model: provider });
+  const controller = new Controller({
+    id: "pre-admission-suspension",
+    agent,
+    plugins: [{
+      id: "suspend-before-admission",
+      setup(tessar) {
+        tessar.hook(input.prepare, async () => {
+          await agent.sendSignal({ streamId: "target", content: "waiting for admission" });
+          throw new Suspension();
+        });
+      },
+    }],
+  });
+  await controller.initialize();
+  try {
+    const events = await Promise.race([
+      collect(agent.stream("start", { id: "target" })),
+      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 1000)),
+    ]);
+    expect(events === "hung" ? events : events.map((event) => event.type)).toContain(streamEvents.error);
+    await vi.waitFor(() => expect(controller.diagnostics.map((entry) => entry.message)).toContain("Execution ended before accepting signal input"));
+    expect(provider.calls).toHaveLength(0);
+  } finally {
     await controller.dispose();
   }
 });

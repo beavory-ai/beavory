@@ -276,7 +276,8 @@ export async function execute(
     }
     await loop(frame, execution, input.messages);
   } catch (error) {
-    if (error instanceof Suspension) return;
+    // A suspension needs an admitted execution; one before admission fails it, so waiting signals and aborts settle.
+    if (error instanceof Suspension && frame?.admitted) return;
     // Settled before stream.error hooks: a handler awaiting abort must not wait for this failed admission.
     if (!frame?.admitted) {
       sink.admissionFailed();

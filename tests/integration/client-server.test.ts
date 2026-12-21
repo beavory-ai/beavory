@@ -7,6 +7,9 @@ import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as l
 import { Tessar } from "@tessar/server";
 import { start, startServer } from "../../packages/server/test/helpers.js";
 
+/** How long the early-abort test waits for an expected abort answer before failing. */
+const ABORT_ANSWER_MS = 5000;
+
 let server: Awaited<ReturnType<typeof start>>["server"] | undefined;
 const observers: AbortController[] = [];
 afterEach(async () => { for (const observer of observers.splice(0)) observer.abort(); await server?.shutdown(); server = undefined; });
@@ -504,7 +507,18 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     }
     return response;
   };
-  const answered = (status: number) => new Promise<void>((resolve) => { expected = { status, seen: resolve }; });
+  // Bounded, so a missing answer fails at once and names what the abort route did answer.
+  const answered = (status: number) => {
+    const seen = new Promise<void>((resolve) => { expected = { status, seen: resolve }; });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`no ${status} from the abort route within ${ABORT_ANSWER_MS} ms; it answered ${JSON.stringify(aborts)}`)), ABORT_ANSWER_MS);
+    });
+    const answer = Promise.race([seen, late]).finally(() => clearTimeout(timer));
+    // Awaited later: a timeout before then must not surface as an unhandled rejection.
+    answer.catch(() => undefined);
+    return answer;
+  };
   const client = new TessarClient({ baseURL: host.url, fetch: fetcher }).getGraph("held");
   const hold = () => {
     const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

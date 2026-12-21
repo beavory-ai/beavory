@@ -97,3 +97,14 @@ it("emits declarations that type-check without skipLibCheck", () => {
   expect(result.error).toBeUndefined();
   expect(result.status, result.stdout + result.stderr).toBe(0);
 });
+it("types the built client from a registered Tessar, and falls back to JSON types for one with nothing registered", () => {
+  // One program per file: a Register augmentation applies to every client in its program.
+  for (const file of ["registered.ts", "empty-tessar.ts", "string-id.ts"]) {
+    const result = spawnSync(process.execPath, [
+      "node_modules/typescript/bin/tsc", "--ignoreConfig", "--noEmit", "--strict", "--skipLibCheck", "--target", "ES2023",
+      "--module", "NodeNext", "--types", "node", "tests/fixtures/client-register/" + file,
+    ], { encoding: "utf8" });
+    expect(result.error).toBeUndefined();
+    expect(result.status, file + ": " + result.stdout + result.stderr).toBe(0);
+  }
+});

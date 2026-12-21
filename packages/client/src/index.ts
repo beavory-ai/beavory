@@ -7,4 +7,5 @@ export { GraphClient, GraphRunClient } from "./resources/graph.js";
 export type { TessarClientOptions, RequestOptions } from "./transport.js";
 export type { StateStream, GraphEventStream } from "./sse.js";
 export type * from "./types.js";
+export type { Register } from "./register.js";
 export type { Scope, JsonValue, JsonObject, ErrorInfo, ModelRef } from "./wire.js";

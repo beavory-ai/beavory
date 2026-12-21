@@ -66,9 +66,21 @@ An invalid `baseURL` throws `TessarClientError` with code `InvalidConfiguration`
 | Method | Returns | Route |
 | --- | --- | --- |
 | `listAgents(options?: RequestOptions)` | `Promise<readonly AgentInfo[]>` | `GET /api/agents` ([Agents](http-api.md#agents)) |
-| `getAgent(id: string)` | `AgentClient` | none |
+| `getAgent(id)` | `AgentClient` | none |
 | `listGraphs(options?: RequestOptions)` | `Promise<readonly GraphInfo[]>` | `GET /api/graphs` ([Graphs](http-api.md#graphs)) |
-| `getGraph(id: string)` | `GraphClient` | none |
+| `getGraph(id)` | `GraphClient` | none |
+
+`getAgent()` and `getGraph()` take any string id, or with a [`Register`](#register) only the registered ids, and return a handle typed for that id.
+
+## Register
+
+```ts
+declare module "@tessar/client" {
+  interface Register { tessar: typeof tessar }
+}
+```
+
+An empty interface that an application augments once with its server's `Tessar` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Tessar`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Tessar` registers no Agents (or no graphs), those types are the JSON types below and any id compiles.
 
 ## AgentClient
 
@@ -78,8 +90,8 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<AgentInfo>` | `GET` |
 | `listTools(options?: RequestOptions)` | `Promise<readonly ToolInfo[]>` | `GET /tools` |
-| `generate<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<GenerateResult>` | `POST /generate` |
-| `stream<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>)` | `Promise<StateStream>` | `POST /stream` (SSE) |
+| `generate<I extends AgentInput>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I>>)` | `Promise<GenerateResult>` | `POST /generate` |
+| `stream<I extends AgentInput>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I>>)` | `Promise<StateStream>` | `POST /stream` (SSE) |
 | `sendSignal(input: SignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
 | `abort(streamId: string, options?: AbortOptions & { scope?: Scope })` | `Promise<void>` | `POST /streams/:streamId/abort` |
 
@@ -89,7 +101,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 - `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId, streamId? }`; pass the outcome's `interrupt` as is. Only `id` and `threadId` are sent; `streamId` lets an aborted `signal` abort the resumed run.
 - `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
 
-`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. Passing both `resume` and `recover` rejects with `TessarClientError` `InvalidConfiguration` before any request. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover` rejects with `TessarClientError` `InvalidConfiguration` before any request. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 #### Cancellation
 
@@ -108,7 +120,7 @@ When no abort can be sent, the client closes the request or the SSE connection i
 | `model` | `string \| ModelRef` | A model ID, or `{ providerId, modelId, connectionId? }`. The first segment is the provider id; a model id that itself contains `/` is written after it, e.g. `openai/vendor/model`. |
 | `modelOptions` | `JsonObject` | Provider options for this run. |
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
-| `context` | `JsonObject` | Execution data passed to hooks as `context.context`. |
+| `context` | `JsonObject` | Execution data passed to hooks as `context.context`. With a [`Register`](#register), the Agent's `contextSchema` input. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
 | `outputJsonSchema` | `JsonObject` | A JSON Schema the final answer must match; the result's `output` holds the parsed answer, typed `JsonValue \| null`. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). |
 
@@ -146,9 +158,9 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
 | `dispose(options?: RequestOptions)` | `Promise<void>` | `POST /dispose` |
-| `followUp(input: Input, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
-| `resume(input: ResumeInput, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
-| `recover(input: RecoverInput, options?: SessionCallOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
+| `followUp(input: Input, ...[options]: CallArguments<SessionCallOptions>)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
+| `resume(input: ResumeInput, options?: SessionContinuationOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
+| `recover(input: RecoverInput, options?: SessionContinuationOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
 | `sendSignal(input: SessionSignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
 | `abort(options?: AbortOptions)` | `Promise<void>` | `POST /abort` |
 | `queue.count(options?: RequestOptions)` | `Promise<number>` | `GET /queue` |
@@ -160,7 +172,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
 | `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionCallOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputJsonSchema` and `signal`. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
+`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputJsonSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
 
 ### thread
 
@@ -207,8 +219,8 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 | Method | Returns | Route |
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<GraphInfo>` | `GET` |
-| `run(input: GraphInput, options?: GraphCallOptions)` | `Promise<GraphOutcomeData>` | `POST /run` |
-| `stream(input: GraphInput, options?: GraphCallOptions)` | `Promise<GraphEventStream & { readonly runId: string }>` | `POST /stream` (SSE) |
+| `run<In extends GraphInput>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In>>)` | `Promise<GraphOutcomeData>` | `POST /run` |
+| `stream<In extends GraphInput>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In>>)` | `Promise<GraphEventStream & { readonly runId: string }>` | `POST /stream` (SSE) |
 | `runs.get(runId: string)` | `GraphRunClient` | none |
 | `runs.list(options?: GraphRunsOptions)` | `Promise<Page<GraphRunData>>` | `GET /runs` |
 
@@ -216,14 +228,14 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 
 `run()` resolves with the outcome (`GraphOutcomeData`, without a checkpoint) when the run completes, suspends, fails or is cancelled; a failed or cancelled run resolves, it does not throw. `stream()` resolves once the response arrives; its `runId` comes from the `tessar-run-id` header, so it is known before the first event. Leaving a `stream()` does not cancel the run.
 
-`GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
+`GraphCallOptionsFor<In>` is `GraphCallOptions`, with `context` required for a new run when a [registered](#register) graph's `contextSchema` has a required key. `GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `runId` | `string` | Id of a new run; a resume names its run in `resume.runId` and takes no `runId` (400). With a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. When it is left out, the client generates one with `crypto.randomUUID()` and sends it. |
 | `maxSteps` | `number` | The run's step limit, 25 by default. |
 | `scope` | `Scope` | Scope stored on the new run; on a resume, a filter. The server adds its auth scope. |
-| `context` | `JsonObject` | Parsed by the graph's `contextSchema` and stored with the run; a resume without it reuses the stored context. |
+| `context` | `JsonObject` | Parsed by the graph's `contextSchema` and stored with the run; a resume without it reuses the stored context. With a [`Register`](#register), the `contextSchema` input. |
 
 Aborting `signal` aborts the run, as for an Agent ([Cancellation](#cancellation)): the client calls `runs.get(runId).abort()` with the reason when it is a string and the call's `scope`, then `run()` resolves with the `cancelled` outcome and `stream()` ends with its cancelled `graph.end`. The run id is `options.runId`, the one the client generates, or `resume.runId`. Until the call's request reaches the server's runtime, the abort route answers 404 `NotFound` for a new run, which is not stored yet, and 409 `GraphRunConflict` for a resume, whose run is still stored `suspended`; the client retries those every 50 ms while the call's response has not arrived, for up to 30 seconds. Any other refusal, such as 409 `GraphRunConflict` for a new run, closes the request instead, and the call rejects with the signal's reason.
 
@@ -317,16 +329,16 @@ See [HTTP status mapping](errors.md#http-status-mapping) for which server codes 
 
 ## Types
 
-All exported types are JSON shapes of what the server sends; dates are ISO strings.
+All exported types are JSON shapes of what the server sends; dates are ISO strings. The Agent and graph types (`GenerateResult`, `State`, `StateEvent`, `AgentInput`, `ResumeTarget`, `ResumeInput`, `GraphInput`, `GraphAnswerInput`, `GraphOutcomeData`, `GraphStreamEvent` and the streams) take an optional type argument that the handles fill from a [`Register`](#register); you never write it.
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `SessionCallOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `CallArguments`, `SessionCallOptions`, `SessionContinuationOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphCallOptionsFor`, `GraphAbortOptions`, `GraphRunsOptions` |
 | Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphInput`, `GraphAnswerInput` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
-| Helpers | `Page<T>`, `Serialized<T>` |
+| Helpers | `Page<T>`, `Serialized<T>`, `Register` |
 | JSON shapes | `Scope`, `JsonValue`, `JsonObject`, `ErrorInfo`, `ModelRef` |
 
 `AgentInfo` is `{ id, model, instructions, limits, contextJsonSchema, links: { sessions? } }`; `contextJsonSchema` is the JSON Schema of the `context` the Agent takes, `null` without a `contextSchema`. `ToolInfo` is `{ name, description, inputJsonSchema, outputJsonSchema?, progressJsonSchema?, contextJsonSchema?, payloadJsonSchema?, responseJsonSchema }`; the optional schemas are present when the tool declares them, and `responseJsonSchema` is `{}` for a tool that takes no response. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, contextJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `context`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.

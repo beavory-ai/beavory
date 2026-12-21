@@ -1,6 +1,7 @@
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
 import { ABORT_EVENT, MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
+import type { AgentTypes, GraphTypes, UntypedAgent, UntypedGraph } from "./register.js";
 
 const STATE_CHANGED = "state.changed";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
@@ -12,7 +13,7 @@ const GRAPH_EVENT = {
 const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
 const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
 /** An execution's or Session's state events, with the ids the server sent as headers before the first event. */
-export interface StateStream extends AsyncIterable<StateEvent> {
+export interface StateStream<A extends AgentTypes = UntypedAgent> extends AsyncIterable<StateEvent<A>> {
   /** The execution's stream id; `null` on a Session state stream. */
   readonly id: string | null;
   readonly threadId: string | null;
@@ -26,7 +27,7 @@ export interface StateStreamControl {
   /** Called once when the stream closes. */
   closed?(): void;
 }
-export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
+export interface GraphEventStream<G extends GraphTypes = UntypedGraph> extends AsyncIterable<GraphStreamEvent<G>> { }
 export interface GraphEventStreamControl {
   /** The run id the call sent; used when the response names none, as when a browser's CORS setup hides the header. */
   runId: string;
@@ -36,12 +37,13 @@ export interface GraphEventStreamControl {
 /** Turns one SSE event into a value, or `undefined` to skip it. */
 type Parse<T> = (event: string, data: string) => T | undefined;
 
-export async function stateStream(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream> {
+/** `A` types the events as the server's registered Agent sends them; the reader checks only their envelope. */
+export async function stateStream<A extends AgentTypes = UntypedAgent>(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream<A>> {
   const body = await sseBody(response);
   let id: string | null, threadId: string | null;
   try { [id, threadId] = [idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null, idHeader(response, HEADER.THREAD_ID)]; }
   catch (error) { await body.cancel(); throw error; }
-  return new StateReader(body.getReader(), signal, id, threadId, control);
+  return new StateReader(body.getReader(), signal, id, threadId, control) as StateStream<A>;
 }
 
 /** Ids are sent percent-encoded, so any id fits in a header. */
@@ -53,12 +55,12 @@ function idHeader(response: Response, name: string): string | null {
 }
 
 /** Every SSE event of a graph stream is a graph event named by its own `type`; the run's id comes from a header. */
-export async function graphEventStream(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl): Promise<GraphEventStream & { readonly runId: string }> {
+export async function graphEventStream<G extends GraphTypes = UntypedGraph>(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl): Promise<GraphEventStream<G> & { readonly runId: string }> {
   const body = await sseBody(response);
   let runId: string;
   try { runId = idHeader(response, HEADER.RUN_ID) ?? control.runId; }
   catch (error) { await body.cancel(); throw error; }
-  return new GraphReader(body.getReader(), signal, runId, control.closed);
+  return new GraphReader(body.getReader(), signal, runId, control.closed) as GraphEventStream<G> & { readonly runId: string };
 }
 function parseGraphEvent(event: string, data: string): GraphStreamEvent {
   const value = parseJson(data);

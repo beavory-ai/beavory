@@ -1,5 +1,5 @@
 import type {
-  StartInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, EventContext,
+  StartInput, ModelRef, JsonObject, JsonValue, Scope, RuntimeState, StateTool, EventContext,
   StreamOutcome, SessionModelInfo, SessionRecord, ThreadInfo, StreamLimits,
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
@@ -7,6 +7,7 @@ import type {
   MessageData, ErrorInfo, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
 import type { RequestOptions } from "./transport.js";
+import type { AgentTypes, GraphTypes, UntypedAgent, UntypedGraph } from "./register.js";
 
 /** JSON values returned by HTTP, never hydrated core instances. */
 export type Serialized<T> = T extends Date ? string
@@ -15,28 +16,42 @@ export type Serialized<T> = T extends Date ? string
   : T extends object ? { [K in keyof T as T[K] extends (...args: never[]) => unknown ? never : K]: Serialized<T[K]> }
   : T;
 export type Input = StartInput;
+/** An answer `{ interrupt, value }` with `Where` added to its interrupt; the value as sent, correlated with the interrupt. */
+type AnswerTo<Answer, Where = {}> = Answer extends { interrupt: infer I extends { id: string }; value: infer V } ? { interrupt: I & Where; value: Serialized<V> } : never;
 /**
  * Pass an outcome's or state's `interrupt` as is; only its `id` and `threadId` are sent. Its `streamId` lets an aborted
  * `signal` abort a `generate` resume on the server, which runs on that stream.
  */
-export interface ResumeTarget { interrupt: { id: string; threadId: string; streamId?: string }; value: JsonValue }
+export type ResumeTarget<A extends AgentTypes = UntypedAgent> = AnswerTo<A["answer"], { threadId: string; streamId?: string }>;
 export interface RecoverTarget { threadId: string; streamId: string }
 /** What `AgentClient.generate` and `stream` take, as in core: new input, a resume or a recovery. */
-export type AgentInput = Input | { resume: ResumeTarget; recover?: never } | { recover: RecoverTarget; resume?: never };
-export interface ExecutionOptions extends RequestOptions {
+export type AgentInput<A extends AgentTypes = UntypedAgent> =
+  | Input | { resume: ResumeTarget<A>; recover?: never } | { recover: RecoverTarget; resume?: never };
+/** What callers pass as `context`: the registered Agent's or graph's context input, any JSON object otherwise. */
+type ContextInput<T extends { context: unknown }> = Serialized<T["context"]>;
+/** `context` is required when the context input has a required key, as in core. */
+type WithContext<O, Context> = {} extends Context ? O : O & { context: Context };
+/** The options argument: required when the options have a required key. */
+export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
+export interface ExecutionOptions<Context = JsonObject> extends RequestOptions {
   model?: string | ModelRef;
   modelOptions?: JsonObject;
   scope?: Scope;
-  context?: JsonObject;
+  context?: Context;
   limits?: Partial<StreamLimits>;
   /** A JSON Schema object the final answer must match; the result's `output` holds the parsed JSON. */
   outputJsonSchema?: JsonObject;
   /** New executions only. */
   id?: string;
 }
-export type ExecutionOptionsFor<I extends AgentInput> = I extends Input ? ExecutionOptions : Omit<ExecutionOptions, "id">;
-/** A Session owns its stream ids and scope. */
-export type SessionCallOptions = Omit<ExecutionOptions, "id" | "scope">;
+/** A new execution's options, with `context` required when the Agent's requires a key; a continuation's take no `id`. */
+export type ExecutionOptionsFor<I, A extends AgentTypes = UntypedAgent> = I extends Input
+  ? WithContext<ExecutionOptions<ContextInput<A>>, ContextInput<A>>
+  : Omit<ExecutionOptions<ContextInput<A>>, "id">;
+/** Options of a Session resume or recover: a Session owns its stream ids and scope, and the stored context is kept unless given. */
+export type SessionContinuationOptions<A extends AgentTypes = UntypedAgent> = Omit<ExecutionOptions<ContextInput<A>>, "id" | "scope">;
+/** Options of a follow-up, with `context` required when the Agent's requires a key. */
+export type SessionCallOptions<A extends AgentTypes = UntypedAgent> = WithContext<SessionContinuationOptions<A>, ContextInput<A>>;
 export interface SessionOptions extends RequestOptions {
   id?: string;
   scope?: Scope;
@@ -62,7 +77,8 @@ export interface ScopedPageOptions extends PageOptions { scope?: Scope }
 export interface ExecutionListOptions<S extends string = string> extends PageOptions { status?: S }
 export interface HistoryOptions extends PageOptions { atCheckpointId?: string }
 export interface AbortOptions extends RequestOptions { reason?: string }
-export interface ResumeInput { interrupt: { id: string }; value: JsonValue }
+/** Pass the state's `interrupt` as is; only its `id` is sent. */
+export type ResumeInput<A extends AgentTypes = UntypedAgent> = AnswerTo<A["answer"]>;
 export interface RecoverInput { streamId: string }
 /** `scope` filters the target like `abort`. */
 export type SignalInput = SendSignalOptions & { scope?: Scope };
@@ -99,9 +115,12 @@ export interface ToolInfo {
   responseJsonSchema: JsonObject;
 }
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
-export type State = Serialized<RuntimeState>;
-export type StateEvent = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State } };
-export type GenerateResult = Serialized<StreamOutcome>;
+/** Each registered tool's state, narrowed by `toolName`. */
+type ToolStateOf<T> = { [K in keyof T & string]: T[K] extends { output: infer O; progress: infer P } ? StateTool<K, P, O> : never }[keyof T & string];
+export type State<A extends AgentTypes = UntypedAgent> = Serialized<RuntimeState<JsonValue, ToolStateOf<A["tools"]>, A["interrupt"]>>;
+export type StateEvent<A extends AgentTypes = UntypedAgent> = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State<A> } };
+/** `output` is any JSON: a call's `outputJsonSchema` is known only at run time. */
+export type GenerateResult<A extends AgentTypes = UntypedAgent> = Serialized<StreamOutcome<JsonValue, A["interrupt"]>>;
 export type SessionData = Serialized<SessionRecord>;
 export type ThreadData = Serialized<ThreadInfo>;
 export type CheckpointData = Serialized<Checkpoint>;
@@ -123,7 +142,7 @@ export type ExecutionReceipt = Serialized<WireExecutionReceipt>;
 export type GraphRunData = Serialized<GraphRun>;
 export type GraphStepData = Serialized<GraphStepRecord>;
 export type GraphInterruptData = Serialized<GraphInterrupt>;
-export type GraphOutcomeData = Serialized<GraphOutcome>;
+export type GraphOutcomeData<G extends GraphTypes = UntypedGraph> = Serialized<GraphOutcome<G["state"], G["interrupt"]>>;
 export type { GraphRunStatus, GraphOutcomeStatus };
 export interface GraphInfo {
   id: string;
@@ -137,22 +156,27 @@ export interface GraphInfo {
 export interface GraphRunOptions extends RequestOptions { scope?: Scope }
 export interface GraphAbortOptions extends GraphRunOptions { reason?: string }
 /** Pass a run's `interrupts[i]` as `interrupt` as is; only its `id` is sent. */
-export interface GraphAnswerInput { interrupt: { id: string }; value: JsonValue }
+export type GraphAnswerInput<G extends GraphTypes = UntypedGraph> = AnswerTo<G["answer"]>;
 /** What `GraphClient.run` and `stream` take, as `Graph.run`: the run's input, or a resume of a suspended run. */
-export type GraphInput = JsonObject | { resume: { runId: string; answers: readonly GraphAnswerInput[] } };
+export type GraphInput<G extends GraphTypes = UntypedGraph> =
+  | Serialized<G["input"]> | { resume: { runId: string; answers: readonly GraphAnswerInput<G>[] } };
 /**
  * `GraphCallOptions` of `@tessar/graph` over HTTP; the server passes the store. `runId` names a new run: retrying with the
  * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume names its run in `resume.runId`.
  */
-export interface GraphCallOptions extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: JsonObject }
+export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
+/** A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless given. */
+export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
+  ? GraphCallOptions<ContextInput<G>>
+  : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 /** Graph stream events in the order the server sends them: `graph.started` first, with the run's id, and `graph.suspended` or `graph.end` last. */
-export type GraphStreamEvent =
+export type GraphStreamEvent<G extends GraphTypes = UntypedGraph> =
   | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: readonly string[] }
   | { type: "node.progress"; step: number; node: string; progress: JsonValue }
   | { type: "node.end"; step: number; node: string; update: JsonObject }
-  | { type: "step.end"; step: number; state: JsonObject }
-  | { type: "graph.suspended"; outcome: GraphOutcomeData }
+  | { type: "step.end"; step: number; state: Serialized<G["state"]> }
+  | { type: "graph.suspended"; outcome: GraphOutcomeData<G> }
   /** Completed, failed or cancelled. */
-  | { type: "graph.end"; outcome: GraphOutcomeData };
+  | { type: "graph.end"; outcome: GraphOutcomeData<G> };

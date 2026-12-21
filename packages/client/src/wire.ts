@@ -54,17 +54,18 @@ export interface ModelRef {
 
 export type Scope = Readonly<Record<string, string | number | boolean>>;
 
-export interface RuntimeState {
+/** `Output`, `Tool` and `Interrupt` take a registered Agent's types, as in core. */
+export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {
   readonly status: StreamStatus | "idle" | "closed";
   readonly threadId: string | null;
   readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
-  readonly tools: readonly StateTool[];
-  readonly interrupt: InterruptRecord | null;
+  readonly tools: readonly Tool[];
+  readonly interrupt: Interrupt | null;
   /** The structured output, set when the execution completes with an outputSchema. */
-  readonly output: JsonValue | null;
+  readonly output: Output | null;
   /** Cumulative for the current execution, updated after each model call. */
   readonly usage: UsageSummary;
   /** Set when the execution ends or suspends. */
@@ -104,14 +105,14 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
   readonly content: readonly RuntimePart[];
 };
 
-export interface StateTool {
+export interface StateTool<Name = string, Progress = JsonValue, Output = JsonValue> {
   readonly id: string;
   readonly toolCallId: string;
-  readonly toolName: string;
+  readonly toolName: Name;
   readonly status: ToolExecutionStatus;
-  readonly progress: JsonValue | null;
+  readonly progress: Progress | null;
   readonly result: MessageData | null;
-  readonly output: JsonValue | null;
+  readonly output: Output | null;
   readonly error: ErrorInfo | null;
 }
 
@@ -166,7 +167,7 @@ export interface EventContext {
   checkpointRevision?: number;
 }
 
-export interface StreamOutcome {
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
   threadId: string;
   streamId: string;
   status: StreamOutcomeStatus;
@@ -174,9 +175,9 @@ export interface StreamOutcome {
   startedAt: string;
   endedAt: string | null;
   messages: readonly MessageData[];
-  output: JsonValue | null;
+  output: Output | null;
   usage: UsageSummary;
-  interrupt: InterruptRecord | null;
+  interrupt: Interrupt | null;
   error: ErrorInfo | null;
 }
 
@@ -557,12 +558,12 @@ export interface GraphRun {
 
 export type GraphOutcomeStatus = "completed" | "suspended" | "failed" | "cancelled";
 /** What a graph stream's `graph.suspended` or `graph.end` carries; the server never sends its checkpoint. */
-export interface GraphOutcome {
+export interface GraphOutcome<State = JsonObject, Interrupt = GraphInterrupt> {
   graphId: string;
   runId: string;
   status: GraphOutcomeStatus;
-  state: JsonObject;
-  interrupts: readonly GraphInterrupt[];
+  state: State;
+  interrupts: readonly Interrupt[];
   error: ErrorInfo | null;
   startedAt: string;
   endedAt: string | null;

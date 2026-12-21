@@ -71,5 +71,9 @@
     "tests/**/*.ts",
     "examples/**/*.ts",
     "vitest.config.ts"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "tests/fixtures/client-register"
   ]
 }

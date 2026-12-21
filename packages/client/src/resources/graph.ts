@@ -3,7 +3,8 @@ import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
 import { CallSignal, abortWhenReached } from "./call-signal.js";
 import type { Scope } from "../wire.js";
-import type { GraphAbortOptions, GraphCallOptions, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+import type { GraphTypes, UntypedGraph } from "../register.js";
+import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
 /**
  * What a run's abort route answers until the call's request reaches the server's runtime: a new run is not stored yet,
@@ -13,7 +14,8 @@ const NEW_RUN_NOT_REGISTERED = ["NotFound"] as const;
 const RESUME_NOT_REGISTERED = [...NEW_RUN_NOT_REGISTERED, "GraphRunConflict"] as const;
 const RESUME_KEY = "resume";
 
-export class GraphClient {
+/** `G` is the registered graph's types (see `Register`); JSON without a registration. */
+export class GraphClient<G extends GraphTypes = UntypedGraph> {
   private readonly path: readonly string[];
   constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.GRAPHS, id]; }
   info(options?: RequestOptions): Promise<GraphInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
@@ -21,9 +23,9 @@ export class GraphClient {
    * Runs to the end or to a suspension and resolves with the outcome, as `Graph.run`: a failed or cancelled run resolves
    * too. Aborting `signal` aborts the run on the server, which then answers its cancelled outcome.
    */
-  async run(input: GraphInput, options: GraphCallOptions = {}): Promise<GraphOutcomeData> {
-    const { signal, ...call } = options;
-    const { body, runId, resume } = graphBody(input, call);
+  async run<In extends GraphInput<G>>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphOutcomeData<G>> {
+    const { signal, ...call } = (options ?? {}) as GraphCallOptions;
+    const { body, runId, resume } = graphBody(input as GraphInput, call);
     let responded = false;
     const control = new CallSignal(signal, () => this.abortRun(runId, resume, signal!.reason, call.scope, () => responded));
     try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal: control.request, body }); }
@@ -34,15 +36,15 @@ export class GraphClient {
    * the run on the server; the stream then ends with its cancelled `graph.end`. Leaving a `for await` loop only closes
    * the stream: the run goes on, and `runs.get(runId).info()` reads it later.
    */
-  async stream(input: GraphInput, options: GraphCallOptions = {}): Promise<GraphEventStream & { readonly runId: string }> {
-    const { signal, ...call } = options;
-    const { body, runId, resume } = graphBody(input, call);
+  async stream<In extends GraphInput<G>>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphEventStream<G> & { readonly runId: string }> {
+    const { signal, ...call } = (options ?? {}) as GraphCallOptions;
+    const { body, runId, resume } = graphBody(input as GraphInput, call);
     let responded = false;
     const control = new CallSignal(signal, () => this.abortRun(runId, resume, signal!.reason, call.scope, () => responded));
     try {
       const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: control.request, body }, MIME.SSE);
       responded = true;
-      return await graphEventStream(response, control.request, { runId, closed: control.detach });
+      return await graphEventStream<G>(response, control.request, { runId, closed: control.detach });
     } catch (error) {
       control.detach();
       throw error;

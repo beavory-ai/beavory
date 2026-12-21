@@ -5,29 +5,31 @@ import { RESOURCE } from "./paths.js";
 import { CallSignal, abortWhenReached } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
-import type { AgentInfo, ToolInfo, AgentInput, Input, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentTypes, UntypedAgent } from "../register.js";
+import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** What the abort route answers until the call's request reaches core and registers the execution. */
 const NOT_REGISTERED = ["StreamNotFound"] as const;
 
-export class AgentClient {
+/** `A` is the registered Agent's types (see `Register`); JSON without a registration. */
+export class AgentClient<A extends AgentTypes = UntypedAgent> {
   private readonly path: readonly string[];
   constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.AGENTS, id]; }
   info(options?: RequestOptions): Promise<AgentInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   listTools(options?: RequestOptions): Promise<readonly ToolInfo[]> { return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.TOOLS], options); }
   /** Aborting `signal` aborts the execution on the server, which then answers the cancelled outcome, as core resolves it. */
-  async generate<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>): Promise<GenerateResult> {
-    const { signal, ...execution }: ExecutionOptions = options ?? {};
-    const { body, streamId } = executionBody(input, execution, signal);
+  async generate<I extends AgentInput<A>>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A>>): Promise<GenerateResult<A>> {
+    const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
+    const { body, streamId } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     const call = new CallSignal(signal, () => this.abortExecution(streamId, signal!.reason, execution.scope, () => responded));
     try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal: call.request, body }); }
     finally { responded = true; call.detach(); }
   }
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
-  async stream<I extends AgentInput>(input: I, options?: ExecutionOptionsFor<I>): Promise<StateStream> {
-    const { signal, ...execution }: ExecutionOptions = options ?? {};
-    const { body, streamId } = executionBody(input, execution, signal);
+  async stream<I extends AgentInput<A>>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A>>): Promise<StateStream<A>> {
+    const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
+    const { body, streamId } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     // A continuation without a known stream id learns it from the response headers.
     const named = Promise.withResolvers<string | undefined>();
@@ -35,7 +37,7 @@ export class AgentClient {
     try {
       const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: call.request, body }, MIME.SSE);
       responded = true;
-      const stream = await stateStream(response, call.request, {
+      const stream = await stateStream<A>(response, call.request, {
         id: streamId, closed: call.detach,
         abort: (target, reason) => {
           if (target === null) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "The server named no stream id to abort");
@@ -67,8 +69,8 @@ export class AgentClient {
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {
-    get: (id: string): SessionClient => new SessionClient(this.transport, [...this.path, RESOURCE.SESSIONS, resourceId(id)], id),
-    create: async (options: SessionOptions = {}): Promise<SessionClient> => {
+    get: (id: string): SessionClient<A> => new SessionClient(this.transport, [...this.path, RESOURCE.SESSIONS, resourceId(id)], id),
+    create: async (options: SessionOptions = {}): Promise<SessionClient<A>> => {
       const { signal, ...body } = options;
       const session = await this.transport.request<SessionInfo>(HTTP_METHOD.POST, [...this.path, RESOURCE.SESSIONS], { signal, body });
       return this.sessions.get(session.id);

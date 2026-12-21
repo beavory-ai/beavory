@@ -67,6 +67,28 @@ const client = new TessarClient({ baseURL: "https://example.com/tessar" });
 - **Handles are free.** `getAgent(id)`, `getGraph(id)`, `sessions.get(id)` and `thread.get(id)` make no request; they build the URL for later calls. An ID that is empty, `.` or `..` throws `InvalidConfiguration` at once, and an ID the server does not know fails on the first request with 404.
 - **One client per server** is enough. It holds no connection or state besides its options.
 
+## Types from your server
+
+When the client project can import the server's types, as in a monorepo or through a shared types package, register the server's `Tessar` once, for example in `src/tessar-client.d.ts`:
+
+```ts
+import type tessar from "../../server/src/index.js";
+
+declare module "@tessar/client" {
+  interface Register { tessar: typeof tessar }
+}
+```
+
+The import is type-only, so nothing from the server, core or zod reaches the client bundle. Every handle is then typed from what the server registers:
+
+- **`getAgent(id)` and `getGraph(id)` take only registered ids.** Any other id is a compile error.
+- **`context` takes the `contextSchema` input** of the Agent or graph. It is required for new input, a `followUp()` or a new graph run when the schema has a required key.
+- **Interrupts narrow by `definitionId`.** An outcome's or state's `interrupt` has the `payload` and `response` of its tool or interruption, and a `resume` answer's `value` must match the input of that interruption's `responseSchema`. Graph answers work the same way.
+- **State and outcomes carry the server's types as JSON.** `state.tools` narrows `progress` and `output` by `toolName`, a graph run's input and outcome `state` follow its state schema, and its `interrupts` narrow by `definitionId`. Dates are ISO strings, as they arrive over HTTP.
+- **`output` stays `JsonValue | null`.** A call's `outputJsonSchema` is known only at run time.
+
+Without a `Register`, or with a `Tessar` that registers nothing, every type is plain JSON and any id compiles. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
+
 ## Authenticate requests
 
 The client sends whatever credentials you give it; the server checks them. See [Authentication](server/auth.md) for the server side.
@@ -136,7 +158,7 @@ console.log(result.status, result.threadId);
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [execution limits](executions.md).
 - **`outputJsonSchema`** asks for a JSON answer that matches a JSON Schema and returns it parsed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
-- **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it.
+- **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it. With [types from your server](#types-from-your-server), it takes the Agent's `contextSchema` input and is required when that schema has a required key.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
 The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`TessarClientError`](#handle-errors) only when nothing ran, such as an invalid request or unavailable storage.

@@ -4,5 +4,5 @@ export { TessarServerAdapter } from "./framework/server-adapter.js";
 export { TessarServerError } from "./errors.js";
 export type {
   TessarOptions, ServerOptions, TessarRequestHandler, TessarServerOptions,
-  GraphRegistration, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerGraphStore,
+  GraphRegistration, TessarTypes, ServerGraph, ServerGraphCallOptions, ServerGraphDescription, ServerGraphStore,
 } from "./types.js";

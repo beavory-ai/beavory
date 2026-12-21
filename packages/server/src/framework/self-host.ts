@@ -13,7 +13,7 @@ export interface SelfHost {
 }
 
 /** Serves `tessar` on its own Fastify app; `Tessar.listen()` loads this lazily, so adapter users never load Fastify. */
-export async function startSelfHost(tessar: Tessar<any>, port: number, hostname: string): Promise<SelfHost> {
+export async function startSelfHost(tessar: Tessar<any, any, any, any>, port: number, hostname: string): Promise<SelfHost> {
   const { prefix = "", openapiPath = DEFAULT_OPENAPI_PATH, configure, fastifyOptions } = tessar.server;
   const transport = new SseTransport();
   let app: FastifyInstance | undefined;

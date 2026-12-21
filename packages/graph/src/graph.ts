@@ -68,8 +68,9 @@ export interface GraphDefinition {
   readonly interruptions: ReadonlyMap<string, NodeInterruption>;
 }
 
-export interface GraphOptions<R extends StateShape, C extends ContextSchema = undefined> {
-  id: string;
+export interface GraphOptions<R extends StateShape, C extends ContextSchema = undefined, Id extends string = string> {
+  /** Kept as a literal type, so a server and its client look the graph up by it. */
+  id: Id;
   /** One reducer per field; together they compose the run-input schema. */
   state: R;
   /** Parses each run's `context` option; nodes read the output as `ctx.context`, and checkpoints keep it. */
@@ -142,9 +143,14 @@ const MERMAID_KEYWORD = "end";
 /** A run context is stored in runs and checkpoints, so the contextSchema output must be a JSON object. */
 const CONTEXT_OBJECT = z.record(z.string(), z.unknown());
 
-/** `R` state reducers, `N` node names, `I` registered interruptions, `P` each node's progressSchema, `C` the contextSchema. */
-export class Graph<R extends StateShape, N extends string = never, I extends NodeInterruption = never, P = {}, C extends ContextSchema = undefined> {
-  readonly id: string;
+/**
+ * `R` state reducers, `N` node names, `I` registered interruptions, `P` each node's progressSchema, `C` the contextSchema,
+ * `Id` the graph id.
+ */
+export class Graph<R extends StateShape, N extends string = never, I extends NodeInterruption = never, P = {}, C extends ContextSchema = undefined, const Id extends string = string> {
+  readonly id: Id;
+  /** Type-only: what a server reads structurally, without importing this package, to type the graph over HTTP. */
+  declare readonly "~types": { input: InputOf<R>; state: StateOf<R>; context: ContextInput<C>; interrupt: InterruptView<I> };
   readonly #reducers: R;
   readonly #inputJsonSchema: JsonObject;
   readonly #contextSchema: C | undefined;
@@ -156,8 +162,8 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   readonly #interruptions = new Map<string, NodeInterruption>();
   #start?: readonly string[];
 
-  constructor(options: GraphOptions<R, C>) {
-    this.id = requireId(options.id, "graph id");
+  constructor(options: GraphOptions<R, C, Id>) {
+    this.id = requireId(options.id, "graph id") as Id;
     if (Object.hasOwn(options.state ?? {}, RESUME_KEY)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved state field: " + RESUME_KEY);
     this.#reducers = options.state;
     this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
@@ -170,7 +176,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     name: K,
     fn: NodeFn<StateOf<R>, UpdateOf<R>, S, ContextOf<C>>,
     options?: NodeOptions<S>,
-  ): Graph<R, N | K, I, P & Record<K, S>, C> {
+  ): Graph<R, N | K, I, P & Record<K, S>, C, Id> {
     requireId(name, "node name");
     if (RESERVED.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved node name: " + name);
     if (this.#nodes.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Duplicate node: " + name);
@@ -178,7 +184,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     requireSchema(progressSchema, "progressSchema");
     this.#nodes.set(name, fn);
     if (progressSchema) this.#progress.set(name, progressSchema);
-    return this as unknown as Graph<R, N | K, I, P & Record<K, S>, C>;
+    return this as unknown as Graph<R, N | K, I, P & Record<K, S>, C, Id>;
   }
 
   edge(from: readonly N[], to: N): this;
@@ -210,11 +216,11 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 
   /** Registers a resumable interruption; its `resolve` returns an update of this graph's state. */
-  interruption<D extends NodeInterruption<any, any, UpdateOf<R>>>(definition: D): Graph<R, N, I | D, P, C> {
+  interruption<D extends NodeInterruption<any, any, UpdateOf<R>>>(definition: D): Graph<R, N, I | D, P, C, Id> {
     const key = interruptionKey(definition.id, definition.version);
     if (this.#interruptions.has(key)) graphError(GRAPH_ERROR_CODE.INVALID, "Duplicate interruption: " + key);
     this.#interruptions.set(key, definition);
-    return this as unknown as Graph<R, N, I | D, P, C>;
+    return this as unknown as Graph<R, N, I | D, P, C, Id>;
   }
 
   nodes(): readonly string[] {

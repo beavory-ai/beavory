@@ -163,7 +163,7 @@ test("openEvents on a closed transport detaches the viewer so the producer drops
 });
 
 /** Serves `tessar` through an adapter on a fresh app and listens on a random local port. */
-async function adapterHost(tessar: Tessar<any>, framework: "express" | "fastify") {
+async function adapterHost(tessar: Tessar<any, any, any, any>, framework: "express" | "fastify") {
   const hostname = "127.0.0.1";
   if (framework === "express") {
     const app = express();
@@ -188,9 +188,9 @@ async function adapterHost(tessar: Tessar<any>, framework: "express" | "fastify"
 
 test.each([
   ["Hono adapter", undefined],
-  ["Express adapter", (tessar: Tessar<any>) => adapterHost(tessar, "express")],
-  ["@tessar/server/fastify adapter", (tessar: Tessar<any>) => adapterHost(tessar, "fastify")],
-  ["standalone Fastify host", (tessar: Tessar<any>) => tessar.listen(0, "127.0.0.1")],
+  ["Express adapter", (tessar: Tessar<any, any, any, any>) => adapterHost(tessar, "express")],
+  ["@tessar/server/fastify adapter", (tessar: Tessar<any, any, any, any>) => adapterHost(tessar, "fastify")],
+  ["standalone Fastify host", (tessar: Tessar<any, any, any, any>) => tessar.listen(0, "127.0.0.1")],
 ] as const)("%s sends the stream and thread ids as headers before the first event", async (_host, boot) => {
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
   const model = new ScriptedProvider([{ text: "one" }, failure, { text: "recovered" }]);

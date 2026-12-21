@@ -38,7 +38,7 @@ new Agent(options: AgentOptions)
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `id` (required) | `string` | | Non-empty ID. Only one live Agent per ID is allowed in a process. |
+| `id` (required) | `string` | | Non-empty ID. Only one live Agent per ID is allowed in a process. Its literal type is kept, so `Tessar.getAgent()` and the client look the Agent up by it. |
 | `model` (required) | [`ModelSelection`](model-provider.md#modelselection) | | Default model. Standalone execution needs an executable `ModelAdapter`, such as `OpenAIChat`. A `ModelRef` (`{ providerId, modelId, connectionId? }`) or a `"providerId/modelId"` string is resolved by the Controller's providers; a bare `"modelId"` has no model to take a provider from and throws `InvalidConfiguration`. |
 | `instructions` | `string \| Instruction` | `""` | System instructions. Build ordered sections with `buildInstruction([{ id, content, order? }])`. |
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128, outputRetries: 1 }` | Per-execution loop limits. Values must be integers of at least 1; `outputRetries` may be 0. |

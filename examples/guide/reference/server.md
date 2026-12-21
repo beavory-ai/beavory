@@ -61,8 +61,10 @@ The runtime registry. It owns the registered Controllers and independent Agents 
 ### Constructor
 
 ```ts
-new Tessar<User = unknown>(options: TessarOptions<User>)
+new Tessar(options: TessarOptions)
 ```
+
+`Tessar` infers its registrations from `options`, so `getAgent()` and `getGraph()` are typed by registered ID, and it infers `User` from `server.auth.provider` (`never` without `auth`). Write no type arguments.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -94,16 +96,27 @@ The constructor starts initializing every registered Controller in the backgroun
 | Name | Type | Description |
 | --- | --- | --- |
 | `server` | `Readonly<ServerOptions<User>>` | The frozen `server` options. Hosts and adapters read them from here. |
+| `"~types"` | `TessarTypes` | Type-only, absent at runtime: each registered Agent's context input and output, interrupts and tools (`input`, `output`, `progress`), and each graph's `input`, `state`, `context` and `interrupt`, by ID. `@tessar/client` reads it through its `Register`. |
+
+A function that takes any `Tessar` types its parameter as `Tessar<any, any, any, any>`.
 
 ### Methods
 
 #### getAgent()
 
 ```ts
-getAgent(id: string): Agent
+getAgent(id): Agent
 ```
 
-Returns a registered Agent, whether it came from `agents` or from a Controller. Throws `AgentNotFound` if no Agent has this ID.
+Returns a registered Agent, whether it came from `agents` or from a Controller, typed as that Agent: `tessar.getAgent("support").generate()` takes its context and returns its outcome. `id` must be a registered ID; an unknown literal ID is a compile error. An Agent whose ID is only known as a `string` matches any ID. At runtime an unknown ID throws `AgentNotFound`.
+
+#### listAgents()
+
+```ts
+listAgents(): readonly Agent[]
+```
+
+Returns every registered Agent once: the Controllers' Agents, then those from `agents`, each in registration order.
 
 #### getController()
 
@@ -116,10 +129,10 @@ Returns a registered Controller by its Controller ID. Throws `ControllerNotFound
 #### getGraph()
 
 ```ts
-getGraph(id: string): GraphRegistration
+getGraph(id): GraphRegistration
 ```
 
-Returns the `{ graph, store }` registration for a graph ID. Throws `GraphNotFound` if none matches.
+Returns the `{ graph, store }` registration for a graph ID, with the graph's type kept, so `getGraph("triage").graph.run()` takes that graph's input. An unknown literal ID is a compile error; at runtime it throws `GraphNotFound`.
 
 #### listGraphs()
 
@@ -258,7 +271,7 @@ class CookieAuth implements AuthProvider<User> {
   }
 }
 
-export default new Tessar<User>({
+export default new Tessar({
   agents: [assistant],
   server: {
     auth: {
@@ -283,12 +296,12 @@ A `provider` without an `authenticate` function, a non-function callback or an u
 ### AuthProvider
 
 ```ts
-interface AuthProvider<User = unknown> {
+interface AuthProvider<User extends object = object> {
   authenticate(request: Request): User | null | Promise<User | null>;
 }
 ```
 
-Return the user as an object, or `null` when credentials are missing or invalid. The request is a clone, so reading its body does not consume the route's body.
+Return the user as an object, or `null` when credentials are missing or invalid. `User` must be an object type, so `AuthProvider<string>` does not compile. `Tessar` infers `User` from the provider, and `authorize` and `scope` receive it typed. The request is a clone, so reading its body does not consume the route's body.
 
 ### AuthorizationContext
 

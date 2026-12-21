@@ -14,7 +14,7 @@ export class RuntimeRegistry {
   readonly graphs = new Map<string, GraphRegistration>();
   private readonly independentAgents: readonly Agent[];
 
-  constructor(options: TessarOptions<any>) {
+  constructor(options: TessarOptions<any, any, any, any>) {
     const controllers = [...(options.controllers ?? [])];
     this.independentAgents = [...(options.agents ?? [])];
     for (const controller of controllers) {

@@ -2,7 +2,7 @@ import type { Agent, Controller } from "@tessar/core";
 import { fields, invalid } from "./runtime/validation.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "./errors.js";
 import { createRuntime, runtimeFor } from "./runtime/context.js";
-import type { GraphRegistration, TessarOptions } from "./types.js";
+import type { AgentById, AgentIdOf, GraphById, GraphIdOf, GraphRegistration, ServerOptions, TessarOptions, TessarTypes } from "./types.js";
 import { snapshotAuth } from "./http/access.js";
 import type { SelfHost } from "./framework/self-host.js";
 
@@ -10,10 +10,21 @@ const DEFAULT_HOSTNAME = "127.0.0.1";
 const DEFAULT_PORT = 4117;
 const MAX_PORT = 65535;
 
-export class Tessar<User = unknown> {
-  readonly server: Readonly<NonNullable<TessarOptions<User>["server"]>>;
+/**
+ * Infers its registrations, so `getAgent` and `getGraph` are typed by id, and `User` from `server.auth.provider`
+ * (`never` without auth).
+ */
+export class Tessar<
+  const A extends readonly Agent<any, any, any>[] = [],
+  const C extends readonly Controller<any>[] = [],
+  const G extends readonly GraphRegistration[] = [],
+  User extends object = never,
+> {
+  readonly server: Readonly<ServerOptions<User>>;
+  /** Type-only: the registered Agents' and graphs' types, which `@tessar/client` reads through its `Register`. */
+  declare readonly "~types": TessarTypes<A, C, G>;
   private listening = false;
-  constructor(options: TessarOptions<User>) {
+  constructor(options: TessarOptions<A, C, G, User>) {
     fields(options, ["agents", "controllers", "graphs", "server"]);
     for (const list of [options.agents, options.controllers, options.graphs])
       if (list !== undefined && !Array.isArray(list)) invalid("Expected registration array");
@@ -26,21 +37,23 @@ export class Tessar<User = unknown> {
     this.server = Object.freeze({ ...config, auth });
     createRuntime(this, options);
   }
-  getAgent(id: string): Agent {
-    const runtime = runtimeFor(this);
-    const agent = runtime.registry.agents.get(id);
+  /** An Agent registered directly or through a Controller. */
+  getAgent<Id extends AgentIdOf<A, C>>(id: Id): AgentById<A, C, Id> {
+    const agent = runtimeFor(this).registry.agents.get(id);
     if (!agent) throw new TessarServerError(SERVER_ERROR_CODE.AGENT_NOT_FOUND, "Agent not found: " + id);
-    return agent;
+    return agent as AgentById<A, C, Id>;
   }
+  /** Every registered Agent once: Controllers' Agents, then those registered directly. */
+  listAgents(): readonly Agent[] { return [...runtimeFor(this).registry.agents.values()]; }
   getController(id: string): Controller {
     const controller = runtimeFor(this).registry.controllers.get(id);
     if (!controller) throw new TessarServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
     return controller;
   }
-  getGraph(id: string): GraphRegistration {
+  getGraph<Id extends GraphIdOf<G>>(id: Id): GraphById<G, Id> {
     const registration = runtimeFor(this).registry.graphs.get(id);
     if (!registration) throw new TessarServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
-    return registration;
+    return registration as GraphById<G, Id>;
   }
   listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
   shutdown(): Promise<void> { return runtimeFor(this).shutdown(); }

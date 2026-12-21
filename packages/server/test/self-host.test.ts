@@ -6,7 +6,7 @@ import { connect } from "node:http2";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { Tessar } from "../src/index.js";
-const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
+const startSelfHost = (tessar: Tessar<any, any, any, any>) => tessar.listen(0);
 
 test("listen() takes the listening address, serves the runtime and runs once", async () => {
   const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })] });

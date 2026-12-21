@@ -42,7 +42,8 @@ the same Agent separately and through a Controller. Plugin-registered subagents 
 not automatically exposed as server resources.
 
 `tessar.getAgent(id)` and `tessar.getController(id)` return the registered instances,
-including Controller-owned Agents. Missing IDs throw `TessarServerError` with
+including Controller-owned Agents; `getAgent` is typed by registered id, and
+`tessar.listAgents()` returns every registered Agent. Missing IDs throw `TessarServerError` with
 `AgentNotFound` or `ControllerNotFound`. For SDK use before adapter initialization,
 await the Controller's existing `initialize()` method before executing operations
 on a Controller-owned Agent. Independent Agents use their normal core lifecycle.

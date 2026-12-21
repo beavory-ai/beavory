@@ -125,8 +125,10 @@ export interface AgentOptions<
   M extends ModelSelection = ModelSelection,
   T extends AgentTools = AgentTools,
   C extends z.ZodType | undefined = undefined,
+  Id extends string = string,
 > {
-  id: string;
+  /** Kept as a literal type, so a server and its client look the Agent up by it. */
+  id: Id;
   model: M;
   instructions?: string | Instruction;
   limits?: Partial<StreamLimits>;
@@ -315,8 +317,9 @@ export class Agent<
   M extends ModelSelection = ModelSelection,
   T extends AgentTools = DefaultTools<M>,
   C extends z.ZodType | undefined = undefined,
+  const Id extends string = string,
 > {
-  readonly id: string;
+  readonly id: Id;
   private readonly tools: readonly Tool[];
   /** @internal */ readonly toolConcurrency: number;
   private readonly model: M;
@@ -363,8 +366,8 @@ export class Agent<
     string,
     Promise<ExecutionFrame>
   >();
-  constructor(options: AgentOptions<M, T, C>) {
-    this.id = requireId(options.id, "agent id");
+  constructor(options: AgentOptions<M, T, C, Id>) {
+    this.id = requireId(options.id, "agent id") as Id;
     if (!options.model) fail("MissingModel", "Agent requires a default model");
     const tools: AgentTools = options.tools ?? {};
     const { toolConcurrency } = options;
@@ -432,12 +435,11 @@ export class Agent<
     input: I,
     ...args: CallArguments<CallOptionsFor<I, Selected, ContextInputOf<C>, S>>
   ): AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>> {
-    type Typed = AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
     requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
-      return callAgent(this, value as StartInput, options, this.controller) as Typed;
+      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
@@ -456,12 +458,12 @@ export class Agent<
     // The resolved model replaces the requested one.
     const requested = options as Omit<ContinuationCallOptions, "model" | "modelOptions">;
     const continuation = { ...requested, ...continuationModel(this, options, this.controller) };
-    if (recover) return recoverAgent(this, recover, continuation, this.controller) as Typed;
+    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
-    ) as Typed;
+    ) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
   }
   async generate<
     I extends AgentInput<Agent<M, T, C>>,

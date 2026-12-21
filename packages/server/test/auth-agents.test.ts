@@ -5,7 +5,7 @@ import { TessarClient } from "@tessar/client";
 import { z } from "zod";
 import { start, startServer } from "./helpers.js";
 import type { Tessar } from "../src/index.js";
-const startSelfHost = (tessar: Tessar<any>) => tessar.listen(0);
+const startSelfHost = (tessar: Tessar<any, any, any, any>) => tessar.listen(0);
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { await host?.server.shutdown(); host = undefined; });

@@ -19,6 +19,7 @@ test("Hono integration exposes prefixed APIs and OpenAPI alongside application r
   cleanup.push(() => tessar.shutdown());
   expect(tessar.getAgent(agent.id)).toBe(agent);
   expect(() => tessar.getController(agent.id)).toThrow(expect.objectContaining({ code: "ControllerNotFound" }));
+  // @ts-expect-error no Agent is registered as "missing"; at runtime it throws AgentNotFound
   expect(() => tessar.getAgent("missing")).toThrow();
   const app = new Hono(); app.get("/business", c => c.text("business"));
   const server = new TessarServer({ app, tessar, prefix: "/tessar" });

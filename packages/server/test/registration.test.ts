@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { Agent } from "@tessar/core";
+import { Agent, Controller } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import * as server from "../src/index.js";
 
@@ -28,4 +28,19 @@ test("hosts register their own application routes and middleware", () => {
 test("prevents duplicate runtime registration", () => {
   const value = agent();
   expect(() => new server.Tessar({ agents: [value, value] })).toThrow();
+});
+
+test("lists every registered Agent once and looks each up by id, Controllers' included", async () => {
+  const independent = agent(), owned = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: owned });
+  const tessar = new server.Tessar({ agents: [independent], controllers: [controller] });
+  try {
+    expect(tessar.listAgents()).toEqual([owned, independent]);
+    expect(tessar.getAgent(owned.id)).toBe(owned);
+    expect(tessar.getAgent(independent.id)).toBe(independent);
+    // @ts-expect-error no Agent is registered as "missing"; at runtime it throws AgentNotFound
+    expect(() => tessar.getAgent("missing")).toThrow(expect.objectContaining({ code: "AgentNotFound" }));
+  } finally {
+    await tessar.shutdown();
+  }
 });

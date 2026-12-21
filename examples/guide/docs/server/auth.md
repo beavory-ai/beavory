@@ -204,7 +204,7 @@ class CookieAuth implements AuthProvider<User> {
   }
 }
 
-export default new Tessar<User>({
+export default new Tessar({
   agents: [assistant],
   server: {
     auth: {
@@ -216,7 +216,7 @@ export default new Tessar<User>({
 });
 ```
 
-- **The `User` type flows** from `new Tessar<User>` into `authorize` and `scope`, so `user.role` and `user.id` are typed.
+- **The `User` type flows** from the provider into `authorize` and `scope`, so `user.role` and `user.id` are typed. `Tessar` infers it; write no type argument. `User` must be an object type: `AuthProvider<string>` does not compile.
 - **Return `null` for bad credentials, throw for failures.** `null` answers 401, which tells the client to log in again. Throwing answers 500, which tells it to retry later. Return `null` for an expired or malformed token; throw when your session store is down.
 - **Return an object.** A string or a number answers 500 `InvalidAuthResult`. Wrap an ID as `{ id }`.
 - **Cookies need CORS with credentials** when the browser app runs on another origin; see [Client: allow browser origins](../client.md#allow-browser-origins-cors).

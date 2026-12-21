@@ -22,7 +22,7 @@ export function projectSpecifier(specifier: string): string | undefined {
 }
 
 export interface Project {
-  tessar: Tessar;
+  tessar: Tessar<any, any, any, any>;
   /** Removes the resolve hooks. */
   dispose(): void;
 }

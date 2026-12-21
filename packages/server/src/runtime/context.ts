@@ -6,7 +6,7 @@ import { SessionRegistry } from "./session-registry.js";
 import { ThreadStateHub } from "./thread-state-hub.js";
 import { ObserverPlugin } from "./observer-plugin.js";
 
-const contexts = new WeakMap<Tessar<any>, RuntimeContext>();
+const contexts = new WeakMap<Tessar<any, any, any, any>, RuntimeContext>();
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
@@ -21,7 +21,7 @@ export class RuntimeContext {
   // Graph runs by graph and run id from the request on, so a route can stop one and wait until it is stored. Two requests
   // may name the same run; at most one of them starts it.
   private readonly activeGraphRuns = new Map<string, Set<ActiveGraphRun>>();
-  constructor(options: TessarOptions<any>) {
+  constructor(options: TessarOptions<any, any, any, any>) {
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
       session => this.hub.remove(session), session => !this.hub.hasSubscribers(session));
@@ -98,10 +98,10 @@ export class RuntimeContext {
 interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<void> }
 function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
-export function createRuntime(tessar: Tessar<any>, options: TessarOptions<any>): void {
+export function createRuntime(tessar: Tessar<any, any, any, any>, options: TessarOptions<any, any, any, any>): void {
   contexts.set(tessar, new RuntimeContext(options));
 }
-export function runtimeFor(tessar: Tessar<any>): RuntimeContext {
+export function runtimeFor(tessar: Tessar<any, any, any, any>): RuntimeContext {
   const runtime = contexts.get(tessar);
   if (!runtime) throw new TessarServerError("InvalidConfiguration", "Expected a Tessar instance");
   return runtime;

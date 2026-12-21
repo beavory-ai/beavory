@@ -5,14 +5,14 @@ description: Call a Tessar server from a browser or Node.js with @tessar/client 
 
 # Client
 
-`@tessar/client` calls the routes of a [Tessar server](server/index.md) from a browser or Node.js. It gives you typed methods for Agents, Sessions, Threads, records and graphs, reads server-sent events (SSE) as `for await` loops, and returns plain JSON. It has no dependencies, so it adds little to a web bundle and never pulls in the runtime, the server or zod. It does not run Agents itself: every method is one HTTP request to a server you run.
+`@tessar/client` calls the routes of a [Tessar server](server/index.md) from a browser or Node.js. It gives you typed methods for Agents, Sessions, Threads, records and graphs, reads server-sent events (SSE) as `for await` loops, and returns plain JSON. Its only peer dependency is `zod`, for `outputSchema`, and it imports nothing from zod at run time, so it adds little to a web bundle and never pulls in the runtime, the server or zod. It does not run Agents itself: every method is one HTTP request to a server you run.
 
 ## Quickstart
 
 Start a server first, for example the [standalone host](server/standalone.md) on its default address with the `assistant` Agent from [Serve agents over HTTP](server/index.md#quickstart). Then install the client:
 
 ```sh
-npm install @tessar/client
+npm install @tessar/client zod
 ```
 
 `src/client.ts` lists the Agents and asks one a question:
@@ -85,7 +85,7 @@ The import is type-only, so nothing from the server, core or zod reaches the cli
 - **`context` takes the `contextSchema` input** of the Agent or graph. It is required for new input, a `followUp()` or a new graph run when the schema has a required key.
 - **Interrupts narrow by `definitionId`.** An outcome's or state's `interrupt` has the `payload` and `response` of its tool or interruption, and a `resume` answer's `value` must match the input of that interruption's `responseSchema`. Graph answers work the same way.
 - **State and outcomes carry the server's types as JSON.** `state.tools` narrows `progress` and `output` by `toolName`, a graph run's input and outcome `state` follow its state schema, and its `interrupts` narrow by `definitionId`. Dates are ISO strings, as they arrive over HTTP.
-- **`output` stays `JsonValue | null`.** A call's `outputJsonSchema` is known only at run time.
+- **`output` follows the call's `outputSchema`,** as in core: a completed call's `output` is the schema's output, `JsonValue | null` without one.
 
 Without a `Register`, or with a `Tessar` that registers no Agents and no graphs, every type is plain JSON and any id compiles. A `Tessar` with Agents but no graphs (or the reverse) rejects every literal graph (or Agent) id, as the server does. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
 
@@ -157,7 +157,7 @@ console.log(result.status, result.threadId);
 - **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one; with a `signal`, the client generates one, so it can abort the run before the server answers.
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [execution limits](executions.md).
-- **`outputJsonSchema`** asks for a JSON answer that matches a JSON Schema and returns it parsed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
+- **`outputSchema`** takes a Zod schema, as in core: the answer is JSON that matches it, returned parsed and typed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
 - **`context`** is JSON that every plugin hook receives with the run, such as a request ID. The model never sees it. With [types from your server](#types-from-your-server), it takes the Agent's `contextSchema` input and is required when that schema has a required key.
 - **`scope`** files the run's Thread under extra scope fields. With [`server.auth`](server/auth.md#keep-each-users-data-apart), the server adds the user's own scope.
 
@@ -229,7 +229,7 @@ It prints `idle` for the current state, then `running` for each change of the tu
 - **Open the stream first.** `followUp()` queues the input and returns a receipt, `{ streamId, threadId }`, not the answer. The stream id is reserved when the input is queued, so `session.thread.get(threadId).getStream(streamId)` reads that run once it has started. The answer arrives as state on the stream; a stream opened later starts from the current state and misses nothing it needs, but shows no progress until it opens.
 - **The stream stays open between turns.** A `completed` status ends one turn, not the stream. Each `followUp()` starts a new turn, or waits in the queue if one is running; `state.queuedInputs` counts the waiting ones.
 - **Create a Thread before the first input.** A new Session has no Thread, and `followUp()` then fails with 409 `ThreadNotSelected`. `thread.create()` selects the new Thread for you. Pass `threadId` to `sessions.create()` to start on an existing one instead.
-- **Pass call options per turn.** `followUp(input, { model, modelOptions, context, limits, outputJsonSchema })` applies them to that turn only, as in core; the Session owns the stream id and scope.
+- **Pass call options per turn.** `followUp(input, { model, modelOptions, context, limits, outputSchema })` applies them to that turn only, as in core; the Session owns the stream id and scope.
 - **Signal the selected Thread.** `session.sendSignal({ content })` adds a user message the model sees before its next request, or starts a turn when the Thread is idle.
 - **Stop work explicitly.** Closing the stream only stops viewing. `session.abort({ reason })` stops the running turn. `session.dispose()` releases the server's handle; the Session stays stored and reopens on its next request.
 

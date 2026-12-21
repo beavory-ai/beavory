@@ -3,6 +3,7 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
+import { wireOptions } from "../output.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
 import type { SessionInfo, Input, CallArguments, ResumeInput, RecoverInput, SessionCallOptions, SessionContinuationOptions, SessionSignalInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
 
@@ -11,18 +12,18 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
   info(options?: RequestOptions): Promise<SessionInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
-  followUp(input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
+  async followUp(input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
     const { signal, ...call } = options ?? {};
-    return this.post(RESOURCE.FOLLOW_UP, { input, options: call }, { signal });
+    return this.post(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, { signal });
   }
   /** Pass the state's `interrupt` as is; only its `id` is sent. */
-  resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
+  async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
     const { signal, ...call } = options;
-    return this.post(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: call }, { signal });
+    return this.post(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, { signal });
   }
-  recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
+  async recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
     const { signal, ...call } = options;
-    return this.post(RESOURCE.RECOVER, { streamId: input.streamId, options: call }, { signal });
+    return this.post(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, { signal });
   }
   sendSignal(input: SessionSignalInput, options?: RequestOptions): Promise<void> { return this.post(RESOURCE.SIGNALS, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }

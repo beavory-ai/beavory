@@ -16,11 +16,12 @@ test.each(EXTENSIONS)("%s shares a compatible application core instead of pinnin
   expect(pkg.devDependencies?.["@tessar/core"]).toBe("workspace:*");
 });
 
-test("CLI keeps a compatible runtime core and client stays dependency-free", () => {
+test("CLI keeps a compatible runtime core and client depends only on the application's zod", () => {
   expect(manifest("cli").dependencies["@tessar/core"]).toBe("workspace:^");
   const client = manifest("client");
   expect(Object.keys(client.dependencies ?? {})).toEqual([]);
-  expect(Object.keys(client.peerDependencies ?? {})).toEqual([]);
+  expect(client.peerDependencies).toEqual({ zod: "^4.6.7" });
+  expect(client.devDependencies).toEqual({ zod: "^4.6.7" });
 });
 
 test("test runner and feature-specific peers do not install by default", () => {

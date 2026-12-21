@@ -3,7 +3,7 @@
 Typed HTTP/SSE access to a Tessar server from a browser or Node.js. Uses native fetch; no UI framework dependency.
 
 ```sh
-pnpm add @tessar/client
+pnpm add @tessar/client zod
 ```
 
 ```ts
@@ -29,7 +29,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 
 ## Configuration and resources
 
-`baseURL` is required and includes any integration prefix: `https://example.com/tessar` calls `/tessar/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime or peer dependencies: installing it does not install `@tessar/core`, `@tessar/server` or `zod`. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests. To type the handles from your server, declare `declare module "@tessar/client" { interface Register { tessar: typeof tessar } }` once with a type-only import of your `Tessar`; see [Types from your server](../../examples/guide/docs/client.md#types-from-your-server).
+`baseURL` is required and includes any integration prefix: `https://example.com/tessar` calls `/tessar/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime dependencies and one peer, `zod`, for `outputSchema`: installing it does not install `@tessar/core` or `@tessar/server`, and it imports nothing from zod at run time. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests. To type the handles from your server, declare `declare module "@tessar/client" { interface Register { tessar: typeof tessar } }` once with a type-only import of your `Tessar`; see [Types from your server](../../examples/guide/docs/client.md#types-from-your-server).
 
 `getAgent`, `agent.sessions.get` and `session.thread.get` construct local handles without fetching or creating server resources. Call `info()` to fetch their descriptors. `agent.sessions.create` and thread `create/switch/fork` return handles using the response ID without a second request. Lists retain the server's arrays or `{ items, nextCursor }` pages.
 
@@ -43,7 +43,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 | Graph run | info, steps, abort, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
-All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`), with `outputJsonSchema`, a JSON Schema, in place of `outputSchema`; Agent calls also take `scope`, and `id` for new input. Graph `run` and `stream` take the run's input or `{ resume: { runId, answers } }`, with the graph's call options (`runId`, `maxSteps`, `scope`, `context`); aborting their `signal` aborts the run on the server, which answers its `cancelled` outcome. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
+All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`, `outputSchema`); Agent calls also take `scope`, and `id` for new input. As in core, `outputSchema` is a Zod schema: the client sends it as JSON Schema within the server's limits and parses a completed `output` with it, so `output` is typed; a completed `output` that fails it rejects with `InvalidResponse`. Graph `run` and `stream` take the run's input or `{ resume: { runId, answers } }`, with the graph's call options (`runId`, `maxSteps`, `scope`, `context`); aborting their `signal` aborts the run on the server, which answers its `cancelled` outcome. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
 
 ## Streams and errors
 

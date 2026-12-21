@@ -151,49 +151,37 @@ Tessar stores a fingerprint of the schema's JSON Schema and of whether it was wr
 
 ## Over HTTP and the client
 
-A client cannot send a Zod schema, so over HTTP the call option is `outputJsonSchema`: a JSON Schema object. The server turns it into a Zod schema with Zod's `z.fromJSONSchema` and runs the call with it as `outputSchema`, so everything above applies: strict mode, wrapping of non-object schemas, repair turns, the partial `output` while streaming, and the fingerprint a continuation must match.
-
-Every call that runs the Agent takes it in `options`: `POST /api/agents/:agentId/generate` and `/stream` with `input`, `resume` or `recover`, and the Session routes `follow-up`, `resume` and `recover`. With [`@tessar/client`](client.md), pass it to `agent.generate()`, `agent.stream()`, `session.followUp()`, `session.resume()` and `session.recover()`:
+[`@tessar/client`](client.md) takes the same `outputSchema` as core: a Zod schema. The client sends the schema's output side to the server as JSON Schema, and the server runs the call with it as `outputSchema`, so everything above applies: strict mode, wrapping of non-object schemas, repair turns, the partial `output` while streaming, and the fingerprint a continuation must match. The client then parses a completed `output` with your schema, so it is typed as in core. Pass it to `agent.generate()`, `agent.stream()`, `session.followUp()`, `session.resume()` and `session.recover()`:
 
 ```ts
 import { TessarClient } from "@tessar/client";
+import { z } from "zod";
 
 const client = new TessarClient({ baseURL: "http://127.0.0.1:4117" });
-const triageJsonSchema = {
-  type: "object",
-  properties: {
-    category: { type: "string", enum: ["bug", "question", "feature"] },
-    assignee: { type: ["string", "null"] },
-  },
-  required: ["category", "assignee"],
-  additionalProperties: false,
-};
+const triage = z.object({
+  category: z.enum(["bug", "question", "feature"]),
+  assignee: z.string().nullable(),
+});
 
-const result = await client.getAgent("triage").generate("The export button does nothing.", { outputJsonSchema: triageJsonSchema });
+const result = await client.getAgent("triage").generate("The export button does nothing.", { outputSchema: triage });
 if (result.status === "completed") console.log(result.output); // { category: "bug", assignee: null }
+result.output; // { category: "bug" | "question" | "feature"; assignee: string | null } | null
 ```
 
-The request body the client sends is plain JSON, so any HTTP client can do the same:
+- **The client checks the output.** A completed `output` that fails your schema rejects the call with a `TessarClientError` whose code is `InvalidResponse`. While `stream()` runs, the state's partial `output` is the JSON as sent; the completed state's `output` is parsed.
+- **zod is a peer dependency.** `@tessar/client` declares `zod` as a peer dependency, which [Installation](installation.md) already installs. The client calls the schema's own methods, so it imports nothing from zod at run time and a call without `outputSchema` never needs it.
+- **The model writes every field.** The JSON Schema describes what the schema outputs: a `.default()` key is required and sent without its default value, and an `.optional()` key stays optional.
+- **Pass it again to continue.** A `resume` or `recover` of an execution that started with `outputSchema` needs the same schema again, as in [Resume and recover with the same schema](#resume-and-recover-with-the-same-schema); without it, or with another one, the call answers 409 `ResumeIncompatible`.
+- **Only `description` reaches the model.** The server keeps a schema's checks and its `description`s; other annotations such as `title` and `examples` are not sent to the provider.
+- **Without the client,** send the JSON Schema yourself as `options.outputJsonSchema`; see [HTTP API: execution options](../reference/http-api.md).
 
-```json
-{
-  "input": "The export button does nothing.",
-  "options": {
-    "outputJsonSchema": {
-      "type": "object",
-      "properties": { "category": { "type": "string", "enum": ["bug", "question", "feature"] }, "assignee": { "type": ["string", "null"] } },
-      "required": ["category", "assignee"],
-      "additionalProperties": false
-    }
-  }
-}
-```
+The server accepts only the JSON Schema subset that providers accept for structured output, and checks it before anything runs. A schema outside these rules rejects the call with 400 `InvalidRequest`, whose message names `options.outputJsonSchema` and the first keyword and path at fault, and no model is called. These Zod shapes pass: `z.object()` (nested too), `z.array()`, `z.string()` with `.min()`/`.max()`, `z.number()` with `.int()` and bounds, `z.boolean()`, `z.url()`, `.nullable()`, `.optional()`, `.default()`, `.describe()`, `z.enum()`, `z.literal(x)`, `z.literal([...])` and a `z.union()` of literals. These do not:
 
-- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema that stays within the subset below and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
-- **Pass it again to continue.** A `resume` or `recover` of an execution that started with `outputJsonSchema` needs the same schema again, as in [Resume and recover with the same schema](#resume-and-recover-with-the-same-schema); without it, or with another one, the call answers 409 `ResumeIncompatible`.
-- **Only `description` reaches the model.** Zod keeps a schema's checks and its `description`s; other annotations such as `title` and `examples` are not sent to the provider.
+- `.regex()`, and the string formats Zod writes with a `pattern`: `z.email()`, `z.uuid()`, `z.iso.datetime()` and `z.iso.date()`. Use `z.string().describe("an email address")` and check the value yourself.
+- `z.union()` of other schemas (other than with `z.null()`), `z.discriminatedUnion()`, `z.record()`, `z.tuple()` and a recursive `z.lazy()`.
+- `.transform()` and `z.date()`, which JSON Schema cannot represent: the client rejects the call with `InvalidConfiguration` before any request.
 
-Over HTTP, a schema may use only the JSON Schema subset that providers accept for structured output. The server checks it before anything runs; a schema outside these rules answers 400 `InvalidRequest` with a message that names `options.outputJsonSchema` and the first keyword and path at fault, and no model is called. In-process `outputSchema` has none of these restrictions: a Zod schema with `.regex()`, `.default()` or a recursive `z.lazy()` works there as described above.
+In-process `outputSchema` has none of these restrictions: a Zod schema with `.regex()` or a recursive `z.lazy()` works there as described above. The server's rules for the JSON Schema it receives:
 
 | Keyword | Allowed value |
 | --- | --- |
@@ -202,8 +190,8 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `required` | an array of strings |
 | `additionalProperties` | a boolean or a schema |
 | `items` | one schema |
-| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); only `description` and `title` may sit beside `anyOf` in the same schema, and at the root also `$schema` and `$defs`, as `z.toJSONSchema()` writes them for a nullable root |
-| `enum` | 1 to 1000 strings |
+| `anyOf` | the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); or a value set: 1 to 1000 branches that are each `{ "const": scalar }` with at most a `type` and a `description`, as `z.toJSONSchema()` writes a union of literals. Only `description` and `title` may sit beside `anyOf` in the same schema, and at the root also `$schema` and `$defs`, as `z.toJSONSchema()` writes them for a nullable root |
+| `enum` | a value set: 1 to 1000 JSON scalars (strings, numbers, booleans, `null`), mixed or not |
 | `const` | a JSON scalar: a string, number, boolean or `null` |
 | `description`, `title`, `format` | strings |
 | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | numbers (`multipleOf` above 0) |
@@ -212,7 +200,7 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `$defs` | at the root only: an object whose values are schemas |
 | `$schema` | at the root only, and only `"https://json-schema.org/draft/2020-12/schema"` (what `z.toJSONSchema()` writes) |
 
-Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `definitions`, `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. `anyOf` is limited to the nullable form and `enum` to strings and kept apart from other keywords because a failed answer is checked against every union branch and every literal, and each failed branch keeps its own issues for every element of an array. For a tagged union, a number enum or a mixed enum, run the Agent in-process with a Zod `outputSchema`. The schema must also stay within these limits:
+Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `definitions`, `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. `anyOf` is limited to the nullable form and value sets, and kept apart from other keywords, because a failed answer is checked against every union branch, and each failed branch keeps its own issues for every element of an array. A value set (`enum`, or `anyOf` of `const`s) is instead checked in one step, as one membership test, so for allowed values use `z.enum([...])` or `z.literal([...])`; a `z.union()` of literals is sent as the same value set. A per-value `description` in a value set is not sent to the provider. For a tagged union, run the Agent in-process with a Zod `outputSchema`. The schema must also stay within these limits:
 
 | Rule | Limit |
 | --- | --- |

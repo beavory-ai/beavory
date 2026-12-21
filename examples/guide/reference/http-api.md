@@ -26,7 +26,23 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 - `resume` is `{ interrupt: { id, threadId }, value }` and answers a pending interrupt.
 - `recover` is `{ threadId, streamId }` and continues an unfinished execution or retries a failed one. Only an Agent registered through a Controller can recover; otherwise it answers 409 `RecoveryUnsupported`.
 
-`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. It may use only the structured-output subset (`type`, `properties`, `required`, `additionalProperties`, `items`, nullable `anyOf` with only `description`/`title` beside it, string `enum` of up to 1000 values, `const`, string, number and array bounds, `format`, `description`, `title`, `$ref` to `#/$defs/<name>`, and at the root `$defs` and the draft 2020-12 `$schema`). Any other keyword, a wrong value shape, more than 65536 bytes or 32 levels once its `$ref`s are expanded, a `$ref` cycle, or a property, `$defs` or `required` name `__proto__` answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
+`options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. `@tessar/client` sends a call's Zod `outputSchema` as this field. It may use only the structured-output subset (`type`, `properties`, `required`, `additionalProperties`, `items`, nullable `anyOf` with only `description`/`title` beside it, value sets: an `enum` of 1 to 1000 JSON scalars or an `anyOf` of 1 to 1000 `{ "const": scalar }` branches, each checked as one membership test, `const`, string, number and array bounds, `format`, `description`, `title`, `$ref` to `#/$defs/<name>`, and at the root `$defs` and the draft 2020-12 `$schema`). Any other keyword, a wrong value shape, more than 65536 bytes or 32 levels once its `$ref`s are expanded, a `$ref` cycle, or a property, `$defs` or `required` name `__proto__` answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). For example:
+
+```json
+{
+  "input": "The export button does nothing.",
+  "options": {
+    "outputJsonSchema": {
+      "type": "object",
+      "properties": { "category": { "type": "string", "enum": ["bug", "question", "feature"] }, "assignee": { "type": ["string", "null"] } },
+      "required": ["category", "assignee"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+`id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
 
 `stream` sends the ids percent-encoded (`encodeURIComponent`), so any id fits in a header. For new input `tessar-stream-id` is `options.id`, or the id the server generated; for a continuation both come from its first event, so a `resume` names the interrupt's stream and a `recover` its target. A browser on another origin reads them only if your CORS setup exposes them (`Access-Control-Expose-Headers`).
 

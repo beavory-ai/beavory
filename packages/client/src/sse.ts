@@ -1,6 +1,9 @@
+import type { z } from "zod";
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
+import { parseOutput } from "./output.js";
 import { ABORT_EVENT, MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
+import type { JsonValue } from "./wire.js";
 import type { AgentTypes, GraphTypes, UntypedAgent, UntypedGraph } from "./register.js";
 
 const STATE_CHANGED = "state.changed";
@@ -12,8 +15,8 @@ const GRAPH_EVENT = {
 } as const;
 const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
 const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
-/** An execution's or Session's state events, with the ids the server sent as headers before the first event. */
-export interface StateStream<A extends AgentTypes = UntypedAgent> extends AsyncIterable<StateEvent<A>> {
+/** An execution's or Session's state events, with the ids the server sent as headers before the first event; `Output` types a completed call's output. */
+export interface StateStream<A extends AgentTypes = UntypedAgent, Output = JsonValue> extends AsyncIterable<StateEvent<A, Output>> {
   /** The execution's stream id; `null` on a Session state stream. */
   readonly id: string | null;
   readonly threadId: string | null;
@@ -26,6 +29,8 @@ export interface StateStreamControl {
   abort(id: string | null, reason?: string): Promise<void>;
   /** Called once when the stream closes. */
   closed?(): void;
+  /** The call's outputSchema, which parses the output of a completed state. */
+  outputSchema?: z.ZodType;
 }
 export interface GraphEventStream<G extends GraphTypes = UntypedGraph> extends AsyncIterable<GraphStreamEvent<G>> { }
 export interface GraphEventStreamControl {
@@ -38,12 +43,12 @@ export interface GraphEventStreamControl {
 type Parse<T> = (event: string, data: string) => T | undefined;
 
 /** `A` types the events as the server's registered Agent sends them; the reader checks only their envelope. */
-export async function stateStream<A extends AgentTypes = UntypedAgent>(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream<A>> {
+export async function stateStream<A extends AgentTypes = UntypedAgent, Output = JsonValue>(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream<A, Output>> {
   const body = await sseBody(response);
   let id: string | null, threadId: string | null;
   try { [id, threadId] = [idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null, idHeader(response, HEADER.THREAD_ID)]; }
   catch (error) { await body.cancel(); throw error; }
-  return new StateReader(body.getReader(), signal, id, threadId, control) as StateStream<A>;
+  return new StateReader(body.getReader(), signal, id, threadId, control) as StateStream<A, Output>;
 }
 
 /** Ids are sent percent-encoded, so any id fits in a header. */
@@ -189,7 +194,7 @@ class StreamReader<T> implements AsyncIterable<T> {
 class StateReader extends StreamReader<StateEvent> implements StateStream {
   constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined,
     readonly id: string | null, readonly threadId: string | null, private readonly control: StateStreamControl) {
-    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined, signal, control.closed);
+    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data, control.outputSchema) : undefined, signal, control.closed);
   }
   async abort(reason?: string): Promise<void> {
     // Called outside the try: a stream with nothing to abort throws and stays open.
@@ -210,12 +215,14 @@ function parseJson(text: string): unknown {
   catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid SSE JSON", { cause }); }
 }
 
-function parseEvent(text: string): StateEvent {
+function parseEvent(text: string, outputSchema: z.ZodType | undefined): StateEvent {
   const value = parseJson(text);
   if (!isObject(value) || value.type !== STATE_CHANGED || typeof value.timestamp !== "string" ||
     !isObject(value.payload) || !isObject(value.payload.state) ||
     typeof value.payload.state.status !== "string" || !Array.isArray(value.payload.state.messages) ||
     !Array.isArray(value.payload.state.tools) || typeof value.payload.state.queuedInputs !== "number")
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid state event envelope");
-  return value as StateEvent;
+  const event = value as StateEvent, { state } = event.payload;
+  if (!outputSchema) return event;
+  return { ...event, payload: { ...event.payload, state: { ...state, output: parseOutput(outputSchema, state.status, state.output) } } };
 }

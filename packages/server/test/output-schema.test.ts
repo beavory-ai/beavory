@@ -3,7 +3,7 @@ import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
-import { checkConverted } from "../src/http/output-schema.js";
+import { checkConverted, outputSchemaFromJson } from "../src/http/output-schema.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { vi.restoreAllMocks(); await host?.server.shutdown(); host = undefined; });
@@ -111,8 +111,11 @@ test.each([
   ["an anyOf beside enum", { type: "object", properties: { a: { enum: ["a"], anyOf: [{ type: "string" }, { type: "null" }] } } }, unsupported("enum", 'beside "anyOf" at /properties/a')],
   ["an enum of objects", { type: "object", properties: { a: { enum: [{}] } } }, invalid("enum", "at /properties/a")],
   ["an empty enum", { type: "object", properties: { a: { enum: [] } } }, invalid("enum", "at /properties/a")],
-  ["a mixed-type enum", { type: "object", properties: { a: { enum: ["a", 1, null] } } }, invalid("enum", "at /properties/a")],
-  ["a number enum", { type: "object", properties: { a: { enum: [1, 2] } } }, invalid("enum", "at /properties/a")],
+  ["an enum with an array value", { type: "object", properties: { a: { enum: [1, [1]] } } }, invalid("enum", "at /properties/a")],
+  ["an anyOf mixing const and schema branches", { type: "object", properties: { a: { anyOf: [{ const: 1 }, { type: "string" }] } } }, invalid("anyOf", "at /properties/a")],
+  ["a const branch with another keyword", { type: "object", properties: { a: { anyOf: [{ const: 1, minimum: 0 }, { const: 2 }] } } }, invalid("anyOf", "at /properties/a")],
+  ["a const branch holding an object", { type: "object", properties: { a: { anyOf: [{ const: {} }, { const: 2 }] } } }, invalid("const", "at /properties/a/anyOf/0")],
+  ["an anyOf of consts over the value limit", { type: "object", properties: { a: { anyOf: Array.from({ length: 1001 }, (_, i) => ({ const: i })) } } }, invalid("anyOf", "at /properties/a")],
   ["an enum over the value limit", { type: "object", properties: { a: { enum: Array.from({ length: 1001 }, (_, i) => "v" + i) } } }, invalid("enum", "at /properties/a")],
   ["a definitions keyword", { type: "object", definitions: { A: { type: "string" } } }, unsupported("definitions", "at the root")],
   ["a $ref into definitions", { type: "object", properties: { a: { $ref: "#/definitions/A" } } }, REF],
@@ -150,7 +153,7 @@ test("the converted Zod schema may only use linear node types", () => {
   const shared = z.object({ a: z.string() });
   for (const schema of [
     z.object({ a: z.string().optional(), b: z.number().int().nullable(), c: z.union([z.null(), z.boolean()]), d: shared, e: shared }).strict(),
-    z.array(z.enum(["a", "b"])), z.literal(3), z.object({}).catchall(z.number()), z.any(),
+    z.array(z.enum(["a", "b"])), z.literal(3), z.literal([1, "a", null]), z.object({}).catchall(z.number()), z.any(),
   ]) expect(() => checkConverted(schema)).not.toThrow();
 });
 
@@ -268,4 +271,53 @@ test("an acyclic local $ref is accepted", async () => {
   };
   const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
   expect(await response.json()).toMatchObject({ status: "completed", output: { a: { b: "x" }, c: { b: "y" } } });
+});
+
+// 1000 values of every scalar kind, as an enum and as an anyOf of consts.
+const mixedValues = [true, false, null, ...Array.from({ length: 997 }, (_, i) => i % 2 ? i : "v" + i)];
+const valueSets = [["an enum", { enum: mixedValues }], ["an anyOf of consts", { anyOf: mixedValues.map(value => ({ const: value })) }]] as const;
+const FAILING_ELEMENTS = 100_000;
+
+test.each(valueSets)("%s compiles to one membership check, so each failing element costs one issue", (_, valueSet) => {
+  const converted = outputSchemaFromJson({ type: "object", properties: { r: { type: "array", items: valueSet } }, required: ["r"], additionalProperties: false });
+  const element = (converted as z.ZodObject<{ r: z.ZodArray<z.ZodType> }>).shape.r.element;
+  expect(element._zod.def.type).toBe("literal");
+  expect(element.safeParse(1).success && element.safeParse("v0").success && element.safeParse(null).success).toBe(true);
+  // No message is built, as core parses final output: Zod's default one for a failed value set lists every value.
+  const parsed = converted.safeParse({ r: Array(FAILING_ELEMENTS).fill("none") }, { error: () => "" });
+  expect(parsed.error!.issues).toHaveLength(FAILING_ELEMENTS);
+  expect(parsed.error!.issues.every(issue => issue.code === "invalid_value")).toBe(true);
+});
+
+test.each(valueSets)("an answer failing %s on every element ends failed with a short repair message", async (_, valueSet) => {
+  const outputJsonSchema = { type: "object", properties: { r: { type: "array", items: valueSet } }, required: ["r"], additionalProperties: false };
+  const answer = JSON.stringify({ r: Array(FAILING_ELEMENTS).fill("none") });
+  const { model, path } = await agentHost([{ text: answer }, { text: answer }]);
+  const started = performance.now();
+  const result = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
+  expect(performance.now() - started).toBeLessThan(SLOW_MS);
+  expect(result).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
+  const repair = JSON.stringify(model.calls[1]!.messages.at(-1));
+  expect(repair).toContain(`…and ${FAILING_ELEMENTS - 20} more`);
+  expect(repair.length).toBeLessThan(5000);
+});
+
+test("value sets of any JSON scalars run, nullable or described", async () => {
+  const output = { a: 1, b: null, c: [2, null], d: "two" };
+  const { model, path } = await agentHost([{ text: JSON.stringify(output) }]);
+  const outputJsonSchema = {
+    type: "object", required: ["a", "b", "c", "d"], additionalProperties: false, properties: {
+      a: { enum: ["x", 1, true, null], description: "mixed" },
+      b: { anyOf: [{ type: "number", const: 1 }, { type: "string", const: "two" }, { type: "null", const: null }] },
+      c: { type: "array", items: { anyOf: [{ anyOf: [{ const: 1 }, { const: 2 }] }, { type: "null" }] } },
+      d: { $ref: "#/$defs/D" },
+    },
+    $defs: { D: { anyOf: [{ const: "one", description: "first" }, { const: "two" }], description: "a name" } },
+  };
+  const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
+  expect(await response.json()).toMatchObject({ status: "completed", output });
+  // The provider is asked for the same value sets, descriptions kept.
+  expect(model.calls[0]!.output!.jsonSchema).toMatchObject({ properties: {
+    a: { enum: ["x", 1, true, null], description: "mixed" }, b: { enum: [1, "two", null] }, d: { enum: ["one", "two"], description: "a name" },
+  } });
 });

@@ -6,6 +6,7 @@ import type {
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
   MessageData, ErrorInfo, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
+import type { z } from "zod";
 import type { RequestOptions } from "./transport.js";
 import type { AgentTypes, GraphTypes, UntypedAgent, UntypedGraph } from "./register.js";
 
@@ -33,21 +34,26 @@ type ContextInput<T extends { context: unknown }> = Serialized<T["context"]>;
 type WithContext<O, Context> = [Context] extends [never] ? O : {} extends Context ? O : O & { context: Context };
 /** The options argument: required when the options have a required key. */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
-export interface ExecutionOptions<Context = JsonObject> extends RequestOptions {
+export interface ExecutionOptions<Context = JsonObject, S extends z.ZodType | undefined = z.ZodType> extends RequestOptions {
   model?: string | ModelRef;
   modelOptions?: JsonObject;
   scope?: Scope;
   context?: Context;
   limits?: Partial<StreamLimits>;
-  /** A JSON Schema object the final answer must match; the result's `output` holds the parsed JSON. */
-  outputJsonSchema?: JsonObject;
+  /**
+   * The final answer's schema, as in core: sent as JSON Schema within the server's limits, and a completed execution's
+   * `output` is parsed with it. A continuation passes the schema its execution started with.
+   */
+  outputSchema?: S;
   /** New executions only. */
   id?: string;
 }
 /** A new execution's options, with `context` required when the Agent's requires a key; a continuation's take no `id`. */
-export type ExecutionOptionsFor<I, A extends AgentTypes = UntypedAgent> = I extends Input
-  ? WithContext<ExecutionOptions<ContextInput<A>>, ContextInput<A>>
-  : Omit<ExecutionOptions<ContextInput<A>>, "id">;
+export type ExecutionOptionsFor<I, A extends AgentTypes = UntypedAgent, S extends z.ZodType | undefined = z.ZodType> = I extends Input
+  ? WithContext<ExecutionOptions<ContextInput<A>, S>, ContextInput<A>>
+  : Omit<ExecutionOptions<ContextInput<A>, S>, "id">;
+/** The `output` of a call given `outputSchema: S`: its Zod output; any JSON without one, or when that output is not known. */
+export type CallOutput<S> = [S] extends [z.ZodType] ? (unknown extends z.output<S> ? JsonValue : Exclude<z.output<S>, undefined>) : JsonValue;
 /** Options of a Session resume or recover: a Session owns its stream ids and scope, and the stored context is kept unless given. */
 export type SessionContinuationOptions<A extends AgentTypes = UntypedAgent> = Omit<ExecutionOptions<ContextInput<A>>, "id" | "scope">;
 /** Options of a follow-up, with `context` required when the Agent's requires a key. */
@@ -117,10 +123,14 @@ export interface ToolInfo {
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
 /** Each registered tool's state, narrowed by `toolName`. */
 type ToolStateOf<T> = { [K in keyof T & string]: T[K] extends { output: infer O; progress: infer P } ? StateTool<K, P, O> : never }[keyof T & string];
-export type State<A extends AgentTypes = UntypedAgent> = Serialized<RuntimeState<JsonValue, ToolStateOf<A["tools"]>, A["interrupt"]>>;
-export type StateEvent<A extends AgentTypes = UntypedAgent> = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State<A> } };
-/** `output` is any JSON: a call's `outputJsonSchema` is known only at run time. */
-export type GenerateResult<A extends AgentTypes = UntypedAgent> = Serialized<StreamOutcome<JsonValue, A["interrupt"]>>;
+/** `T` with its `output` as the client parsed it, not Serialized: a typed stream stays assignable to an untyped one. */
+type WithOutput<T, Output> = { [K in keyof T]: K extends "output" ? Output | null : T[K] };
+/** `output` is partial JSON while an answer streams, then a completed call's `Output` (see CallOutput). */
+export type State<A extends AgentTypes = UntypedAgent, Output = JsonValue> =
+  WithOutput<Serialized<RuntimeState<JsonValue, ToolStateOf<A["tools"]>, A["interrupt"]>>, JsonValue | Output>;
+export type StateEvent<A extends AgentTypes = UntypedAgent, Output = JsonValue> = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State<A, Output> } };
+/** `output` is the call's `Output` (see CallOutput). */
+export type GenerateResult<A extends AgentTypes = UntypedAgent, Output = JsonValue> = WithOutput<Serialized<StreamOutcome<JsonValue, A["interrupt"]>>, Output>;
 export type SessionData = Serialized<SessionRecord>;
 export type ThreadData = Serialized<ThreadInfo>;
 export type CheckpointData = Serialized<Checkpoint>;

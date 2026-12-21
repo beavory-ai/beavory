@@ -4,9 +4,11 @@ import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
 import { CallSignal, abortWhenReached } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
+import { parseOutput, wireOptions } from "../output.js";
+import type { z } from "zod";
 import type { Scope } from "../wire.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
-import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** What the abort route answers until the call's request reaches core and registers the execution. */
 const NOT_REGISTERED = ["StreamNotFound"] as const;
@@ -18,17 +20,21 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
   info(options?: RequestOptions): Promise<AgentInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   listTools(options?: RequestOptions): Promise<readonly ToolInfo[]> { return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.TOOLS], options); }
   /** Aborting `signal` aborts the execution on the server, which then answers the cancelled outcome, as core resolves it. */
-  async generate<I extends AgentInput<A>>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A>>): Promise<GenerateResult<A>> {
+  async generate<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<GenerateResult<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
     const { body, streamId } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     const call = new CallSignal(signal, () => this.abortExecution(streamId, signal!.reason, execution.scope, () => responded));
-    try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal: call.request, body }); }
+    try {
+      const result = await this.transport.request<GenerateResult>(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal: call.request, body });
+      if (execution.outputSchema) result.output = parseOutput(execution.outputSchema, result.status, result.output);
+      return result as unknown as GenerateResult<A, CallOutput<S>>;
+    }
     catch (error) { responded = true; throw await call.failure(error); }
     finally { responded = true; call.detach(); }
   }
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
-  async stream<I extends AgentInput<A>>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A>>): Promise<StateStream<A>> {
+  async stream<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<StateStream<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
     const { body, streamId } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
@@ -38,8 +44,8 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
     try {
       const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: call.request, body }, MIME.SSE);
       responded = true;
-      const stream = await stateStream<A>(response, call.request, {
-        id: streamId, closed: call.detach,
+      const stream = await stateStream<A, CallOutput<S>>(response, call.request, {
+        id: streamId, closed: call.detach, outputSchema: execution.outputSchema,
         abort: (target, reason) => {
           if (target === null) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "The server named no stream id to abort");
           return this.abort(target, { reason, scope: execution.scope });
@@ -104,12 +110,13 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
  */
 function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "signal">, signal: AbortSignal | undefined): { body: object; streamId?: string } {
   const target = executionInput(input);
+  const wire = wireOptions(execution);
   if ("input" in target) {
-    const options = signal && execution.id === undefined ? { ...execution, id: crypto.randomUUID() } : execution;
+    const options = signal && wire.id === undefined ? { ...wire, id: crypto.randomUUID() } : wire;
     return { body: { ...target, options }, streamId: options.id };
   }
   const continuation = input as Exclude<AgentInput, Input>;
-  return { body: { ...target, options: execution }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId };
+  return { body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId };
 }
 
 /** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */

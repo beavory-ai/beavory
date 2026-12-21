@@ -1,7 +1,14 @@
 import { expect, test, vi, expectTypeOf } from "vitest";
+import { z } from "zod";
 import { TessarClient } from "../src/index.js";
 import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
 import type { ModelRef } from "@tessar/core";
+
+const count = z.object({ n: z.number() });
+// What the server takes as `outputJsonSchema`: the schema's output side as JSON Schema.
+const countJsonSchema = {
+  $schema: "https://json-schema.org/draft/2020-12/schema", type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false,
+};
 
 test("handles are local and all runtime methods map to the existing routes", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ id: "created", items: [], nextCursor: "next" }));
@@ -15,7 +22,8 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => client.listAgents(), "GET", "/api/agents"],
     [() => agent.info(), "GET", A], [() => agent.listTools(), "GET", A + "/tools"],
     [() => agent.generate("hi", { model: "m" }), "POST", A + "/generate", { input: "hi", options: { model: "m" } }],
-    [() => agent.generate("hi", { outputJsonSchema: { type: "object" } }), "POST", A + "/generate", { input: "hi", options: { outputJsonSchema: { type: "object" } } }],
+    [() => agent.generate("hi", { outputSchema: count }), "POST", A + "/generate", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
+    [() => agent.stream("hi", { outputSchema: count }).catch(() => undefined), "POST", A + "/stream", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
     [() => agent.generate({ resume: { interrupt: { id: "i", threadId: "t", payload: { q: 1 } } as never, value: true } }, { limits: { maxTurns: 2 } }), "POST", A + "/generate",
       { resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: { limits: { maxTurns: 2 } } }],
     [() => agent.generate({ recover: { threadId: "t", streamId: "run" } }, { scope: { team: "a" } }), "POST", A + "/generate",
@@ -32,7 +40,9 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.info(), "GET", S], [() => session.dispose(), "POST", S + "/dispose", {}],
     [() => session.followUp("hi"), "POST", S + "/follow-up", { input: "hi", options: {} }],
     [() => session.followUp("hi", { context: { a: 1 }, model: "m" }), "POST", S + "/follow-up", { input: "hi", options: { context: { a: 1 }, model: "m" } }],
-    [() => session.followUp("hi", { outputJsonSchema: { type: "object" } }), "POST", S + "/follow-up", { input: "hi", options: { outputJsonSchema: { type: "object" } } }],
+    [() => session.followUp("hi", { outputSchema: count }), "POST", S + "/follow-up", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
+    [() => session.resume({ interrupt: { id: "i" }, value: 1 }, { outputSchema: count }), "POST", S + "/resume", { interrupt: { id: "i" }, value: 1, options: { outputJsonSchema: countJsonSchema } }],
+    [() => session.recover({ streamId: "run" }, { outputSchema: count }), "POST", S + "/recover", { streamId: "run", options: { outputJsonSchema: countJsonSchema } }],
     [() => session.resume({ interrupt: { id: "i", threadId: "t" } as { id: string }, value: true }, { modelOptions: { temperature: 0 } }), "POST", S + "/resume",
       { interrupt: { id: "i" }, value: true, options: { modelOptions: { temperature: 0 } } }],
     [() => session.recover({ streamId: "run" }, { limits: { maxTurns: 1 } }), "POST", S + "/recover", { streamId: "run", options: { limits: { maxTurns: 1 } } }],
@@ -353,4 +363,59 @@ test("public remote types exclude executable adapters", () => {
   expectTypeOf<Awaited<ReturnType<ThreadClient["snapshot"]>>>().toHaveProperty("activeStreamId");
   expectTypeOf<Awaited<ReturnType<ThreadClient["snapshot"]>>>().toHaveProperty("currentCheckpointId");
   expectTypeOf<Awaited<ReturnType<ThreadClient["snapshot"]>>>().toHaveProperty("usage");
+});
+
+const state = (status: string, output: unknown) => ({ status, messages: [], currentMessage: null, tools: [], interrupt: null, queuedInputs: 0, error: null, output });
+const sse = (...states: object[]) => new Response(states.map(value => `event: state.changed\ndata: ${JSON.stringify({ type: "state.changed", timestamp: "t", payload: { state: value } })}\n\n`).join(""),
+  { headers: { "content-type": "text/event-stream" } });
+
+test("an outputSchema parses a completed output, typed by the schema, as core does", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", output: { n: 3 } }))
+    .mockResolvedValueOnce(sse(state("running", { n: "partial" }), state("completed", { n: 4 })));
+  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const withDefault = z.object({ n: z.number(), unit: z.string().default("kg") });
+  const result = await agent.generate("count", { outputSchema: withDefault });
+  expectTypeOf(result.output).toEqualTypeOf<{ n: number; unit: string } | null>();
+  // The model writes the schema's output side, so a defaulted key is required and sent without its default.
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.outputJsonSchema).toMatchObject({ properties: { unit: { type: "string" } }, required: ["n", "unit"] });
+  expect(String(fetcher.mock.calls[0]![1]!.body)).not.toContain('"default"');
+  expect(result.output).toEqual({ n: 3, unit: "kg" });
+  const outputs: unknown[] = [];
+  for await (const event of await agent.stream("count", { outputSchema: count })) outputs.push(event.payload.state.output);
+  // Partial outputs while the answer streams stay as sent.
+  expect(outputs).toEqual([{ n: "partial" }, { n: 4 }]);
+});
+
+test("generate types output by the call's outputSchema, as core does", () => {
+  if (false) {
+    const agent = {} as AgentClient;
+    const typed = async () => (await agent.generate("…", { outputSchema: z.object({ n: z.number() }) })).output;
+    expectTypeOf<Awaited<ReturnType<typeof typed>>>().toEqualTypeOf<{ n: number } | null>();
+    const resumed = async () => (await agent.generate({ resume: { interrupt: { id: "i", threadId: "t" }, value: 1 } }, { outputSchema: z.literal(["a", 1]) })).output;
+    expectTypeOf<Awaited<ReturnType<typeof resumed>>>().toEqualTypeOf<"a" | 1 | null>();
+    const untyped = async () => (await agent.generate("…")).output;
+    expectTypeOf<Awaited<ReturnType<typeof untyped>>>().toEqualTypeOf<JsonValue | null>();
+    // @ts-expect-error the wire field is not a client option
+    void agent.generate("…", { outputJsonSchema: {} });
+  }
+});
+
+test("an output that fails the outputSchema rejects with InvalidResponse", async () => {
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", output: { n: "three" } }))
+    .mockResolvedValueOnce(sse(state("completed", { n: "four" })));
+  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  await expect(agent.generate("count", { outputSchema: count })).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
+  const stream = await agent.stream("count", { outputSchema: count });
+  await expect((async () => { for await (const _ of stream); })()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
+});
+
+test("an outputSchema JSON Schema cannot represent is rejected before any request", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
+  const outputSchema = z.object({ at: z.date() });
+  for (const call of [() => client.getAgent("a").generate("hi", { outputSchema }), () => client.getAgent("a").sessions.get("s").followUp("hi", { outputSchema })])
+    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: expect.stringContaining("outputSchema") });
+  expect(fetcher).not.toHaveBeenCalled();
 });

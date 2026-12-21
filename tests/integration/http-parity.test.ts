@@ -37,7 +37,7 @@ async function final(stream: StateStream): Promise<StateEvent> {
 
 describe("Agent outcomes are equal in core, from /generate and at the end of /stream", () => {
   const outputSchema = z.object({ n: z.number() });
-  // The JSON Schema form of `outputSchema`, inside the subset accepted over HTTP.
+  // What the client sends for `outputSchema`, posted to the route directly.
   const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
   // A plugin-class failure is not reported back to the model: it fails the execution.
@@ -62,9 +62,9 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     const client = new TessarClient({ baseURL: host.url }).getAgent(served.id);
     try {
       const inCore = await scenario((input, signal) => core.generate(input as AgentInput<typeof core>, { outputSchema, ...(signal ? { signal } : {}) }), coreCalls);
-      const generated = await scenario((input, signal) => client.generate(input, { outputJsonSchema, ...(signal ? { signal } : {}) }), servedCalls);
+      const generated = await scenario((input, signal) => client.generate(input, { outputSchema, ...(signal ? { signal } : {}) }), servedCalls);
       const streamed = await scenario(async (input, signal) => {
-        const stream = await client.stream(input, { outputJsonSchema, ...(signal ? { signal } : {}) });
+        const stream = await client.stream(input, { outputSchema, ...(signal ? { signal } : {}) });
         const { payload: { state } } = await final(stream);
         // The id headers name the execution the final state ends.
         expect([stream.id, stream.threadId]).toEqual([state.streamId, state.threadId]);
@@ -121,7 +121,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "count", options: { outputJsonSchema } }),
     });
     const route = await response.json() as object;
-    const client = await new TessarClient({ baseURL: host.url }).getAgent(served.id).generate("count", { outputJsonSchema });
+    const client = await new TessarClient({ baseURL: host.url }).getAgent(served.id).generate("count", { outputSchema });
     expect(normalize(client)).toEqual(normalize(route));
     expect(route).toMatchObject({ status: "completed", output: { n: 5 } });
   });
@@ -211,8 +211,8 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
   });
 });
 
-test("a Session follow-up with outputJsonSchema ends with the same output in its state and its stream record", async () => {
-  const outputJsonSchema = { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false };
+test("a Session follow-up with outputSchema ends with the same output in its state and its stream record", async () => {
+  const outputSchema = z.object({ answer: z.string() });
   const agent = new Agent({ id: "parity-session", model: new ScriptedProvider([{ text: '{"answer":"yes"}' }]) });
   const host = await start({ controllers: [new Controller({ id: "parity-session", agent })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent(agent.id).sessions.create();
@@ -220,7 +220,7 @@ test("a Session follow-up with outputJsonSchema ends with the same output in its
   const control = new AbortController();
   try {
     const states = await session.state.stream({ signal: control.signal });
-    const receipt = await session.followUp("question", { outputJsonSchema });
+    const receipt = await session.followUp("question", { outputSchema });
     expect(receipt).toMatchObject({ threadId: thread.id, streamId: expect.any(String) });
     let state: StateEvent["payload"]["state"] | undefined;
     for await (const event of states) if ((state = event.payload.state).status === "completed" && state.streamId === receipt.streamId) break;

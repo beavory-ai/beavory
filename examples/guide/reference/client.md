@@ -5,7 +5,7 @@ description: The TypeScript API of @tessar/client — TessarClient and its Agent
 
 # Client API
 
-`@tessar/client` is a typed HTTP and SSE client for a Tessar server, for browsers and Node.js. It has no runtime dependencies and returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
+`@tessar/client` is a typed HTTP and SSE client for a Tessar server, for browsers and Node.js. Its only dependency is a `zod` peer for `outputSchema`, never imported at run time, and it returns plain JSON values, never core instances. Each method calls one route of the [HTTP API](http-api.md). For a walkthrough, see the [Client](../docs/client.md) guide.
 
 ## Usage example
 
@@ -122,7 +122,7 @@ When no abort can be sent, the client closes the request or the SSE connection i
 | `scope` | `Scope` | Scope stored on the new Thread; on a continuation, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Execution data passed to hooks as `context.context`. With a [`Register`](#register), the Agent's `contextSchema` input. |
 | `limits` | `Partial<StreamLimits>` | `maxTurns`, `maxModelAttempts`, `maxToolCalls`, `outputRetries`. |
-| `outputJsonSchema` | `JsonObject` | A JSON Schema the final answer must match; the result's `output` holds the parsed answer, typed `JsonValue \| null`. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). |
+| `outputSchema` | `z.ZodType` | A Zod schema the final answer must match, as in core. The client sends its output side as JSON Schema (`outputJsonSchema` on the wire) and parses a completed `output` with it, so `output` is `CallOutput<S>`: the schema's output, or `JsonValue` without a schema; a partial `output` while `stream()` runs is the JSON as sent. A completed `output` that fails the schema rejects with `InvalidResponse`; a schema JSON Schema cannot represent rejects with `InvalidConfiguration` before any request. Pass the same schema again to resume or recover. See [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). |
 
 `SignalInput` is `{ content, scope?, persist?, tagName?, attributes?, metadata? }` with exactly one of `streamId` or `threadId`; `scope` filters the target like `abort`'s `scope`. `AbortOptions` is `{ reason?, signal? }`.
 
@@ -172,7 +172,7 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 | `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
 | `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputJsonSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
+`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
 
 ### thread
 
@@ -307,9 +307,9 @@ class TessarClientError extends Error
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Invalid `baseURL`, or an empty, `.` or `..` resource ID. |
+| `InvalidConfiguration` | Invalid `baseURL`, an empty, `.` or `..` resource ID, or an `outputSchema` JSON Schema cannot represent. |
 | `HttpError` | The server answered a non-2xx status. `status` is set, and `remote` holds the body's `error` when it is a valid `ErrorInfo`. A proxy page leaves `remote` undefined and the message `HTTP request failed (<status>)`. |
-| `InvalidResponse` | A success body that is not a JSON object or array, or an invalid SSE response or event. |
+| `InvalidResponse` | A success body that is not a JSON object or array, an invalid SSE response or event, or a completed `output` that fails the call's `outputSchema`. |
 | `ConsumerAlreadyAttached` | A stream is iterated twice. |
 | `InvalidState` | `abort()` on an Agent stream whose response named no stream id. |
 
@@ -329,7 +329,7 @@ See [HTTP status mapping](errors.md#http-status-mapping) for which server codes 
 
 ## Types
 
-All exported types are JSON shapes of what the server sends; dates are ISO strings. The Agent and graph types (`GenerateResult`, `State`, `StateEvent`, `AgentInput`, `ResumeTarget`, `ResumeInput`, `GraphInput`, `GraphAnswerInput`, `GraphOutcomeData`, `GraphStreamEvent` and the streams) take an optional type argument that the handles fill from a [`Register`](#register); you never write it.
+All exported types are JSON shapes of what the server sends; dates are ISO strings. The Agent and graph types (`GenerateResult`, `State`, `StateEvent`, `AgentInput`, `ResumeTarget`, `ResumeInput`, `GraphInput`, `GraphAnswerInput`, `GraphOutcomeData`, `GraphStreamEvent` and the streams) take an optional type argument that the handles fill from a [`Register`](#register); you never write it. `GenerateResult`, `State`, `StateEvent` and `StateStream` take a second one, the `output` type, which `generate()` and `stream()` fill from the call's `outputSchema` as `CallOutput<S>`.
 
 | Group | Types |
 | --- | --- |
@@ -338,7 +338,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
-| Helpers | `Page<T>`, `Serialized<T>`, `Register` |
+| Helpers | `Page<T>`, `Serialized<T>`, `CallOutput<S>`, `Register` |
 | JSON shapes | `Scope`, `JsonValue`, `JsonObject`, `ErrorInfo`, `ModelRef` |
 
 `AgentInfo` is `{ id, model, instructions, limits, contextJsonSchema, links: { sessions? } }`; `contextJsonSchema` is the JSON Schema of the `context` the Agent takes, `null` without a `contextSchema`. `ToolInfo` is `{ name, description, inputJsonSchema, outputJsonSchema?, progressJsonSchema?, contextJsonSchema?, payloadJsonSchema?, responseJsonSchema }`; the optional schemas are present when the tool declares them, and `responseJsonSchema` is `{}` for a tool that takes no response. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, contextJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `context`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.

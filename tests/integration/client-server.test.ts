@@ -40,16 +40,46 @@ test("client supports direct Agents without inventing Controllers and preserves 
   await expect(client.getAgent("missing").info()).rejects.toMatchObject({ status: 404, remote: { code: "NotFound" } });
 });
 
-test("client asks for structured output with a JSON Schema", async () => {
-  const outputJsonSchema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
+test("client asks for structured output with a zod schema, as core does", async () => {
   const model = new ScriptedProvider([{ text: '{"n":3}' }, { text: '{"n":4}' }]);
   const host = await start({ agents: [new Agent({ id: "structured", model })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("structured");
-  expect(await agent.generate("count", { outputJsonSchema })).toMatchObject({ status: "completed", output: { n: 3 } });
-  expect((await last(await agent.stream("count", { outputJsonSchema }))).payload.state.output).toEqual({ n: 4 });
-  await expect(agent.generate("count", { outputJsonSchema: { type: "object", $ref: "https://schemas.invalid/a.json" } }))
-    .rejects.toMatchObject({ status: 400, remote: { code: "InvalidRequest" } });
+  const outputSchema = z.object({ n: z.number() });
+  expect(await agent.generate("count", { outputSchema })).toMatchObject({ status: "completed", output: { n: 3 } });
+  expect((await last(await agent.stream("count", { outputSchema }))).payload.state.output).toEqual({ n: 4 });
   expect(model.calls).toHaveLength(2);
+});
+
+test("common zod output shapes pass the server's limits and come back parsed", async () => {
+  const outputSchema = z.object({
+    title: z.string().min(1).max(200).describe("A short title"), count: z.number().int().min(0), score: z.number(), done: z.boolean(), tags: z.array(z.string()), link: z.url(),
+    note: z.string().nullable(), extra: z.string().optional(), level: z.enum(["low", "high"]), kind: z.literal("bug"),
+    code: z.literal([1, "two", true, null]), size: z.union([z.literal("s"), z.literal(2)]), maybe: z.union([z.literal(1), z.literal(2)]).nullable(),
+    owner: z.object({ name: z.string(), team: z.object({ id: z.number() }) }), unit: z.string().default("kg"),
+  });
+  const answer = {
+    title: "t", count: 2, score: 0.5, done: true, tags: ["a"], link: "https://example.com/a", note: null, level: "high", kind: "bug",
+    code: null, size: 2, maybe: null, owner: { name: "Ann", team: { id: 1 } }, unit: "g",
+  };
+  const model = new ScriptedProvider([{ text: JSON.stringify(answer) }]);
+  const host = await start({ agents: [new Agent({ id: "shapes", model })] }); server = host.server;
+  const result = await new TessarClient({ baseURL: host.url }).getAgent("shapes").generate("go", { outputSchema });
+  expect(result).toMatchObject({ status: "completed", output: answer });
+  expect(result.output!.owner.team.id).toBe(1);
+});
+
+test.each([
+  ["a pattern", z.object({ a: z.string().regex(/^a+$/) }), '"pattern"'],
+  ["a string format Zod writes with a pattern", z.object({ a: z.email() }), '"pattern"'],
+  ["a union of objects", z.object({ a: z.union([z.object({ b: z.string() }), z.object({ c: z.number() })]) }), '"anyOf"'],
+  ["a record", z.object({ a: z.record(z.string(), z.number()) }), '"propertyNames"'],
+])("a zod schema with %s is refused with a 400 naming the keyword, before any model call", async (_, outputSchema, keyword) => {
+  const model = new ScriptedProvider([]);
+  const host = await start({ agents: [new Agent({ id: "refused", model })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("refused");
+  for (const call of [() => agent.generate("go", { outputSchema }), () => agent.stream("go", { outputSchema })])
+    await expect(call()).rejects.toMatchObject({ status: 400, remote: { code: "InvalidRequest", message: expect.stringContaining(keyword) } });
+  expect(model.calls).toHaveLength(0);
 });
 
 test("client receives a complete large answer without a false slow-consumer failure", async () => {

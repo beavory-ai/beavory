@@ -47,11 +47,12 @@ export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<Jso
 
 export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRunOutcome): GraphRun {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
+  const context = outcome.context === undefined ? run.context : outcome.context;
   if (outcome.status === GRAPH_RUN_STATUS.SUSPENDED)
-    return next({ ...run, status: outcome.status, state: outcome.state, interrupts: outcome.interrupts, checkpoint: outcome.checkpoint });
+    return next({ ...run, status: outcome.status, context, state: outcome.state, interrupts: outcome.interrupts, checkpoint: outcome.checkpoint });
   if (outcome.status === GRAPH_RUN_STATUS.COMPLETED)
-    return next({ ...run, status: outcome.status, state: outcome.state, interrupts: [], checkpoint: null });
-  return next({ ...run, status: outcome.status, interrupts: [], checkpoint: null, error: outcome.error });
+    return next({ ...run, status: outcome.status, context, state: outcome.state, interrupts: [], checkpoint: null });
+  return next({ ...run, status: outcome.status, context, interrupts: [], checkpoint: null, error: outcome.error });
 }
 
 export const graphRunNotFound = (runId: string): never => graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);

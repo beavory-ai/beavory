@@ -46,6 +46,15 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect((await store.get(GRAPH, (await store.create({ graphId: GRAPH, input: null })).runId))!.context).toBeNull();
     }));
 
+    it("finish with a context replaces the stored context; without one keeps it", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null, context: { tenantId: "t1" } });
+      const suspended = await store.finish(GRAPH, run.runId, run.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t1" });
+      const claimed = await store.claim(GRAPH, run.runId, suspended.version);
+      await store.finish(GRAPH, run.runId, claimed.version, { status: "completed", state: {}, context: { tenantId: "t2" } });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t2" });
+    }));
+
     it("duplicate runId conflicts", withStore(async (store) => {
       await store.create({ graphId: GRAPH, runId: "same", input: null });
       await expect(store.create({ graphId: GRAPH, runId: "same", input: null })).rejects.toEqual(code("GraphRunConflict"));

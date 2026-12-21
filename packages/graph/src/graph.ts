@@ -261,6 +261,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     if (checkpoint.graphId !== this.id) incompatible("Checkpoint belongs to graph " + String(checkpoint.graphId));
     const { context } = checkpoint;
     if (context !== null && (typeof context !== "object" || Array.isArray(context))) incompatible("Checkpoint has no context object or null");
+    if (context !== null && !this.#contextSchema) incompatible("Checkpoint has a context, but this graph has no contextSchema");
     const { nodes, suspended } = checkpoint.pending ?? {};
     if (!Array.isArray(nodes) || !Array.isArray(suspended) || !suspended.length) incompatible("Checkpoint has no pending interrupts");
     for (const node of [...nodes, ...suspended.map((entry) => entry.node)])
@@ -284,16 +285,27 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     return parsed;
   }
 
-  /** A resume keeps the checkpoint's context unless `options.context` passes a new one, which is parsed. */
-  resumeStream(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
-    return this.resumeParsed(checkpoint, this.parseAnswers(checkpoint, answers as readonly GraphAnswer[]), options);
+  /**
+   * The context a resume runs with: `context` parsed when given, else the checkpoint's. Call it after `parseAnswers`.
+   * A checkpoint without a context for a graph that now has a contextSchema is ResumeIncompatible.
+   */
+  resumeContext(checkpoint: GraphCheckpoint, context: unknown): JsonObject | null {
+    if (context !== undefined) return this.parseContext(context);
+    if (this.#contextSchema && checkpoint.context === null)
+      fail(RESUME_INCOMPATIBLE, "Checkpoint has no context, but this graph has a contextSchema; pass a context to resume");
+    return structuredClone(checkpoint.context);
   }
 
-  /** @internal Resumes with answers that `parseAnswers` already parsed, so `parse` runs once per resume; the context is parsed before it returns. */
-  resumeParsed(checkpoint: GraphCheckpoint, parsed: ReadonlyMap<string, unknown>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
+  /** A resume keeps the checkpoint's context unless `options.context` passes a new one, which is parsed. */
+  resumeStream(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
+    const parsed = this.parseAnswers(checkpoint, answers as readonly GraphAnswer[]);
+    return this.resumeParsed(checkpoint, parsed, this.resumeContext(checkpoint, options?.context), options);
+  }
+
+  /** @internal Resumes with answers `parseAnswers` and a context `resumeContext` returned, so each is parsed once per resume. */
+  resumeParsed(checkpoint: GraphCheckpoint, parsed: ReadonlyMap<string, unknown>, context: JsonObject | null, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     const definition = this.validate();
     checkStepLimit(checkpoint, checkMaxSteps(options));
-    const context = options?.context === undefined ? structuredClone(checkpoint.context) : this.parseContext(options.context);
     const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
     const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
     const resumed: Resumed[] = active.map((node) => {

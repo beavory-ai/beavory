@@ -4,7 +4,7 @@ import type { GraphRegistration, TessarOptions } from "../types.js";
 
 const GRAPH_STORE_METHODS = ["create", "claim", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
 /** `describe` for HTTP descriptors; the rest are what `@tessar/graph`'s runGraph/resumeGraph call. */
-const GRAPH_METHODS = ["describe", "parseInput", "streamParsed", "resumeParsed", "parseAnswers"] as const;
+const GRAPH_METHODS = ["describe", "parseInput", "parseContext", "streamParsed", "resumeContext", "resumeParsed", "parseAnswers"] as const;
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();

@@ -53,9 +53,11 @@ export async function* resumeGraph<R extends StateShape>(
   if (run.status !== GRAPH_RUN_STATUS.SUSPENDED || !run.checkpoint)
     graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not suspended`);
   const checkpoint = run.checkpoint as GraphCheckpoint;
-  const events = graph.resumeParsed(checkpoint, graph.parseAnswers(checkpoint, answers), options);
+  const parsed = graph.parseAnswers(checkpoint, answers);
+  const context = graph.resumeContext(checkpoint, options.context);
+  const events = graph.resumeParsed(checkpoint, parsed, context, options);
   const claimed = await store.claim(graph.id, runId, run.version, query);
-  yield* persist(store, claimed, events, options.signal, checkpoint.pending);
+  yield* persist(store, claimed, events, options.signal, { ...checkpoint.pending, context });
 }
 
 async function* persist<S, U>(
@@ -63,7 +65,7 @@ async function* persist<S, U>(
   run: GraphRun,
   events: AsyncGenerator<GraphEvent<S, U>, void>,
   signal: AbortSignal | undefined,
-  resumed?: GraphCheckpoint["pending"],
+  resumed?: GraphCheckpoint["pending"] & { context: JsonObject | null },
 ): AsyncGenerator<GraphRunnerEvent<S, U>, void> {
   const { graphId, runId } = run;
   let version = run.version;
@@ -74,6 +76,8 @@ async function* persist<S, U>(
   /** Stores the outcome; resolves to the error stored instead when the store refused the outcome but accepted a failure. */
   const finish = async (outcome: GraphRunOutcome): Promise<ErrorInfo | undefined> => {
     finished = true;
+    // The context a resume ran with replaces the stored one.
+    if (resumed) outcome = { ...outcome, context: resumed.context };
     try {
       version = (await store.finish(graphId, runId, version, outcome)).version;
       return undefined;

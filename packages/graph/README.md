@@ -77,13 +77,13 @@ if (paused.status === "suspended")
 ```
 
 - **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update. `GraphInterruptOf<typeof graph>` narrows an interrupt's `payload` by `definitionId`, and `GraphAnswer<typeof graph>` types each answer's `value`.
-- **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, or one that needs an interruption no longer registered, is `ResumeIncompatible`.
-- **Context.** Pass `{ context }` to `run`, `stream` or `resume`. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it, and a resume without `context` uses the checkpoint's.
+- **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, one that needs an interruption no longer registered, or one whose context no longer fits the graph (a context but no `contextSchema`, or no context for a graph that now has one and no new `context` passed), is `ResumeIncompatible`.
+- **Context.** Pass `{ context }` to `run`, `stream` or `resume`. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it. A resume without `context` uses the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs
 
-`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`. The stored run keeps the parsed `context` (`null` without one).
+`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`. The stored run keeps the parsed `context` (`null` without one), and a resume stores the context it ran with.
 
 | Behavior | Detail |
 |---|---|

@@ -34,10 +34,12 @@ export interface GraphStepRecord {
   state: JsonObject;
   createdAt: string;
 }
-export type GraphRunOutcome =
+/** `context`, when set, replaces the run's stored context: the context a resume ran with. */
+export type GraphRunOutcome = (
   | { status: "suspended"; state: JsonObject; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint }
   | { status: "completed"; state: JsonObject }
-  | { status: "failed" | "cancelled"; error: ErrorInfo };
+  | { status: "failed" | "cancelled"; error: ErrorInfo }
+) & { context?: JsonObject | null };
 export interface CreateGraphRun {
   graphId: string;
   runId?: string;

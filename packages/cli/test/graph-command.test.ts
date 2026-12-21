@@ -3,8 +3,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, runGraph, type GraphStore } from "@tessar/graph";
-import { Tessar } from "@tessar/server";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@tessar/graph";
+import { Tessar, type ServerGraph } from "@tessar/server";
 import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { graphCommand, parseGraphCommand, type GraphIO } from "../src/graph/command.js";
@@ -31,7 +31,7 @@ const runner = () => import("@tessar/graph");
 let directories: string[] = [];
 afterEach(async () => { await Promise.all(directories.map((path) => rm(path, { recursive: true, force: true }))); directories = []; });
 
-function setup(graphs: Graph<any, any>[], store: GraphStore = new MemoryGraphStore()) {
+function setup(graphs: ServerGraph[], store: GraphStore = new MemoryGraphStore()) {
   const tessar = new Tessar({ graphs: graphs.map((graph) => ({ graph, store })) });
   const lines: string[] = [];
   const io: GraphIO = { print: (line) => { lines.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile: (path, text) => writeFile(path, text) };
@@ -133,11 +133,13 @@ describe("tessar graph", () => {
   });
 
   it("the in-memory hint survives an error from another copy of @tessar/core", async () => {
-    const { tessar, io } = setup([approvalGraph()]);
     // A globally installed CLI loads its own @tessar/core, so the project's errors are not its TessarError.
     const foreign = Object.assign(new Error("Run not found: missing"), { code: "GraphRunNotFound" });
-    const loadRunner = async () => ({ ...(await runner()), resumeGraph: async function* () { throw foreign; } });
-    await expect(graphCommand(tessar, loadRunner as typeof runner, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
+    class ForeignStore extends MemoryGraphStore {
+      override async get(): ReturnType<MemoryGraphStore["get"]> { throw foreign; }
+    }
+    const { tessar, io } = setup([approvalGraph()], new ForeignStore());
+    await expect(graphCommand(tessar, runner, ["resume", "approval", "missing", "--answer", "{}"], io)).rejects.toMatchObject({
       code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
     });
   });
@@ -158,16 +160,15 @@ describe("tessar graph", () => {
   });
 
   it("a run created with a scope can be listed and resumed", async () => {
-    const { command, lines, store, tessar } = setup([approvalGraph()]);
-    const { graph } = tessar.getGraph("approval");
-    let runId = "";
-    for await (const event of runGraph(store, graph as Graph<any, any>, {}, { scope: { userId: "u" } })) if (event.type === "graph.started") runId = event.runId;
+    const graph = approvalGraph();
+    const { command, lines, store } = setup([graph]);
+    const { runId } = await graph.run({}, { store, scope: { userId: "u" } });
     await command("runs", "approval");
     expect(lines[0]).toMatch(new RegExp(`^${runId}  suspended`));
     expect(await command("resume", "approval", runId, "--answer", '{"ok":true}')).toBe(0);
   });
 
-  it("an aborted run is stored cancelled and rejects", async () => {
+  it("an aborted run is stored cancelled and exits 1", async () => {
     const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => {
         if (ctx.signal.aborted) reject(ctx.signal.reason);
@@ -177,7 +178,8 @@ describe("tessar graph", () => {
     const { tessar, store, lines, io } = setup([graph]);
     const controller = new AbortController();
     const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort(new Error("interrupted")); };
-    await expect(graphCommand(tessar, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).rejects.toThrow("interrupted");
+    expect(await graphCommand(tessar, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
+    expect(lines.at(-1)).toMatch(/^cancelled: \S+: interrupted$/);
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 

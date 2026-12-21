@@ -1,16 +1,26 @@
-import type { JsonObject, JsonValue } from "@tessar/core";
+import type { ErrorInfo, JsonObject, JsonValue, Scope } from "@tessar/core";
 import type { CHECKPOINT_VERSION } from "./engine.js";
+import type { GraphStore } from "./store.js";
 
 export const GRAPH_EVENT = {
+  STARTED: "graph.started",
   STEP_START: "step.start",
   NODE_END: "node.end",
   NODE_PROGRESS: "node.progress",
   STEP_END: "step.end",
   SUSPENDED: "graph.suspended",
-  COMPLETED: "graph.completed",
+  END: "graph.end",
 } as const;
 
-/** `U` is the update type: for an `append` field an update may be one item, not the stored array. */
+export const GRAPH_OUTCOME_STATUS = {
+  COMPLETED: "completed",
+  SUSPENDED: "suspended",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+} as const;
+export type GraphOutcomeStatus = (typeof GRAPH_OUTCOME_STATUS)[keyof typeof GRAPH_OUTCOME_STATUS];
+
+/** A step as `GraphStore.step` records it. `U` is the update type: for an `append` field an update may be one item, not the stored array. */
 export interface StepEntry<S, U = Record<string, unknown>> {
   index: number;
   nodes: string[];
@@ -37,32 +47,51 @@ export interface GraphCheckpoint {
   joins: string[][];
   pending: { nodes: string[]; updates: Record<string, JsonObject>; suspended: GraphInterrupt[] };
 }
-export interface CompletedResult<S, U = Record<string, unknown>> {
-  status: "completed";
-  state: S;
-  steps: StepEntry<S, U>[];
-}
-export interface SuspendedResult<S, U = Record<string, unknown>> {
-  status: "suspended";
-  state: S;
-  steps: StepEntry<S, U>[];
-  interrupts: GraphInterrupt[];
-  checkpoint: GraphCheckpoint;
-}
-export type GraphResult<S, U = Record<string, unknown>> = CompletedResult<S, U> | SuspendedResult<S, U>;
 
-export type GraphEvent<S, U = Record<string, unknown>> =
+/** The shape of `GraphOutcome`: `State` is the graph's state, `Interrupt` its interrupt view. */
+export interface GraphOutcomeShape<State, Interrupt> {
+  graphId: string;
+  runId: string;
+  status: GraphOutcomeStatus;
+  /** The last merged state; for a failed or cancelled run, the state before the step that did not finish. */
+  state: State;
+  /** The pending interrupts of a suspended run; empty otherwise. */
+  interrupts: readonly Interrupt[];
+  /** Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only, never on the wire. */
+  checkpoint: GraphCheckpoint | null;
+  /** Why a failed or cancelled run ended; null otherwise. */
+  error: ErrorInfo | null;
+  startedAt: string;
+  /** Null while the run is suspended. */
+  endedAt: string | null;
+}
+
+/** The shape of `GraphEvent`: `Progress` is the union of `{ node, progress }` pairs the graph's nodes report. */
+export type GraphEventShape<State, Update, Progress extends { node: string }, Interrupt> =
+  | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: string[] }
-  | { type: "node.end"; step: number; node: string; update: U }
-  | { type: "node.progress"; step: number; node: string; progress: JsonValue }
-  | { type: "step.end"; step: number; state: S }
-  | { type: "graph.suspended"; result: SuspendedResult<S, U> }
-  | { type: "graph.completed"; result: CompletedResult<S, U> };
+  | ({ type: "node.progress"; step: number } & Progress)
+  | { type: "node.end"; step: number; node: string; update: Update }
+  | { type: "step.end"; step: number; state: State }
+  | { type: "graph.suspended"; outcome: GraphOutcomeShape<State, Interrupt> }
+  /** Completed, failed or cancelled. */
+  | { type: "graph.end"; outcome: GraphOutcomeShape<State, Interrupt> };
 
-/** `Context` is what `context` takes: the contextSchema input on a graph's own methods. */
-export interface RunOptions<Context = unknown> {
-  signal?: AbortSignal;
-  maxSteps?: number;
+/** The second argument of `run` and `stream`. `Context` is what `context` takes: the contextSchema input. */
+export interface GraphCallOptions<Context = unknown> {
+  /** Stores the run, its steps and its outcome; a resume by `runId` reads the run from it. */
+  store?: GraphStore;
+  /** The new stored run's id, so a retried call does not create it twice; needs `store`. Generated otherwise. */
+  runId?: string;
+  /** The stored run's scope; needs `store`. */
+  scope?: Scope;
   /** Parsed by the graph's contextSchema (InvalidData, target `context`); a graph without one takes none (InvalidConfiguration). */
   context?: Context;
+  /** Aborting it ends the run `cancelled`. */
+  signal?: AbortSignal;
+  maxSteps?: number;
 }
+
+/** Continues a suspended run: a stored one by `runId` (needs `store`), or one from its checkpoint. */
+export type GraphResumeTarget<Answer = { interrupt: { id: string }; value: JsonValue }> =
+  ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly Answer[] };

@@ -95,19 +95,25 @@ describe("graph state from schemas", () => {
   });
 
   it("fails a bad update with the writing node", async () => {
-    await expect(graph(() => ({ n: "x" })).run({ q: "a" })).rejects.toEqual(invalidData("update", /^n:/, { node: "a" }));
-    await expect(graph(() => ({ ghost: 1 })).run({ q: "a" })).rejects.toEqual(invalidData("update", /./, { node: "a" }));
-    await expect(graph(() => [1]).run({ q: "a" })).rejects.toEqual(invalidData("update", /./, { node: "a" }));
+    const errorOf = async (run: Promise<{ status: string; error: unknown }>) => {
+      const outcome = await run;
+      expect(outcome.status).toBe("failed");
+      return outcome.error;
+    };
+    expect(await errorOf(graph(() => ({ n: "x" })).run({ q: "a" }))).toEqual(invalidData("update", /^n:/, { node: "a" }));
+    expect(await errorOf(graph(() => ({ ghost: 1 })).run({ q: "a" }))).toEqual(invalidData("update", /./, { node: "a" }));
+    expect(await errorOf(graph(() => [1]).run({ q: "a" }))).toEqual(invalidData("update", /./, { node: "a" }));
     const infinite = new Graph({ id: "g", state: { n: reduce(z.number(), () => Infinity, 0) } })
       .node("a", () => ({ n: 1 })).edge("a", END).start("a");
-    await expect(infinite.run({})).rejects.toEqual(invalidData("update", /./, { node: "a" }));
+    expect(await errorOf(infinite.run({}))).toEqual(invalidData("update", /./, { node: "a" }));
   });
 
   it("stores the schema output of input and updates", async () => {
+    let seen: unknown;
     const lengths = new Graph({ id: "g", state: { len: last(z.string().transform((s) => s.length)) } })
-      .node("a", () => ({ len: "hello" })).edge("a", END).start("a");
-    expect(lengths.parseInput({ len: "abc" })).toEqual({ len: 3 });
+      .node("a", (state) => { seen = state.len; return { len: "hello" }; }).edge("a", END).start("a");
     expect(await lengths.run({ len: "abc" })).toMatchObject({ status: "completed", state: { len: 5 } });
+    expect(seen).toBe(3);
   });
 
   it("describes the input side of the composed schema", () => {

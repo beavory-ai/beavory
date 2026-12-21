@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last, runGraph } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last } from "@tessar/graph";
 import { describeHttpError } from "../src/http/protocol.js";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
@@ -28,7 +28,7 @@ describe("graph registration", () => {
     const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
     expect(() => new Tessar({ graphs: [{ graph: linear(), store }, { graph: linear(), store }] })).toThrow(invalid);
     expect(() => new Tessar({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
-    // Only what the HTTP descriptor reads: the runner's methods are missing, so the first run would be a 500.
+    // Only what the HTTP descriptor reads: without stream, the first run would be a 500.
     expect(() => new Tessar({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
     const { steps: _steps, ...partial } = { create: 1, claim: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
     const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
@@ -49,7 +49,7 @@ describe("graph registration", () => {
       }))
       .edge("wait", END).start("wait");
     const tessar = new Tessar({ graphs: [{ graph, store }] });
-    const run = runtimeFor(tessar).track((signal) => drain(runGraph(store, graph, {}, { signal }))).catch(() => undefined);
+    const run = runtimeFor(tessar).track((signal) => drain(graph.stream({}, { store, signal }))).catch(() => undefined);
     await running;
     await tessar.shutdown();
     const [stored] = (await store.list({ graphId: "slow" })).items;
@@ -146,14 +146,17 @@ describe("graph routes", () => {
     expect((await call("/api/graphs/typed/runs")).data.items).toEqual([]);
   });
 
-  it("a failed run is a 200 result with a safe error", async () => {
+  it("a failed run is a 200 result with a safe error, and its streamed outcome too", async () => {
     const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
-    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { call, url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const { status, data } = await call("/api/graphs/boom/run", "POST", { input: {} });
     expect(status).toBe(200);
     expect(data).toMatchObject({ status: "failed", error: { code: "GraphNodeFailed" } });
     expect(JSON.stringify(data)).not.toContain("secret");
+    const events = await streamEvents(url + "/api/graphs/boom/stream", { input: {} });
+    expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "failed", error: { code: "GraphNodeFailed" } } });
+    expect(JSON.stringify(events)).not.toContain("secret");
   });
 
   it("stream sends graph.started first and every event in order", async () => {
@@ -163,8 +166,9 @@ describe("graph routes", () => {
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const events = await streamEvents(url + "/api/graphs/events/stream", { input: {} });
     expect(events.map((event) => event.type)).toEqual([
-      "graph.started", "step.start", "node.progress", "node.progress", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.completed",
+      "graph.started", "step.start", "node.progress", "node.progress", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.end",
     ]);
+    expect(events.at(-1)).toMatchObject({ outcome: { graphId: "events", runId: events[0].runId, status: "completed", state: { log: ["a", "b"] }, error: null } });
     expect(events[0]).toMatchObject({ graphId: "events", runId: expect.any(String) });
     expect(events[2]).toMatchObject({ node: "a", progress: { note: "hi" } });
     expect(events[3]).toMatchObject({ node: "a", progress: null });
@@ -176,7 +180,8 @@ describe("graph routes", () => {
     const read = (await call(`/api/graphs/approval/runs/${run.runId}`)).data;
     const list = (await call("/api/graphs/approval/runs")).data;
     const events = await streamEvents(url + "/api/graphs/approval/stream", { input: {} });
-    expect(events.at(-1)).toMatchObject({ type: "graph.suspended", result: { interrupts: [{ id: "0:ask" }] } });
+    expect(events.at(-1)).toMatchObject({ type: "graph.suspended", outcome: { status: "suspended", interrupts: [{ id: "0:ask" }], endedAt: null } });
+    expect(events.at(-1).outcome).not.toHaveProperty("checkpoint");
     for (const value of [run, read, list, events]) expect(JSON.stringify(value)).not.toContain("checkpoint");
   });
 
@@ -249,7 +254,7 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/three/runs/${runId}`, "DELETE")).status).toBe(404);
   });
 
-  it("a stream that breaks after graph.started ends with a safe graph.failed", async () => {
+  it("a stream whose store breaks after graph.started ends with a safe failed graph.end", async () => {
     class BrokenStore extends MemoryGraphStore {
       // Refuses every outcome, so the runner cannot store a failure either and the stream itself breaks.
       override async finish(): ReturnType<MemoryGraphStore["finish"]> { throw new Error("disk gone"); }
@@ -258,7 +263,9 @@ describe("graph routes", () => {
     const { url } = await serve([{ graph: linear("broken"), store: new BrokenStore() }]);
     const events = await streamEvents(url + "/api/graphs/broken/stream", { input: {} });
     expect(events[0].type).toBe("graph.started");
-    expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: expect.any(String) } });
+    expect(events.at(-1)).toMatchObject({
+      type: "graph.end", outcome: { graphId: "broken", runId: events[0].runId, status: "failed", startedAt: events[0].startedAt, error: { code: expect.any(String) } },
+    });
     expect(JSON.stringify(events)).not.toContain("disk gone");
     error.mockRestore();
   });

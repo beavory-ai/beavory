@@ -21,6 +21,8 @@ export {
   type GraphInput,
   type GraphState,
   type GraphAnswer,
+  type GraphEvent,
+  type GraphOutcome,
   type GraphInterruptOf,
   type GraphInterruptView,
   type NodeContext,
@@ -31,14 +33,13 @@ export { defineNodeInterruption, Suspend, type NodeInterruption } from "./interr
 export { DEFAULT_MAX_STEPS, CHECKPOINT_VERSION } from "./engine.js";
 export {
   GRAPH_EVENT,
-  type GraphEvent,
-  type GraphResult,
-  type CompletedResult,
-  type SuspendedResult,
+  GRAPH_OUTCOME_STATUS,
+  type GraphOutcomeStatus,
+  type GraphCallOptions,
+  type GraphResumeTarget,
   type GraphInterrupt,
   type GraphCheckpoint,
   type StepEntry,
-  type RunOptions,
 } from "./events.js";
 export {
   GRAPH_RUN_STATUS,
@@ -51,13 +52,5 @@ export {
   type GraphStore,
 } from "./store.js";
 export { MemoryGraphStore } from "./memory-store.js";
-export {
-  runGraph,
-  resumeGraph,
-  GRAPH_RUNNER_EVENT,
-  type GraphRunnerEvent,
-  type RunGraphOptions,
-  type ResumeGraphOptions,
-} from "./runner.js";
 export { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 export { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";

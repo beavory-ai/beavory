@@ -8,9 +8,10 @@ const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
 const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
   STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_END: "node.end",
-  STEP_END: "step.end", SUSPENDED: "graph.suspended", COMPLETED: "graph.completed", FAILED: "graph.failed",
+  STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end",
 } as const;
-const GRAPH_RESULT_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed" } as const;
+const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
+const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
 export interface StateStream extends AsyncIterable<StateEvent> { }
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
 /** Turns one SSE event into a value, or `undefined` to skip it. */
@@ -42,15 +43,17 @@ function validGraphEvent(value: Record<string, unknown>): boolean {
       return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.update);
     case GRAPH_EVENT.STEP_END:
       return Number.isInteger(value.step) && isObject(value.state);
-    case GRAPH_EVENT.FAILED:
-      return isErrorInfo(value.error);
     case GRAPH_EVENT.SUSPENDED:
-      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.SUSPENDED &&
-        isObject(value.result.state) && Array.isArray(value.result.interrupts);
-    case GRAPH_EVENT.COMPLETED:
-      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.COMPLETED && isObject(value.result.state);
+      return validOutcome(value.outcome) && value.outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED;
+    case GRAPH_EVENT.END:
+      return validOutcome(value.outcome) && ENDED_STATUSES.includes(value.outcome.status);
     default: return false;
   }
+}
+
+function validOutcome(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && typeof value.graphId === "string" && typeof value.runId === "string" && isObject(value.state) &&
+    Array.isArray(value.interrupts) && (value.error === null || isErrorInfo(value.error)) && typeof value.startedAt === "string";
 }
 
 function strings(value: unknown): boolean {

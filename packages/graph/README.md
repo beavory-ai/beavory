@@ -7,7 +7,7 @@ Run workflows as a graph of steps.
 - **Wiring.** Edges can be fixed, conditional, fan-out and fan-in, and loops are allowed.
 - **Pausing.** A node can suspend the graph until a person answers. Resuming never runs that node again.
 
-Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing. The first node failure cancels sibling nodes and determines the reported error.
+Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing. The first node failure cancels sibling nodes and determines the outcome's error.
 
 ## Install
 
@@ -31,10 +31,14 @@ const graph = new Graph({ id: "triage", state: { text: last(z.string()), tags: a
   .edge("route", END)
   .start(["pii", "lang"]);
 
-const result = await graph.run({ text: "xin chào" });
+const outcome = await graph.run({ text: "xin chào" });
 for await (const event of graph.stream({ text: "hello" })) console.log(event.type);
 console.log(graph.toMermaid());
 ```
+
+`run` resolves with one `GraphOutcome`: `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `checkpoint` (set only when suspended), `error`, `startedAt` and `endedAt` (null while suspended). `stream` yields `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, and ends with one `graph.suspended` or `graph.end` that carries the same outcome. A node that throws, an invalid update, a step limit or an aborted `signal` ends the run `failed` or `cancelled` with an `error`; `run` resolves with it. Invalid wiring, options, input, context or answers, and store failures, reject before `graph.started`. `GraphOutcome<typeof graph>` and `GraphEvent<typeof graph>` type the state, interrupts and each node's progress.
+
+Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, maxSteps? }`. `runId` and `scope` need a `store`; without one, the `runId` is a generated UUID.
 
 | Builder | Meaning |
 |---|---|
@@ -72,25 +76,27 @@ const approval = defineNodeInterruption({
 graph.node("approve", (s, ctx) => ctx.suspend(approval, { amount: s.amount })).interruption(approval);
 
 const paused = await graph.run(input);
-if (paused.status === "suspended")
-  await graph.resume(paused.checkpoint, [{ interrupt: { id: paused.interrupts[0].id, definitionId: "approve" }, value: true }]);
+if (paused.status === "suspended" && paused.checkpoint)
+  await graph.run({ resume: { checkpoint: paused.checkpoint, answers: [{ interrupt: paused.interrupts[0]!, value: true }] } });
 ```
 
 - **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update. `GraphInterruptOf<typeof graph>` narrows an interrupt's `payload` by `definitionId`, and `GraphAnswer<typeof graph>` types each answer's `value`.
 - **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, one that needs an interruption no longer registered, or one whose context no longer fits the graph (a context but no `contextSchema`, or no context for a graph that now has one and no new `context` passed), is `ResumeIncompatible`.
-- **Context.** Pass `{ context }` to `run`, `stream` or `resume`. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it. A resume without `context` uses the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
+- **Context.** Pass `{ context }` to `run` or `stream`, for a run or a resume. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it. A resume without `context` uses the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs
 
-`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`. The stored run keeps the parsed `context` (`null` without one), and a resume stores the context it ran with.
+Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { store, scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) takes no store. No state field can be named `resume`.
 
 | Behavior | Detail |
 |---|---|
-| First event | `graph.started` (with `runId` and `startedAt`) |
+| First event | `graph.started` (with `runId` and the stored run's `createdAt` as `startedAt`) |
 | Saving | after every step |
-| A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
-| A caller abort | stored as `cancelled`, then rethrown |
+| A failure | stored as `failed`, and the outcome is `failed`. The error keeps its `cause` |
+| A caller abort | stored as `cancelled`, and the outcome is `cancelled` |
+| A consumer that leaves `stream` early | stored as `cancelled`; no further node starts |
+| An outcome the store refuses | stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects |
 | A second concurrent resume | rejected with `GraphRunConflict` |
 | A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
 | A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
@@ -130,4 +136,4 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 
 Invalid run input, run context, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"context"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input and context.
 
-Failures raised during a run carry `{ step, state, steps }` in `details`.
+Failures during a run are the outcome's `error`, with the `step` they happened in in `details`; the outcome's `state` is the state before that step.

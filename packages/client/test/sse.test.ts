@@ -108,7 +108,10 @@ const graphEvents = [
   { type: "node.progress", step: 0, node: "a", progress: { note: "hi" } },
   { type: "node.end", step: 0, node: "a", update: { log: "a" } },
   { type: "step.end", step: 0, state: { log: ["a"] } },
-  { type: "graph.completed", result: { status: "completed", state: { log: ["a"] }, steps: [] } },
+  {
+    type: "graph.end",
+    outcome: { graphId: "g", runId: "r", status: "completed", state: { log: ["a"] }, interrupts: [], error: null, startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:01.000Z" },
+  },
 ];
 const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
   events.map((event, index) => `event: ${name(event)}\ndata: ${JSON.stringify(event)}\nid: ${index + 1}\n\n`).join("");
@@ -129,8 +132,9 @@ test("graph event streams yield every event in order", async () => {
   expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/runs/r/resume/stream");
 });
 
-test("a graph event with a mismatched or unknown type is rejected", async () => {
-  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }])]) {
+test("a graph event with a mismatched or unknown type, or an outcome of the wrong status, is rejected", async () => {
+  const suspendedAsEnd = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, status: "suspended" } };
+  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }]), graphFrames([suspendedAsEnd])]) {
     const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
     const stream = await client.getGraph("g").stream({});
     await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });

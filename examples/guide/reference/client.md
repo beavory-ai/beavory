@@ -237,7 +237,7 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 ```
 
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
-- `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. See `GraphStreamEvent` for each shape.
+- `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, failed and cancelled runs. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
 - Breaking out of the loop or aborting the `signal` closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run.
 - A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
@@ -298,7 +298,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphAnswers` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
-| Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |
+| Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |
 | Helpers | `Page<T>`, `Serialized<T>` |
 
 `AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, contextJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `context`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.

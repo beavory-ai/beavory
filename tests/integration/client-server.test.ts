@@ -247,6 +247,10 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   await run.abort({ reason: "user left" });
   expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
   expect(await run.info()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  const rest = [];
+  for (let next = await iterator.next(); !next.done; next = await iterator.next()) rest.push(next.value);
+  expect(rest.at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: run.id, status: "cancelled", error: { code: "Cancelled" } } });
+  expect(JSON.stringify(rest)).not.toContain("checkpoint");
   await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
 

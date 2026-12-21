@@ -206,7 +206,7 @@ id: 3
 - **A Session's state stream stays open between turns.** It starts with the current state, then sends each change of every turn. A `completed` status ends one turn, not the stream. The stream ends when the Session closes or the server shuts down.
 - **A direct run's stream ends with the run**, after its last snapshot.
 
-**Graph streams** carry graph events: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.completed`, `graph.suspended` or `graph.failed`. Each event is named by its own type, and every event is sent in order, none skipped.
+**Graph streams** carry graph events: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, whose `outcome` is the run's outcome without its checkpoint and with a safe `error`; `graph.end` covers completed, failed and cancelled runs. Each event is named by its own type, and every event is sent in order, none skipped.
 
 For both kinds:
 

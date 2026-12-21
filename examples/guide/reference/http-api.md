@@ -105,7 +105,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
 | POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope?, maxSteps? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended; 409 `GraphStepLimit` if its pending step is already past `maxSteps`. |
 | POST | `/api/graphs/:graphId/runs/:runId/resume/stream` | 200 | Same body; SSE like `/stream`. |
-| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers 409 `Cancelled`; a stream ends with `graph.failed`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
+| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers 409 `Cancelled`; a stream ends with `graph.end` whose outcome is `cancelled`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
 | DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing is aborted first, as with `/abort`, and deleted once it has stopped. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
 
 ## Conventions

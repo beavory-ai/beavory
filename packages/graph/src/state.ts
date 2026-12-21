@@ -84,11 +84,16 @@ export function checkJsonUpdate(value: unknown, details?: Record<string, unknown
 
 /** Build the starting state: input is parsed with the composed schema (InvalidData, target `input`), unset fields take their reducer's initial value. */
 export function initialState<R extends StateShape>(reducers: R, input: unknown): StateOf<R> {
+  return startState(reducers, input).state;
+}
+
+/** The composed schema's output of the run input, which a store keeps, and the starting state built from it. */
+export function startState<R extends StateShape>(reducers: R, input: unknown): { input: Record<string, unknown>; state: StateOf<R> } {
   const parsed = parseData(stateSchemas(reducers).input, definedFields(input), DATA_TARGET.INPUT) as Record<string, unknown>;
   const state: Record<string, unknown> = {};
   for (const [key, reducer] of Object.entries(reducers))
     state[key] = parsed[key] === undefined ? reducer.initial() : structuredClone(parsed[key]);
-  return state as StateOf<R>;
+  return { input: parsed, state: state as StateOf<R> };
 }
 
 /** Merge one step's updates, given in node definition order. Parses and checks everything before applying anything. */

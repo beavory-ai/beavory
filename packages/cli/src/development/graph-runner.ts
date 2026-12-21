@@ -1,6 +1,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { TessarCLIError, CLI_ERROR_CODE } from "../errors.js";
-import { FAILED_EXIT_CODE, graphCommand, parseGraphCommand, type GraphRunner } from "../graph/command.js";
+import { FAILED_EXIT_CODE, graphCommand, parseGraphCommand, type GraphModule } from "../graph/command.js";
 import { loadProject, PROJECT_MODULE, type Project } from "./project.js";
 
 const controller = new AbortController();
@@ -10,7 +10,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => 
 process.on("message", message => { if (message === "shutdown") stop("shutdown"); });
 process.once("disconnect", () => stop("disconnect"));
 
-const loadRunner = (): Promise<GraphRunner> => import(PROJECT_MODULE.GRAPH).catch((error: NodeJS.ErrnoException) => {
+const loadGraphModule = (): Promise<GraphModule> => import(PROJECT_MODULE.GRAPH).catch((error: NodeJS.ErrnoException) => {
   if (error.code !== "ERR_MODULE_NOT_FOUND") throw error;
   throw new TessarCLIError(CLI_ERROR_CODE.INVALID_PROJECT, "Install @tessar/graph in this project to run graphs", { cause: error });
 });
@@ -22,7 +22,7 @@ try {
   // Usage errors are reported before the project loads, so they never open its connections.
   parseGraphCommand(process.argv.slice(2));
   project = await loadProject();
-  code = await graphCommand(project.tessar, loadRunner, process.argv.slice(2), {
+  code = await graphCommand(project.tessar, loadGraphModule, process.argv.slice(2), {
     print: line => { console.log(line); },
     readFile: path => readFile(path, "utf8"),
     writeFile: (path, text) => writeFile(path, text),

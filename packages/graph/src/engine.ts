@@ -1,7 +1,9 @@
 import { z } from "zod";
-import { DATA_TARGET, deepFreeze, parseData, parsePayload, TessarError, type JsonObject, type JsonValue } from "@tessar/core";
+import { DATA_TARGET, deepFreeze, errorInfo, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
-import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type RunOptions, type StepEntry } from "./events.js";
+import {
+  GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
+} from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
 import { checkJsonUpdate, checkUpdate, mergeStep } from "./state.js";
@@ -21,45 +23,97 @@ export interface Cursor {
 }
 type Settled = { node: string; value: unknown };
 type StepFailure = { node: string; error: unknown; invalid: boolean };
-type Event = GraphEvent<any>;
+type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
+type EngineOptions = Pick<GraphCallOptions, "signal" | "maxSteps">;
+/** How a run that did not fail ends. */
+export type Settlement =
+  | { status: "completed" }
+  | { status: "suspended"; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint };
 /** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
 export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
+/** Where a run starts: a fresh cursor, or a checkpoint's with its pending step. */
+export interface Start { cursor: Cursor; resumed?: readonly Resumed[] }
 
-export function checkMaxSteps(options: RunOptions = {}): number {
+export function checkMaxSteps(options: EngineOptions = {}): number {
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   if (!Number.isInteger(maxSteps) || maxSteps < 1)
     throw new TessarGraphError(GRAPH_ERROR_CODE.INVALID, "maxSteps must be a positive integer");
   return maxSteps;
 }
 
-export function checkStepLimit({ step, state }: Pick<Cursor, "step" | "state">, maxSteps: number, steps: StepEntry<any>[] = []): void {
-  if (step >= maxSteps)
-    graphError(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`, { step, state, steps });
+export function checkStepLimit({ step }: Pick<Cursor, "step">, maxSteps: number): void {
+  if (step >= maxSteps) graphError(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`, { step });
 }
 
+/** A run without a store: a generated runId, started when iteration starts. */
+export async function* unstored(definition: GraphDefinition, start: Start, options: EngineOptions): AsyncGenerator<Event, void> {
+  yield* outcomes(definition, start, options, { runId: crypto.randomUUID(), startedAt: systemClock.now() });
+}
+
+/**
+ * `graph.started`, the run's events, then one `graph.suspended` or `graph.end` with the outcome. A failure or an abort
+ * after the start is that outcome (`failed`, or `cancelled` when the signal aborted), never a throw.
+ */
+export async function* outcomes(
+  definition: GraphDefinition,
+  { cursor, resumed }: Start,
+  options: EngineOptions,
+  run: { runId: string; startedAt: string },
+): AsyncGenerator<Event, void> {
+  const { runId, startedAt } = run;
+  yield { type: GRAPH_EVENT.STARTED, graphId: definition.id, runId, startedAt };
+  const ended = (status: GraphOutcomeStatus, error: unknown): GraphOutcomeShape<unknown, GraphInterrupt> => ({
+    graphId: definition.id, runId, status, state: cursor.state, interrupts: [], checkpoint: null,
+    error: error === undefined ? null : outcomeError(error), startedAt, endedAt: systemClock.now(),
+  });
+  let outcome: GraphOutcomeShape<unknown, GraphInterrupt>;
+  try {
+    const settled = yield* execute(definition, cursor, options, resumed);
+    outcome = settled.status === GRAPH_OUTCOME_STATUS.SUSPENDED
+      ? { ...ended(settled.status, undefined), interrupts: settled.interrupts, checkpoint: settled.checkpoint, endedAt: null }
+      : ended(GRAPH_OUTCOME_STATUS.COMPLETED, undefined);
+  } catch (error) {
+    const { signal } = options;
+    outcome = signal?.aborted ? ended(GRAPH_OUTCOME_STATUS.CANCELLED, signal.reason) : ended(GRAPH_OUTCOME_STATUS.FAILED, error);
+  }
+  yield { type: outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED ? GRAPH_EVENT.SUSPENDED : GRAPH_EVENT.END, outcome };
+}
+
+/** An outcome's error: JSON, and it keeps why the run failed (`cause`). */
+export function outcomeError(error: unknown): ErrorInfo {
+  const info = errorInfo(error);
+  const details: Record<string, unknown> = { ...info.details };
+  const cause = (error as { cause?: unknown } | null)?.cause;
+  if (cause !== undefined) details.cause = errorInfo(cause);
+  return withoutUndefined({ ...info, details: Object.keys(details).length ? details : undefined }) as ErrorInfo;
+}
+
+/**
+ * Runs supersteps from `cursor`, which it updates in place, so a caller reads the last merged state after a failure.
+ * Returns how the run settled; a failure or an abort is thrown.
+ */
 export async function* execute(
   definition: GraphDefinition,
   cursor: Cursor,
-  options: RunOptions = {},
+  options: EngineOptions = {},
   resumed?: readonly Resumed[],
-): AsyncGenerator<Event, void> {
+): AsyncGenerator<Event, Settlement> {
   const maxSteps = checkMaxSteps(options);
   // State is frozen once per step, so nodes and event consumers share it without copying or mutating it.
   cursor.state = deepFreeze(cursor.state);
   cursor.context = deepFreeze(cursor.context);
-  const steps: StepEntry<any>[] = [];
   const failRun = (code: GraphErrorCode, message: string, details: Record<string, unknown> = {}, cause?: unknown): never => {
     throw new TessarGraphError(code, message, {
-      details: { ...details, step: cursor.step, state: cursor.state, steps },
+      details: { ...details, step: cursor.step },
       ...(cause === undefined ? {} : { cause }),
     });
   };
-  /** Rethrows a TessarError (such as InvalidData) with the run's position added to its details; anything else as it is. */
+  /** Rethrows a TessarError (such as InvalidData) with the run's step added to its details; anything else as it is. */
   function failWith(error: unknown): never {
     if (!TessarError.isInstance(error)) throw error;
     const Class = error.constructor as typeof TessarError;
     throw new Class(error.code, error.message, {
-      details: { ...error.details, step: cursor.step, state: cursor.state, steps },
+      details: { ...error.details, step: cursor.step },
       ...(error.cause === undefined ? {} : { cause: error.cause }),
     });
   }
@@ -86,10 +140,9 @@ export async function* execute(
     } else {
       if (!cursor.active.length) {
         if (cursor.joins.some((join) => join.size)) failRun(GRAPH_ERROR_CODE.JOIN_INCOMPLETE, "A join never received all its sources");
-        yield { type: GRAPH_EVENT.COMPLETED, result: { status: "completed", state: cursor.state, steps } };
-        return;
+        return { status: "completed" };
       }
-      checkStepLimit(cursor, maxSteps, steps);
+      checkStepLimit(cursor, maxSteps);
       yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
       signal?.throwIfAborted();
       const step = yield* runStep(definition, cursor, signal);
@@ -99,11 +152,8 @@ export async function* execute(
       if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
       settled = step.settled;
       if (settled.some((entry) => entry.value instanceof Suspend)) {
-        let result: ReturnType<typeof suspension>;
-        try { result = suspension(definition, cursor, settled, failRun); }
+        try { return { status: "suspended", ...suspension(definition, cursor, settled, failRun) }; }
         catch (error) { failWith(error); }
-        yield { type: GRAPH_EVENT.SUSPENDED, result: { status: "suspended", state: cursor.state, steps, ...result } };
-        return;
       }
     }
     const updates = settled.map((entry) => [entry.node, (entry.value ?? {}) as object] as const);
@@ -112,7 +162,6 @@ export async function* execute(
       if (TessarError.isInstance(error)) failWith(error);
       failRun(GRAPH_ERROR_CODE.NODE_FAILED, "A state reducer failed", { phase: "merge" }, error);
     }
-    steps.push({ index: cursor.step, nodes: [...cursor.active], updates: Object.fromEntries(updates) as Record<string, Record<string, unknown>>, state: cursor.state });
     yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };
     signal?.throwIfAborted();
     cursor.active = route(definition, cursor, cursor.active, failRun);

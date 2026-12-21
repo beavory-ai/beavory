@@ -134,7 +134,6 @@ Tessar's own routes validate their bodies in Tessar and are described by the [Op
 A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph.md) to its end and stores the run in the same store the Tessar routes read:
 
 ```ts
-import { runGraph } from "@tessar/graph";
 import { Tessar } from "@tessar/server";
 import { assistant } from "./agents/assistant.js";
 import { report } from "./graph.js";
@@ -146,12 +145,8 @@ const tessar = new Tessar({
   server: {
     configure(app) {
       app.post<{ Body: { topic: string } }>("/webhooks/report", async (request) => {
-        let runId = "";
-        for await (const event of runGraph(store, report, { topic: request.body.topic })) {
-          if (event.type === "graph.started") runId = event.runId;
-        }
-        const run = await store.get(report.id, runId);
-        return { runId, status: run?.status };
+        const { runId, status } = await report.run({ topic: request.body.topic }, { store });
+        return { runId, status };
       });
     },
   },
@@ -160,7 +155,7 @@ const tessar = new Tessar({
 export default tessar;
 ```
 
-The answer is `{"runId":"…","status":"completed"}`, or `suspended` when the graph waits for a person. A client then reads or resumes the run through `GET /api/graphs/report/runs/:runId` like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
+The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads or resumes the run through `GET /api/graphs/report/runs/:runId` like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
 
 Keep Session work on the Tessar routes. The server holds one handle for each open Session, and `controller.getSession()` in your route would open a second handle to the same Session; two handles writing one conversation conflict. A route that must act on a conversation can call the HTTP API, or let the client do it.
 

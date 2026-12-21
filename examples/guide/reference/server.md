@@ -354,7 +354,8 @@ interface GraphRegistration {
 
 | Type | Shape |
 | --- | --- |
-| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription }`. The constructor also requires the runner methods of a `@tessar/graph` `Graph` (`parseInput`, `parseContext`, `streamParsed`, `resumeContext`, `resumeParsed`, `parseAnswers`), or it throws `InvalidConfiguration`. |
+| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@tessar/graph` `Graph` satisfies. Routes call `stream(input, { store, scope, runId, maxSteps, signal })` for a run and `stream({ resume: { runId, answers } }, { store, scope, maxSteps, signal })` for a resume. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
+| `ServerGraphCallOptions` | `{ store?: ServerGraphStore; scope?: Scope; runId?: string; maxSteps?: number; signal?: AbortSignal }`: what the routes pass to `stream`. |
 | `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputJsonSchema: Record<string, unknown>; contextJsonSchema: Record<string, unknown> \| null; interruptions: { id; version; payloadJsonSchema; responseJsonSchema }[] }`. Served by `GET /api/graphs`. |
 | `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
 

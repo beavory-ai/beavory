@@ -1,10 +1,13 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type * as GraphPackage from "@tessar/graph";
-import type { Graph, GraphAnswer, GraphRun, GraphRunnerEvent, GraphStore } from "@tessar/graph";
+import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphStore } from "@tessar/graph";
 import type { Tessar } from "@tessar/server";
 import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
 
-export type GraphRunner = Pick<typeof GraphPackage, "runGraph" | "resumeGraph" | "MemoryGraphStore">;
+/** The project's `@tessar/graph`, loaded only to recognize its MemoryGraphStore. */
+export type GraphModule = Pick<typeof GraphPackage, "MemoryGraphStore">;
+/** A registered graph, whose state and interruptions the CLI does not know. */
+type AnyGraph = Graph<any, any, any, any, any>;
 export interface GraphIO {
   print(line: string): void;
   readFile(path: string): Promise<string>;
@@ -23,6 +26,7 @@ const USAGE = {
 } as const;
 const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "failed", "cancelled"];
 const RUN_NOT_FOUND = "GraphRunNotFound";
+const OUTCOME_STATUS_COMPLETED = "completed";
 const MEMORY_STORE_HINT = "This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI.";
 export const FAILED_EXIT_CODE = 1;
 const OPTIONS: Record<Subcommand, ParseArgsOptionsConfig> = {
@@ -67,35 +71,37 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
 }
 
 /** Runs one `tessar graph` command; resolves to the process exit code. Usage and domain errors are thrown. */
-export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<GraphRunner>, args: readonly string[], io: GraphIO): Promise<number> {
+export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
   const { subcommand, positionals: [graphId, runId], values } = parseGraphCommand(args);
   // A stop that arrived while the project loaded means the command never starts.
   io.signal?.throwIfAborted();
   const registration = (id: string) => {
     const { graph, store } = tessar.getGraph(id);
-    return { graph: graph as unknown as Graph<any, any>, store: store as unknown as GraphStore };
+    return { graph: graph as unknown as AnyGraph, store: store as unknown as GraphStore };
   };
   const notFound = async (store: GraphStore, error: unknown): Promise<never> => {
-    const { MemoryGraphStore } = await loadRunner();
+    const { MemoryGraphStore } = await loadGraphModule();
     // Checked by code: a globally installed CLI has its own @tessar/core, so the project's errors are not its TessarError.
     if ((error as { code?: unknown } | null)?.code === RUN_NOT_FOUND && store instanceof MemoryGraphStore)
       throw new TessarCLIError(RUN_NOT_FOUND, `${(error as Error).message}. ${MEMORY_STORE_HINT}`, { cause: error });
     throw error;
   };
-  const follow = async (events: AsyncIterable<GraphRunnerEvent<unknown>>): Promise<number> => {
+  const follow = async (events: AsyncIterable<GraphEvent<AnyGraph>>): Promise<number> => {
     let runId = "";
     for await (const event of events) {
       if (event.type === "graph.started") { runId = event.runId; io.print(`run ${runId}`); }
       else if (event.type === "step.start") io.print(`step ${event.step}: ${event.nodes.join(", ")}`);
       else if (event.type === "node.progress") io.print(`  ${event.node} progress ${JSON.stringify(event.progress)}`);
       else if (event.type === "node.end") io.print(`  ${event.node} done`);
-      else if (event.type === "graph.completed") { io.print("completed"); io.print(JSON.stringify(event.result.state, null, 2)); }
       else if (event.type === "graph.suspended") {
         io.print(`suspended ${runId}`);
-        for (const interrupt of event.result.interrupts) io.print(`  ${interrupt.id}  ${JSON.stringify(interrupt.payload)}`);
+        for (const interrupt of event.outcome.interrupts) io.print(`  ${interrupt.id}  ${JSON.stringify(interrupt.payload)}`);
         io.print(`Resume with: tessar graph resume ${graphId} ${runId} --answer '<json>'`);
-      } else if (event.type === "graph.failed") {
-        io.print(`failed: ${event.error.code}: ${event.error.message}`);
+      } else if (event.type === "graph.end") {
+        const { status, state, error } = event.outcome;
+        if (status === OUTCOME_STATUS_COMPLETED) { io.print(status); io.print(JSON.stringify(state, null, 2)); continue; }
+        // Failed or cancelled.
+        io.print(`${status}: ${error?.code}: ${error?.message}`);
         return FAILED_EXIT_CODE;
       }
     }
@@ -117,22 +123,23 @@ export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<Gra
   if (subcommand === SUBCOMMAND.RUN) {
     const input = values.input !== undefined ? json(values.input, "--input") : json(await io.readFile(values["input-file"]!), "--input-file");
     const { graph, store } = registration(graphId!);
-    const { runGraph } = await loadRunner();
-    return follow(runGraph(store, graph, input, { signal: io.signal }));
+    // The graph parses the input; the CLI only knows it is JSON.
+    return follow(graph.stream(input as never, { store, signal: io.signal }));
   }
   if (subcommand === SUBCOMMAND.RESUME) {
     const { graph, store } = registration(graphId!);
-    const run = await store.get(graph.id, runId!);
-    // A missing run is reported by resumeGraph itself, so the error code and message stay the store's.
-    const keyed = run ? resolveAnswers(run.interrupts.map(({ id }) => id), json(values.answer!, "--answer"), values.interrupt) : {};
-    const answers = Object.entries(keyed).map(([id, value]) => ({ interrupt: { id }, value: value as GraphAnswer["value"] }));
-    const { resumeGraph } = await loadRunner();
-    return follow(resumeGraph(store, graph, runId!, answers, { signal: io.signal })).catch((error: unknown) => notFound(store, error));
+    try {
+      const run = await store.get(graph.id, runId!);
+      // A missing run is reported by the graph itself, so the error code and message stay the graph's.
+      const keyed = run ? resolveAnswers(run.interrupts.map(({ id }) => id), json(values.answer!, "--answer"), values.interrupt) : {};
+      const answers = Object.entries(keyed).map(([id, value]) => ({ interrupt: { id }, value: value as GraphAnswer["value"] }));
+      return await follow(graph.stream({ resume: { runId: runId!, answers } }, { store, signal: io.signal }));
+    } catch (error) { return notFound(store, error); }
   }
   const { graph, store } = registration(graphId!);
   const page = await store.list({ graphId: graph.id, ...(values.status ? { status: values.status as GraphRun["status"] } : {}) });
   if (!page.items.length) {
-    const { MemoryGraphStore } = await loadRunner();
+    const { MemoryGraphStore } = await loadGraphModule();
     io.print(store instanceof MemoryGraphStore && values.status === undefined ? MEMORY_STORE_HINT : "No runs.");
   }
   for (const run of page.items) io.print(`${run.runId}  ${run.status}  ${run.updatedAt}`);
@@ -148,7 +155,7 @@ function resolveAnswers(pending: readonly string[], answer: unknown, interrupt: 
   if (interrupt !== undefined) {
     if (pending.length > 1)
       usage(`This run has several interrupts (${pending.join(", ")}) and a resume answers them all: drop --interrupt and pass one --answer object keyed by interrupt id`);
-    // A run that is not suspended has none pending; resumeGraph reports its status.
+    // A run that is not suspended has none pending; the graph reports its status.
     if (pending.length && !pending.includes(interrupt)) usage(`No pending interrupt ${interrupt}; the run waits on ${pending.join(", ")}`);
     return { [interrupt]: answer };
   }
@@ -157,7 +164,7 @@ function resolveAnswers(pending: readonly string[], answer: unknown, interrupt: 
   if (pending.length === 1) return { [pending[0]!]: answer };
   if (pending.length > 1 && (!answer || typeof answer !== "object" || Array.isArray(answer) || !pending.some((id) => Object.hasOwn(answer, id))))
     usage(`This run has several interrupts (${pending.join(", ")}): answer them all with one object keyed by interrupt id`);
-  // A run with none pending is refused by resumeGraph before it reads the answers.
+  // A run with none pending is refused by the graph before it reads the answers.
   return pending.length ? answer as Record<string, unknown> : {};
 }
 

@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { END, Graph, last } from "../src/index.js";
+import { END, Graph, last, type GraphCheckpoint } from "../src/index.js";
 
 const state = { seen: last(z.string().optional()) };
 const contextSchema = z.object({ tenantId: z.string(), region: z.string().default("eu") });
@@ -23,9 +23,9 @@ it("types the context option as the contextSchema input", () => {
     // @ts-expect-error tenantId is a string
     void graph.run({}, { context: { tenantId: 1 } });
     void graph.stream({}, { context: { tenantId: "t1", region: "us" } });
-    const checkpoint = {} as Parameters<typeof graph.resume>[0];
+    const checkpoint = {} as GraphCheckpoint;
     // @ts-expect-error tenantId is required
-    void graph.resume(checkpoint, [], { context: { region: "us" } });
+    void graph.run({ resume: { checkpoint, answers: [] } }, { context: { region: "us" } });
     const plain = new Graph({ id: "p", state }).node("a", () => {}).edge("a", END).start("a");
     // @ts-expect-error a graph without a contextSchema takes no context
     void plain.run({}, { context: { tenantId: "t1" } });

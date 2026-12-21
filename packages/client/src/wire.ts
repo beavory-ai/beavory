@@ -555,6 +555,19 @@ export interface GraphRun {
   updatedAt: string;
 }
 
+export type GraphOutcomeStatus = "completed" | "suspended" | "failed" | "cancelled";
+/** What a graph stream's `graph.suspended` or `graph.end` carries; the server never sends its checkpoint. */
+export interface GraphOutcome {
+  graphId: string;
+  runId: string;
+  status: GraphOutcomeStatus;
+  state: JsonObject;
+  interrupts: readonly GraphInterrupt[];
+  error: ErrorInfo | null;
+  startedAt: string;
+  endedAt: string | null;
+}
+
 export interface GraphStepRecord {
   graphId: string;
   runId: string;

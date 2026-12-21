@@ -179,5 +179,5 @@ writes it to the `-o` file.
 
 Agent nodes spend real tokens. `resume` and `runs` run in a new process, so they
 need a persistent graph store; runs in `MemoryGraphStore` end with the process.
-A failed run or an error exits with status 1. The command exits when it is done,
+A failed or cancelled run, or an error, exits with status 1. The command exits when it is done,
 even if the project keeps database connections open.

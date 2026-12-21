@@ -1,11 +1,15 @@
 import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
-import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
-import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type GraphResult, type RunOptions } from "./events.js";
+import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, outcomes, unstored, type Resumed, type Start } from "./engine.js";
+import {
+  GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
+} from "./events.js";
 import { interruptionKey, type NodeInterruption, type PayloadArgs, type PayloadOutput, type PayloadSchema, type Suspend } from "./interruption.js";
 import { jsonSchema } from "./json-schema.js";
-import { initialState, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
+import { jsonOf, persist, storedRun } from "./persist.js";
+import { startState, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
+import { GRAPH_RUN_STATUS, type GraphStore } from "./store.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */
 export interface GraphDescription {
@@ -84,7 +88,8 @@ export interface GraphInterruptView<DefinitionId extends string = string, Payloa
 }
 type ViewOf<I> = I extends NodeInterruption<any, infer P, any, infer Id> ? GraphInterruptView<Id, PayloadOutput<P>> : never;
 /** One view per interruption registered on the graph, narrowed by `definitionId`; `GraphInterrupt` for an untyped graph. */
-export type GraphInterruptOf<G> = G extends Graph<any, any, infer I, any, any> ? (0 extends 1 & I ? GraphInterrupt : ViewOf<I>) : GraphInterrupt;
+export type GraphInterruptOf<G> = G extends Graph<any, any, infer I, any, any> ? InterruptView<I> : GraphInterrupt;
+type InterruptView<I> = 0 extends 1 & I ? GraphInterrupt : ViewOf<I>;
 type UntypedAnswer = { interrupt: { id: string }; value: JsonValue };
 type AnswerOf<I> = 0 extends 1 & I
   ? UntypedAnswer
@@ -95,8 +100,25 @@ type AnswerOf<I> = 0 extends 1 & I
  */
 export type GraphAnswer<G = unknown> = G extends Graph<any, any, infer I, any, any> ? AnswerOf<I> : UntypedAnswer;
 
-type Events<R extends StateShape> = GraphEvent<StateOf<R>, UpdateOf<R>>;
+/** Each node's `{ node, progress }` pair: its progressSchema output, any JSON without one. */
+type ProgressOf<P> = { [K in keyof P & string]: { node: K; progress: P[K] extends z.ZodType ? z.output<P[K]> : JsonValue } }[keyof P & string];
+type OutcomeOf<R extends StateShape, I> = GraphOutcomeShape<StateOf<R>, InterruptView<I>>;
+type EventOf<R extends StateShape, P, I> = GraphEventShape<StateOf<R>, UpdateOf<R>, ProgressOf<P>, InterruptView<I>>;
+type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
+/** What `run` and `stream` take: run input, or `{ resume }` to continue a suspended run. */
+type RunInput<R extends StateShape, I> = InputOf<R> | { resume: GraphResumeTarget<AnswerOf<I>> };
+/**
+ * What `run` resolves with and the stream's last event carries; `GraphOutcome<typeof graph>` types `state` and
+ * `interrupts` for that graph, and the default is any graph's.
+ */
+export type GraphOutcome<G = unknown> = G extends Graph<infer R, any, infer I, any, any> ? OutcomeOf<R, I> : GraphOutcomeShape<JsonObject, GraphInterrupt>;
+/** A `stream` event; `GraphEvent<typeof graph>` types state, updates and outcomes, and narrows `node.progress` by `node`. */
+export type GraphEvent<G = unknown> = G extends Graph<infer R, any, infer I, infer P, any>
+  ? EventOf<R, P, I>
+  : GraphEventShape<JsonObject, JsonObject, { node: string; progress: JsonValue }, GraphInterrupt>;
 const RESERVED = new Set<string>([END, START]);
+/** `{ resume }` as the first argument continues a run, so no state field can be named `resume`. */
+const RESUME_KEY = "resume";
 /** Core's codes for an answer to no pending interrupt and a checkpoint this graph cannot continue. */
 const INTERRUPT_NOT_FOUND = "InterruptNotFound";
 const RESUME_INCOMPATIBLE = "ResumeIncompatible";
@@ -122,6 +144,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
 
   constructor(options: GraphOptions<R, C>) {
     this.id = requireId(options.id, "graph id");
+    if (Object.hasOwn(options.state ?? {}, RESUME_KEY)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved state field: " + RESUME_KEY);
     this.#reducers = options.state;
     this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
     requireSchema(options.contextSchema, "contextSchema");
@@ -195,13 +218,123 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     };
   }
 
-  /** Parses run input into the starting state; throws InvalidData (target `input`). */
-  parseInput(input: unknown): StateOf<R> {
-    return initialState(this.#reducers, input);
+  /**
+   * Starts a run, or continues one with `{ resume }`, and resolves with its outcome, which the stream's last event
+   * carries too. A node failure, an invalid update, a step limit or an abort after the start resolves `failed` or
+   * `cancelled`; invalid definitions, options, input, context or answers, and store failures, reject.
+   */
+  async run(input: RunInput<R, I>, options?: GraphCallOptions<ContextInput<C>>): Promise<OutcomeOf<R, I>> {
+    let outcome: OutcomeOf<R, I> | undefined;
+    for await (const event of this.stream(input, options))
+      if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) outcome = event.outcome;
+    if (!outcome) throw new Error("Graph stream ended without an outcome");
+    return outcome;
+  }
+
+  /**
+   * Streams a run: `graph.started` first, then step and node events, then one `graph.suspended` or `graph.end` with the
+   * outcome `run` resolves with. Wiring, options, input, context and a checkpoint's answers are checked before it returns;
+   * a stored run is read, created or claimed when iteration starts. Leaving the loop early stops the run, and a store
+   * keeps it `cancelled`.
+   */
+  stream(input: RunInput<R, I>, options: GraphCallOptions<ContextInput<C>> = {}): AsyncGenerator<EventOf<R, P, I>, void> {
+    const definition = this.#validate();
+    checkMaxSteps(options);
+    const { store } = options;
+    if (!store && (options.runId !== undefined || options.scope !== undefined))
+      fail(INVALID_CONFIGURATION, "runId and scope name a stored run; pass a store with them");
+    const resume = resumeTargetOf(input);
+    if (!resume) {
+      const { input: parsed, state } = startState(this.#reducers, input);
+      const context = this.#parseContext(options.context);
+      const active = [...definition.nodes.keys()].filter((node) => definition.start.includes(node));
+      const start: Start = { cursor: { state, context, step: 0, active, joins: definition.joins.map(() => new Set<string>()) } };
+      if (!store) return unstored(definition, start, options) as AsyncGenerator<EventOf<R, P, I>, void>;
+      const create = { graphId: this.id, runId: options.runId, scope: options.scope, input: jsonOf<JsonValue>(parsed), context };
+      return storedRun(store, create, definition, start, options) as AsyncGenerator<EventOf<R, P, I>, void>;
+    }
+    if (options.runId !== undefined) fail(INVALID_CONFIGURATION, "The runId option names a new run; a resume names its run in resume.runId");
+    if ("checkpoint" in resume) {
+      if (store) fail(INVALID_CONFIGURATION, "A checkpoint resume is not stored; resume a stored run by resume.runId");
+      return unstored(definition, this.#resumeStart(definition, resume.checkpoint, resume.answers, options), options) as AsyncGenerator<EventOf<R, P, I>, void>;
+    }
+    if (!store) fail(INVALID_CONFIGURATION, "Resuming by runId needs a store");
+    return this.#resumeStored(store, definition, requireId(resume.runId, "run id"), resume.answers, options) as AsyncGenerator<EventOf<R, P, I>, void>;
+  }
+
+  /** Reads a suspended run, checks everything a resume needs, and only then claims it, so a rejected resume changes nothing. */
+  async *#resumeStored(store: GraphStore, definition: GraphDefinition, runId: string, answers: readonly unknown[], options: GraphCallOptions): AsyncGenerator<Event, void> {
+    const query = { scope: options.scope };
+    const run = await store.get(this.id, runId, query);
+    if (!run) return graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);
+    if (run.status !== GRAPH_RUN_STATUS.SUSPENDED || !run.checkpoint)
+      graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not suspended`);
+    const start = this.#resumeStart(definition, run.checkpoint, answers, options);
+    const claimed = await store.claim(this.id, runId, run.version, query);
+    const resumed = { pending: run.checkpoint.pending, context: start.cursor.context };
+    yield* persist(store, claimed, outcomes(definition, start, options, { runId, startedAt: claimed.createdAt }), resumed);
+  }
+
+  /**
+   * Checks a checkpoint against this graph, parses every answer and the context, and builds where the run continues;
+   * changes nothing. A checkpoint this graph cannot continue is ResumeIncompatible, an unknown interrupt
+   * InterruptNotFound, a missing or duplicate answer InvalidConfiguration and an answer that fails its responseSchema
+   * InvalidData (target `response`).
+   */
+  #resumeStart(definition: GraphDefinition, checkpoint: GraphCheckpoint, answers: readonly unknown[], options: GraphCallOptions): Start {
+    const parsed = this.#parseAnswers(checkpoint, answers);
+    const context = this.#resumeContext(checkpoint, options.context);
+    checkStepLimit(checkpoint, checkMaxSteps(options));
+    const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
+    const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
+    const resumed: Resumed[] = active.map((node) => {
+      const entry = suspended.get(node);
+      if (!entry) return { node, value: structuredClone(checkpoint.pending.updates[node] ?? {}) };
+      const interruption = definition.interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion))!;
+      return { node, resolve: () => interruption.resolve(parsed.get(entry.id), entry.payload) };
+    });
+    const cursor = {
+      state: structuredClone(checkpoint.state) as Record<string, unknown>,
+      context,
+      step: checkpoint.step,
+      active,
+      joins: definition.joins.map((_join, index) => new Set(checkpoint.joins[index] ?? [])),
+    };
+    return { cursor, resumed };
+  }
+
+  #parseAnswers(checkpoint: GraphCheckpoint, answers: readonly unknown[]): Map<string, unknown> {
+    const incompatible = (message: string): never => fail(RESUME_INCOMPATIBLE, message);
+    if (!checkpoint || typeof checkpoint !== "object" || checkpoint.version !== CHECKPOINT_VERSION) incompatible("Unsupported checkpoint");
+    if (checkpoint.graphId !== this.id) incompatible("Checkpoint belongs to graph " + String(checkpoint.graphId));
+    const { context } = checkpoint;
+    if (context !== null && (typeof context !== "object" || Array.isArray(context))) incompatible("Checkpoint has no context object or null");
+    if (context !== null && !this.#contextSchema) incompatible("Checkpoint has a context, but this graph has no contextSchema");
+    const { nodes, suspended } = checkpoint.pending ?? {};
+    if (!Array.isArray(nodes) || !Array.isArray(suspended) || !suspended.length) incompatible("Checkpoint has no pending interrupts");
+    for (const node of [...nodes, ...suspended.map((entry) => entry.node)])
+      if (!this.#nodes.has(node)) incompatible("Checkpoint names an unknown node: " + node);
+    const interruptions = suspended.map((entry) =>
+      this.#interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion))
+      ?? incompatible(`Interruption is not registered: ${entry.definitionId}@${entry.definitionVersion}`));
+    if (!Array.isArray(answers)) fail(INVALID_CONFIGURATION, "Answers must be an array of { interrupt, value }");
+    const given = new Map<string, unknown>();
+    for (const answer of answers as readonly UntypedAnswer[]) {
+      const id = requireId(answer?.interrupt?.id, "interrupt id");
+      if (!suspended.some((entry) => entry.id === id)) fail(INTERRUPT_NOT_FOUND, "No pending interrupt: " + id);
+      if (given.has(id)) fail(INVALID_CONFIGURATION, "Duplicate answer for interrupt " + id);
+      given.set(id, answer.value);
+    }
+    const parsed = new Map<string, unknown>();
+    suspended.forEach(({ id }, index) => {
+      if (!given.has(id)) fail(INVALID_CONFIGURATION, "Missing answer for interrupt " + id);
+      parsed.set(id, parseData(interruptions[index]!.responseSchema, given.get(id), DATA_TARGET.RESPONSE, { interruptId: id }));
+    });
+    return parsed;
   }
 
   /** Parses a run's `context`; throws InvalidData (target `context`), or InvalidConfiguration for a context without a contextSchema. */
-  parseContext(context: unknown): JsonObject | null {
+  #parseContext(context: unknown): JsonObject | null {
     if (!this.#contextSchema) {
       if (context !== undefined) fail(INVALID_CONFIGURATION, `Graph ${this.id} has no contextSchema, so it takes no context`);
       return null;
@@ -209,8 +342,19 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     return parseData(CONTEXT_OBJECT, parseData(this.#contextSchema, context, DATA_TARGET.CONTEXT), DATA_TARGET.CONTEXT) as JsonObject;
   }
 
-  /** @internal Checks the wiring; every run calls it before any node runs. */
-  validate(): GraphDefinition {
+  /**
+   * The context a resume runs with: `context` parsed when given, else the checkpoint's. Called after `#parseAnswers`.
+   * A checkpoint without a context for a graph that now has a contextSchema is ResumeIncompatible.
+   */
+  #resumeContext(checkpoint: GraphCheckpoint, context: unknown): JsonObject | null {
+    if (context !== undefined) return this.#parseContext(context);
+    if (this.#contextSchema && checkpoint.context === null)
+      fail(RESUME_INCOMPATIBLE, "Checkpoint has no context, but this graph has a contextSchema; pass a context to resume");
+    return structuredClone(checkpoint.context);
+  }
+
+  /** Checks the wiring; every run calls it before any node runs. */
+  #validate(): GraphDefinition {
     if (!this.#start?.length) graphError(GRAPH_ERROR_CODE.INVALID, "Graph has no start");
     const node = (name: string, allowEnd: boolean) => {
       if (!this.#nodes.has(name) && !(allowEnd && name === END))
@@ -232,100 +376,6 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
       start: [...this.#start],
       interruptions: new Map(this.#interruptions),
     };
-  }
-
-  stream(input: InputOf<R>, options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
-    return this.streamParsed(this.parseInput(input), this.parseContext(options?.context), options);
-  }
-
-  /** @internal Runs from a starting state `parseInput` and a context `parseContext` returned; wiring and options are checked before it returns. */
-  streamParsed(state: StateOf<R>, context: JsonObject | null, options?: RunOptions): AsyncGenerator<Events<R>, void> {
-    const definition = this.validate();
-    checkMaxSteps(options);
-    const active = [...definition.nodes.keys()].filter((node) => definition.start.includes(node));
-    return execute(definition, { state, context, step: 0, active, joins: definition.joins.map(() => new Set<string>()) }, options) as AsyncGenerator<Events<R>, void>;
-  }
-
-  async run(input: InputOf<R>, options?: RunOptions<ContextInput<C>>): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
-    return finalResult(this.stream(input, options));
-  }
-
-  /**
-   * Validates a checkpoint against this graph and parses every answer; changes nothing. A checkpoint this graph cannot
-   * continue is ResumeIncompatible, an unknown interrupt InterruptNotFound, a missing answer InvalidConfiguration and
-   * an answer that fails its responseSchema InvalidData (target `response`).
-   */
-  parseAnswers(checkpoint: GraphCheckpoint, answers: readonly GraphAnswer[]): Map<string, unknown> {
-    const incompatible = (message: string): never => fail(RESUME_INCOMPATIBLE, message);
-    if (!checkpoint || typeof checkpoint !== "object" || checkpoint.version !== CHECKPOINT_VERSION) incompatible("Unsupported checkpoint");
-    if (checkpoint.graphId !== this.id) incompatible("Checkpoint belongs to graph " + String(checkpoint.graphId));
-    const { context } = checkpoint;
-    if (context !== null && (typeof context !== "object" || Array.isArray(context))) incompatible("Checkpoint has no context object or null");
-    if (context !== null && !this.#contextSchema) incompatible("Checkpoint has a context, but this graph has no contextSchema");
-    const { nodes, suspended } = checkpoint.pending ?? {};
-    if (!Array.isArray(nodes) || !Array.isArray(suspended) || !suspended.length) incompatible("Checkpoint has no pending interrupts");
-    for (const node of [...nodes, ...suspended.map((entry) => entry.node)])
-      if (!this.#nodes.has(node)) incompatible("Checkpoint names an unknown node: " + node);
-    const interruptions = suspended.map((entry) =>
-      this.#interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion))
-      ?? incompatible(`Interruption is not registered: ${entry.definitionId}@${entry.definitionVersion}`));
-    if (!Array.isArray(answers)) fail(INVALID_CONFIGURATION, "Answers must be an array of { interrupt, value }");
-    const given = new Map<string, unknown>();
-    for (const answer of answers) {
-      const id = requireId(answer?.interrupt?.id, "interrupt id");
-      if (!suspended.some((entry) => entry.id === id)) fail(INTERRUPT_NOT_FOUND, "No pending interrupt: " + id);
-      if (given.has(id)) fail(INVALID_CONFIGURATION, "Duplicate answer for interrupt " + id);
-      given.set(id, answer.value);
-    }
-    const parsed = new Map<string, unknown>();
-    suspended.forEach(({ id }, index) => {
-      if (!given.has(id)) fail(INVALID_CONFIGURATION, "Missing answer for interrupt " + id);
-      parsed.set(id, parseData(interruptions[index]!.responseSchema, given.get(id), DATA_TARGET.RESPONSE, { interruptId: id }));
-    });
-    return parsed;
-  }
-
-  /**
-   * The context a resume runs with: `context` parsed when given, else the checkpoint's. Call it after `parseAnswers`.
-   * A checkpoint without a context for a graph that now has a contextSchema is ResumeIncompatible.
-   */
-  resumeContext(checkpoint: GraphCheckpoint, context: unknown): JsonObject | null {
-    if (context !== undefined) return this.parseContext(context);
-    if (this.#contextSchema && checkpoint.context === null)
-      fail(RESUME_INCOMPATIBLE, "Checkpoint has no context, but this graph has a contextSchema; pass a context to resume");
-    return structuredClone(checkpoint.context);
-  }
-
-  /** A resume keeps the checkpoint's context unless `options.context` passes a new one, which is parsed. */
-  resumeStream(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
-    const parsed = this.parseAnswers(checkpoint, answers as readonly GraphAnswer[]);
-    return this.resumeParsed(checkpoint, parsed, this.resumeContext(checkpoint, options?.context), options);
-  }
-
-  /** @internal Resumes with answers `parseAnswers` and a context `resumeContext` returned, so each is parsed once per resume. */
-  resumeParsed(checkpoint: GraphCheckpoint, parsed: ReadonlyMap<string, unknown>, context: JsonObject | null, options?: RunOptions): AsyncGenerator<Events<R>, void> {
-    const definition = this.validate();
-    checkStepLimit(checkpoint, checkMaxSteps(options));
-    const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
-    const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
-    const resumed: Resumed[] = active.map((node) => {
-      const entry = suspended.get(node);
-      if (!entry) return { node, value: structuredClone(checkpoint.pending.updates[node] ?? {}) };
-      const interruption = definition.interruptions.get(interruptionKey(entry.definitionId, entry.definitionVersion))!;
-      return { node, resolve: () => interruption.resolve(parsed.get(entry.id), entry.payload) };
-    });
-    const cursor = {
-      state: structuredClone(checkpoint.state) as Record<string, unknown>,
-      context,
-      step: checkpoint.step,
-      active,
-      joins: definition.joins.map((_join, index) => new Set(checkpoint.joins[index] ?? [])),
-    };
-    return execute(definition, cursor, options, resumed) as AsyncGenerator<Events<R>, void>;
-  }
-
-  async resume(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
-    return finalResult(this.resumeStream(checkpoint, answers, options));
   }
 
   /** Mermaid flowchart text: solid arrows for plain edges, dashed for each conditional target. */
@@ -362,8 +412,11 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 }
 
-async function finalResult<S, U>(events: AsyncIterable<GraphEvent<S, U>>): Promise<GraphResult<S, U>> {
-  for await (const event of events)
-    if (event.type === GRAPH_EVENT.COMPLETED || event.type === GRAPH_EVENT.SUSPENDED) return event.result;
-  throw new Error("Graph stream ended without a result");
+/** The resume target of `{ resume }`, or undefined for run input; a malformed target is InvalidConfiguration. */
+function resumeTargetOf(input: unknown): { runId: string; answers: readonly unknown[] } | { checkpoint: GraphCheckpoint; answers: readonly unknown[] } | undefined {
+  if (!input || typeof input !== "object" || !Object.hasOwn(input, RESUME_KEY)) return undefined;
+  const target = (input as { resume: unknown }).resume as Record<string, unknown> | null;
+  if (!target || typeof target !== "object" || Object.hasOwn(target, "runId") === Object.hasOwn(target, "checkpoint"))
+    fail(INVALID_CONFIGURATION, "resume takes { runId, answers } or { checkpoint, answers }");
+  return target as { runId: string; answers: readonly unknown[] };
 }

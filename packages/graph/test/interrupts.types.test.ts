@@ -76,9 +76,9 @@ it("narrows GraphInterruptOf by definitionId and correlates GraphAnswer", () => 
   ];
   if (false) {
     const checkpoint = {} as GraphCheckpoint;
-    void graph.resume(checkpoint, answers);
+    void graph.run({ resume: { checkpoint, answers } });
     // @ts-expect-error resume takes the graph's answers, not a record keyed by interrupt id
-    void graph.resume(checkpoint, { "0:ask": { ok: true } });
+    void graph.run({ resume: { checkpoint, answers: { "0:ask": { ok: true } } } });
   }
 });
 

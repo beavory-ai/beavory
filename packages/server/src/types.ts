@@ -1,4 +1,4 @@
-import type { Agent, Controller } from "@tessar/core";
+import type { Agent, Controller, Scope } from "@tessar/core";
 import type { FastifyHttp2Options, FastifyHttp2SecureOptions, FastifyHttpOptions, FastifyHttpsOptions, FastifyInstance } from "fastify";
 import type { Server as HttpServer } from "node:http";
 import type { Server as HttpsServer } from "node:https";
@@ -30,11 +30,21 @@ export interface ServerGraphDescription {
   contextJsonSchema: Record<string, unknown> | null;
   interruptions: { id: string; version: number; payloadJsonSchema: Record<string, unknown> | null; responseJsonSchema: Record<string, unknown> }[];
 }
+/** What the server passes to `stream`: the registered store and the request's options. */
+export interface ServerGraphCallOptions {
+  store?: ServerGraphStore;
+  scope?: Scope;
+  runId?: string;
+  maxSteps?: number;
+  signal?: AbortSignal;
+}
 export interface ServerGraph {
   readonly id: string;
   describe(): ServerGraphDescription;
+  /** `Graph.stream`: run input or `{ resume: { runId, answers } }`; events carry a `type`, which the server forwards as SSE. */
+  stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }>;
 }
-type StoreMethod = (...args: any[]) => Promise<unknown>;
+type StoreMethod = (...args: any[]) => Promise<any>;
 /** The `GraphStore` methods of `@tessar/graph`; the store stays developer-owned and is never closed by Tessar. */
 export interface ServerGraphStore {
   create: StoreMethod; claim: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;

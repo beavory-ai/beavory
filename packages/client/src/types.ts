@@ -4,7 +4,7 @@ import type {
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
-  MessageData, ErrorInfo, GraphInterrupt, GraphRun, GraphRunStatus, GraphStepRecord,
+  MessageData, ErrorInfo, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
 import type { RequestOptions } from "./transport.js";
 
@@ -105,7 +105,8 @@ export type ExecutionReceipt = Serialized<WireExecutionReceipt>;
 export type GraphRunData = Serialized<GraphRun>;
 export type GraphStepData = Serialized<GraphStepRecord>;
 export type GraphInterruptData = Serialized<GraphInterrupt>;
-export type { GraphRunStatus };
+export type GraphOutcomeData = Serialized<GraphOutcome>;
+export type { GraphRunStatus, GraphOutcomeStatus };
 export interface GraphInfo {
   id: string;
   nodes: readonly string[];
@@ -121,14 +122,13 @@ export interface GraphAbortOptions extends GraphRunOptions { reason?: string }
 export interface GraphStartOptions extends GraphRunOptions { runId?: string; maxSteps?: number }
 export interface GraphResumeOptions extends GraphRunOptions { maxSteps?: number }
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
-export interface GraphStepEntry { index: number; nodes: readonly string[]; updates: Readonly<Record<string, JsonObject>>; state: JsonObject }
-/** Graph stream events in the order the server sends them; `graph.started` is first and carries the run's id. */
+/** Graph stream events in the order the server sends them: `graph.started` first, with the run's id, and `graph.suspended` or `graph.end` last. */
 export type GraphStreamEvent =
   | { type: "graph.started"; graphId: string; runId: string; startedAt: string }
   | { type: "step.start"; step: number; nodes: readonly string[] }
   | { type: "node.progress"; step: number; node: string; progress: JsonValue }
   | { type: "node.end"; step: number; node: string; update: JsonObject }
   | { type: "step.end"; step: number; state: JsonObject }
-  | { type: "graph.suspended"; result: { status: "suspended"; state: JsonObject; steps: readonly GraphStepEntry[]; interrupts: readonly GraphInterruptData[] } }
-  | { type: "graph.completed"; result: { status: "completed"; state: JsonObject; steps: readonly GraphStepEntry[] } }
-  | { type: "graph.failed"; error: ErrorInfo };
+  | { type: "graph.suspended"; outcome: GraphOutcomeData }
+  /** Completed, failed or cancelled. */
+  | { type: "graph.end"; outcome: GraphOutcomeData };

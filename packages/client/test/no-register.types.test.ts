@@ -1,6 +1,6 @@
 import { expectTypeOf, test } from "vitest";
 import type {
-  AgentClient, GenerateResult, GraphClient, GraphOutcomeData, GraphStreamEvent, JsonObject, JsonValue, Register, SessionClient, State,
+  AgentClient, AgentTypes, GenerateResult, GraphClient, GraphTypes, GraphOutcomeData, GraphStreamEvent, JsonObject, JsonValue, Register, SessionClient, State,
   TessarClient,
 } from "../src/index.js";
 
@@ -25,5 +25,15 @@ test("without a Register every client type is the JSON wire type", () => {
     expectTypeOf<Awaited<ReturnType<GraphClient["run"]>>>().toEqualTypeOf<GraphOutcomeData>();
     expectTypeOf<GraphOutcomeData["state"]>().toEqualTypeOf<JsonObject>();
     expectTypeOf<Extract<GraphStreamEvent, { type: "step.end" }>["state"]>().toEqualTypeOf<JsonObject>();
+  }
+});
+
+test("the constraints of exported client classes are exported, so a generic helper can name them", () => {
+  if (false) {
+    const agentId = <A extends AgentTypes>(agent: AgentClient<A>) => agent.id;
+    const graphId = <G extends GraphTypes>(graph: GraphClient<G>) => graph.id;
+    const client = {} as TessarClient;
+    expectTypeOf(agentId(client.getAgent("x"))).toEqualTypeOf<string>();
+    expectTypeOf(graphId(client.getGraph("x"))).toEqualTypeOf<string>();
   }
 });

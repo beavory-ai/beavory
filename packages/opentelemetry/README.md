@@ -80,6 +80,32 @@ adapters' spans. Implement `TraceAdapter.createExporter()` to supply another
 OpenTelemetry `SpanExporter`, or extend `OTLPAdapter` and override its protected
 `mapSpan()` for a receiver-specific mapping.
 
+Custom mappings read the Tessar-specific keys through the exported
+`TRACE_ATTRIBUTE` constant instead of retyping them:
+
+```ts
+import { TRACE_ATTRIBUTE } from "@tessar/opentelemetry";
+
+// Inside SpanExporter.export(spans, done):
+// span.attributes[TRACE_ATTRIBUTE.OBSERVATION_TYPE] === "generation"
+console.log(TRACE_ATTRIBUTE.INPUT); // "tessar.input"
+```
+
+| Key | Attribute | Value |
+| --- | --- | --- |
+| `OBSERVATION_TYPE` | `tessar.observation.type` | `agent`, `span`, `generation` or `tool` |
+| `INPUT` / `OUTPUT` | `tessar.input` / `tessar.output` | JSON; omitted with `content: false` |
+| `USAGE` | `tessar.usage` | JSON `ModelUsage` |
+| `MODEL_PARAMETERS` | `tessar.model.parameters` | JSON request options |
+| `COMPLETION_START_TIME` | `tessar.completion_start_time` | ISO time of the first output |
+| `LEVEL` / `STATUS_MESSAGE` | `tessar.level` / `tessar.status_message` | `ERROR` or `WARNING`, and its message |
+| `INSTRUCTIONS` | `tessar.instructions` | JSON instructions, on the Agent root |
+| `TRACE_NAME` / `TRACE_TAGS` | `tessar.trace.name` / `tessar.trace.tags` | trace name and tag array |
+| `METADATA_PREFIX` | `tessar.metadata.` | one JSON attribute per metadata key |
+
+The `gen_ai.*` attributes follow the OpenTelemetry GenAI conventions and are not
+re-exported.
+
 ## Trace contents and conventions
 
 Each Agent invocation or Session follow-up creates its own trace with an Agent

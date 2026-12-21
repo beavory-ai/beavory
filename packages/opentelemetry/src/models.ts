@@ -6,6 +6,7 @@ import {
   type ModelUsage,
   type PluginContext,
 } from "@tessar/core";
+import { TRACE_ATTRIBUTE } from "./attributes.js";
 import { time, type TraceRuntime } from "./trace.js";
 
 /** Records model requests, retries, usage and time to first output. */
@@ -26,7 +27,7 @@ export function registerModelHooks(
       // replacing the invocation input or letting later Turns overwrite it.
       if (content && !capturedInstructions.has(state.root)) {
         state.root.setAttribute(
-          "tessar.instructions",
+          TRACE_ATTRIBUTE.INSTRUCTIONS,
           JSON.stringify(request.instructions),
         );
         capturedInstructions.add(state.root);

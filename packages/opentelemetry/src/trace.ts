@@ -20,7 +20,7 @@ import type {
   ExecutionTrace,
   ThreadTraceState,
 } from "./types.js";
-import { observationAttributes } from "./attributes.js";
+import { TRACE_ATTRIBUTE, observationAttributes } from "./attributes.js";
 
 export const time = (event: EventContext, recorded?: string | null) =>
   recorded || event.timestamp
@@ -101,14 +101,14 @@ export function createTracing(
     if (event.agentId) span.setAttribute("gen_ai.agent.id", event.agentId);
     if (type === "tool") span.setAttribute("gen_ai.tool.name", name);
     span.setAttribute(
-      "tessar.trace.name",
+      TRACE_ATTRIBUTE.TRACE_NAME,
       options.traceName ??
         (event.sessionId
           ? `${event.agentId ?? "agent"} / ${event.threadId}`
           : (event.agentId ?? "agent")),
     );
     if (options.tags?.length)
-      span.setAttribute("tessar.trace.tags", [...options.tags]);
+      span.setAttribute(TRACE_ATTRIBUTE.TRACE_TAGS, [...options.tags]);
     return span;
   };
   const end = (
@@ -121,7 +121,7 @@ export function createTracing(
     const recorded = time(event, endedAt) ?? observed;
     if (endedAt)
       span.setAttribute(
-        "tessar.metadata.recordEndedAt",
+        TRACE_ATTRIBUTE.METADATA_PREFIX + "recordEndedAt",
         JSON.stringify(endedAt),
       );
     span.end(

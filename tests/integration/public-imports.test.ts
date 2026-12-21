@@ -42,7 +42,7 @@ it("loads built core without product startup I/O and runs the public APIs", () =
   try{const [logger]=await manager.load(['@tessar/logger']);assert.equal(logger.id,'logger');assert.equal(typeof logger.setup,'function');}finally{manager.dispose();}
   const {LoggerPlugin,FileTransport,ConsoleTransport,logGroup}=await import('@tessar/logger');const logs=[];
   assert.equal(typeof FileTransport,'function');assert.equal(typeof ConsoleTransport,'function');assert.equal(logGroup.thread,'thread');
-  const telemetry=await import('@tessar/opentelemetry');assert.deepEqual(Object.keys(telemetry).sort(),['LaminarAdapter','LangfuseAdapter','OTLPAdapter','OpenTelemetryPlugin']);assert.equal(new telemetry.OpenTelemetryPlugin({adapters:[new telemetry.OTLPAdapter()]}).id,'opentelemetry');
+  const telemetry=await import('@tessar/opentelemetry');assert.deepEqual(Object.keys(telemetry).sort(),['LaminarAdapter','LangfuseAdapter','OTLPAdapter','OpenTelemetryPlugin','TRACE_ATTRIBUTE']);assert.equal(telemetry.TRACE_ATTRIBUTE.INPUT,'tessar.input');assert.equal(new telemetry.OpenTelemetryPlugin({adapters:[new telemetry.OTLPAdapter()]}).id,'opentelemetry');
   const logger=new LoggerPlugin({transports:[{write:entry=>{logs.push(entry);}}]});assert.ok(logger instanceof LoggerPlugin);assert.ok(!('write' in logger));
   const agent=new Agent({id:'consumer',model:{providerId:'scripted',modelId:'test'}});
   const controller=new Controller({id:'consumer-runtime',agent,plugins:[logger,{id:'fixture',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}}]});

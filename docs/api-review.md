@@ -48,7 +48,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
 | `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
 | `@tessar/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
-| `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter và các type cấu hình |
+| `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter, TRACE_ATTRIBUTE và các type cấu hình |
 | `@tessar/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
 | `@tessar/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
 | `@tessar/postgresql` | PostgresqlStoragePlugin, createPostgresqlBackend, PostgresqlStorageOptions |
@@ -601,7 +601,7 @@ Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel
 
 `new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
-Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
+Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseURL?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
 
 Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
@@ -3519,7 +3519,7 @@ class OTLPAdapter implements TraceAdapter {
 interface LangfuseOptions {
   publicKey?: string;
   secretKey?: string;
-  baseUrl?: string;
+  baseURL?: string;
   prompt?: { name: string; version: number };
 }
 class LangfuseAdapter extends OTLPAdapter {
@@ -3532,6 +3532,21 @@ interface LaminarOptions {
 class LaminarAdapter extends OTLPAdapter {
   constructor(options?: LaminarOptions);
 }
+// Keys of the tessar.* span attributes; payload values are JSON strings.
+const TRACE_ATTRIBUTE: {
+  readonly OBSERVATION_TYPE: "tessar.observation.type";
+  readonly INPUT: "tessar.input";
+  readonly OUTPUT: "tessar.output";
+  readonly USAGE: "tessar.usage";
+  readonly MODEL_PARAMETERS: "tessar.model.parameters";
+  readonly COMPLETION_START_TIME: "tessar.completion_start_time";
+  readonly LEVEL: "tessar.level";
+  readonly STATUS_MESSAGE: "tessar.status_message";
+  readonly INSTRUCTIONS: "tessar.instructions";
+  readonly TRACE_NAME: "tessar.trace.name";
+  readonly TRACE_TAGS: "tessar.trace.tags";
+  readonly METADATA_PREFIX: "tessar.metadata."; // One attribute per metadata key.
+};
 ```
 
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not

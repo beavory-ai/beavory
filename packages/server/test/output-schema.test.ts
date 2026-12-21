@@ -175,6 +175,32 @@ test("a schema of exactly the size limit is accepted, and one byte more is not",
   expect(model.calls).toHaveLength(1);
 });
 
+test("the size limit holds for a schema measured with its $refs expanded: exactly the limit is accepted, one byte more is not", async () => {
+  const shared = { type: "string", description: "y".repeat(20000) };
+  // The measured size: the schema's JSON with each $ref replaced by its target.
+  const expandedBytes = (value: object) => Buffer.byteLength(JSON.stringify(value, (key, child) => key === "$ref" ? shared : child));
+  const sized = (bytes: number) => {
+    const empty = {
+      type: "object", description: "",
+      properties: { a: { $ref: "#/$defs/shared" }, b: { $ref: "#/$defs/shared" } }, $defs: { shared },
+    };
+    return { ...empty, description: "x".repeat(bytes - expandedBytes(empty)) };
+  };
+  const atLimit = sized(MAX_OUTPUT_SCHEMA_BYTES), overLimit = sized(MAX_OUTPUT_SCHEMA_BYTES + 1);
+  expect(expandedBytes(atLimit)).toBe(MAX_OUTPUT_SCHEMA_BYTES);
+  expect(expandedBytes(overLimit)).toBe(MAX_OUTPUT_SCHEMA_BYTES + 1);
+  // Unexpanded, both are well under the limit: only the $ref-expanded measure separates them.
+  expect(Buffer.byteLength(JSON.stringify(overLimit))).toBeLessThan(MAX_OUTPUT_SCHEMA_BYTES - shared.description.length);
+  const { model, path } = await agentHost([{ text: "{}" }]);
+  const accepted = await post(path + "/generate", { input: "go", options: { outputJsonSchema: atLimit } });
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toMatchObject({ status: "completed", output: {} });
+  const refused = await post(path + "/generate", { input: "go", options: { outputJsonSchema: overLimit } });
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error.message).toContain(`options.outputJsonSchema exceeds ${MAX_OUTPUT_SCHEMA_BYTES} bytes with its $refs expanded`);
+  expect(model.calls).toHaveLength(1);
+});
+
 test("the converted Zod schema may only use linear node types", () => {
   for (const schema of [
     z.intersection(z.string(), z.string()), z.union([z.string(), z.number(), z.null()]), z.union([z.string(), z.number()]),

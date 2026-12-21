@@ -62,7 +62,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
   // A plugin-class failure is not reported back to the model: it fails the execution.
   const boom = defineTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new TessarError("PluginError", "tool exploded"); } });
-  const call = (toolName: string): ModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId: "call", arguments: {} }])) } });
+  const call = (toolName: string, toolCallId = "call"): ModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
   const hold: ModelScript = { text: "never", gate: new Promise<void>(() => { }) };
   const tools = { ask, boom };
   let agents = 0;
@@ -135,16 +135,33 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     expect(cancelled).toMatchObject({ status: "cancelled", reason: "user left" });
   });
 
-  test("the client returns the routes' values", async () => {
-    const served = new Agent({ id: `parity-served-${++agents}`, model: new ScriptedProvider([{ text: '{"n":5}' }, { text: '{"n":5}' }]) });
+  test("the client returns the routes' values, with the same relationships between their ids", async () => {
+    const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
+    // Generated tool call ids, fresh for each side, so they compare by label: a tool result must name its own call.
+    const side = (): ModelScript[] => [call("echo", crypto.randomUUID()), call("ask", crypto.randomUUID()), { text: '{"n":5}' }];
+    const served = new Agent({ id: `parity-served-${++agents}`, model: new ScriptedProvider([...side(), ...side()]), tools: { ask, echo } });
     const host = await start({ agents: [served] }); server = host.server;
-    const response = await fetch(`${host.url}/api/agents/${served.id}/generate`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "count", options: { outputJsonSchema } }),
-    });
-    const route = await response.json() as object;
-    const client = await new TessarClient({ baseURL: host.url }).getAgent(served.id).generate("count", { outputSchema });
-    expect(normalize(client, idLabels(served.id))).toEqual(normalize(route, idLabels(served.id)));
-    expect(route).toMatchObject({ status: "completed", output: { n: 5 } });
+    const post = async (body: object) => (await fetch(`${host.url}/api/agents/${served.id}/generate`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, options: { outputJsonSchema } }),
+    })).json() as Promise<Outcome>;
+    const waiting = await post({ input: "count" });
+    const route = [waiting, await post({ resume: { interrupt: { id: waiting.interrupt!.id, threadId: waiting.interrupt!.threadId }, value: "this one" } })];
+    const agent = new TessarClient({ baseURL: host.url }).getAgent(served.id);
+    const suspended = await agent.generate("count", { outputSchema });
+    const client = [suspended, await agent.generate({ resume: { interrupt: suspended.interrupt!, value: "this one" } }, { outputSchema })];
+    // One label map per side across both calls, so ids relate across calls as well as within one value.
+    const labelled = (values: object[]) => { const label = idLabels(served.id); return values.map((value) => normalize(value, label)); };
+    const expected = labelled(route) as { threadId: string; streamId: string; messages: { toolCallId?: string; content: { toolCallId?: string }[] }[] }[];
+    expect(labelled(client)).toEqual(expected);
+    const [ask1, resumed] = expected;
+    const [echoCall, echoResult, askCall] = ask1!.messages;
+    expect(echoResult!.toolCallId).toBe(echoCall!.content[0]!.toolCallId);
+    expect(askCall!.content[0]!.toolCallId).not.toBe(echoCall!.content[0]!.toolCallId);
+    expect(ask1).toMatchObject({ status: "suspended", interrupt: { threadId: ask1!.threadId, streamId: ask1!.streamId, actionRef: { toolName: "ask" } } });
+    // The resume continues the suspended stream, whose tool results name their calls in order.
+    expect(resumed).toMatchObject({ status: "completed", output: { n: 5 }, threadId: ask1!.threadId, streamId: ask1!.streamId });
+    expect(resumed!.messages.flatMap((message) => message.toolCallId ?? []))
+      .toEqual([echoCall!.content[0]!.toolCallId, askCall!.content[0]!.toolCallId]);
   });
 });
 
@@ -223,16 +240,27 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
     expect(cancelled).toMatchObject({ status: "cancelled", error: "Cancelled" });
   });
 
-  test("the client returns the route's value", async () => {
+  test("the client returns the route's values, with the same relationships between their ids", async () => {
     const served = review(`parity-served-${++graphs}`);
     const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
-    const response = await fetch(`${host.url}/api/graphs/${served.id}/run`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: { mode: "done" }, options: {} }),
-    });
-    const route = await response.json() as object;
-    const client = await new TessarClient({ baseURL: host.url }).getGraph(served.id).run({ mode: "done" });
-    expect(normalize(client, idLabels(served.id))).toEqual(normalize(route, idLabels(served.id)));
-    expect(route).toMatchObject({ status: "completed" });
+    const post = async (body: object) => (await fetch(`${host.url}/api/graphs/${served.id}/run`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, options: {} }),
+    })).json() as Promise<GraphOutcome>;
+    const answer = (waiting: GraphOutcome) => ({ resume: { runId: waiting.runId, answers: [{ interrupt: { id: waiting.interrupts[0]!.id, definitionId: "approve" as const }, value: { ok: true } }] } });
+    const waiting = await post({ input: { mode: "ask" } });
+    // The route takes an answer's interrupt as exactly { id }.
+    const route = [waiting, await post({ resume: { runId: waiting.runId, answers: [{ interrupt: { id: waiting.interrupts[0]!.id }, value: { ok: true } }] } }), await post({ input: { mode: "done" } })];
+    const graph = new TessarClient({ baseURL: host.url }).getGraph(served.id);
+    const suspended = await graph.run({ mode: "ask" });
+    const client = [suspended, await graph.run(answer(suspended)), await graph.run({ mode: "done" })];
+    // One label map per side across all calls: the resume names the suspended run, the next run is another one.
+    const labelled = (values: object[]) => { const label = idLabels(served.id); return values.map((value) => normalize(value, label)); };
+    expect(labelled(client)).toEqual(labelled(route));
+    expect(labelled(route)).toMatchObject([
+      { graphId: OWN_ID, runId: "#0", status: "suspended", interrupts: [{ id: "0:work" }] },
+      { graphId: OWN_ID, runId: "#0", status: "completed", state: { approved: true } },
+      { graphId: OWN_ID, runId: "#1", status: "completed", state: { log: ["done", "approved:undefined"] } },
+    ]);
   });
 });
 

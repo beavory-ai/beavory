@@ -29,6 +29,9 @@ const BANNED = [
   { pattern: /modelId: string, options\?: JsonObject/, reason: "session.model.switch takes a ModelSelection and typed modelOptions (spec 6.6)" },
   { pattern: /\bModelOptions</, reason: "ModelOptionsFor replaces ModelOptions (spec 6.6)" },
   { pattern: /\b(payload|data|progress|output|response|result)\??: unknown\b/, reason: "public payloads are typed" },
+  { pattern: /\brunGraph\b/, reason: "the store is a GraphCallOptions field (spec 6.7)" },
+  { pattern: /\bGraphResult\b/, reason: "GraphOutcome replaces GraphResult (spec 6.7)" },
+  { pattern: /GraphInvalid(Input|Update|Resume)/, reason: "graph data failures are InvalidData (R3)" },
 ] as const;
 
 /** Each exception names the declaration that owns the hit, so a new hit elsewhere in the file still fails. */

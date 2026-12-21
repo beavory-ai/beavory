@@ -384,7 +384,7 @@ console.log(run.status, run.runId);
 for await (const event of await review.stream({ text: "Refund order 43" })) {
   if (event.type === "graph.started") console.log("run", event.runId);
   if (event.type === "node.end") console.log("finished", event.node);
-  if (event.type === "graph.suspended") console.log(event.result.interrupts);
+  if (event.type === "graph.suspended") console.log(event.outcome.interrupts);
 }
 
 const runs = await review.runs.list({ status: "suspended" });

@@ -1,6 +1,6 @@
 ---
 title: Graphs
-description: Run a multi-step workflow as a graph of Agent calls and plain TypeScript steps, with typed state, branches, loops, parallel steps, pauses for a person and stored runs.
+description: Run a multi-step workflow as a graph of Agent calls and plain TypeScript steps, with state from zod schemas, branches, loops, parallel steps, run context, pauses for a person and stored runs.
 ---
 
 # Graphs
@@ -31,24 +31,24 @@ src/
   run.ts            runs the graph once
 ```
 
-The state lists every field the nodes share. Each field has a reducer, which says how a node's update merges into it. Derive the types the nodes use from the same object:
+The state lists every field the nodes share. Each field has a reducer, which takes the field's zod schema and says how a node's update merges into it. Derive the types the nodes use from the same object:
 
 ```ts
 // src/state.ts
-import { append, last, reduce, type NodeFn, type StateOf, type UpdateOf } from "@tessar/graph";
+import { append, last, reduce, type StateOf, type UpdateOf } from "@tessar/graph";
+import { z } from "zod";
 
 export const state = {
-  topic: last<string>(),
-  notes: append<string>(),
-  rounds: reduce((total: number, added: number) => total + added, 0),
-  summary: last<string>(),
-  ready: last<boolean>(),
-  approved: last<boolean>(),
+  topic: last(z.string().min(1)),
+  notes: append(z.string()),
+  rounds: reduce(z.number().int(), (total, added) => total + added, 0),
+  summary: last(z.string().optional()),
+  ready: last(z.boolean().optional()),
+  approved: last(z.boolean().optional()),
 };
 
 export type State = StateOf<typeof state>;
 export type Update = UpdateOf<typeof state>;
-export type Node = NodeFn<State, Update>;
 ```
 
 The two Agents share one model:
@@ -68,8 +68,9 @@ The `research` node streams its Agent and forwards each piece of text with `ctx.
 ```ts
 // src/nodes/research.ts
 import { Agent, stream, text } from "@tessar/core";
+import type { NodeContext } from "@tessar/graph";
 import { model } from "../model.js";
-import type { Node } from "../state.js";
+import type { State, Update } from "../state.js";
 
 const researcher = new Agent({
   id: "researcher",
@@ -77,7 +78,7 @@ const researcher = new Agent({
   instructions: "List short, checkable facts about the topic. One fact per line.",
 });
 
-export const research: Node = async (state, ctx) => {
+export async function research(state: Readonly<State>, ctx: NodeContext): Promise<Update> {
   const known = state.notes.length ? `\nAlready known:\n${state.notes.join("\n")}` : "";
   let notes = "";
   for await (const event of researcher.stream(`Topic: ${state.topic}${known}`, { signal: ctx.signal })) {
@@ -89,7 +90,7 @@ export const research: Node = async (state, ctx) => {
     if (event.type === stream.end && event.payload.error) throw new Error(event.payload.error.message);
   }
   return { notes, rounds: 1 };
-};
+}
 ```
 
 The `analyze` node waits for the whole answer with `generate()` and turns it into two fields, the summary and a yes-or-no decision:
@@ -97,8 +98,9 @@ The `analyze` node waits for the whole answer with `generate()` and turns it int
 ```ts
 // src/nodes/analyze.ts
 import { Agent } from "@tessar/core";
+import type { NodeContext } from "@tessar/graph";
 import { model } from "../model.js";
-import type { Node } from "../state.js";
+import type { State, Update } from "../state.js";
 
 const NEED_MORE = "NEED MORE";
 
@@ -108,7 +110,7 @@ const analyst = new Agent({
   instructions: `Summarize the notes in one paragraph. If they are not enough, answer only "${NEED_MORE}".`,
 });
 
-export const analyze: Node = async (state, ctx) => {
+export async function analyze(state: Readonly<State>, ctx: NodeContext): Promise<Update> {
   const result = await analyst.generate(state.notes.join("\n"), { signal: ctx.signal });
   if (result.status !== "completed") throw new Error(`analyst ${result.status}: ${result.error?.message ?? ""}`);
   const summary = result.messages
@@ -116,7 +118,7 @@ export const analyze: Node = async (state, ctx) => {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("");
   return { summary, ready: !summary.includes(NEED_MORE) };
-};
+}
 ```
 
 A route reads that decision and picks the next node. Keep it next to the list of targets it may return:
@@ -141,17 +143,12 @@ export function afterAnalyze(state: Readonly<State>): (typeof AFTER_ANALYZE)[num
 ```ts
 // src/graph.ts
 import { Graph } from "@tessar/graph";
-import { z } from "zod";
 import { analyze } from "./nodes/analyze.js";
 import { research } from "./nodes/research.js";
 import { AFTER_ANALYZE, afterAnalyze } from "./routes.js";
 import { state } from "./state.js";
 
-export const report = new Graph({
-  id: "report",
-  state,
-  inputSchema: z.object({ topic: z.string().min(1) }),
-})
+export const report = new Graph({ id: "report", state })
   .node("research", research)
   .node("analyze", analyze)
   .start("research")
@@ -165,9 +162,9 @@ export const report = new Graph({
 // src/run.ts
 import { report } from "./graph.js";
 
-const result = await report.run({ topic: "solid-state batteries" });
-console.log(result.status, result.steps.map((step) => step.nodes.join(", ")));
-console.log(result.state.summary);
+const outcome = await report.run({ topic: "solid-state batteries" });
+if (outcome.status !== "completed") throw new Error(outcome.error?.message ?? outcome.status);
+console.log(outcome.state.rounds, outcome.state.summary);
 ```
 
 Build and run it:
@@ -178,19 +175,18 @@ npm run build && node --env-file=.env dist/run.js
 
 Here is what happens:
 
-1. `run()` checks the input against `inputSchema`, then sets `topic`. Every other field starts at its reducer's initial value: `notes` is `[]`, `rounds` is `0`, the `last()` fields are `undefined`.
-2. Step 0 runs `research`. Its update `{ notes: "…", rounds: 1 }` merges into the state: `notes` gets one item and `rounds` becomes `1`.
+1. `run()` parses the input with the schema the fields compose: `topic` must be a non-empty string, and every other field may be left out. A left-out field starts at its reducer's initial value: `notes` is `[]`, `rounds` is `0`, the optional `last()` fields are `undefined`.
+2. Step 0 runs `research`. Its update `{ notes: "…", rounds: 1 }` is parsed by the field schemas and merges into the state: `notes` gets one item and `rounds` becomes `1`.
 3. The fixed edge sends the run to `analyze` in step 1. It writes `summary` and `ready`.
 4. `afterAnalyze` runs on the merged state. If `ready` is true it returns `END`, no node is left to run, and the run completes. If not, step 2 runs `research` again with the notes it already has, and so on, for up to three rounds.
 
 A run where the analyst asked for more once prints:
 
 ```text
-completed [ 'research', 'analyze', 'research', 'analyze' ]
-Solid-state batteries replace the liquid electrolyte with a solid one, which ...
+2 Solid-state batteries replace the liquid electrolyte with a solid one, which ...
 ```
 
-`result.state` is the whole state at the end, for example `{ topic: "solid-state batteries", notes: ["…", "…"], rounds: 2, summary: "…", ready: true, approved: undefined }`.
+`run()` resolves with the run's outcome: `graphId`, `runId`, `status`, the whole `state` at the end, `interrupts`, `checkpoint`, `error`, `startedAt` and `endedAt`. See [The outcome](#the-outcome).
 
 To start from one file instead, `npx @tessar/cli g graph review` writes a small graph to `src/graphs/review.ts` and prints how to register it.
 
@@ -208,29 +204,30 @@ The two work together: each node that needs a model calls an Agent, and the grap
 
 ## Core principles
 
-### State and reducers
+### State from schemas
 
-A graph's state is one object. You declare each field with a reducer:
+A graph's state is one object. You declare each field with a reducer that takes the field's zod schema:
 
-| Reducer | Starts as | A node's update | Use it for |
-| --- | --- | --- | --- |
-| `last<T>()` | `undefined` | replaces the value | A value one node owns: a summary, a decision, an ID |
-| `append<T>()` | `[]` | adds one item, or every item of an array | Lists that grow: notes, findings, a log |
-| `reduce(fn, initial)` | a copy of `initial` | `fn(current, update)` | Totals, counters, merged objects |
+| Reducer | Run input | Starts as | A node's update | Use it for |
+| --- | --- | --- | --- | --- |
+| `last(schema)` | The schema's input; required unless the schema accepts `undefined`, as `.optional()` and `.default()` do | The input value, or `undefined` | Replaces the value | A value one node owns: a summary, a decision, an ID |
+| `append(item)` | An optional array of items | The input array, or `[]` | Adds one item, or every item of an array | Lists that grow: notes, findings, a log |
+| `reduce(schema, fn, initial)` | Optional, the schema's input | The input value, or `initial` parsed by the schema | `fn(current, update)` | Totals, counters, merged objects |
 
-- `StateOf<typeof state>` is the state a node reads. `UpdateOf<typeof state>` is what it returns: every field is optional, and an `append()` field takes one item or an array.
-- A field set to `undefined` in an update is not a write, so `{ summary: undefined }` leaves `summary` as it was.
-- The run input is set directly, without reducers. An `append()` field in the input must be an array, and it becomes the starting list.
-- State must be JSON (strings, numbers, booleans, `null`, arrays and plain objects) if you [store runs](#store-runs) or [pause for a person](#wait-for-a-person). Keep Dates, class instances and functions out of it.
+- **Types come from the schemas.** Nodes read each field as its schema's output, and callers pass its input; you never write a type argument. `StateOf<typeof state>` is the state a node reads. `UpdateOf<typeof state>` is what it returns: every field is optional, and an `append()` field takes one item or an array.
+- **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was.
+- **`reduce()` checks its start.** `initial` must match the schema, or `reduce()` throws `InvalidConfiguration`. `fn` gets parsed values and must return JSON.
+- **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](#store-runs) and [checkpointed](#wait-for-a-person). Keep Dates, class instances and functions out of it.
+- **`resume` is reserved.** `run({ resume })` continues a paused run, so no field can be named `resume`: `new Graph()` throws `GraphInvalid`.
 
 ### Nodes return updates
 
 A node is a function `(state, ctx) => update`, sync or async. It reads a frozen snapshot of the state and returns only the fields it changes. It never mutates the state; the graph merges the update after the step.
 
 - Returning nothing, or `{}`, changes nothing.
-- An update that is not an object, such as an array or a string, fails the run with `GraphInvalidUpdate`. So does a field that is not in the state.
+- An update that is not an object, writes a field that is not in the state, or fails a field's schema fails the run with core's `InvalidData` (`details.target` `"update"`, `details.node`).
 - `ctx.signal` aborts when the run is cancelled or another node of the same step fails. Pass it to every Agent call and `fetch`.
-- `ctx.progress(value)` sends a live JSON value to [`stream()`](#stream-progress) as a `node.progress` event. `ctx.step` is the step index, from 0.
+- `ctx.progress(value)` sends a live value to [`stream()`](#stream-progress) as a `node.progress` event. `ctx.step` is the step index, from 0. `ctx.context` is the [run context](#pass-run-context).
 - `ctx.suspend(definition, payload)` pauses the run for a person; see [Wait for a person](#wait-for-a-person).
 
 ### Routes are synchronous, pure functions
@@ -251,24 +248,26 @@ Use a fixed edge, `.edge(from, to)`, when one node always runs after another.
 
 ```ts
 import { append, END, Graph, last, reduce } from "@tessar/graph";
+import { z } from "zod";
 
-const state = {
-  text: last<string>(),
-  words: append<string>(),
-  count: reduce((total: number, added: number) => total + added, 0),
-};
-
-const words = new Graph({ id: "words", state })
-  .node("trim", (s) => ({ text: s.text!.trim() }))
+const words = new Graph({
+  id: "words",
+  state: {
+    text: last(z.string()),
+    words: append(z.string()),
+    count: reduce(z.number().int(), (total, added) => total + added, 0),
+  },
+})
+  .node("trim", (s) => ({ text: s.text.trim() }))
   .node("split", (s) => {
-    const parts = s.text!.split(" ");
+    const parts = s.text.split(" ");
     return { words: parts, count: parts.length };
   })
   .start("trim")
   .edge("trim", "split")
   .edge("split", END);
 
-const result = await words.run({ text: "  hello graph world " });
+const outcome = await words.run({ text: "  hello graph world " });
 ```
 
 `.start("trim")` sets the first step. Each edge adds the next one: `trim` runs in step 0, `split` in step 1, and `END` ends the run.
@@ -276,26 +275,28 @@ const result = await words.run({ text: "  hello graph world " });
 ### Output structure
 
 ```ts
-// result →
+// outcome →
 // {
+//   graphId: "words",
+//   runId: "…",
 //   status: "completed",
 //   state: { text: "hello graph world", words: ["hello", "graph", "world"], count: 3 },
-//   steps: [
-//     { index: 0, nodes: ["trim"], updates: { trim: { text: "hello graph world" } },
-//       state: { text: "hello graph world", words: [], count: 0 } },
-//     { index: 1, nodes: ["split"], updates: { split: { words: ["hello", "graph", "world"], count: 3 } },
-//       state: { text: "hello graph world", words: ["hello", "graph", "world"], count: 3 } }
-//   ]
+//   interrupts: [],
+//   checkpoint: null,
+//   error: null,
+//   startedAt: "…",
+//   endedAt: "…"
 // }
 ```
 
-Each entry of `steps` holds the nodes that ran, the update each one returned (as returned, so `words` is the array the node gave `append()`), and the state after the merge.
+The outcome holds the state at the end. To see each step's nodes, updates and merged state, read [`stream()`](#stream-progress), or [store the run](#store-runs) and read its steps.
 
 ### Key points
 
 - `split` reads the trimmed text because the update of step 0 merged before step 1 started.
+- `text` needs no `!`: `last(z.string())` is required in the run input, so nodes read it as a `string`.
 - Add a node with `.node()` before any edge that names it. Node names are checked by TypeScript, so a typo in an edge does not compile.
-- Every node needs an outgoing edge, even if it is only `END`. A node without one fails the run with `GraphInvalid` before anything runs.
+- Every node needs an outgoing edge, even if it is only `END`. A node without one rejects the call with `GraphInvalid` before anything runs.
 
 ## Conditional routes
 
@@ -303,17 +304,16 @@ Use a route when the next node depends on the state: an amount over a limit, a c
 
 ```ts
 import { append, END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
 const REVIEW_THRESHOLD = 100;
 const AFTER_PRICE = ["review", "ship"] as const;
 
-const state = { amount: last<number>(), log: append<string>() };
-
-function afterPrice(s: Readonly<{ amount: number | undefined }>): (typeof AFTER_PRICE)[number] {
-  return s.amount! > REVIEW_THRESHOLD ? "review" : "ship";
+function afterPrice(s: Readonly<{ amount: number }>): (typeof AFTER_PRICE)[number] {
+  return s.amount > REVIEW_THRESHOLD ? "review" : "ship";
 }
 
-const order = new Graph({ id: "order", state })
+const order = new Graph({ id: "order", state: { amount: last(z.number()), log: append(z.string()) } })
   .node("price", () => ({ log: "priced" }))
   .node("review", () => ({ log: "reviewed" }))
   .node("ship", () => ({ log: "shipped" }))
@@ -330,10 +330,7 @@ const small = await order.run({ amount: 40 });
 
 ```ts
 // large.state → { amount: 250, log: ["priced", "reviewed", "shipped"] }
-// large.steps.map((step) => step.nodes) → [["price"], ["review"], ["ship"]]
-//
 // small.state → { amount: 40, log: ["priced", "shipped"] }
-// small.steps.map((step) => step.nodes) → [["price"], ["ship"]]
 ```
 
 ### Key points
@@ -349,40 +346,42 @@ A route that returns an earlier node makes a loop. Keep a counter in state and s
 
 ```ts
 import { END, Graph, last, reduce } from "@tessar/graph";
+import { z } from "zod";
 
 const GOOD_ENOUGH = 3;
 const MAX_ATTEMPTS = 5;
 const AFTER_IMPROVE = ["improve", END] as const;
 
-const state = {
-  quality: last<number>(),
-  attempts: reduce((total: number, added: number) => total + added, 0),
-};
-
 function afterImprove(s: Readonly<{ quality: number | undefined; attempts: number }>): (typeof AFTER_IMPROVE)[number] {
-  if (s.quality! >= GOOD_ENOUGH) return END;
+  if ((s.quality ?? 0) >= GOOD_ENOUGH) return END;
   return s.attempts < MAX_ATTEMPTS ? "improve" : END;
 }
 
-const draft = new Graph({ id: "draft", state })
+const draft = new Graph({
+  id: "draft",
+  state: {
+    quality: last(z.number().optional()),
+    attempts: reduce(z.number().int(), (total, added) => total + added, 0),
+  },
+})
   .node("improve", (s) => ({ quality: (s.quality ?? 0) + 1, attempts: 1 }))
   .start("improve")
   .edge("improve", afterImprove, AFTER_IMPROVE);
 
-const result = await draft.run({});
+const outcome = await draft.run({});
 ```
 
 ### Output structure
 
 ```ts
-// result.state → { quality: 3, attempts: 3 }
-// result.steps.map((step) => step.nodes) → [["improve"], ["improve"], ["improve"]]
+// outcome.state → { quality: 3, attempts: 3 }
+// three steps ran, each with ["improve"]
 ```
 
 ### Key points
 
-- Each pass through the loop is a new step, with its own entry in `steps`.
-- A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default, and fails with `GraphStepLimit`. Pass `{ maxSteps }` in the options of `run()`, `stream()` or `resume()` to change it. The limit counts every step of the run, including the ones before a resume.
+- Each pass through the loop is a new step, with its own `step.start` and `step.end` events and its own stored step.
+- A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default, and fails with `GraphStepLimit`. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
 - Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit fails; a route that returns `END` completes.
 
 ## Parallel nodes
@@ -391,29 +390,30 @@ An edge to an array of nodes runs them in the same step. An edge from an array, 
 
 ```ts
 import { append, END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
 const PII = /\b\d{3}-\d{2}-\d{4}\b/;
 const MAX_LENGTH = 2000;
 
 const checks = new Graph({
   id: "checks",
-  state: { text: last<string>(), findings: append<string>(), verdict: last<string>() },
+  state: { text: last(z.string()), findings: append(z.string()), verdict: last(z.enum(["accept", "reject"]).optional()) },
 })
-  .node("checkPii", (s) => (PII.test(s.text!) ? { findings: "pii" } : {}))
-  .node("checkLength", (s) => (s.text!.length > MAX_LENGTH ? { findings: "long" } : {}))
+  .node("checkPii", (s) => (PII.test(s.text) ? { findings: "pii" } : {}))
+  .node("checkLength", (s) => (s.text.length > MAX_LENGTH ? { findings: "long" } : {}))
   .node("decide", (s) => ({ verdict: s.findings.length ? "reject" : "accept" }))
   .start(["checkPii", "checkLength"])
   .edge(["checkPii", "checkLength"], "decide")
   .edge("decide", END);
 
-const result = await checks.run({ text: "Call me at 123-45-6789" });
+const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 ```
 
 ### Output structure
 
 ```ts
-// result.state → { text: "Call me at 123-45-6789", findings: ["pii"], verdict: "reject" }
-// result.steps.map((step) => step.nodes) → [["checkPii", "checkLength"], ["decide"]]
+// outcome.state → { text: "Call me at 123-45-6789", findings: ["pii"], verdict: "reject" }
+// step 0 ran ["checkPii", "checkLength"], step 1 ran ["decide"]
 ```
 
 ### Key points
@@ -428,7 +428,18 @@ const result = await checks.run({ text: "Call me at 123-45-6789" });
 
 `END` is a target, not a node. Use it in a fixed edge, `.edge("decide", END)`, or return it from a route. It ends that branch. The run completes when no node is left to run, so with parallel branches the run continues until every branch has ended.
 
-A completed run resolves with `status: "completed"`. A run can also pause, with `status: "suspended"` (see [Wait for a person](#wait-for-a-person)), or fail, which rejects `run()` (see [Handle failures](#handle-failures)).
+### The outcome
+
+`run()` resolves with one outcome, and the last event of `stream()` carries the same one. Its `status` says how the run ended:
+
+| `status` | When | What you have |
+| --- | --- | --- |
+| `"completed"` | No node was left to run | `state` is the final state |
+| `"suspended"` | A node is [waiting for a person](#wait-for-a-person) | `interrupts` lists what it waits for, `checkpoint` continues it, `endedAt` is `null` |
+| `"failed"` | A node, route, reducer or update failed, or the run reached `maxSteps` | `error` says why; `state` is the state before the step that failed. See [Handle failures](#handle-failures) |
+| `"cancelled"` | The `signal` aborted after the run started | `error` is the abort reason; `state` is the state before the step that was running |
+
+`run()` resolves in all of these cases, so check `status` before you use the state. It rejects only when nothing ran or the run could not be stored; see [Handle failures](#handle-failures).
 
 ## Nodes that call Agents, and plain TypeScript nodes
 
@@ -439,14 +450,14 @@ A node is a function, so it can do anything your code can. Choose by what the st
 ```ts
 // src/nodes/save.ts
 import { mkdir, writeFile } from "node:fs/promises";
-import type { Node } from "../state.js";
+import type { State } from "../state.js";
 
 const REPORTS_DIR = "reports";
 
-export const save: Node = async (state) => {
+export async function save(state: Readonly<State>): Promise<void> {
   await mkdir(REPORTS_DIR, { recursive: true });
   await writeFile(`${REPORTS_DIR}/${state.topic}.md`, state.summary ?? "");
-};
+}
 ```
 
 **Agent nodes** do the work that needs a model: research, writing, judging. Define the Agent once, outside the node, and call it with `generate()` or `stream()` as `research` and `analyze` do. Things to know:
@@ -461,25 +472,27 @@ A good split is to let the Agent produce text and a plain node or route make the
 
 ## How a run executes
 
-1. **Before anything runs.** `run()` and `stream()` parse the input with `inputSchema`, check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge) and check `maxSteps`. Any error here throws before the first node runs.
-2. **Initial state.** Input fields are set directly. Every other field starts at its reducer's initial value.
-3. **Start a step.** If the run has already used `maxSteps` steps, it fails with `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
-4. **Run the nodes.** Every node of the step starts at once with the same frozen snapshot. Each one that finishes emits `node.end` with its update, in the order they finish. The first node that throws aborts its siblings through `ctx.signal` and fails the run.
-5. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `status: "suspended"`. The updates of the step are kept in the checkpoint, not merged.
-6. **Merge.** The updates merge in the order the nodes were added, and the step emits `step.end` with the new state.
-7. **Pick the next step.** Each node's fixed edges and routes run on the merged state. A fan-in whose sources have all finished adds its target. Nodes that several edges point to run once.
-8. **End.** When the next step has no nodes, the run completes with `graph.completed`. Otherwise it goes back to 3.
+1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it.
+2. **Initial state.** Each input field is the schema's output. Every other field starts at its reducer's initial value.
+3. **Start.** The run emits `graph.started` with its `runId` and `startedAt`.
+4. **Start a step.** If the run has already used `maxSteps` steps, it fails with `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
+5. **Run the nodes.** Every node of the step starts at once with the same frozen snapshot. Each one that finishes emits `node.end` with its update, in the order they finish. The first node that throws aborts its siblings through `ctx.signal` and fails the run.
+6. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `graph.suspended`. The updates of the step are kept in the checkpoint, not merged.
+7. **Merge.** Each update is parsed by the field schemas, then merges in the order the nodes were added, and the step emits `step.end` with the new state.
+8. **Pick the next step.** Each node's fixed edges and routes run on the merged state. A fan-in whose sources have all finished adds its target. Nodes that several edges point to run once.
+9. **End.** When the next step has no nodes, the run ends with `graph.end` and a `completed` outcome. Otherwise it goes back to 4. A failure or an abort at any point after 3 also ends with `graph.end`, with a `failed` or `cancelled` outcome.
 
 ## Handle failures
 
-A failure rejects `run()`, and the `for await` loop of `stream()`, with a `TessarGraphError`. Its `code` says what went wrong. Errors raised while the run executes also carry `details.step`, `details.state` (the state before the failing step merged) and `details.steps` (the steps that finished).
+A failure while the run executes does not reject `run()`: it resolves with `status: "failed"`, and the outcome's `error` says why. The error keeps the `step` it happened in, the `node` when a node caused it, and the thrown error as `details.cause`:
 
 ```ts
-import { END, Graph, GRAPH_ERROR_CODE, last, TessarGraphError } from "@tessar/graph";
+import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
 const AFTER_FETCH = ["store", END] as const;
 
-const sync = new Graph({ id: "sync", state: { rows: last<number>() } })
+const sync = new Graph({ id: "sync", state: { rows: last(z.number().optional()) } })
   .node("fetch", async () => {
     throw new Error("database is down");
   })
@@ -488,26 +501,37 @@ const sync = new Graph({ id: "sync", state: { rows: last<number>() } })
   .edge("fetch", (s) => (s.rows ? "store" : END), AFTER_FETCH)
   .edge("store", END);
 
-try {
-  await sync.run({});
-} catch (error) {
-  if (TessarGraphError.isInstance(error) && error.code === GRAPH_ERROR_CODE.NODE_FAILED) {
-    console.error(error.message, error.details?.node, error.cause);
-    // Node fetch failed fetch Error: database is down
-  } else throw error;
+const outcome = await sync.run({});
+if (outcome.status === "failed") {
+  console.error(outcome.error?.code, outcome.error?.message, outcome.error?.details?.node);
+  // GraphNodeFailed Node fetch failed fetch
 }
 ```
 
-| What happened | Error | Details |
+| What happened | `error.code` | Details |
 | --- | --- | --- |
-| A node throws | `GraphNodeFailed` | `details.node`; the thrown error is `cause`. Other nodes of the step are aborted. |
-| A route throws | `GraphNodeFailed` | `details.node` is the route's source node, `details.phase` is `"route"`, the thrown error is `cause`. |
-| A route returns a target outside its list | `GraphUnknownNode` | The message names the target. |
-| A route returns a Promise | `TypeError`, not a `TessarGraphError` | TypeScript rejects an `async` route; at run time the Promise is not a target. |
-| A node returns a non-object, or writes an unknown field | `GraphInvalidUpdate` | `details.node`. |
-| Two nodes write one `last()` field in one step | `GraphStateConflict` | `details.field` and `details.nodes`. |
+| A node throws | `GraphNodeFailed` | `node`; the thrown error is `cause`. Other nodes of the step are aborted. |
+| A route throws | `GraphNodeFailed` | `node` is the route's source node, `phase` is `"route"`, the thrown error is `cause`. |
+| A `reduce()` function throws | `GraphNodeFailed` | `phase` is `"merge"`, the thrown error is `cause`. |
+| An interruption's `resolve` throws | `GraphNodeFailed` | `node`; the thrown error is `cause`. |
+| A route returns a target outside its list | `GraphUnknownNode` | `node`; the message names the target. |
+| A route returns a Promise | A plain `TypeError` | TypeScript rejects an `async` route; at run time the Promise is not a target. |
+| An update is not an object, writes an unknown field, fails a field's schema, or a `reduce()` result is not JSON | `InvalidData` | `target` `"update"`, `node`, `issues`. |
+| `ctx.progress()` or `ctx.suspend()` got a value its schema rejects, and the node did not catch it | `InvalidData` | `target` `"progress"` or `"payload"`, `node`, `issues`. |
+| Two nodes write one `last()` field in one step | `GraphStateConflict` | `field` and `nodes`. |
+| A run ends while a fan-in waits | `GraphJoinIncomplete` | |
 | The run reaches `maxSteps` | `GraphStepLimit` | |
-| Bad input or wiring | `GraphInvalidInput`, `GraphInvalid` | Thrown when you call `run()` or `stream()`, before any node runs. |
+| A node suspends with an interruption the graph did not register | `GraphInvalid` | `node`. |
+| The `signal` aborts | `status` is `"cancelled"` | `error` is the abort reason. |
+
+Each graph error and `InvalidData` error here also has `details.step`. `details.issues` lists paths and expectations, never the values themselves.
+
+`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored:
+
+- invalid wiring or `maxSteps` (`GraphInvalid`), input (`InvalidData`, `target` `"input"`), context (`InvalidData`, `target` `"context"`) or options (`InvalidConfiguration`);
+- a resume whose answers or checkpoint are rejected; see [Wait for a person](#wait-for-a-person);
+- a `signal` that was already aborted: core's `Cancelled`, and nothing is created or claimed;
+- a store that fails: before `graph.started` when it cannot create or claim the run, or after it when a step write fails or it refuses the outcome even as `failed`.
 
 The graph does not retry. To retry, or to recover from an expected failure, do it inside the node and write the outcome to state, so a route can send the run to a fallback:
 
@@ -534,33 +558,62 @@ A route can then return `"fallback"` when `error` is set. Throw only for failure
 
 ## Validate input
 
-`inputSchema` is a zod schema that parses the run input before anything runs:
+The field schemas compose one strict object schema, which is the run input's schema. You write no separate input schema:
 
 ```ts
-import { END, Graph, last } from "@tessar/graph";
+import { append, END, Graph, last } from "@tessar/graph";
 import { z } from "zod";
 
 const ticket = new Graph({
   id: "ticket",
-  state: { subject: last<string>(), priority: last<number>() },
-  inputSchema: z.strictObject({ subject: z.string().min(1), priority: z.number().int().min(1).max(3).default(2) }),
+  state: {
+    subject: last(z.string().min(1)),
+    priority: last(z.number().int().min(1).max(3).default(2)),
+    labels: append(z.string()),
+  },
 })
   .node("triage", () => ({}))
   .start("triage")
   .edge("triage", END);
 
-const result = await ticket.run({ subject: "Login fails" });
-// result.state → { subject: "Login fails", priority: 2 }
+const outcome = await ticket.run({ subject: "Login fails" });
+// outcome.state → { subject: "Login fails", priority: 2, labels: [] }
 ```
 
-- Input the schema rejects throws `GraphInvalidInput` when you call `run()` or `stream()`, with the zod error as `cause`.
-- The schema's output becomes the input, so defaults and transforms apply. Fields the schema does not list are not part of the input: `z.object()` drops them without an error. Use `z.strictObject()` to reject them.
-- Without a schema, the input is still checked: it must be an object of known state fields with JSON values, and an `append()` field must be an array.
-- `describe()` returns the schema as JSON Schema, which the server and CLI use. A schema JSON Schema cannot express, such as `z.date()`, throws `InvalidConfiguration` when you create the graph.
+- **Rejected input** rejects the call with `InvalidData` (`details.target` `"input"`) before anything runs. `{}` fails with the issue `subject: expected string`, and `{ subject: "x", labels: "bug" }` with `labels: expected array`, because an `append()` field's input is an array. A field the state does not have, or a required field set to `undefined`, is rejected too.
+- **The schema's output is the input,** so defaults and transforms apply, as `priority` shows. Nodes read the output types.
+- **`GraphInput<typeof ticket>`** is the input type callers pass: `{ subject: string; priority?: number; labels?: string[] }`.
+- **`describe().inputJsonSchema`** is the composed schema's input side as JSON Schema, which the server and CLI use. A schema JSON Schema cannot represent, such as `z.date()`, throws `InvalidConfiguration` when you create the graph.
+
+## Pass run context
+
+Context is per-run data that is not state: the tenant, the user's plan, a request ID. Declare its schema with `contextSchema` and pass it with the `context` option; nodes read the parsed value as `ctx.context`:
+
+```ts
+import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
+
+const tickets = new Graph({
+  id: "tickets",
+  state: { subject: last(z.string()), queue: last(z.string().optional()) },
+  contextSchema: z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") }),
+})
+  .node("assign", (s, ctx) => ({ queue: ctx.context.plan === "pro" ? `${ctx.context.tenantId}:priority` : "shared" }))
+  .start("assign")
+  .edge("assign", END);
+
+const outcome = await tickets.run({ subject: "Login fails" }, { context: { tenantId: "acme", plan: "pro" } });
+// outcome.state.queue → "acme:priority"
+```
+
+- **Parsed when the call starts.** A context the schema rejects rejects the call with `InvalidData` (`details.target` `"context"`). The schema's output must be a JSON object.
+- **No schema, no context.** Without a `contextSchema`, `ctx.context` is `null`, and passing `context` rejects with `InvalidConfiguration`. An Agent without a `contextSchema` accepts any JSON object as context; a graph does not.
+- **Kept with the run.** The checkpoint and a stored run keep the parsed context. A resume without `context` runs with the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
+- **`describe().contextJsonSchema`** is the schema's input side as JSON Schema, or `null`.
 
 ## Stream progress
 
-`stream()` runs the graph and yields an event as each step starts and ends, as each node finishes, and for each `ctx.progress()`:
+`stream()` runs the graph and yields an event as the run starts, as each step starts and ends, as each node finishes, and for each `ctx.progress()`:
 
 ```ts
 // src/stream.ts
@@ -569,28 +622,59 @@ import { report } from "./graph.js";
 for await (const event of report.stream({ topic: "solid-state batteries" })) {
   if (event.type === "step.start") console.log(`\nstep ${event.step}:`, event.nodes.join(", "));
   if (event.type === "node.progress") process.stdout.write(String(event.progress));
-  if (event.type === "graph.completed") console.log("\n", event.result.state.summary);
+  if (event.type === "graph.end") console.log("\n", event.outcome.status, event.outcome.state.summary);
 }
 ```
 
-Each step yields these events, in this order:
+The run starts with `graph.started`, then each step yields these events, in this order:
 
 ```ts
+// { type: "graph.started", graphId: "report", runId: "…", startedAt: "…" }   once
 // { type: "step.start", step: 0, nodes: ["research"] }
 // { type: "node.progress", step: 0, node: "research", progress: "Solid-state" }   one per ctx.progress()
 // { type: "node.end", step: 0, node: "research", update: { notes: "…", rounds: 1 } }
 // { type: "step.end", step: 0, state: { topic: "…", notes: ["…"], rounds: 1, … } }
 ```
 
-- The last event is `graph.completed` or `graph.suspended`, each with the same `result` that `run()` returns.
+- The last event is `graph.suspended` or `graph.end`, each with the same `outcome` that `run()` resolves with. `graph.end` covers completed, failed and cancelled runs.
 - `node.end` events come in the order nodes finish. `step.end` holds the state merged in node order.
 - A step that pauses has `step.start` and a `node.end` for each node that returned an update, then `graph.suspended`. It has no `step.end`.
-- Bad input or wiring throws when you call `stream()`. A failure during the run rejects the `for await` loop.
-- Breaking out of the loop aborts the running nodes. Pass `{ signal }` to cancel the run from elsewhere; the loop then throws the signal's reason.
+- Breaking out of the loop aborts the running nodes and stops the run. Pass `{ signal }` to cancel the run from elsewhere; the stream then ends with `graph.end` and a `cancelled` outcome.
+
+### Typed progress
+
+A node's `progressSchema` parses each `ctx.progress()` value, and `node.progress` events of that node carry the schema's output. Without one, a node may report any JSON value:
+
+```ts
+import { END, Graph, last, reduce } from "@tessar/graph";
+import { z } from "zod";
+
+const index = new Graph({
+  id: "index",
+  state: { files: last(z.array(z.string())), indexed: reduce(z.number().int(), (total, added) => total + added, 0) },
+})
+  .node(
+    "scan",
+    (s, ctx) => {
+      s.files.forEach((file, position) => ctx.progress({ file, done: position + 1, total: s.files.length }));
+      return { indexed: s.files.length };
+    },
+    { progressSchema: z.object({ file: z.string(), done: z.number().int(), total: z.number().int() }) },
+  )
+  .start("scan")
+  .edge("scan", END);
+
+for await (const event of index.stream({ files: ["a.md", "b.md"] })) {
+  if (event.type === "node.progress" && event.node === "scan") console.log(`${event.progress.done}/${event.progress.total} ${event.progress.file}`);
+}
+```
+
+- Checking `event.node` narrows `event.progress` to that node's schema output.
+- A value the schema rejects, or one that is not JSON, makes `ctx.progress()` throw `InvalidData` (`details.target` `"progress"`, `details.node`) inside the node. A node that catches it keeps running; one that does not fails the run with that error.
 
 ## Wait for a person
 
-A node pauses the run by returning `ctx.suspend(definition, payload)`. The definition says what the answer looks like and how it becomes a state update. Add an approval step to `report`:
+A node pauses the run by returning `ctx.suspend(definition, payload)`. The definition says what the person sees, what the answer looks like and how it becomes a state update. Add an approval step to `report`:
 
 ```ts
 // src/approval.ts
@@ -600,19 +684,23 @@ import { z } from "zod";
 export const approval = defineNodeInterruption({
   id: "report:approve",
   version: 1,
+  payloadSchema: z.object({ summary: z.string() }),
   responseSchema: z.object({ approved: z.boolean() }),
   resolve: (answer) => ({ approved: answer.approved }),
 });
 ```
 
-The node sends the summary as the payload, which the person sees. It must be JSON:
+The node sends the summary as the payload, which `payloadSchema` parses:
 
 ```ts
 // src/nodes/approve.ts
+import type { NodeContext } from "@tessar/graph";
 import { approval } from "../approval.js";
-import type { Node } from "../state.js";
+import type { State } from "../state.js";
 
-export const approve: Node = (state, ctx) => ctx.suspend(approval, { summary: state.summary ?? "" });
+export function approve(state: Readonly<State>, ctx: NodeContext) {
+  return ctx.suspend(approval, { summary: state.summary ?? "" });
+}
 ```
 
 Send a ready summary to `approve` instead of ending:
@@ -637,7 +725,6 @@ Add the node, register the interruption and end after it:
 ```ts
 // src/graph.ts
 import { END, Graph } from "@tessar/graph";
-import { z } from "zod";
 import { approval } from "./approval.js";
 import { analyze } from "./nodes/analyze.js";
 import { approve } from "./nodes/approve.js";
@@ -645,11 +732,7 @@ import { research } from "./nodes/research.js";
 import { AFTER_ANALYZE, afterAnalyze } from "./routes.js";
 import { state } from "./state.js";
 
-export const report = new Graph({
-  id: "report",
-  state,
-  inputSchema: z.object({ topic: z.string().min(1) }),
-})
+export const report = new Graph({ id: "report", state })
   .node("research", research)
   .node("analyze", analyze)
   .node("approve", approve)
@@ -660,75 +743,86 @@ export const report = new Graph({
   .edge("approve", END);
 ```
 
-Now `run()` resolves with `status: "suspended"` once the summary is ready. Answer each interrupt by its ID with `resume()`:
+Now `run()` resolves with `status: "suspended"` once the summary is ready. Answer each interrupt with `{ resume }` as the first argument of `run()` or `stream()`:
 
 ```ts
 // src/approve-run.ts
 import { report } from "./graph.js";
 
 const paused = await report.run({ topic: "solid-state batteries" });
-if (paused.status === "suspended") {
+if (paused.status === "suspended" && paused.checkpoint) {
   const [interrupt] = paused.interrupts;
-  // interrupt → { id: "2:approve", node: "approve",
-  //               definitionId: "report:approve", definitionVersion: 1, payload: { summary: "…" } }
-  const done = await report.resume(paused.checkpoint, { [interrupt!.id]: { approved: true } });
+  // interrupt → { id: "2:approve", node: "approve", definitionId: "report:approve", definitionVersion: 1,
+  //               payload: { summary: "…" }, responseJsonSchema: { … } }
+  const done = await report.run({ resume: { checkpoint: paused.checkpoint, answers: [{ interrupt: interrupt!, value: { approved: true } }] } });
   console.log(done.status, done.state.approved); // "completed" true
 }
 ```
 
-- **The node does not run again.** `responseSchema` parses the answer, and `resolve(answer, payload)` turns it into the node's update. The graph merges it and continues. Put work that must happen after the answer in the next node, so it runs once.
-- **Interrupt IDs** are `<step>:<node>`. `resume()` needs one answer per pending interrupt, keyed by ID. A missing answer, an unknown ID or an answer that fails the schema throws `GraphInvalidResume` before anything runs, and you can try again with the same checkpoint.
+- **The node does not run again.** `responseSchema` parses the answer, and `resolve(answer, payload)` turns it into the node's update, which is checked like any other update. The graph merges it and continues. Put work that must happen after the answer in the next node, so it runs once.
+- **Answers are records.** Each answer is `{ interrupt, value }`, and an interrupt from the outcome can be passed as is. On this graph, `paused.interrupts` narrows `payload` by `definitionId`, and `value` must fit the `responseSchema` input. The `definitionId` only selects the type: at run time an answer is matched by `interrupt.id` alone, as in core.
+- **Interrupt IDs** are `<step>:<node>`. A resume needs exactly one answer per pending interrupt.
+- **Payloads.** Without a `payloadSchema`, `ctx.suspend(definition)` takes no payload and the interrupt's `payload` is `null`. A payload the schema rejects makes `ctx.suspend()` throw `InvalidData` (`details.target` `"payload"`, `details.node`) inside the node, as `ctx.progress()` does. A `Suspend` you build yourself is held to the same schema.
 - **Parallel steps.** If other nodes ran in the paused step, their updates wait in the checkpoint and merge together with the answers. They do not run again either.
 - **Register it.** A node that suspends with an interruption the graph did not register with `.interruption()` fails the run with `GraphInvalid`.
 - **Versions.** A checkpoint names the interruption's `id` and `version`. When the answer changes shape, add a new version and keep the old one registered until its paused runs are answered.
-- **Keep checkpoints on the server.** A checkpoint is plain JSON that holds the whole state. Anyone who can edit it can change the state, so never accept one from a client. A [graph store](#store-runs) keeps it for you.
+- **Keep checkpoints in the process.** A checkpoint is plain JSON that holds the whole state and context. Anyone who can edit it can change the state, so never accept one from a client. A [graph store](#store-runs) keeps it for you, and the server never sends it.
 
-`resumeStream()` is `resume()` as events. The paused step has no new `step.start`: each answered node yields `node.end` with the update from its answer, then the step yields `step.end`, and later steps follow as usual.
+A resume is checked before anything runs, and a rejected one changes nothing, so you can answer again:
+
+| Problem | Error |
+| --- | --- |
+| An answer names no pending interrupt | `InterruptNotFound` |
+| An interrupt has no answer, or two | `InvalidConfiguration` |
+| A `value` fails the `responseSchema` | `InvalidData`, `details.target` `"response"`, `details.interruptId` |
+| The graph changed: another graph ID or checkpoint version, a pending node it no longer has, an interruption version no longer registered, a checkpoint context but no `contextSchema` now, or a `contextSchema` now but no checkpoint context and no new `context` | `ResumeIncompatible` |
+| The pending step is already at `maxSteps` | `GraphStepLimit` |
+
+`stream({ resume })` starts with `graph.started`. A checkpoint resume gets a new `runId`, since nothing stores it. The paused step has no new `step.start`: each answered node yields `node.end` with the update from its answer, then the step yields `step.end`, and later steps follow as usual.
 
 ## Store runs
 
-`runGraph()` and `resumeGraph()` run a graph and save it in a `GraphStore` after every step. The checkpoint stays in the store, so the caller only needs the run ID:
+Pass `{ store }` to save a run in a `GraphStore` after every step. The checkpoint stays in the store, so a resume only needs the run ID:
 
 ```ts
 // src/stored.ts
-import { MemoryGraphStore, resumeGraph, runGraph } from "@tessar/graph";
+import { MemoryGraphStore } from "@tessar/graph";
+import { approval } from "./approval.js";
 import { report } from "./graph.js";
 
 const store = new MemoryGraphStore();
 const scope = { userId: "u1" };
 
-let runId = "";
-for await (const event of runGraph(store, report, { topic: "solid-state batteries" }, { scope })) {
-  if (event.type === "graph.started") runId = event.runId;
-  if (event.type === "graph.failed") console.error(event.error.message);
-}
+const paused = await report.run({ topic: "solid-state batteries" }, { store, scope });
 
-const run = await store.get("report", runId, { scope });
+// Later, maybe in another request: read the run and answer it.
+const run = await store.get("report", paused.runId, { scope });
 if (run?.status === "suspended") {
-  const answers = { [run.interrupts[0]!.id]: { approved: true } };
-  for await (const event of resumeGraph(store, report, runId, answers, { scope })) {
-    if (event.type === "graph.completed") console.log(event.result.state.approved); // true
-  }
+  const answers = [{ interrupt: { id: run.interrupts[0]!.id, definitionId: approval.id }, value: { approved: true } }];
+  const done = await report.run({ resume: { runId: run.runId, answers } }, { store, scope });
+  console.log(done.status, done.state.approved); // "completed" true
 }
 ```
 
-Both start with a `graph.started` event that carries the `runId` and `startedAt`, then yield the events of `stream()`. A stored run has a status:
+The outcome is the same as without a store, and `graph.started` carries the stored run's `runId` and its `createdAt` as `startedAt`. A stored run's `interrupts` are untyped, so the answer names `definitionId: approval.id` to get the typed `value`. A stored run has a status:
 
 | Status | Meaning |
 | --- | --- |
 | `running` | Created, claimed by a resume, or between steps |
 | `suspended` | Waiting for answers; `interrupts` lists them |
 | `completed` | Finished; `state` is the final state |
-| `failed` | A node, route or the store failed; `error` says why |
+| `failed` | A node, route, update or the store failed; `error` says why |
 | `cancelled` | The `signal` aborted, or the caller stopped reading the events |
 
-- **Failures are stored, not thrown.** A failed run is saved with its error, and the events end with `graph.failed`. Bad input, wiring or answers still throw, before a run is created or claimed, so nothing is stored for them.
-- **One resume wins.** `resumeGraph()` claims the run before it continues. A second resume of the same run, or a resume of a run that is not `suspended`, throws `GraphRunConflict`. A run that does not exist in `scope` throws `GraphRunNotFound`.
-- **Scope.** `scope` is saved with the run. `get()`, `list()`, `steps()`, `delete()` and `resumeGraph()` only find a run whose scope has every key of the query scope with the same value.
+- **Options.** `runId` names the new run, so a retried call cannot create it twice (`GraphRunConflict`); without it, the store generates one. `scope` is stored with the run. Both need a `store`, or the call rejects with `InvalidConfiguration`. A resume names its run in `resume.runId`, never in the `runId` option.
+- **What is stored.** The run keeps the input as the state schema's output and the parsed `context` (`null` without a `contextSchema`); a resume stores the context it ran with.
+- **Failures are stored.** A failed run is saved with its error, and its outcome is `failed`. Bad input, wiring, context or answers still reject, before a run is created or claimed, so nothing is stored for them.
+- **One resume wins.** A resume claims the run before it continues. A second resume of the same run, or a resume of a run that is not `suspended`, rejects with `GraphRunConflict`. A run that does not exist in `scope` rejects with `GraphRunNotFound`.
+- **Rejected resumes change nothing.** Every check in [Wait for a person](#wait-for-a-person), and a pending step outside `maxSteps`, runs before the claim, so the run stays `suspended` and can be answered again.
+- **Checkpoint resumes are not stored.** `{ resume: { checkpoint, answers } }` with a `store` rejects with `InvalidConfiguration`; resume a stored run by `runId`.
+- **Scope.** `get()`, `list()`, `steps()`, `delete()` and a resume only find a run whose scope has every key of the query scope with the same value.
 - **Reading runs.** `store.list({ graphId: "report", status: "suspended", scope })` pages through runs, newest first. `store.steps("report", runId, { scope })` returns each stored step with its nodes, updates and state.
-- **Rejected resumes change nothing.** Answers that fail the schema throw `GraphInvalidResume`, and a pending step outside `maxSteps` throws `GraphStepLimit`. Both are checked before the claim, so the run stays `suspended` and can be answered again.
-- **JSON only.** State and updates must be JSON to be stored; anything else fails the run with `GraphInvalidUpdate`.
-- **Outcomes the store refuses.** If the store cannot save the final state or checkpoint, for example because it is larger than the database accepts, the run is stored as `failed` with the store's error. If the store cannot save even that, the error is thrown and the run stays `running`.
+- **Outcomes the store refuses.** If the store cannot save the final state or checkpoint, for example because it is larger than the database accepts, the run is stored and reported as `failed` with the store's error. If the store cannot save even that, or a step write fails, the store's error rejects the call.
 
 ### Database stores
 
@@ -767,6 +861,28 @@ export const store = await createMongoDBGraphStore({ database: client.db("app") 
 
 To keep runs somewhere else, implement the `GraphStore` interface and check it with `graphStoreConformance()` from `@tessar/graph/testing`; see [GraphStore](../reference/graph.md#graphstore).
 
+## Types from the graph
+
+Derive types from the graph value instead of writing type arguments:
+
+| Type | Is |
+| --- | --- |
+| `GraphInput<typeof report>` | The run input: each field's schema input |
+| `GraphState<typeof report>` | The state nodes read: each field's schema output |
+| `GraphOutcome<typeof report>` | What `run()` resolves with, with typed `state` and `interrupts` |
+| `GraphEvent<typeof report>` | A `stream()` event; `node.progress` narrows by `node` |
+| `GraphInterruptOf<typeof report>` | One interrupt per registered interruption, narrowed by `definitionId` |
+| `GraphAnswer<typeof report>` | One answer, with `value` typed by its interruption's `responseSchema` |
+
+```ts
+import type { GraphOutcome } from "@tessar/graph";
+import { report } from "./graph.js";
+
+export function summaryOf(outcome: GraphOutcome<typeof report>): string {
+  return outcome.status === "completed" ? (outcome.state.summary ?? "") : "";
+}
+```
+
 ## Serve graphs over HTTP
 
 Register each graph with its store on the `Tessar` runtime of [`@tessar/server`](server/index.md):
@@ -800,10 +916,12 @@ for await (const event of await graph.stream({ topic: "sodium-ion batteries" }))
 }
 ```
 
-- **Checkpoints stay on the server.** Clients see a run's `interrupts` and answer them by ID, never the checkpoint.
-- **A failed run is a result.** `run` answers 200 with `status: "failed"`, and a stream ends with `graph.failed`. Input the schema rejects, and bad answers, answer 400; an unknown run 404; a run that is not suspended, or one already being resumed, 409.
+- **Checkpoints stay on the server.** Responses and events never contain one. Clients see a run's `interrupts` and answer them by interrupt ID: the HTTP resume body keys answers by ID, and the server passes them to the graph as `{ interrupt, value }` records.
+- **A failed run is a result.** `run` answers 200 with `status: "failed"`, and a stream ends with `graph.end` whose outcome is `failed`. Input or answers their schemas reject answer 400; an unknown run or interrupt 404; a run that is not suspended, one already being resumed, or a checkpoint the graph can no longer continue, 409.
+- **Resumes have their own route.** `run` and `stream` answer 400 for an `input` with a `resume` key, so a resume always goes through `/runs/:runId/resume`, which [`authorize`](server/index.md) sees.
+- **No context over HTTP.** The request bodies have no `context` field, so the routes run a graph without one.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Shutdown.** `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`. It never closes your stores.
+- **Abort and shutdown.** An aborted run is stored as `cancelled`, and its stream ends with a `cancelled` outcome; a `run` or `resume` request waiting on it answers 409 `Cancelled`. `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`; a waiting `run` or `resume` request answers 503 `Disposed`. It never closes your stores.
 
 ## Run graphs from the CLI
 
@@ -863,10 +981,9 @@ vi.mock("../src/model.js", async () => {
 
 test("researches twice, then asks for approval", async () => {
   const paused = await report.run({ topic: "solid-state batteries" });
-  expect(paused.steps.map((step) => step.nodes)).toEqual([["research"], ["analyze"], ["research"], ["analyze"]]);
-  expect(paused.status).toBe("suspended");
-  if (paused.status !== "suspended") return;
-  const done = await report.resume(paused.checkpoint, { [paused.interrupts[0]!.id]: { approved: true } });
+  expect(paused).toMatchObject({ status: "suspended", state: { rounds: 2, ready: true } });
+  const answers = [{ interrupt: paused.interrupts[0]!, value: { approved: true } }];
+  const done = await report.run({ resume: { checkpoint: paused.checkpoint!, answers } });
   expect(done.state.approved).toBe(true);
 });
 ```
@@ -886,6 +1003,7 @@ See [Testing](../reference/testing.md) for `ScriptedProvider`, including scripte
 | Repeat a node | A route that returns it again, with a counter in state |
 | End a branch | `END` as an edge target or a route's return value |
 | Wait for a person | `ctx.suspend()` in a node, `.interruption()` on the graph |
+| Give every node per-run data that is not state | `contextSchema` on the graph, `{ context }` on the call |
 
 ### When does the next node run?
 
@@ -902,7 +1020,7 @@ See [Testing](../reference/testing.md) for `ScriptedProvider`, including scripte
 | --- | --- | --- |
 | Who decides the next action | The model | Your code: edges and routes |
 | Good for | Open-ended tasks, conversations, picking among tools | Known processes with fixed steps, checks and approvals |
-| Pauses for a person | A tool that suspends, answered through the Agent | `ctx.suspend()` in a node, answered by interrupt ID |
+| Pauses for a person | A tool that suspends, answered through the Agent | `ctx.suspend()` in a node, answered with `{ resume }` |
 | Progress you can store and list | Threads, with a Controller and storage | Runs and steps, with a `GraphStore` |
 
 Combine them: let a node call an Agent for the part that needs judgment, and keep the order of the work in the graph.
@@ -913,7 +1031,7 @@ Combine them: let a node call an Agent for the part that needs judgment, and kee
 | --- | --- |
 | It chooses which node runs next | It computes a value other steps read |
 | It reads state and nothing else | It needs I/O, an Agent call or `await` |
-| You want it drawn as a branch in `toMermaid()` and visible in `steps` | The choice only changes how the node does its own work |
+| You want it drawn as a branch in `toMermaid()` and visible as its own step | The choice only changes how the node does its own work |
 
 A node can make a decision and store it, as `analyze` stores `ready`, and a route can then act on it. That keeps the route synchronous and the decision visible in the step's update.
 

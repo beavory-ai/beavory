@@ -49,8 +49,17 @@ const fanOut = (length: number, width: number) => ({
 });
 const nestedOutput = (levels: number): string => levels === 0 ? '"x"' : `{"a":${nestedOutput(levels - 1)}}`;
 const string = (extra: object) => ({ type: "string", ...extra });
+// Three copies of `type` made Zod convert each level three times: 670 bytes at 10 levels took seconds and a gigabyte.
+const typeArray = (levels: number): Record<string, unknown> =>
+  levels === 0 ? { type: "string" } : { type: ["object", "object", "object"], properties: { a: typeArray(levels - 1) } };
+const propertiesArrayDag = (length: number) => ({
+  type: "object", properties: [{ $ref: "#/$defs/A0" }],
+  $defs: Object.fromEntries(Array.from({ length }, (_, i) => ["A" + i, i === length - 1 ? { type: "string" } : { type: "object", properties: [{ $ref: "#/$defs/A" + (i + 1) }, { $ref: "#/$defs/A" + (i + 1) }] }])),
+});
 const DEPTH = "nests deeper than 32 levels", SIZE = "exceeds 65536 bytes", REF = "$ref must point to a schema in the root $defs";
-const CONVERT = "cannot be converted", ROOT = "must be a JSON Schema object";
+const ROOT = "must be a JSON Schema object";
+const unsupported = (keyword: string, where: string) => `may not use "${keyword}" ${where}`;
+const invalid = (keyword: string, where: string) => `has an invalid "${keyword}" ${where}`;
 
 test.each([
   ["a remote $ref", { type: "object", properties: { a: { $ref: "https://schemas.invalid/a.json" } } }, REF],
@@ -63,13 +72,24 @@ test.each([
   ["a schema over the size limit", { type: "object", description: "x".repeat(65537) }, SIZE],
   ["a 24-level $ref fan-out", fanOut(24, 2), DEPTH],
   ["an 8-level, 6-wide $ref fan-out", fanOut(8, 6), SIZE],
-  ["a pattern on a property", { type: "object", properties: { a: string({ pattern: "^(a+)+$" }) } }, "may not use pattern"],
-  ["a pattern in $defs", { type: "object", properties: { a: { $ref: "#/$defs/A" } }, $defs: { A: string({ pattern: "^(a+)+$" }) } }, "may not use pattern"],
-  ["a pattern under anyOf items", { type: "object", properties: { a: { type: "array", items: { anyOf: [string({ pattern: "^a$" })] } } } }, "may not use pattern"],
-  ["patternProperties", { type: "object", patternProperties: { "^(a+)+$": { type: "string" } } }, "may not use patternProperties"],
-  ["a propertyNames pattern", { type: "object", propertyNames: { pattern: "^(a+)+$" } }, "may not use pattern"],
-  ["a keyword Zod cannot convert", { type: "object", if: { required: ["a"] }, then: { required: ["b"] } }, CONVERT],
-  ["an unknown type", { type: "object", properties: { a: { type: "decimal" } } }, CONVERT],
+  ["a $ref fan-out through a properties array", propertiesArrayDag(24), invalid("properties", "at the root")],
+  ["a $ref cycle through a properties array", { type: "object", properties: [{ $ref: "#/$defs/A" }], $defs: { A: { type: "object", properties: [{ $ref: "#/$defs/A" }] } } }, invalid("properties", "at the root")],
+  ["a pattern in a properties array", { type: "object", properties: [string({ pattern: "^(a+)+$" })], required: ["0"] }, invalid("properties", "at the root")],
+  ["nested type arrays", { type: "object", properties: { r: typeArray(10) } }, invalid("type", "at /properties/r")],
+  ["a pattern on a property", { type: "object", properties: { a: string({ pattern: "^(a+)+$" }) } }, unsupported("pattern", "at /properties/a")],
+  ["a pattern in $defs", { type: "object", properties: { a: { $ref: "#/$defs/A" } }, $defs: { A: string({ pattern: "^(a+)+$" }) } }, unsupported("pattern", "at /$defs/A")],
+  ["a pattern under anyOf items", { type: "object", properties: { a: { type: "array", items: { anyOf: [string({ pattern: "^a$" })] } } } }, unsupported("pattern", "at /properties/a/items/anyOf/0")],
+  ["patternProperties", { type: "object", patternProperties: { "^(a+)+$": { type: "string" } } }, unsupported("patternProperties", "at the root")],
+  ["propertyNames", { type: "object", propertyNames: { pattern: "^(a+)+$" } }, unsupported("propertyNames", "at the root")],
+  ["a keyword outside the subset", { type: "object", if: { required: ["a"] }, then: { required: ["b"] } }, unsupported("if", "at the root")],
+  ["oneOf", { type: "object", properties: { a: { oneOf: [{ type: "string" }] } } }, unsupported("oneOf", "at /properties/a")],
+  ["a default", { type: "object", properties: { a: string({ default: "x" }) } }, unsupported("default", "at /properties/a")],
+  ["$defs below the root", { type: "object", properties: { a: { $defs: {}, type: "string" } } }, unsupported("$defs", "at /properties/a")],
+  ["an unknown type", { type: "object", properties: { a: { type: "decimal" } } }, invalid("type", "at /properties/a")],
+  ["a type array without null", { type: "object", properties: { a: { type: ["string", "number"] } } }, invalid("type", "at /properties/a")],
+  ["items as an array", { type: "object", properties: { a: { type: "array", items: [{ type: "string" }] } } }, "needs a schema object at /properties/a/items"],
+  ["an empty anyOf", { type: "object", properties: { a: { anyOf: [] } } }, invalid("anyOf", "at /properties/a")],
+  ["an enum of objects", { type: "object", properties: { a: { enum: [{}] } } }, invalid("enum", "at /properties/a")],
   ["an array root", [schema], ROOT],
   ["a boolean root", true, ROOT],
   ["a null root", null, ROOT],
@@ -90,14 +110,43 @@ test.each([
   expect(fetchSpy.mock.calls.every(([url]) => String(url).startsWith(host!.url))).toBe(true);
 });
 
-test("keyword names are only keywords in schema positions", async () => {
-  const { path } = await agentHost([{ text: '{"pattern":"x"}' }]);
+test("keyword names are plain property names inside properties", async () => {
+  const { path } = await agentHost([{ text: '{"pattern":"x","$ref":"y"}' }]);
   const outputJsonSchema = {
-    type: "object", properties: { pattern: { type: "string", default: "x", examples: [{ $ref: "https://schemas.invalid/a.json" }] } },
-    required: ["pattern"], additionalProperties: false,
+    type: "object", properties: { pattern: { type: "string" }, $ref: { type: "string" } }, required: ["pattern", "$ref"], additionalProperties: false,
   };
   const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
-  expect(await response.json()).toMatchObject({ status: "completed", output: { pattern: "x" } });
+  expect(await response.json()).toMatchObject({ status: "completed", output: { pattern: "x", $ref: "y" } });
+});
+
+test("a provider-style strict schema runs", async () => {
+  const output = {
+    title: "Checkout fails", severity: "high", steps: [{ action: "open cart", expected: "cart opens" }],
+    assignee: null, owner: { name: "Ann", team: { $ref: null } }, estimate: 2.5,
+  };
+  const { model, path } = await agentHost([{ text: JSON.stringify(output) }]);
+  const outputJsonSchema = {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "Triage", description: "A triaged bug report.", type: "object",
+    properties: {
+      title: { type: "string", minLength: 1, maxLength: 200 },
+      severity: { type: "string", enum: ["low", "medium", "high"] },
+      steps: { type: "array", minItems: 1, maxItems: 20, items: {
+        type: "object", properties: { action: { type: "string" }, expected: { type: "string" } }, required: ["action", "expected"], additionalProperties: false,
+      } },
+      assignee: { anyOf: [{ type: "string", format: "email" }, { type: "null" }] },
+      owner: { $ref: "#/$defs/Person" },
+      estimate: { type: ["number", "null"], minimum: 0, exclusiveMaximum: 100, multipleOf: 0.5 },
+    },
+    required: ["title", "severity", "steps", "assignee", "owner", "estimate"], additionalProperties: false,
+    $defs: {
+      Person: { type: "object", properties: { name: { type: "string" }, team: { $ref: "#/$defs/Team" } }, required: ["name", "team"], additionalProperties: false },
+      Team: { type: "object", properties: { $ref: { const: null } }, required: ["$ref"], additionalProperties: false },
+    },
+  };
+  const response = await post(path + "/generate", { input: "triage", options: { outputJsonSchema } });
+  expect(await response.json()).toMatchObject({ status: "completed", output });
+  expect(model.calls[0]!.output!.jsonSchema).toMatchObject({ type: "object", required: ["title", "severity", "steps", "assignee", "owner", "estimate"] });
 });
 
 test("nesting at the limit is accepted", async () => {

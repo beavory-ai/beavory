@@ -189,21 +189,35 @@ The request body the client sends is plain JSON, so any HTTP client can do the s
 }
 ```
 
-- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema (without `.regex()`, see the rules below) and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
+- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema that stays within the subset below and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
 - **Pass it again to continue.** A `resume` or `recover` of an execution that started with `outputJsonSchema` needs the same schema again, as in [Resume and recover with the same schema](#resume-and-recover-with-the-same-schema); without it, or with another one, the call answers 409 `ResumeIncompatible`.
 - **Only `description` reaches the model.** Zod keeps a schema's checks and its `description`s; other annotations such as `title` and `examples` are not sent to the provider.
 
-The server checks the schema before anything runs. Each of these answers 400 `InvalidRequest` with a message that names `options.outputJsonSchema`, and no model is called:
+Over HTTP, a schema may use only the JSON Schema subset that providers accept for structured output. The server checks it before anything runs; a schema outside these rules answers 400 `InvalidRequest` with a message that names `options.outputJsonSchema` and the first keyword and path at fault, and no model is called. In-process `outputSchema` has none of these restrictions: a Zod schema with `.regex()`, `.default()` or a recursive `z.lazy()` works there as described above.
+
+| Keyword | Allowed value |
+| --- | --- |
+| `type` | one type name (`string`, `number`, `integer`, `boolean`, `object`, `array`, `null`), or exactly `[name, "null"]` |
+| `properties` | an object whose values are schemas |
+| `required` | an array of strings |
+| `additionalProperties` | a boolean or a schema |
+| `items` | one schema |
+| `anyOf` | a non-empty array of schemas |
+| `enum`, `const` | JSON scalars: strings, numbers, booleans and `null` |
+| `description`, `title`, `format` | strings |
+| `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | numbers (`multipleOf` above 0) |
+| `minLength`, `maxLength`, `minItems`, `maxItems` | non-negative integers |
+| `$ref` | only `#/$defs/<name>` or `#/definitions/<name>`; the server never fetches a URL |
+| `$defs`, `definitions`, `$schema` | at the root only |
+
+Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. The schema must also stay within these limits:
 
 | Rule | Limit |
 | --- | --- |
 | The value is a JSON Schema object | an array, a string, `null` or a boolean schema (`true`) is rejected |
 | Serialized size | at most 65536 bytes of UTF-8 JSON, counted with every `$ref` replaced by its target, so a small schema whose `$ref`s fan out is measured at its full size |
 | Nesting | at most 32 levels of JSON objects and arrays, counting the root and one level for each `$ref` followed |
-| `$ref` | only `#/$defs/<name>` or `#/definitions/<name>` of the root schema; the server never fetches a URL |
-| No `pattern` | `pattern` and `patternProperties` are rejected wherever a schema can appear, because a client-supplied regular expression checked against a long answer could stall the server; `format` is allowed. In-process `outputSchema` may use `.regex()` |
 | No cycles | a `$ref` that leads back to itself, directly or through others, is rejected, so a recursive schema such as a tree cannot be sent |
-| Keywords Zod can convert | `if`/`then`/`else`, `not` (other than `{ "not": {} }`), `unevaluatedProperties`, `unevaluatedItems`, `dependentSchemas`, `dependentRequired` and unknown `type` values are rejected |
 
 A schema that passes can still fail at admission, for example with `UnsupportedOption` when the provider's strict mode needs a field to be required.
 

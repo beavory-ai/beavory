@@ -21,13 +21,14 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     await mkdir(host);
     await writeFile(join(host, "package.json"), JSON.stringify({ private: true, type: "module" }));
     const tarballs: string[] = [];
-    for (const directory of ["packages/core", "plugins/database/libsql"]) {
+    // npm crashes placing a folder-linked peer (zod) while resolving peer sets, so pack it too.
+    for (const directory of ["packages/core", "plugins/database/libsql", realpathSync(resolve("node_modules/zod"))]) {
       const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", packs], resolve(directory), cache);
       tarballs.push(resolve(packs, JSON.parse(packed.stdout).filename));
     }
     // Optional peers must not be installed before the application chooses them.
     await command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
-      ...tarballs, realpathSync(resolve("node_modules/zod"))], host, cache);
+      ...tarballs], host, cache);
     expect(existsSync(join(host, "node_modules/@tessar/rag"))).toBe(false);
     expect(existsSync(join(host, "node_modules/libsql"))).toBe(false);
     const installed = JSON.parse(await readFile(join(host, "node_modules/@tessar/libsql/package.json"), "utf8"));

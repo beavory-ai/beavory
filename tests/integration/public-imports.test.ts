@@ -99,7 +99,7 @@ it("emits declarations that type-check without skipLibCheck", () => {
 });
 it("types the built client from a registered Tessar, and falls back to JSON types for one with nothing registered", () => {
   // One program per file: a Register augmentation applies to every client in its program.
-  for (const file of ["registered.ts", "empty-tessar.ts", "string-id.ts"]) {
+  for (const file of ["registered.ts", "empty-tessar.ts", "string-id.ts", "agents-only.ts"]) {
     const result = spawnSync(process.execPath, [
       "node_modules/typescript/bin/tsc", "--ignoreConfig", "--noEmit", "--strict", "--skipLibCheck", "--target", "ES2023",
       "--module", "NodeNext", "--types", "node", "tests/fixtures/client-register/" + file,

@@ -81,13 +81,13 @@ declare module "@tessar/client" {
 
 The import is type-only, so nothing from the server, core or zod reaches the client bundle. Every handle is then typed from what the server registers:
 
-- **`getAgent(id)` and `getGraph(id)` take only registered ids.** Any other id is a compile error.
+- **`getAgent(id)` and `getGraph(id)` take only registered ids.** Any other literal id is a compile error. An id typed only as `string`, such as one from `listAgents()`, gives a handle typed for any registered Agent or graph.
 - **`context` takes the `contextSchema` input** of the Agent or graph. It is required for new input, a `followUp()` or a new graph run when the schema has a required key.
 - **Interrupts narrow by `definitionId`.** An outcome's or state's `interrupt` has the `payload` and `response` of its tool or interruption, and a `resume` answer's `value` must match the input of that interruption's `responseSchema`. Graph answers work the same way.
 - **State and outcomes carry the server's types as JSON.** `state.tools` narrows `progress` and `output` by `toolName`, a graph run's input and outcome `state` follow its state schema, and its `interrupts` narrow by `definitionId`. Dates are ISO strings, as they arrive over HTTP.
 - **`output` stays `JsonValue | null`.** A call's `outputJsonSchema` is known only at run time.
 
-Without a `Register`, or with a `Tessar` that registers nothing, every type is plain JSON and any id compiles. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
+Without a `Register`, or with a `Tessar` that registers no Agents and no graphs, every type is plain JSON and any id compiles. A `Tessar` with Agents but no graphs (or the reverse) rejects every literal graph (or Agent) id, as the server does. An Agent whose id is only typed as a `string`, such as one made from a generated id, accepts every id. A client in a project that cannot import the server's types stays untyped.
 
 ## Authenticate requests
 

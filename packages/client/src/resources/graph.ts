@@ -4,7 +4,7 @@ import { RESOURCE } from "./paths.js";
 import { CallSignal, abortWhenReached } from "./call-signal.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
-import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
 /**
  * What a run's abort route answers until the call's request reaches the server's runtime: a new run is not stored yet,
@@ -23,7 +23,7 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
    * Runs to the end or to a suspension and resolves with the outcome, as `Graph.run`: a failed or cancelled run resolves
    * too. Aborting `signal` aborts the run on the server, which then answers its cancelled outcome.
    */
-  async run<In extends GraphInput<G>>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphOutcomeData<G>> {
+  async run<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphOutcomeData<G>> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
     const { body, runId, resume } = graphBody(input as GraphInput, call);
     let responded = false;
@@ -36,7 +36,7 @@ export class GraphClient<G extends GraphTypes = UntypedGraph> {
    * the run on the server; the stream then ends with its cancelled `graph.end`. Leaving a `for await` loop only closes
    * the stream: the run goes on, and `runs.get(runId).info()` reads it later.
    */
-  async stream<In extends GraphInput<G>>(input: In, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphEventStream<G> & { readonly runId: string }> {
+  async stream<In extends GraphInput<G>>(input: GraphInputFor<In, G>, ...[options]: CallArguments<GraphCallOptionsFor<In, G>>): Promise<GraphEventStream<G> & { readonly runId: string }> {
     const { signal, ...call } = (options ?? {}) as GraphCallOptions;
     const { body, runId, resume } = graphBody(input as GraphInput, call);
     let responded = false;

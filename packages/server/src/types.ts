@@ -100,7 +100,7 @@ type AgentTypes<X> = {
   tools: string extends ToolNameOf<X> ? Record<string, UntypedTool> : { [K in keyof ToolsOf<X> & string]: ToolTypes<ToolsOf<X>[K]> };
 };
 /** A graph that does not declare its types (`@tessar/graph` does, in its type-only `"~types"`). */
-type UntypedGraph = { input: JsonObject; state: JsonObject; context: JsonObject; interrupt: JsonObject; answer: { interrupt: { id: string }; value: JsonValue } };
+type UntypedGraph = { input: JsonObject; state: JsonObject; context: JsonObject; interrupt: JsonObject & { id: string }; answer: { interrupt: { id: string }; value: JsonValue } };
 type GraphTypes<X> = X extends { readonly "~types": infer T } ? T : UntypedGraph;
 /**
  * The registered Agents' and graphs' types by id, as plain types: what callers pass as context, the interrupts, the

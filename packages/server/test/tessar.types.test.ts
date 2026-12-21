@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@tessar/core";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@tessar/graph";
-import { Tessar, type AuthProvider } from "../src/index.js";
+import { Tessar, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
@@ -130,5 +130,15 @@ test("\"~types\" holds plain resolved types per registered agent and graph", () 
     expectTypeOf<Triage["context"]>().toEqualTypeOf<{ region: string }>();
     expectTypeOf<Triage["interrupt"]>().toEqualTypeOf<GraphInterruptView<"approve", { amount: number }>>();
     expectTypeOf<Triage["answer"]>().toEqualTypeOf<{ interrupt: { id: string; definitionId: "approve" }; value: { ok?: boolean | undefined } }>();
+  }
+});
+
+test("a graph without \"~types\" has JSON types, and its interrupts carry the id an answer passes back", () => {
+  if (false) {
+    const raw = {} as ServerGraph & { readonly id: "raw" };
+    const tessar = new Tessar({ graphs: [{ graph: raw, store: {} as ServerGraphStore }] });
+    type Raw = typeof tessar["~types"]["graphs"]["raw"];
+    expectTypeOf<Raw["interrupt"]["id"]>().toEqualTypeOf<string>();
+    expectTypeOf<Raw["interrupt"]>().toExtend<Raw["answer"]["interrupt"]>();
   }
 });

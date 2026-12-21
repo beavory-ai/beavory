@@ -29,8 +29,8 @@ export type AgentInput<A extends AgentTypes = UntypedAgent> =
   | Input | { resume: ResumeTarget<A>; recover?: never } | { recover: RecoverTarget; resume?: never };
 /** What callers pass as `context`: the registered Agent's or graph's context input, any JSON object otherwise. */
 type ContextInput<T extends { context: unknown }> = Serialized<T["context"]>;
-/** `context` is required when the context input has a required key, as in core. */
-type WithContext<O, Context> = {} extends Context ? O : O & { context: Context };
+/** `context` is required when the context input has a required key, as in core; `never` (no contextSchema on a graph) takes none. */
+type WithContext<O, Context> = [Context] extends [never] ? O : {} extends Context ? O : O & { context: Context };
 /** The options argument: required when the options have a required key. */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
 export interface ExecutionOptions<Context = JsonObject> extends RequestOptions {
@@ -166,6 +166,8 @@ export type GraphInput<G extends GraphTypes = UntypedGraph> =
  */
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
 /** A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless given. */
+/** The input parameter for `In`: a resume as given, or run input checked against the graph's input, unknown keys included. */
+export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown } ? In : Serialized<G["input"]>;
 export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
   ? GraphCallOptions<ContextInput<G>>
   : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;

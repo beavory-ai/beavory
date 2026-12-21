@@ -70,7 +70,7 @@ An invalid `baseURL` throws `TessarClientError` with code `InvalidConfiguration`
 | `listGraphs(options?: RequestOptions)` | `Promise<readonly GraphInfo[]>` | `GET /api/graphs` ([Graphs](http-api.md#graphs)) |
 | `getGraph(id)` | `GraphClient` | none |
 
-`getAgent()` and `getGraph()` take any string id, or with a [`Register`](#register) only the registered ids, and return a handle typed for that id.
+`getAgent()` and `getGraph()` take any id. With a [`Register`](#register), a literal id must be registered and gives a handle typed for that id; an id typed only as `string`, such as one from `listAgents()`, gives a handle typed for any registered Agent or graph.
 
 ## Register
 
@@ -80,7 +80,7 @@ declare module "@tessar/client" {
 }
 ```
 
-An empty interface that an application augments once with its server's `Tessar` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Tessar`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Tessar` registers no Agents (or no graphs), those types are the JSON types below and any id compiles.
+An empty interface that an application augments once with its server's `Tessar` type; see [Types from your server](../docs/client.md#types-from-your-server). The client reads the `Tessar`'s type-only `"~types"` property and applies `Serialized`, so its declarations import nothing from the server. `AgentClient`, `SessionClient` and `GraphClient` then take the registered Agent's or graph's types: `context` (the `contextSchema` input), interrupts and answers, tool `progress` and `output` in `State`, and a graph's input, `state` and `interrupts`. Without a `Register`, or when the `Tessar` registers no Agents and no graphs, those types are the JSON types below and any id compiles. When it registers Agents but no graphs (or the reverse), the empty side follows the server: a literal id is a compile error, and a `string` id gives the untyped handle.
 
 ## AgentClient
 

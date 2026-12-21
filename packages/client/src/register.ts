@@ -36,7 +36,13 @@ export type UntypedGraph = {
   answer: { interrupt: { id: string }; value: JsonValue };
 };
 type Types = Register extends { tessar: { "~types": infer T } } ? T : {};
-/** The registered entries by id; any id with the JSON types when nothing is registered, so nothing becomes `never`. */
-type ById<M, Untyped> = [keyof M] extends [never] ? Record<string, Untyped> : M;
-export type RegisteredAgents = ById<Types extends { agents: infer M extends Record<string, AgentTypes> } ? M : {}, UntypedAgent>;
-export type RegisteredGraphs = ById<Types extends { graphs: infer M extends Record<string, GraphTypes> } ? M : {}, UntypedGraph>;
+type Agents = Types extends { agents: infer M extends Record<string, AgentTypes> } ? M : {};
+type Graphs = Types extends { graphs: infer M extends Record<string, GraphTypes> } ? M : {};
+/** Nothing registered (no `Register`, or a Tessar without Agents and graphs): any id, with the JSON types. */
+type Unregistered = [keyof Agents | keyof Graphs] extends [never] ? true : false;
+/** The registered Agents' types by id. */
+export type RegisteredAgents = Unregistered extends true ? Record<string, UntypedAgent> : Agents;
+/** The registered graphs' types by id. */
+export type RegisteredGraphs = Unregistered extends true ? Record<string, UntypedGraph> : Graphs;
+/** Any registered entry, for an id known only as a string; the JSON types when that side registers nothing, as on the server. */
+export type AnyRegistered<M, Untyped> = [M[keyof M]] extends [never] ? Untyped : M[keyof M];

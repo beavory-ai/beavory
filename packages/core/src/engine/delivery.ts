@@ -35,6 +35,8 @@ export type DeliveryTarget =
       admitted?: (receipt: { streamId: string; threadId: string }) => void;
       rejected?: (error: ErrorInfo) => void;
       closed?: () => void;
+      /** True when the owner reports a failed admission itself, as a cancellation that won before admission. */
+      withdrawn?: () => boolean;
     };
 export interface Attachment {
   stream: Stream;
@@ -55,6 +57,8 @@ export interface Attachment {
   /** Called when admission fails, before any `stream.error` hook runs. */
   admissionFailed(): void;
   rejected(error: ErrorInfo): void;
+  /** Whether the target reports this execution's failed admission itself, so no stream.error is sent. */
+  withdrawn(): boolean;
 }
 export function createDelivery(
   threadId: string,
@@ -258,6 +262,9 @@ export function createDelivery(
     admissionFailed() {},
     rejected(error) {
       if (target.kind === "observer") target.rejected?.(error);
+    },
+    withdrawn() {
+      return target.kind === "observer" && !!target.withdrawn?.();
     },
   };
 }

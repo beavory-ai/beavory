@@ -8,6 +8,8 @@ import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
+import { Agent, Controller, defineInterruption } from "../../src/index.js";
+import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
   const backend = createMemoryBackend();
@@ -388,5 +390,95 @@ it("closes recovery with an unknown tool result and accepts another message in t
   } finally {
     cancellation.resolve();
     await harness.dispose();
+  }
+});
+
+/** A backend whose first execution crashes after committing a running model attempt, so its stream needs recover. */
+function crashingModelCall() {
+  const backend = createMemoryBackend(), stage = backend.commits.stage;
+  let failCleanup = false, armed = false;
+  backend.commits.stage = async (batch) => {
+    if (failCleanup) {
+      failCleanup = false;
+      throw new TessarError("StorageUnavailable", "crash before error checkpoint");
+    }
+    await stage(batch);
+    if (!armed && batch.checkpoint.execution?.phase === "ModelPending" &&
+      batch.records.some((r) => r.kind === "model_attempts" && r.data.status === "running")) {
+      failCleanup = true;
+      armed = true;
+    }
+  };
+  return backend;
+}
+const RetryApproval = defineInterruption({ id: "retry.approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: () => ({ decision: "retry" as const }) });
+const withinOneSecond = <T>(promise: Promise<T>) =>
+  Promise.race([promise, new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 1000))]);
+
+it("a recover whose model.recover suspends ends suspended, without a stream.error", async () => {
+  const backend = crashingModelCall();
+  let recovering = false;
+  const harness = await AgentHarness.create({
+    backend,
+    plugins: [{
+      id: "ask-before-retry",
+      setup(tessar) {
+        tessar.interruptions.register(RetryApproval);
+        tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+      },
+    }],
+    modelScripts: [{ error: new TessarError("ProviderError", "failed") }, { text: "done" }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const first = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "scripted", modelId: "test" } });
+    await expect(harness.collect(first)).rejects.toThrow();
+    recovering = true;
+    const events = await withinOneSecond(harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: first.id! })));
+    expect(events === "hung" ? events : events.map((event) => event.type).filter((type) => type.startsWith("stream."))).toEqual([streamHooks.suspended]);
+    expect((await harness.records(first.id!)).stream.status).toBe("suspended");
+  } finally {
+    await harness.dispose();
+  }
+});
+
+it("a Session recover whose model.recover suspends resolves, and its state reads suspended like storage", async () => {
+  const backend = crashingModelCall();
+  let recovering = false;
+  const provider = new ScriptedProvider([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+  const controller = new Controller({
+    id: "session-recover-suspend",
+    agent: new Agent({ id: "session-recover-suspend", model: { providerId: "scripted", modelId: "test" } }),
+    plugins: [
+      { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
+      { id: "provider", setup(tessar) { tessar.models.register({ id: "scripted", create: (id) => provider.withModel(id) }); } },
+      {
+        id: "ask-before-retry",
+        setup(tessar) {
+          tessar.interruptions.register(RetryApproval);
+          tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+        },
+      },
+    ],
+  });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const reports: string[] = [];
+    session.subscribe((event) => { if (event.type.startsWith("stream.")) reports.push(event.type); });
+    const first = await session.followUp("ask");
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    reports.length = 0;
+    recovering = true;
+    const recovered = await withinOneSecond(session.recover({ streamId: first.streamId }));
+    expect(recovered).toEqual({ streamId: first.streamId, threadId: thread.id });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(reports).toEqual([streamHooks.suspended]);
+    const stored = await backend.executions.get("streams", first.streamId, { threadId: thread.id });
+    expect(stored?.status).toBe("suspended");
+    expect(session.state.get()).toMatchObject({ status: "suspended", error: null, interrupt: { definitionId: "retry.approve" } });
+  } finally {
+    await controller.dispose();
   }
 });

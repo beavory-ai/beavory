@@ -933,6 +933,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
               resolve(receipt);
             },
             rejected,
+            withdrawn: () => !!input && cancelledBeforeAdmission(),
             observe: (event) => {
               if (event.type === streamHooks.end || event.type === streamHooks.error) queuedAtEnd = [...this.queued];
               if (event.type === streamHooks.end) {

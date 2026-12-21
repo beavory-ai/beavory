@@ -276,8 +276,12 @@ export async function execute(
     }
     await loop(frame, execution, input.messages);
   } catch (error) {
-    // A suspension needs an admitted execution; one before admission fails it, so waiting signals and aborts settle.
-    if (error instanceof Suspension && frame?.admitted) return;
+    if (error instanceof Suspension) {
+      // A continuation whose preparation suspended (model.recover) committed and reported it: it was admitted and ended suspended.
+      if (!frame && request.kind !== "input") { sink.admitted(); return; }
+      // A new input's suspension before admission fails it instead, so waiting signals and aborts settle.
+      if (frame?.admitted) return;
+    }
     // Settled before stream.error hooks: a handler awaiting abort must not wait for this failed admission.
     if (!frame?.admitted) {
       sink.admissionFailed();

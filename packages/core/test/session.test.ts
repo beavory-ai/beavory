@@ -1103,8 +1103,12 @@ it("a follow-up aborted by the Session before admission, whose admission then th
   } finally { gate.resolve(); await controller.dispose(); }
 });
 
-/** A follow-up whose admission fails asynchronously (its Thread lookup rejects), seen by Session observers and by hooks. */
-async function asyncAdmissionFailure(abortFrom: "running" | "error hook") {
+/**
+ * A follow-up whose admission fails in the agent, seen by Session observers and by hooks: its Thread lookup rejects
+ * asynchronously, or a plugin tool's context check throws at the start of admission.
+ */
+async function asyncAdmissionFailure(abortFrom: "running" | "error hook", failAt: "thread lookup" | "tool context" = "thread lookup") {
+  let fail = false;
   const hooked: string[] = [];
   let session!: Awaited<ReturnType<Controller["createSession"]>>;
   let aborted: Promise<void> | undefined;
@@ -1115,6 +1119,10 @@ async function asyncAdmissionFailure(abortFrom: "running" | "error hook") {
         if (abortFrom === "error hook") aborted ??= session.abort({ reason: "stop" });
       });
       tessar.hook(sessionHooks.input.discarded, (event) => { hooked.push("discarded " + event.payload.cause); });
+      if (failAt === "tool context") tessar.tools.register(defineTool({
+        name: "scoped", description: "scoped", inputSchema: z.object({}),
+        contextSchema: z.object({}).refine(() => !fail, "access revoked"), execute: () => "unused",
+      }));
     },
   }]);
   try {
@@ -1124,16 +1132,15 @@ async function asyncAdmissionFailure(abortFrom: "running" | "error hook") {
     session.subscribe(streamHooks.error, (event) => { observed.push("error " + event.payload.error.code); });
     session.subscribe(sessionHooks.input.discarded, (event) => { observed.push("discarded " + event.payload.cause); });
     const queries = controller.queries, requireThread = queries.requireThread.bind(queries);
-    let fail = false;
     queries.requireThread = async (...args: Parameters<typeof requireThread>) => {
-      if (!fail) return requireThread(...args);
+      if (!fail || failAt !== "thread lookup") return requireThread(...args);
       await new Promise((resolve) => setTimeout(resolve, 20));
       throw Object.assign(new Error("thread gone"), { code: "ThreadNotFound" });
     };
     if (abortFrom === "running")
       session.subscribe(stateChanged, (event) => { if (event.payload.state.status === "running") aborted ??= session.abort({ reason: "stop" }); });
     fail = true;
-    await session.followUp("x").catch(() => undefined);
+    await session.followUp("x", { context: {} }).catch(() => undefined);
     await vi.waitFor(() => expect(aborted).toBeDefined());
     await aborted;
     await vi.waitFor(() => expect(session.isIdle()).toBe(true));
@@ -1146,6 +1153,10 @@ async function asyncAdmissionFailure(abortFrom: "running" | "error hook") {
 it("a follow-up aborted by the Session before its admission fails asynchronously is reported once, as cancelled", async () => {
   // The Session abort wins before admission, as for a synchronous failure: no stream.error, to observers or hooks.
   expect(await asyncAdmissionFailure("running")).toEqual({ observed: ["discarded cancelled"], hooked: ["discarded cancelled"] });
+});
+
+it("a follow-up aborted by the Session before a plugin tool's context check fails at admission is reported once, as cancelled", async () => {
+  expect(await asyncAdmissionFailure("running", "tool context")).toEqual({ observed: ["discarded cancelled"], hooked: ["discarded cancelled"] });
 });
 
 it("a Session abort after an admission failure was reported does not report the input again as cancelled", async () => {

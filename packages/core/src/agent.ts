@@ -770,8 +770,8 @@ export class Agent<
           startedAt: null,
           endedAt: null,
         };
-        // A Session input its caller cancelled before admission is reported once, by its Session, as discarded: the abort wins.
-        const withdrawn = !entered && request.session !== undefined && request.kind === "input" && sink.cancelReason !== undefined;
+        // A Session input cancelled before admission is reported once, by its Session, as discarded: the abort wins.
+        const withdrawn = !entered && sink.withdrawn();
         if (!entered) {
           if (sink.stream.id) failAdmission(this, sink.stream.id);
           if (!withdrawn) await environment.hooks

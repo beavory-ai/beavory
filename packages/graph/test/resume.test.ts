@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type SuspendedResult } from "../src/index.js";
+import { append, defineNodeInterruption, END, Graph, last, Suspend, type GraphCheckpoint, type SuspendedResult } from "../src/index.js";
 
 const approval = defineNodeInterruption({
   id: "refund:approve",
@@ -17,7 +17,8 @@ const ask = defineNodeInterruption({
   resolve: (answer) => ({ approved: answer.ok }),
 });
 const code = (value: string) => expect.objectContaining({ code: value });
-const yes = <D extends "refund:approve" | "ask" = "refund:approve">(id: string, definitionId = "refund:approve" as D) => ({ interrupt: { id, definitionId }, value: { ok: true } });
+const yes = (id: string) => ({ interrupt: { id, definitionId: "refund:approve" as const }, value: { ok: true } });
+const yesAsk = (id: string) => ({ interrupt: { id, definitionId: "ask" as const }, value: { ok: true } });
 
 function refundGraph(counter = { approve: 0, audit: 0 }) {
   return new Graph({ id: "refund", state: { amount: last(z.number().optional()), approved: last(z.boolean().optional()), log: append(z.string()) } })
@@ -70,8 +71,8 @@ describe("node suspend and resume", () => {
       .edge("a", END).edge("b", END).interruption(vote).start(["a", "b"]);
     const result = (await graph.run({})) as SuspendedResult<any>;
     expect(result.interrupts.map((interrupt) => interrupt.id)).toEqual(["0:a", "0:b"]);
-    await expect(graph.resume(result.checkpoint, [yes("0:a", "ask")])).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("0:b") });
-    expect((await graph.resume(result.checkpoint, [yes("0:a", "ask"), yes("0:b", "ask")])).status).toBe("completed");
+    await expect(graph.resume(result.checkpoint, [yesAsk("0:a")])).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("0:b") });
+    expect((await graph.resume(result.checkpoint, [yesAsk("0:a"), yesAsk("0:b")])).status).toBe("completed");
   });
 
   it("an answer that fails its schema is InvalidData with target response and changes nothing", async () => {
@@ -125,7 +126,7 @@ describe("node suspend and resume", () => {
       .interruption(ask).start("a");
     const { checkpoint } = (await graph.run({})) as SuspendedResult<any>;
     expect(checkpoint.step).toBe(2);
-    await expect(graph.resume(checkpoint, [yes("2:approve", "ask")], { maxSteps: 3 })).rejects.toEqual(code("GraphStepLimit"));
+    await expect(graph.resume(checkpoint, [yesAsk("2:approve")], { maxSteps: 3 })).rejects.toEqual(code("GraphStepLimit"));
   });
 
   it("the suspend payload is parsed by payloadSchema and resolve gets the parsed payload", async () => {
@@ -143,6 +144,17 @@ describe("node suspend and resume", () => {
     const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(approval, { amount: "3" } as never)).edge("a", END).interruption(approval).start("a");
     await expect(graph.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "payload", node: "a", issues: ["amount: expected number"] } });
+  });
+
+  it("a Suspend built without ctx.suspend is held to the same payload rule", async () => {
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
+      .node("a", () => new Suspend(approval, { amount: 3 })).edge("a", END).interruption(approval).start("a");
+    const { interrupts, checkpoint } = (await graph.run({})) as SuspendedResult<any>;
+    expect(interrupts[0]!.payload).toEqual({ amount: 3, currency: "USD" });
+    expect(checkpoint.pending.suspended[0]!.payload).toEqual({ amount: 3, currency: "USD" });
+    const bad = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
+      .node("a", () => new Suspend(approval, { amount: "3" })).edge("a", END).interruption(approval).start("a");
+    await expect(bad.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "payload", node: "a", issues: ["amount: expected number"] } });
   });
 
   it("without payloadSchema the stored payload is null and a payload is InvalidData", async () => {
@@ -184,7 +196,7 @@ describe("node suspend and resume", () => {
       .node("clear", () => ({ n: undefined })).node("approve", (_s, ctx) => ctx.suspend(ask))
       .edge("clear", END).edge("approve", END).interruption(ask).start(["clear", "approve"]);
     const { checkpoint } = (await graph.run({ n: 1 })) as SuspendedResult<any>;
-    const resumed = await graph.resume(checkpoint, [yes("0:approve", "ask")]);
+    const resumed = await graph.resume(checkpoint, [yesAsk("0:approve")]);
     expect(resumed.state).toEqual({ approved: true, n: 1 });
   });
 });

@@ -128,6 +128,14 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
   const push = (event: Event) => { queue.push(event); wake(); };
   const results = new Map<string, unknown>();
   let failure: StepFailure | undefined;
+  // InvalidData that ctx.progress or ctx.suspend threw: if the node lets it escape, it fails the run as it is.
+  const rejected = new WeakSet<object>();
+  // Suspends whose payload ctx.suspend already parsed; any other is parsed when the node returns it.
+  const checked = new WeakSet<Suspend>();
+  const parsed = (parse: () => JsonValue): JsonValue => {
+    try { return parse(); }
+    catch (error) { rejected.add(error as object); throw error; }
+  };
   const tasks = cursor.active.map((node) => {
     let done = false;
     const fail = (error: unknown, invalid = false) => {
@@ -137,11 +145,6 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       controller.abort(error);
       wake();
     };
-    /** A value the node passes that fails its schema fails the run with InvalidData, even if the node catches the throw. */
-    const parsed = (parse: () => JsonValue): JsonValue => {
-      try { return parse(); }
-      catch (error) { fail(error, true); throw error; }
-    };
     const ctx: NodeContext<any> = {
       signal,
       step: cursor.step,
@@ -150,29 +153,35 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
         const progress = parsed(() => parseData(definition.progress.get(node) ?? ANY_PROGRESS, value, DATA_TARGET.PROGRESS, { node }) as JsonValue);
         push({ type: GRAPH_EVENT.NODE_PROGRESS, step: cursor.step, node, progress });
       },
-      suspend: (interruption, ...payload: unknown[]) =>
-        new Suspend(interruption, parsed(() => parsePayload(interruption.payloadSchema, payload[0], { node }))),
+      suspend: (interruption, ...payload: unknown[]) => {
+        const suspend = new Suspend(interruption, parsed(() => parsePayload(interruption.payloadSchema, payload[0], { node })));
+        checked.add(suspend);
+        return suspend;
+      },
     };
     return Promise.resolve()
       .then(() => definition.nodes.get(node)!(snapshot, ctx))
       .then(
         (value) => {
-          if (done) return;
-          if (!(value instanceof Suspend))
-            try { checkUpdate(value, node); }
-            catch (error) { return fail(error, true); }
-          done = true;
           if (value instanceof Suspend) {
-            results.set(node, value);
+            let suspend = value;
+            if (!checked.has(value))
+              try { suspend = new Suspend(value.definition, parsePayload(value.definition.payloadSchema, value.payload, { node })); }
+              catch (error) { return fail(error, true); }
+            done = true;
+            results.set(node, suspend);
             wake();
             return;
           }
+          try { checkUpdate(value, node); }
+          catch (error) { return fail(error, true); }
+          done = true;
           const update = toUpdate(value);
           results.set(node, update);
           push({ type: GRAPH_EVENT.NODE_END, step: cursor.step, node, update });
         },
       )
-      .catch((error) => fail(error));
+      .catch((error) => fail(error, rejected.has(error)));
   });
   try {
     while (true) {

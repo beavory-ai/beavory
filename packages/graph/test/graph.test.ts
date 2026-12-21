@@ -110,9 +110,9 @@ describe("parseInput", () => {
 });
 
 describe("node progress", () => {
-  const progressOf = async (graph: Graph<any, any, any, any>) => {
+  const progressOf = async (events: AsyncIterable<{ type: string; progress?: unknown }>) => {
     const values: unknown[] = [];
-    for await (const event of graph.stream({})) if (event.type === "node.progress") values.push(event.progress);
+    for await (const event of events) if (event.type === "node.progress") values.push(event.progress);
     return values;
   };
 
@@ -120,19 +120,36 @@ describe("node progress", () => {
     const graph = new Graph({ id: "g", state: shape() })
       .node("a", (_s, ctx) => { ctx.progress({ pct: 50 }); }, { progressSchema: z.object({ pct: z.number(), stage: z.string().default("run") }) })
       .edge("a", END).start("a");
-    expect(await progressOf(graph)).toEqual([{ pct: 50, stage: "run" }]);
+    expect(await progressOf(graph.stream({}))).toEqual([{ pct: 50, stage: "run" }]);
   });
 
-  it("a value that fails the schema is InvalidData with target progress, even if the node catches it", async () => {
+  it("an uncaught bad value fails the run with InvalidData once the node settles, and aborts its siblings", async () => {
+    let settled = false;
+    let siblingAborted = false;
     const graph = new Graph({ id: "g", state: shape() })
-      .node("a", (_s, ctx) => { try { ctx.progress({ pct: "half" } as never); } catch { /* swallowed */ } return { v: 1 }; }, { progressSchema: z.object({ pct: z.number() }) })
-      .edge("a", END).start("a");
+      .node("a", async (_s, ctx) => {
+        try { ctx.progress({ pct: "half" } as never); }
+        finally { await new Promise((resolve) => setTimeout(resolve, 30)); settled = true; }
+      }, { progressSchema: z.object({ pct: z.number() }) })
+      .node("b", (_s, ctx) => new Promise<never>((_resolve, reject) => {
+        ctx.signal.addEventListener("abort", () => { siblingAborted = true; reject(new Error("aborted")); }, { once: true });
+      }))
+      .edge("a", END).edge("b", END).start(["a", "b"]);
     await expect(graph.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "progress", node: "a", issues: ["pct: expected number"] } });
+    expect(settled).toBe(true);
+    expect(siblingAborted).toBe(true);
+  });
+
+  it("a node that catches a bad value continues and completes", async () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", (_s, ctx) => { try { ctx.progress({ pct: "half" } as never); } catch { /* reported to the node only */ } return { v: 1 }; }, { progressSchema: z.object({ pct: z.number() }) })
+      .edge("a", END).start("a");
+    expect(await graph.run({})).toMatchObject({ status: "completed", state: { v: 1 } });
   });
 
   it("without a progressSchema takes any JSON and rejects anything else", async () => {
     const json = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress(["x", 1]); }).edge("a", END).start("a");
-    expect(await progressOf(json)).toEqual([["x", 1]]);
+    expect(await progressOf(json.stream({}))).toEqual([["x", 1]]);
     const bad = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress({ n: 1n } as never); }).edge("a", END).start("a");
     await expect(bad.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "progress", node: "a" } });
   });

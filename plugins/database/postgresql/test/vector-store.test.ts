@@ -213,3 +213,22 @@ it("lists by keyset after the cursor's sequence and fetches one extra row for ne
   expect((await store.list()).nextCursor).toBeNull();
   expect(f.query.mock.calls.filter(([sql]) => sql.includes("sequence>$")).at(-1)![1]).toEqual([0, 51]);
 });
+
+it("parses async metadataSchema refinements and transforms, and names target and index for non-object output", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({
+    pool: f.pool, embedding: f.embedding,
+    metadataSchema: z.object({ team: z.string().refine(async team => team !== "blocked").transform(async team => team.toUpperCase()) }),
+  });
+  await expect(store.insert([{ ...content, metadata: { team: "core" } }, { ...content, metadata: { team: "blocked" } }]))
+    .rejects.toMatchObject({ code: "InvalidData", details: { target: "metadata", issues: ["team: custom"], index: 1 } });
+  expect(f.connect).not.toHaveBeenCalled();
+  await store.insert([{ ...content, metadata: { team: "core" } }]);
+  const [insert] = f.query.mock.calls.filter(([sql]) => sql.includes("jsonb_to_recordset"));
+  expect(JSON.parse(insert![1]![0] as string)[0].content.metadata).toEqual({ team: "CORE" });
+  const arrays = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding, metadataSchema: z.any().transform(() => [1]) as never });
+  const error = await arrays.insert([content]).catch((error: unknown) => error);
+  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(error).toMatchObject({ code: "InvalidData", message: "metadata does not match its schema: result: expected object",
+    details: { target: "metadata", issues: ["result: expected object"], index: 0 } });
+});

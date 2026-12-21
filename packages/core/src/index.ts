@@ -1,6 +1,6 @@
 export * from "./errors.js";
 export * from "./helpers/json.js";
-export { DATA_TARGET, parseData, parsePayload, requireSchema, type DataTarget } from "./helpers/schema-data.js";
+export { DATA_TARGET, parseData, parseDataAsync, parsePayload, requireSchema, type DataTarget } from "./helpers/schema-data.js";
 export * from "./messages/parts.js";
 export {
   Message, HumanMessage, SystemMessage, AssistantMessage, ToolMessage, normalizeContent,

@@ -279,4 +279,19 @@ describe("MongoDBVectorStore", () => {
     for (const cursor of ["", "garbage", "2", foreign, Buffer.from(JSON.stringify(["default", 0])).toString("base64url")])
       await expect(f.store.list({ cursor })).rejects.toMatchObject({ code: "InvalidData" });
   });
+
+  it("parses async metadataSchema refinements and transforms, and names target and index for non-object output", async () => {
+    const f = fixture(z.object({ team: z.string().refine(async team => team !== "blocked").transform(async team => team.toUpperCase()) }));
+    await expect(f.store.insert([{ text: "a", format: "text", metadata: { team: "core" } }, { text: "b", format: "text", metadata: { team: "blocked" } }]))
+      .rejects.toMatchObject({ code: "InvalidData", details: { target: "metadata", issues: ["team: custom"], index: 1 } });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    const [id] = await f.store.insert([{ text: "a", format: "text", metadata: { team: "core" } }]);
+    expect((await f.store.get(id!))?.content.metadata).toEqual({ team: "CORE" });
+    const arrays = fixture(z.any().transform(() => [1]));
+    const error = await arrays.store.insert([{ text: "a", format: "text", metadata: {} }]).catch((error: unknown) => error);
+    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({ code: "InvalidData", message: "metadata does not match its schema: result: expected object",
+      details: { target: "metadata", issues: ["result: expected object"], index: 0 } });
+    expect(arrays.data().insertMany).not.toHaveBeenCalled();
+  });
 });

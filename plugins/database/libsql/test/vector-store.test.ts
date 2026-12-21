@@ -289,3 +289,24 @@ it("matches metadata filter keys and values with quote, dollar and dot character
   expect(await store.delete({ filter: { metadata: { "a'b": "x'y" } } })).toBe(1);
   expect((await store.list()).items.map(record => record.content.text)).toEqual(["nested"]);
 });
+
+it("parses async metadataSchema refinements and transforms, and names target and index for non-object output", async () => {
+  const embedding = fixtureEmbedding();
+  const store = new LibsqlVectorStore({
+    database: createTestDatabase(":memory:"), embedding,
+    metadataSchema: z.object({ team: z.string().refine(async team => team !== "blocked").transform(async team => team.toUpperCase()) }),
+  });
+  onTestFinished(() => store.close());
+  await expect(store.insert([{ ...content("a"), metadata: { team: "core" } }, { ...content("b"), metadata: { team: "blocked" } }]))
+    .rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "InvalidData"
+      && JSON.stringify(error.details) === JSON.stringify({ target: "metadata", issues: ["team: custom"], index: 1 }));
+  expect(embedding.embedDocuments).not.toHaveBeenCalled();
+  const [id] = await store.insert([{ ...content("a"), metadata: { team: "core" } }]);
+  expect((await store.get(id!))?.content.metadata).toEqual({ team: "CORE" });
+  const arrays = new LibsqlVectorStore({ database: createTestDatabase(":memory:"), embedding, metadataSchema: z.any().transform(() => [1]) as never });
+  onTestFinished(() => arrays.close());
+  await expect(arrays.insert([content("a"), content("b")])).rejects.toSatisfy(error => TessarRagError.isInstance(error)
+    && error.code === "InvalidData" && error.message === "metadata does not match its schema: result: expected object"
+    && JSON.stringify(error.details) === JSON.stringify({ target: "metadata", issues: ["result: expected object"], index: 0 }));
+  expect((await arrays.list()).items).toEqual([]);
+});

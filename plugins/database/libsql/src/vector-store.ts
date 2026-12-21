@@ -106,7 +106,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async insert(input: readonly (Content<MetadataInput> | Chunk<MetadataInput>)[]): Promise<string[]> {
     this.#assertOpen();
-    const contents = parseMetadata(contentsInput(input), this.#metadataSchema);
+    const contents = await parseMetadata(contentsInput(input), this.#metadataSchema);
     if (!contents.length) return [];
     this.#assertModel();
     const vectors = vectorsInput(await this.#embedding.embedDocuments(contents), contents.length);

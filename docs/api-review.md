@@ -3738,8 +3738,9 @@ or raw-vector overloads. Re-inserting duplicates creates new records.
 Empty insert/search calls do not embed. Model refs are persisted separately;
 legacy unlabelled collections reject, with no migration or re-embedding.
 
-List returns records ordered by insertion sequence, with default limit 100,
-maximum 1000 and default offset 0. Filters combine exact source URI/page and exact
+List returns a page `{ items, nextCursor }` ordered by insertion sequence, with
+default limit 50 and maximum 200. An opaque keyset cursor (`nextCursor`, null on
+the last page) continues after the last listed record. Filters combine exact source URI/page and exact
 top-level scalar metadata matches. Text filters are not supported.
 Get returns null when absent; delete accepts exactly one nonempty IDs/filter
 selector and returns a count. All operations are collection-scoped. Retaining

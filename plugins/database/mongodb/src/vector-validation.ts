@@ -1,4 +1,4 @@
-import { canonicalJson, DATA_TARGET, immutable, parseData, TessarError, type JsonObject } from "@tessar/core";
+import { canonicalJson, DATA_TARGET, immutable, parseDataAsync, TessarError, type JsonObject } from "@tessar/core";
 import { TessarRagError, type Content, type Chunk } from "@tessar/rag";
 import type { z } from "zod";
 
@@ -8,6 +8,8 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 const DEFAULT_LIST_LIMIT = 50;
 /** Most records one `list` page may hold. */
 const MAX_LIST_LIMIT = 200;
+/** The issue for schema output that is not an object, in core's issue format. */
+const OBJECT_OUTPUT_ISSUE = "result: expected object";
 
 export function invalid(message: string, code = INVALID_DATA): never {
   throw new TessarRagError(code, message);
@@ -48,11 +50,14 @@ function snapshot<T>(value: T): T {
 
 function rag<T>(action: () => T): T {
   try { return action(); }
-  catch (error) {
-    if (TessarError.isInstance(error) && error.constructor === TessarError)
-      throw new TessarRagError(error.code, error.message, { cause: error, details: error.details });
-    throw error;
-  }
+  catch (error) { throw ragError(error); }
+}
+
+/** A core validation error as a TessarRagError; other errors unchanged. */
+function ragError(error: unknown): unknown {
+  if (TessarError.isInstance(error) && error.constructor === TessarError)
+    return new TessarRagError(error.code, error.message, { cause: error, details: error.details });
+  return error;
 }
 
 export function contentsInput(value: unknown): readonly (Content | Chunk)[] {
@@ -77,14 +82,19 @@ export function contentsInput(value: unknown): readonly (Content | Chunk)[] {
   return contents as readonly (Content | Chunk)[];
 }
 
-/** Contents with metadata replaced by the schema's output; bad metadata is InvalidData with the content `index` and issue paths. */
-export function parseMetadata(contents: readonly (Content | Chunk)[], schema: z.ZodType | undefined): readonly (Content | Chunk)[] {
+/** Contents with metadata replaced by the schema's output (async schemas allowed); bad metadata is InvalidData with the content `index` and issue paths. */
+export async function parseMetadata(contents: readonly (Content | Chunk)[], schema: z.ZodType | undefined): Promise<readonly (Content | Chunk)[]> {
   if (!schema) return contents;
-  return contents.map((content, index) => {
-    const metadata = rag(() => parseData(schema, content.metadata, DATA_TARGET.METADATA, { index }));
-    object(metadata, "parsed metadata");
-    return { ...content, metadata: metadata as JsonObject };
-  });
+  const parsed: (Content | Chunk)[] = [];
+  for (const [index, content] of contents.entries()) {
+    const metadata: unknown = await parseDataAsync(schema, content.metadata, DATA_TARGET.METADATA, { index })
+      .catch(error => { throw ragError(error); });
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
+      throw new TessarRagError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`,
+        { details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE], index } });
+    parsed.push({ ...content, metadata: metadata as JsonObject });
+  }
+  return parsed;
 }
 
 export function listLimit(value: unknown): number {

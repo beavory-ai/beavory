@@ -6,11 +6,13 @@ import {
 } from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
-import { checkJsonUpdate, checkUpdate, mergeStep } from "./state.js";
+import { checkJsonUpdate, checkStep, checkUpdate, mergeStep } from "./state.js";
 
 export const DEFAULT_MAX_STEPS = 25;
-/** Core's code for an execution whose signal aborted before it was admitted. */
+/** Core's code for a cancelled execution: one whose signal aborted before it was admitted, or while it ran. */
 const CANCELLED = "Cancelled";
+/** Where a failure that is not a node's own happened: `details.phase`. */
+const PHASE = { MERGE: "merge", ROUTE: "route" } as const;
 export const CHECKPOINT_VERSION = 2;
 /** Progress without a progressSchema: any JSON. */
 const ANY_PROGRESS = z.unknown();
@@ -29,8 +31,8 @@ type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, an
 type EngineOptions = Pick<GraphCallOptions, "signal" | "maxSteps">;
 /** How a run that did not fail ends. */
 export type Settlement =
-  | { status: "completed" }
-  | { status: "suspended"; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint };
+  | { status: typeof GRAPH_OUTCOME_STATUS.COMPLETED }
+  | { status: typeof GRAPH_OUTCOME_STATUS.SUSPENDED; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint };
 /** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
 export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
 /** Where a run starts: a fresh cursor, or a checkpoint's with its pending step. */
@@ -50,6 +52,11 @@ export function checkStepLimit({ step }: Pick<Cursor, "step">, maxSteps: number)
 /** A signal aborted before the run starts rejects it with core's Cancelled, as the Agent does; nothing is created or claimed. */
 export function checkNotAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) fail(CANCELLED, "Run cancelled before it started");
+}
+
+/** A cancelled run's error: core's Cancelled whatever the abort reason, as the Agent's; the reason is its message and cause. */
+export function cancelledError(reason: unknown): TessarError {
+  return new TessarError(CANCELLED, reason instanceof Error ? reason.message : String(reason), typeof reason === "string" ? {} : { cause: reason });
 }
 
 /** A run without a store: a generated runId, started when iteration starts. */
@@ -82,7 +89,7 @@ export async function* outcomes(
       : ended(GRAPH_OUTCOME_STATUS.COMPLETED, undefined);
   } catch (error) {
     const { signal } = options;
-    outcome = signal?.aborted ? ended(GRAPH_OUTCOME_STATUS.CANCELLED, signal.reason) : ended(GRAPH_OUTCOME_STATUS.FAILED, error);
+    outcome = signal?.aborted ? ended(GRAPH_OUTCOME_STATUS.CANCELLED, cancelledError(signal.reason)) : ended(GRAPH_OUTCOME_STATUS.FAILED, error);
   }
   yield { type: outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED ? GRAPH_EVENT.SUSPENDED : GRAPH_EVENT.END, outcome };
 }
@@ -148,7 +155,7 @@ export async function* execute(
     } else {
       if (!cursor.active.length) {
         if (cursor.joins.some((join) => join.size)) failRun(GRAPH_ERROR_CODE.JOIN_INCOMPLETE, "A join never received all its sources");
-        return { status: "completed" };
+        return { status: GRAPH_OUTCOME_STATUS.COMPLETED };
       }
       checkStepLimit(cursor, maxSteps);
       yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
@@ -160,7 +167,7 @@ export async function* execute(
       if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
       settled = step.settled;
       if (settled.some((entry) => entry.value instanceof Suspend)) {
-        try { return { status: "suspended", ...suspension(definition, cursor, settled, failRun) }; }
+        try { return { status: GRAPH_OUTCOME_STATUS.SUSPENDED, ...suspension(definition, cursor, settled, failRun) }; }
         catch (error) { failWith(error); }
       }
     }
@@ -168,7 +175,7 @@ export async function* execute(
     try { cursor.state = deepFreeze(mergeStep(definition.reducers, cursor.state, updates)); }
     catch (error) {
       if (TessarError.isInstance(error)) failWith(error);
-      failRun(GRAPH_ERROR_CODE.NODE_FAILED, "A state reducer failed", { phase: "merge" }, error);
+      failRun(GRAPH_ERROR_CODE.NODE_FAILED, "A state reducer failed", { phase: PHASE.MERGE }, error);
     }
     yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };
     signal?.throwIfAborted();
@@ -271,7 +278,7 @@ function route(
       if (edge.kind === "plain") { edge.to.forEach((target) => next.add(target)); continue; }
       let chosen: string | readonly string[];
       try { chosen = edge.route(cursor.state); }
-      catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Route from ${node} failed`, { node, phase: "route" }, error); }
+      catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Route from ${node} failed`, { node, phase: PHASE.ROUTE }, error); }
       for (const target of typeof chosen === "string" ? [chosen] : chosen) {
         if (!edge.targets.includes(target))
           failRun(GRAPH_ERROR_CODE.UNKNOWN_NODE, `Route from ${node} returned an undeclared target: ${String(target)}`, { node });
@@ -302,6 +309,10 @@ function suspension(
 ): { interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint } {
   const interrupts: GraphInterrupt[] = [];
   const updates: Record<string, JsonObject> = {};
+  const finished = settled.filter((entry) => !(entry.value instanceof Suspend));
+  // The finished nodes' updates are checked now, as a merge would, so an answer is never spent on a broken run; the
+  // checkpoint keeps them as written (the input form), because the resumed step merges them again.
+  checkStep(definition.reducers, finished.map((entry) => [entry.node, (entry.value ?? {}) as object] as const));
   for (const entry of settled) {
     if (!(entry.value instanceof Suspend)) { updates[entry.node] = (entry.value ?? {}) as JsonObject; continue; }
     const { definition: registered, payload } = entry.value;

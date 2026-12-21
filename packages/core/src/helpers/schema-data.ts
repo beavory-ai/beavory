@@ -129,7 +129,7 @@ export async function parseDataAsync<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** A suspend payload: parsed with the payloadSchema; without one only `undefined` is accepted and the stored payload is null. */
+/** A suspend payload: parsed with the payloadSchema; without one only `undefined` or `null` is accepted and the stored payload is null. */
 export function parsePayload(
   schema: z.ZodType | undefined,
   payload: unknown,

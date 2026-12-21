@@ -23,7 +23,16 @@ it("types the context option as the contextSchema input", () => {
     // @ts-expect-error tenantId is a string
     void graph.run({}, { context: { tenantId: 1 } });
     void graph.stream({}, { context: { tenantId: "t1", region: "us" } });
+    // @ts-expect-error a new run needs the context: tenantId is required
+    void graph.run({});
+    // @ts-expect-error a new run needs the context: tenantId is required
+    void graph.stream({}, {});
     const checkpoint = {} as GraphCheckpoint;
+    // A resume keeps the checkpoint's or stored run's context unless it passes one.
+    void graph.run({ resume: { checkpoint, answers: [] } });
+    void graph.stream({ resume: { runId: "r1", answers: [] } }, {});
+    const optional = new Graph({ id: "o", state, contextSchema: z.object({ tenantId: z.string().optional() }) }).node("a", () => {}).edge("a", END).start("a");
+    void optional.run({});
     // @ts-expect-error tenantId is required
     void graph.run({ resume: { checkpoint, answers: [] } }, { context: { region: "us" } });
     const plain = new Graph({ id: "p", state }).node("a", () => {}).edge("a", END).start("a");

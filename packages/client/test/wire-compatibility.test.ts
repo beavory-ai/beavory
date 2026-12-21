@@ -26,6 +26,8 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Client.GraphInterruptData>().toEqualTypeOf<Client.Serialized<Graph.GraphInterrupt>>();
   expectTypeOf<Omit<Client.GraphInfo, "links">>().toEqualTypeOf<Client.Serialized<Graph.GraphDescription>>();
   expectTypeOf<Client.GraphStreamEvent["type"]>().toEqualTypeOf<Graph.GraphEvent["type"]>();
-  expectTypeOf<Client.GraphOutcomeData>().toEqualTypeOf<Client.Serialized<Omit<Graph.GraphOutcome, "checkpoint">>>();
+  // Any graph's state may hold unset fields; on the wire they are dropped, so it is a JSON object.
+  expectTypeOf<Omit<Client.GraphOutcomeData, "state">>().toEqualTypeOf<Client.Serialized<Omit<Graph.GraphOutcome, "checkpoint" | "state">>>();
+  expectTypeOf<Client.GraphOutcomeData["state"]>().toEqualTypeOf<Core.JsonObject>();
   expectTypeOf<Extract<Client.GraphStreamEvent, { type: "graph.suspended" | "graph.end" }>["outcome"]>().toEqualTypeOf<Client.GraphOutcomeData>();
 });

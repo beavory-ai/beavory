@@ -30,6 +30,10 @@ describe("state reducers", () => {
     expect(() => reduce(z.number(), sum, "x" as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });
 
+  it("reduce rejects an initial value whose parsed output is not JSON", () => {
+    expect(() => reduce(z.number().transform((n) => new Date(n)), (_a, b) => b, 0)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+  });
+
   it("rejects a reducer schema that is not a Zod schema", () => {
     expect(() => last({} as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATA_TARGET, fail, parseData, requireId, requireSchema, type JsonObject, type JsonValue } from "@tessar/core";
+import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, checkStepLimit, outcomes, unstored, type Resumed, type Start } from "./engine.js";
 import {
@@ -107,15 +107,29 @@ type EventOf<R extends StateShape, P, I> = GraphEventShape<StateOf<R>, UpdateOf<
 type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
 /** What `run` and `stream` take: run input, or `{ resume }` to continue a suspended run. */
 type RunInput<R extends StateShape, I> = InputOf<R> | { resume: GraphResumeTarget<AnswerOf<I>> };
+/** The input parameter for `In`: a resume as given, or run input checked against the state's input, unknown keys included. */
+type InputFor<In, R extends StateShape> = In extends { resume: unknown } ? In : InputOf<R>;
+/**
+ * The options for `In`, as the Agent's: a new run's `context` is required when the contextSchema has a required input
+ * key; a resume's stays optional, because the checkpoint's or stored run's is kept unless given.
+ */
+type RunOptions<In, C> = [In] extends [{ resume: unknown }]
+  ? GraphCallOptions<ContextInput<C>>
+  : GraphCallOptions<ContextInput<C>> & ([C] extends [z.ZodType] ? ContextOption<z.input<C>> : {});
+/** Any graph's state or update: a field may be unset (`undefined`), so it is not typed as JSON. */
+type AnyState = Readonly<Record<string, unknown>>;
 /**
  * What `run` resolves with and the stream's last event carries; `GraphOutcome<typeof graph>` types `state` and
- * `interrupts` for that graph, and the default is any graph's.
+ * `interrupts` for that graph, and the default takes any graph's.
  */
-export type GraphOutcome<G = unknown> = G extends Graph<infer R, any, infer I, any, any> ? OutcomeOf<R, I> : GraphOutcomeShape<JsonObject, GraphInterrupt>;
-/** A `stream` event; `GraphEvent<typeof graph>` types state, updates and outcomes, and narrows `node.progress` by `node`. */
+export type GraphOutcome<G = unknown> = G extends Graph<infer R, any, infer I, any, any> ? OutcomeOf<R, I> : GraphOutcomeShape<AnyState, GraphInterrupt>;
+/**
+ * A `stream` event; `GraphEvent<typeof graph>` types state, updates and outcomes, and narrows `node.progress` by `node`.
+ * The default takes any graph's.
+ */
 export type GraphEvent<G = unknown> = G extends Graph<infer R, any, infer I, infer P, any>
   ? EventOf<R, P, I>
-  : GraphEventShape<JsonObject, JsonObject, { node: string; progress: JsonValue }, GraphInterrupt>;
+  : GraphEventShape<AnyState, AnyState, { node: string; progress: JsonValue }, GraphInterrupt>;
 const RESERVED = new Set<string>([END, START]);
 /** `{ resume }` as the first argument continues a run, so no state field can be named `resume`. */
 const RESUME_KEY = "resume";
@@ -223,9 +237,10 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
    * carries too. A node failure, an invalid update, a step limit or an abort after the start resolves `failed` or
    * `cancelled`; invalid definitions, options, input, context or answers, and store failures, reject.
    */
-  async run(input: RunInput<R, I>, options?: GraphCallOptions<ContextInput<C>>): Promise<OutcomeOf<R, I>> {
+  async run<In extends RunInput<R, I>>(input: InputFor<In, R>, ...args: CallArguments<RunOptions<In, C>>): Promise<OutcomeOf<R, I>> {
+    const [options = {}] = args as [GraphCallOptions?];
     let outcome: OutcomeOf<R, I> | undefined;
-    for await (const event of this.stream(input, options))
+    for await (const event of this.#stream(input, options))
       if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) outcome = event.outcome;
     if (!outcome) throw new Error("Graph stream ended without an outcome");
     return outcome;
@@ -237,7 +252,12 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
    * a stored run is read, created or claimed when iteration starts. Leaving the loop early stops the run, and a store
    * keeps it `cancelled`.
    */
-  stream(input: RunInput<R, I>, options: GraphCallOptions<ContextInput<C>> = {}): AsyncGenerator<EventOf<R, P, I>, void> {
+  stream<In extends RunInput<R, I>>(input: InputFor<In, R>, ...args: CallArguments<RunOptions<In, C>>): AsyncGenerator<EventOf<R, P, I>, void> {
+    const [options = {}] = args as [GraphCallOptions?];
+    return this.#stream(input, options);
+  }
+
+  #stream(input: unknown, options: GraphCallOptions): AsyncGenerator<EventOf<R, P, I>, void> {
     const definition = this.#validate();
     checkMaxSteps(options);
     const { store } = options;

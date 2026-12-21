@@ -112,7 +112,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
       try {
         await track(start, event => {
           if (event.type === GRAPH_EVENT.STARTED) run = event;
-          if (event.type === GRAPH_EVENT.STEP_END) state = event.state;
+          // A merged state is JSON once its unset fields are dropped, as the wire drops them.
+          if (event.type === GRAPH_EVENT.STEP_END) state = event.state as JsonObject;
           if (first) { first = false; started(); }
           send(wireEvent(event));
         });

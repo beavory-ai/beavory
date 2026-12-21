@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import type { ErrorInfo, JsonObject, JsonValue } from "@tessar/core";
+import type { ErrorInfo, JsonValue } from "@tessar/core";
 import {
   defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type GraphInterruptOf, type GraphOutcome, type GraphState,
 } from "../src/index.js";
@@ -56,10 +56,23 @@ it("types stream events and narrows node.progress by node", () => {
   }
 });
 
-it("an untyped outcome has JSON state and any interrupt", () => {
-  expectTypeOf<GraphOutcome["state"]>().toEqualTypeOf<JsonObject>();
+it("an untyped outcome or event takes any graph's, optional fields included", () => {
+  expectTypeOf<GraphOutcome["state"]>().toEqualTypeOf<Readonly<Record<string, unknown>>>();
   expectTypeOf<GraphOutcome["interrupts"]>().toEqualTypeOf<readonly GraphInterrupt[]>();
   expectTypeOf<Extract<GraphEvent, { type: "node.progress" }>["progress"]>().toEqualTypeOf<JsonValue>();
+});
+
+it("an untyped outcome or event accepts a graph with optional fields", () => {
+  if (false) {
+    void (async () => {
+      const log = (_outcome: GraphOutcome) => {};
+      const onEvent = (_event: GraphEvent) => {};
+      const outcome: GraphOutcome = await graph.run({});
+      log(await graph.run({}));
+      for await (const event of graph.stream({})) onEvent(event);
+      void outcome;
+    });
+  }
 });
 
 it("takes { resume } with the graph's answers", () => {

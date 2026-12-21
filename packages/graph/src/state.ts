@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATA_TARGET, fail, parseData, requireSchema } from "@tessar/core";
+import { assertJson, DATA_TARGET, fail, parseData, requireSchema } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
 
 /** One state field: its run-input schema, its update schema (parsing to what `merge` takes), its start value and its merge. */
@@ -45,6 +45,9 @@ export function reduce<S extends z.ZodType>(
   requireSchema(schema, "reduce() schema");
   const start = schema.safeParse(initial);
   if (!start.success) fail(INVALID_CONFIGURATION, "reduce() initial value does not match its schema");
+  // State must stay JSON (R2), so an initial value that parses to anything else is a definition error; unset is allowed.
+  try { if (start.data !== undefined) assertJson(start.data); }
+  catch { fail(INVALID_CONFIGURATION, "reduce() initial value does not parse to JSON"); }
   return { kind: "reduce", input: schema.optional(), update: schema as z.ZodType<unknown, z.input<S>>, initial: () => structuredClone(start.data), merge: fn };
 }
 
@@ -96,12 +99,14 @@ export function startState<R extends StateShape>(reducers: R, input: unknown): {
   return { input: parsed, state: state as StateOf<R> };
 }
 
-/** Merge one step's updates, given in node definition order. Parses and checks everything before applying anything. */
-export function mergeStep<R extends StateShape>(
-  reducers: R,
-  state: StateOf<R>,
+/**
+ * Parses one step's updates, given in node definition order, and checks that no two write one `last` field: InvalidData
+ * (target `update`, `details.node`) or GraphStateConflict. Returns the parsed updates.
+ */
+export function checkStep(
+  reducers: StateShape,
   updates: readonly (readonly [node: string, update: object])[],
-): StateOf<R> {
+): (readonly [node: string, update: Record<string, unknown>])[] {
   const schema = stateSchemas(reducers).update;
   const parsed = updates.map(([node, update]) =>
     [node, parseData(schema, definedFields(update), DATA_TARGET.UPDATE, { node }) as Record<string, unknown>] as const);
@@ -113,6 +118,16 @@ export function mergeStep<R extends StateShape>(
         graphError(GRAPH_ERROR_CODE.STATE_CONFLICT, `Nodes ${other} and ${node} both wrote ${key} in one step`, { field: key, nodes: [other, node] });
       writers.set(key, node);
     }
+  return parsed;
+}
+
+/** Merge one step's updates, given in node definition order. Parses and checks everything before applying anything. */
+export function mergeStep<R extends StateShape>(
+  reducers: R,
+  state: StateOf<R>,
+  updates: readonly (readonly [node: string, update: object])[],
+): StateOf<R> {
+  const parsed = checkStep(reducers, updates);
   const next: Record<string, unknown> = { ...state };
   for (const [node, update] of parsed)
     for (const [key, value] of Object.entries(update)) {

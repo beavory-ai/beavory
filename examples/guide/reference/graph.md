@@ -153,7 +153,7 @@ What a client needs to show, start and answer the graph:
 run(input: GraphInput | { resume: GraphResumeTarget }, options?: GraphCallOptions): Promise<GraphOutcome>
 ```
 
-Starts a run, or continues a suspended one with `{ resume }`, and resolves with its [outcome](#graphoutcome) once it completes, suspends, fails or is cancelled. It reads [`stream()`](#stream) to the end, so it checks and rejects exactly as `stream()` does.
+Starts a run, or continues a suspended one with `{ resume }`, and resolves with its [outcome](#graphoutcome) once it completes, suspends, fails or is cancelled. On a new run, `options` with its `context` is required by the type when the graph's `contextSchema` input has a required key, as on an Agent; a resume may leave both out. `stream()` takes the same arguments. It reads [`stream()`](#stream) to the end, so it checks and rejects exactly as `stream()` does.
 
 - **Resolves** for every run that started, including a node failure, an invalid update, a step limit and an abort after the start: `status` is `"failed"` or `"cancelled"` and `error` says why.
 - **Rejects** only when nothing ran or the run could not be stored: see [What rejects](#what-rejects).
@@ -202,7 +202,7 @@ A target with both or neither of `runId` and `checkpoint` rejects with `InvalidC
 type GraphAnswer = { interrupt: { id: string; definitionId: string }; value: unknown };
 ```
 
-One answer per pending interrupt. `interrupt` is the interrupt it answers; an interrupt from the outcome, or from a stored run, can be passed as is. On a graph with registered interruptions, `GraphAnswer<typeof graph>` is a union with one member per interruption: `definitionId` selects it, and `value` is that interruption's `responseSchema` input. On an untyped graph, `interrupt` needs only `id` and `value` is any JSON value. At run time an answer is matched by `interrupt.id` alone; `definitionId` is not checked, as in core.
+One answer per pending interrupt. `interrupt` is the interrupt it answers; an interrupt from the outcome can be passed as is. A stored run's interrupts are untyped (`definitionId: string`), so on a graph with registered interruptions name the interruption's `definitionId` yourself, as in `{ interrupt: { id: run.interrupts[0]!.id, definitionId: approval.id }, value }`. On a graph with registered interruptions, `GraphAnswer<typeof graph>` is a union with one member per interruption: `definitionId` selects it, and `value` is that interruption's `responseSchema` input. On an untyped graph, `interrupt` needs only `id` and `value` is any JSON value. At run time an answer is matched by `interrupt.id` alone; `definitionId` is not checked, as in core.
 
 Every check runs before anything runs, and with a store before the run is claimed, so a rejected resume changes nothing:
 
@@ -218,7 +218,7 @@ Every check runs before anything runs, and with a store before the run is claime
 | A stored run does not exist in `scope` | `GraphRunNotFound` |
 | A stored run is not `suspended`, or another resume claimed it first | `GraphRunConflict` |
 
-Suspended nodes do not run again: each parsed answer goes through its interruption's `resolve`, whose return is that node's update and is checked like any other update. Updates of nodes that finished in the same step come from the checkpoint. A `resolve` that throws fails the run with `GraphNodeFailed`.
+A step that suspends still checks the updates of the nodes that finished in it, as a merge would: an invalid update or two writes to one `last()` field fail the run instead of suspending it, so no answer is spent on a run that cannot continue. Suspended nodes do not run again: each parsed answer goes through its interruption's `resolve`, whose return is that node's update and is checked like any other update. Updates of nodes that finished in the same step come from the checkpoint. A `resolve` that throws fails the run with `GraphNodeFailed`.
 
 ## GraphCallOptions
 
@@ -229,7 +229,7 @@ The second argument of `run()` and `stream()`, for a run and a resume alike:
 | `store` | `GraphStore` | none | Stores the run, its steps and its outcome. A resume by `runId` reads the run from it. See [GraphStore](#graphstore). |
 | `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: the store rejects a duplicate with `GraphRunConflict`. Needs `store`. A resume rejects it with `InvalidConfiguration`. |
 | `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs `store`. |
-| `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. See [Run context](#run-context). |
+| `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. Required by the type of a new run's options when the `contextSchema` input has a required key, as on an Agent; optional on a resume, which keeps the checkpoint's. See [Run context](#run-context). |
 | `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
 | `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` fails with `GraphStepLimit`. |
 
@@ -240,7 +240,7 @@ The second argument of `run()` and `stream()`, for a run and a resume alike:
 | Graph | `context` option | Result |
 | --- | --- | --- |
 | With `contextSchema` | given | Parsed; a mismatch is `InvalidData` with `details.target` `"context"`. The output must be a JSON object. |
-| With `contextSchema` | left out | Parsed as `undefined`, so it works only if the schema turns that into an object, as `.default({})` does. On a resume, the checkpoint's context is used instead. |
+| With `contextSchema` | left out | A type error on a new run when the schema's input has a required key. Otherwise parsed as `undefined`, so it works only if the schema turns that into an object, as `.default({})` does. On a resume, the checkpoint's context is used instead. |
 | Without `contextSchema` | given | `InvalidConfiguration`. An Agent without a `contextSchema` accepts any JSON object; a graph does not. |
 | Without `contextSchema` | left out | `ctx.context` is `null`. |
 
@@ -257,7 +257,7 @@ What `run()` resolves with, and the `outcome` of the last event of `stream()`:
 | `state` | the graph's state | The last merged state. For a suspended, failed or cancelled run, the state before the step that paused or did not finish. |
 | `interrupts` | `readonly GraphInterruptOf<typeof graph>[]` | The pending interrupts of a suspended run; `[]` otherwise. |
 | `checkpoint` | `GraphCheckpoint \| null` | Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only: the server never sends it. |
-| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error is the signal's reason. |
+| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error has core's code `Cancelled`, whatever the abort reason: its message is the reason's (a string reason, or an `Error` reason's message), and an `Error` reason is kept as `details.cause`. A consumer that stops reading a stored run gets `Cancelled` with the message `Run stopped by its consumer`. |
 | `startedAt` | `string` | ISO time. A stored run's `createdAt`. |
 | `endedAt` | `string \| null` | ISO time; `null` while suspended. |
 
@@ -389,8 +389,8 @@ Each alias takes `typeof graph`, so no type argument is written by hand:
 | --- | --- |
 | `GraphInput<typeof graph>` | The run input: each field's schema input. |
 | `GraphState<typeof graph>` | The state nodes read: each field's schema output. |
-| `GraphOutcome<typeof graph>` | The [outcome](#graphoutcome) with typed `state` and `interrupts`. Without a type argument, any graph's outcome, with `JsonObject` state. |
-| `GraphEvent<typeof graph>` | A `stream()` event. Without a type argument, any graph's event. |
+| `GraphOutcome<typeof graph>` | The [outcome](#graphoutcome) with typed `state` and `interrupts`. Without a type argument, any graph's outcome: `state` is `Readonly<Record<string, unknown>>`, because an unset field is `undefined`. |
+| `GraphEvent<typeof graph>` | A `stream()` event. Without a type argument, any graph's event, with `state` and `update` typed like the untyped outcome's `state`. |
 | `GraphInterruptOf<typeof graph>` | One `GraphInterruptView` per registered interruption, narrowed by `definitionId`; `GraphInterrupt` on an untyped graph. |
 | `GraphInterruptView<Id, Payload>` | A `GraphInterrupt` whose `definitionId` and `payload` are typed. |
 | `GraphAnswer<typeof graph>` | One [answer](#answers) to that graph's interrupts. |

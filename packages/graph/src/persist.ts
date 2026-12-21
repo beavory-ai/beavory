@@ -1,5 +1,5 @@
 import { systemClock, type JsonObject, type JsonValue } from "@tessar/core";
-import { checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
+import { cancelledError, checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
 import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
 import { checkJsonUpdate } from "./state.js";
@@ -84,7 +84,7 @@ export async function* persist(
     }
     throw error;
   } finally {
-    if (!finished) await finish({ status: GRAPH_RUN_STATUS.CANCELLED, error: outcomeError(new Error(STOPPED_BY_CONSUMER)) });
+    if (!finished) await finish({ status: GRAPH_RUN_STATUS.CANCELLED, error: outcomeError(cancelledError(STOPPED_BY_CONSUMER)) });
   }
 }
 

@@ -437,7 +437,7 @@ const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 | `"completed"` | No node was left to run | `state` is the final state |
 | `"suspended"` | A node is [waiting for a person](#wait-for-a-person) | `interrupts` lists what it waits for, `checkpoint` continues it, `endedAt` is `null` |
 | `"failed"` | A node, route, reducer or update failed, or the run reached `maxSteps` | `error` says why; `state` is the state before the step that failed. See [Handle failures](#handle-failures) |
-| `"cancelled"` | The `signal` aborted after the run started | `error` is the abort reason; `state` is the state before the step that was running |
+| `"cancelled"` | The `signal` aborted after the run started | `error.code` is `Cancelled` and its message is the abort reason's; `state` is the state before the step that was running |
 
 `run()` resolves in all of these cases, so check `status` before you use the state. It rejects only when nothing ran or the run could not be stored; see [Handle failures](#handle-failures).
 
@@ -472,12 +472,12 @@ A good split is to let the Agent produce text and a plain node or route make the
 
 ## How a run executes
 
-1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it.
+1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it, except for a resume by `runId`: it reads the stored run when iteration starts, so `stream()` throws the store's and the answers' errors on the first iteration.
 2. **Initial state.** Each input field is the schema's output. Every other field starts at its reducer's initial value.
 3. **Start.** The run emits `graph.started` with its `runId` and `startedAt`.
 4. **Start a step.** If the run has already used `maxSteps` steps, it fails with `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
 5. **Run the nodes.** Every node of the step starts at once with the same frozen snapshot. Each one that finishes emits `node.end` with its update, in the order they finish. The first node that throws aborts its siblings through `ctx.signal` and fails the run.
-6. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `graph.suspended`. The updates of the step are kept in the checkpoint, not merged.
+6. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `graph.suspended`. The updates of the step are kept in the checkpoint, not merged, but they are checked as a merge would check them: an invalid update or two writes to one `last()` field fail the run instead of pausing it.
 7. **Merge.** Each update is parsed by the field schemas, then merges in the order the nodes were added, and the step emits `step.end` with the new state.
 8. **Pick the next step.** Each node's fixed edges and routes run on the merged state. A fan-in whose sources have all finished adds its target. Nodes that several edges point to run once.
 9. **End.** When the next step has no nodes, the run ends with `graph.end` and a `completed` outcome. Otherwise it goes back to 4. A failure or an abort at any point after 3 also ends with `graph.end`, with a `failed` or `cancelled` outcome.
@@ -522,14 +522,14 @@ if (outcome.status === "failed") {
 | A run ends while a fan-in waits | `GraphJoinIncomplete` | |
 | The run reaches `maxSteps` | `GraphStepLimit` | |
 | A node suspends with an interruption the graph did not register | `GraphInvalid` | `node`. |
-| The `signal` aborts | `status` is `"cancelled"` | `error` is the abort reason. |
+| The `signal` aborts, or you stop reading a stored run's events | `status` is `"cancelled"`, `error.code` is `Cancelled` | The message is the abort reason's: a string reason, or an `Error` reason's message, which is kept as `cause`. |
 
 Each graph error and `InvalidData` error here also has `details.step`. `details.issues` lists paths and expectations, never the values themselves.
 
-`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored:
+`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored. `stream()` throws when you call it, except that a resume by `runId` and a failing store throw while you iterate:
 
 - invalid wiring or `maxSteps` (`GraphInvalid`), input (`InvalidData`, `target` `"input"`), context (`InvalidData`, `target` `"context"`) or options (`InvalidConfiguration`);
-- a resume whose answers or checkpoint are rejected; see [Wait for a person](#wait-for-a-person);
+- a resume whose answers or checkpoint are rejected; see [Wait for a person](#wait-for-a-person). For a resume by `runId`, the stored run is read when iteration starts, so these errors come on the first iteration;
 - a `signal` that was already aborted: core's `Cancelled`, and nothing is created or claimed;
 - a store that fails: before `graph.started` when it cannot create or claim the run, or after it when a step write fails or it refuses the outcome even as `failed`.
 
@@ -606,6 +606,7 @@ const outcome = await tickets.run({ subject: "Login fails" }, { context: { tenan
 // outcome.state.queue → "acme:priority"
 ```
 
+- **Required when the schema needs it.** On a new run, leaving out `context` is a type error when the schema's input has a required key, as on an Agent. A resume can leave it out: it keeps the checkpoint's.
 - **Parsed when the call starts.** A context the schema rejects rejects the call with `InvalidData` (`details.target` `"context"`). The schema's output must be a JSON object.
 - **No schema, no context.** Without a `contextSchema`, `ctx.context` is `null`, and passing `context` rejects with `InvalidConfiguration`. An Agent without a `contextSchema` accepts any JSON object as context; a graph does not.
 - **Kept with the run.** The checkpoint and a stored run keep the parsed context. A resume without `context` runs with the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.

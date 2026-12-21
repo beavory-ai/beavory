@@ -184,6 +184,7 @@ In a [graph](graph.md), call TypeSafe in a node and store the answer in state. A
 ```ts
 import { END, Graph, last } from "@tessar/graph";
 import { TypeSafe, type Questions } from "@tessar/typesafe";
+import { z } from "zod";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 const MIN_CONFIDENCE = 0.8;
@@ -196,10 +197,10 @@ type Team = keyof typeof ROUTING.team.criteria;
 const AFTER_CLASSIFY = ["billing", "engineering", "triage"] as const;
 
 const state = {
-  message: last<string>(),
-  team: last<Team>(),
-  confidence: last<number>(),
-  handledBy: last<string>(),
+  message: last(z.string()),
+  team: last(z.enum(["billing", "engineering"]).optional()),
+  confidence: last(z.number().optional()),
+  handledBy: last(z.string().optional()),
 };
 
 function afterClassify(s: Readonly<{ team: Team | undefined; confidence: number | undefined }>): (typeof AFTER_CLASSIFY)[number] {
@@ -208,7 +209,7 @@ function afterClassify(s: Readonly<{ team: Team | undefined; confidence: number 
 
 export const tickets = new Graph({ id: "tickets", state })
   .node("classify", async (s, ctx) => {
-    const { answers } = await typesafe.generate({ state: { message: s.message! }, questions: ROUTING }, { signal: ctx.signal });
+    const { answers } = await typesafe.generate({ state: { message: s.message }, questions: ROUTING }, { signal: ctx.signal });
     return { team: answers.team.choice, confidence: answers.team.confidence };
   })
   .node("billing", () => ({ handledBy: "billing queue" }))

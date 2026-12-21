@@ -108,6 +108,9 @@ it("keeps runtime construction helpers out of the package entrypoint", () => {
     "buildInstruction",
     "defineEffect",
     "defineInterruption",
+    "parseData",
+    "parsePayload",
+    "requireSchema",
   ]) {
     expect(core).toHaveProperty(name);
   }

@@ -6,7 +6,7 @@ import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
 
-const linear = (id = "linear") => new Graph({ id, state: { v: last<number>() } })
+const linear = (id = "linear") => new Graph({ id, state: { v: last(z.number().optional()) } })
   .node("a", () => ({ v: 1 })).edge("a", END).start("a");
 const drain = async (events: AsyncIterable<unknown>) => { for await (const _event of events); };
 
@@ -42,7 +42,7 @@ describe("graph registration", () => {
     const close = vi.spyOn(store, "close");
     let started!: () => void;
     const running = new Promise<void>((resolve) => { started = resolve; });
-    const graph = new Graph({ id: "slow", state: { v: last<number>() } })
+    const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
       .node("wait", (_state, ctx) => new Promise((_resolve, reject) => {
         started();
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
@@ -65,7 +65,7 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const approvalGraph = () => new Graph({ id: "approval", state: { approved: last<boolean>(), log: append<string>() } })
+const approvalGraph = () => new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
   .node("done", (state) => ({ log: state.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
@@ -136,15 +136,15 @@ describe("graph routes", () => {
   });
 
   it("invalid input is 400 and creates no run", async () => {
-    const graph = new Graph({ id: "typed", state: { v: last<number>() }, inputSchema: z.strictObject({ v: z.number().optional() }) }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
+    const graph = new Graph({ id: "typed", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
     const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
-    expect(await call("/api/graphs/typed/run", "POST", { input: { bad: true } })).toMatchObject({ status: 400, data: { error: { code: "GraphInvalidInput" } } });
+    expect(await call("/api/graphs/typed/run", "POST", { input: { bad: true } })).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
     expect((await call("/api/graphs/typed/run", "POST", {})).status).toBe(400);
     expect((await call("/api/graphs/typed/runs")).data.items).toEqual([]);
   });
 
   it("a failed run is a 200 result with a safe error", async () => {
-    const graph = new Graph({ id: "boom", state: { v: last<number>() } })
+    const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
     const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const { status, data } = await call("/api/graphs/boom/run", "POST", { input: {} });
@@ -154,7 +154,7 @@ describe("graph routes", () => {
   });
 
   it("stream sends graph.started first and every event in order", async () => {
-    const graph = new Graph({ id: "events", state: { log: append<string>() } })
+    const graph = new Graph({ id: "events", state: { log: append(z.string()) } })
       .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(undefined as never); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
@@ -180,7 +180,7 @@ describe("graph routes", () => {
   it("a disconnected stream still completes the run", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    const graph = new Graph({ id: "slow", state: { log: append<string>() } })
+    const graph = new Graph({ id: "slow", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", async () => { await gate; return { log: "b" }; })
       .edge("a", "b").edge("b", END).start("a");
     const { url, call } = await serve([{ graph, store: new MemoryGraphStore() }]);
@@ -232,7 +232,7 @@ describe("graph routes", () => {
   });
 
   it("steps page in order and delete removes a run", async () => {
-    const graph = new Graph({ id: "three", state: { log: append<string>() } })
+    const graph = new Graph({ id: "three", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
     const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
@@ -263,7 +263,7 @@ describe("graph routes", () => {
   it("abort stops a running run: its node observes the abort and the run is stored cancelled", async () => {
     const store = new MemoryGraphStore();
     let observed: unknown;
-    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
         observed = ctx.signal.reason;
         reject(ctx.signal.reason);
@@ -293,7 +293,7 @@ describe("graph routes", () => {
   it("delete stops a running run before removing it", async () => {
     const store = new MemoryGraphStore();
     let observed = false, after = false;
-    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
         observed = true;
         // Settles after the abort, as a node that cleans up would; the run must not outlive the delete.
@@ -314,7 +314,7 @@ describe("graph routes", () => {
 
   it("run takes a runId, so a retried run is not created twice, and maxSteps for run and resume", async () => {
     const store = new MemoryGraphStore();
-    const three = new Graph({ id: "three", state: { log: append<string>() } })
+    const three = new Graph({ id: "three", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
     const { call, url } = await serve([{ graph: three, store }, { graph: approvalGraph(), store }]);
@@ -338,7 +338,7 @@ describe("graph routes", () => {
 
   it("graph errors raised before a run starts answer 4xx with their message", async () => {
     // No edge leaves "a": the graph is only checked when it runs.
-    const miswired = new Graph({ id: "miswired", state: { v: last<number>() } }).node("a", () => ({ v: 1 })).start("a");
+    const miswired = new Graph({ id: "miswired", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).start("a");
     const { call } = await serve([{ graph: miswired, store: new MemoryGraphStore() }]);
     expect(await call("/api/graphs/miswired/run", "POST", { input: {} }))
       .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "Node has no outgoing edge: a" } } });
@@ -348,7 +348,7 @@ describe("graph routes", () => {
 
   it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {
     const store = new MemoryGraphStore();
-    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => {
         if (ctx.signal.aborted) reject(ctx.signal.reason);
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
@@ -368,7 +368,7 @@ describe("graph routes", () => {
 
   it("shutdown during a stream stores the run cancelled without logging an error", async () => {
     const store = new MemoryGraphStore();
-    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))))
       .edge("a", END).start("a");
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);

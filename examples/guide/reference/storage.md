@@ -193,6 +193,7 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 | `canonicalJson(value)` | JSON with sorted keys, for equality checks and fingerprints. |
 | `normalizeScope(scope?)`, `matchesScope(state, filter?)` | Validate a scope (scalar values only) and test whether a row matches a filter. |
 | `assertJson(value)`, `immutable(value)`, `deepFreeze(value)` | Check plain JSON data (`InvalidData` otherwise); clone and freeze it; freeze without cloning. |
+| `parseData(schema, value, target, details?)`, `parsePayload(schema, payload, details)`, `requireSchema(schema, name)` | Parse developer data with a zod schema and require JSON output, throwing `InvalidData` with `details: { target, issues, ...details }` (`target` from `DATA_TARGET`; issues name paths, never values); parse a suspend payload (without a schema only `undefined` or `null`, stored as `null`); throw `InvalidConfiguration` unless `schema` is a zod schema or `undefined`. |
 | `randomIds`, `systemClock` | Default `IdGenerator` (`next(kind)`) and `Clock` (`now()` as an ISO string). |
 | `requireId(id, name?, code?)`, `fail(code, message)` | Throw `InvalidConfiguration`, or the given `code`, for an empty ID; throw a `TessarError`. |
 

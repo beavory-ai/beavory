@@ -62,7 +62,6 @@ export const ROUTE_PARAM = {
 export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
-  INVALID_INPUT: "GraphInvalidInput",
   INVALID_RESUME: "GraphInvalidResume",
   INVALID: "GraphInvalid",
   STEP_LIMIT: "GraphStepLimit",
@@ -91,7 +90,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
     "InvalidMessage", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
     "UnsupportedBoundary", "UnsupportedModelSelection", "UnsupportedOption",
-    GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME, GRAPH_ERROR_CODE.INVALID,
+    GRAPH_ERROR_CODE.INVALID_RESUME, GRAPH_ERROR_CODE.INVALID,
   ].map(code => [code, HTTP_STATUS.BAD_REQUEST] as const),
   ...[
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,

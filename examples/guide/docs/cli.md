@@ -297,8 +297,9 @@ npx @tessar/cli g graph review
 
 ```ts
 import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-export const reviewGraph = new Graph({ id: "review", state: { topic: last<string>(), summary: last<string>() } })
+export const reviewGraph = new Graph({ id: "review", state: { topic: last(z.string().optional()), summary: last(z.string().optional()) } })
   .node("prepare", (state) => ({ topic: state.topic ?? "review" }))
   .node("finish", (state) => ({ summary: `Finished ${state.topic}` }))
   .edge("prepare", "finish")

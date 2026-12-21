@@ -3,9 +3,10 @@ import { z } from "zod";
 import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint } from "../src/index.js";
 
 interface Finding { readonly rule: string }
+const finding = z.object({ rule: z.string() });
 
 if (false) {
-  const graph = new Graph({ id: "types", state: { findings: append<Finding>(), team: last<string>() } })
+  const graph = new Graph({ id: "types", state: { findings: append(finding), team: last(z.string().optional()) } })
     .node("a", (state) => {
       const findings: Finding[] = state.findings;
       void findings;
@@ -38,8 +39,6 @@ if (false) {
     const text: string = answer.ok;
     return { team: String(ok) + text };
   } });
-  // @ts-expect-error inputSchema must parse to a partial of the graph's state
-  new Graph({ id: "input", state: { team: last<string>() }, inputSchema: z.object({ team: z.number() }) });
   // @ts-expect-error a checkpoint's version is the engine's checkpoint version
   const checkpoint: GraphCheckpoint["version"] = 2;
   void checkpoint;

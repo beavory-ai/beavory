@@ -110,7 +110,7 @@ export interface GraphInfo {
   id: string;
   nodes: readonly string[];
   mermaid: string;
-  inputJsonSchema: JsonObject | null;
+  inputJsonSchema: JsonObject;
   interruptions: readonly { id: string; version: number; responseJsonSchema: JsonObject }[];
   links: { runs: string };
 }

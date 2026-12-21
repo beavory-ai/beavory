@@ -24,7 +24,7 @@ test("HTTP creation and registration reject dot-segment resource IDs", async () 
   try {
     expect(() => new Tessar({ agents: [invalidAgent] })).toThrow(invalid);
     expect(() => new Tessar({ controllers: [invalidController] })).toThrow(invalid);
-    expect(() => new Tessar({ graphs: [{ graph: new Graph({ id: "..", state: { value: last<number>() } }), store: new MemoryGraphStore() }] }))
+    expect(() => new Tessar({ graphs: [{ graph: new Graph({ id: "..", state: { value: last(z.number().optional()) } }), store: new MemoryGraphStore() }] }))
       .toThrow(invalid);
   } finally { await invalidController.dispose(); }
 });

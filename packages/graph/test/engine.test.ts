@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 import { append, END, Graph, last, reduce, type GraphEvent } from "../src/index.js";
 
 const deferred = <T = void>() => {
@@ -17,7 +18,7 @@ const code = (value: string) => expect.objectContaining({ code: value });
 
 describe("superstep engine", () => {
   it("sequential nodes merge state", async () => {
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" }))
       .edge("a", "b").edge("b", END).start("a");
     const result = await graph.run({});
@@ -27,7 +28,7 @@ describe("superstep engine", () => {
   });
 
   it("conditional edge routes on merged state", async () => {
-    const graph = new Graph({ id: "g", state: { n: last<number>(), path: last<string>() } })
+    const graph = new Graph({ id: "g", state: { n: last(z.number().optional()), path: last(z.string().optional()) } })
       .node("a", (s) => ({ n: s.n! * 2 })).node("big", () => ({ path: "big" })).node("small", () => ({ path: "small" }))
       .edge("a", (s) => (s.n! > 5 ? "big" : "small"), ["big", "small"])
       .edge("big", END).edge("small", END).start("a");
@@ -37,7 +38,7 @@ describe("superstep engine", () => {
 
   it("fan-out runs branches in the same step", async () => {
     const b = deferred(), c = deferred();
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({}))
       .node("b", async () => { b.resolve(); await c.promise; return { log: "b" }; })
       .node("c", async () => { c.resolve(); await b.promise; return { log: "c" }; })
@@ -48,7 +49,7 @@ describe("superstep engine", () => {
 
   it("join waits for branches of different lengths", async () => {
     let runs = 0;
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({})).node("b", () => ({})).node("b2", () => ({})).node("c", () => ({}))
       .node("d", () => { runs++; return { log: "d" }; })
       .edge("a", ["b", "c"]).edge("b", "b2").edge(["b2", "c"], "d").edge("d", END).start("a");
@@ -58,7 +59,7 @@ describe("superstep engine", () => {
   });
 
   it("join resets after firing in a loop", async () => {
-    const graph = new Graph({ id: "g", state: { round: reduce(sum, 0), joined: append<number>() } })
+    const graph = new Graph({ id: "g", state: { round: reduce(z.number(), sum, 0), joined: append(z.number()) } })
       .node("a", () => ({})).node("x", () => ({})).node("y", () => ({}))
       .node("j", (s) => ({ round: 1, joined: s.round }))
       .edge("a", ["x", "y"]).edge(["x", "y"], "j")
@@ -67,7 +68,7 @@ describe("superstep engine", () => {
   });
 
   it("loop re-runs a node and stops at END", async () => {
-    const graph = new Graph({ id: "g", state: { c: reduce(sum, 0) } })
+    const graph = new Graph({ id: "g", state: { c: reduce(z.number(), sum, 0) } })
       .node("a", () => ({ c: 1 })).edge("a", (s) => (s.c < 3 ? "a" : END), ["a", END]).start("a");
     const result = await graph.run({});
     expect(result.state.c).toBe(3);
@@ -76,7 +77,7 @@ describe("superstep engine", () => {
 
   it("parallel updates merge in definition order regardless of completion order", async () => {
     const cDone = deferred();
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("b", async () => { await cDone.promise; return { log: "b" }; })
       .node("c", () => { setTimeout(cDone.resolve, 0); return { log: "c" }; })
       .edge("b", END).edge("c", END).start(["b", "c"]);
@@ -84,7 +85,7 @@ describe("superstep engine", () => {
   });
 
   it("step log entries stay unchanged after later steps", async () => {
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" }))
       .edge("a", "b").edge("b", END).start("a");
     const result = await graph.run({});
@@ -92,13 +93,13 @@ describe("superstep engine", () => {
   });
 
   it("a node cannot mutate the state it receives", async () => {
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", (s) => { (s.log as string[]).push("x"); }).edge("a", END).start("a");
     await expect(graph.run({ log: ["start"] })).rejects.toMatchObject({ code: "GraphNodeFailed", cause: expect.any(TypeError) });
   });
 
   it("maxSteps stops a runaway loop", async () => {
-    const graph = new Graph({ id: "g", state: { c: reduce(sum, 0) } })
+    const graph = new Graph({ id: "g", state: { c: reduce(z.number(), sum, 0) } })
       .node("a", () => ({ c: 1 })).edge("a", "a").start("a");
     const error = await graph.run({}, { maxSteps: 3 }).catch((caught) => caught);
     expect(error).toMatchObject({ code: "GraphStepLimit" });
@@ -109,7 +110,7 @@ describe("superstep engine", () => {
   it("a failing node aborts its siblings", async () => {
     const boom = new Error("boom");
     let seen = false;
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("b", async () => { await tick(); throw boom; })
       .node("c", async (_s, ctx) => {
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
@@ -121,7 +122,7 @@ describe("superstep engine", () => {
   });
 
   it("reports the first failure to settle", async () => {
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("b", async () => { await tick(); throw new Error("b"); })
       .node("c", () => { throw new Error("c"); })
       .edge("b", END).edge("c", END).start(["b", "c"]);
@@ -129,20 +130,20 @@ describe("superstep engine", () => {
   });
 
   it("route function throwing is GraphNodeFailed with phase route", async () => {
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", () => ({})).edge("a", () => { throw new Error("route"); }, [END]).start("a");
     await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "a", phase: "route" } });
   });
 
   it("route returning a name outside targets is GraphUnknownNode", async () => {
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", () => ({})).node("b", () => ({})).edge("b", END)
       .edge("a", (() => "b") as never, [END]).start("a");
     await expect(graph.run({})).rejects.toEqual(code("GraphUnknownNode"));
   });
 
   it("incomplete join at the end fails with GraphJoinIncomplete", async () => {
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("b", () => ({})).node("c", () => ({})).node("x", () => ({})).node("y", () => ({}))
       .edge(["b", "x"], "y").edge("c", END).edge("x", END).edge("y", END).start(["b", "c"]);
     await expect(graph.run({})).rejects.toEqual(code("GraphJoinIncomplete"));
@@ -150,17 +151,17 @@ describe("superstep engine", () => {
 
   it("validates the graph and the input before running", async () => {
     let ran = false;
-    const graph = new Graph({ id: "g", state: { v: last<number>() } }).node("a", () => { ran = true; }).edge("a", END);
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } }).node("a", () => { ran = true; }).edge("a", END);
     await expect(graph.run({})).rejects.toEqual(code("GraphInvalid"));
     graph.start("a");
-    await expect(graph.run({ z: 1 } as never)).rejects.toEqual(code("GraphInvalidInput"));
+    await expect(graph.run({ z: 1 } as never)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input" } });
     expect(ran).toBe(false);
   });
 
   it("caller abort rejects with the abort reason", async () => {
     const controller = new AbortController();
     const started = deferred();
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", async (_s, ctx) => {
         started.resolve();
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
@@ -175,7 +176,7 @@ describe("superstep engine", () => {
 
   it("stream yields node.end in completion order and step.end after merge", async () => {
     const cDone = deferred();
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({}))
       .node("b", async () => { await cDone.promise; return { log: "b" }; })
       .node("c", () => { setTimeout(cDone.resolve, 0); return { log: "c" }; })
@@ -193,7 +194,7 @@ describe("superstep engine", () => {
 
   it("progress forwards node.progress live and ignores calls after the node settled", async () => {
     let late: (() => void) | undefined;
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", (_s, ctx) => { ctx.progress("x"); late = () => ctx.progress("late"); return {}; })
       .node("b", async () => { late!(); return {}; })
       .edge("a", "b").edge("b", END).start("a");
@@ -205,7 +206,7 @@ describe("superstep engine", () => {
 
   it("breaking out of stream aborts running nodes", async () => {
     let aborted = false;
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", async (_s, ctx) => {
         ctx.progress("started");
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
@@ -216,14 +217,14 @@ describe("superstep engine", () => {
     expect(aborted).toBe(true);
   });
 
-  it("a node returning a non-object update fails with GraphInvalidUpdate", async () => {
-    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+  it("a node returning a non-object update fails with InvalidData", async () => {
+    const graph = new Graph({ id: "g", state: { n: last(z.number().optional()) } })
       .node("a", () => 42 as never).edge("a", END).start("a");
-    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphInvalidUpdate", details: { node: "a", step: 0 } });
+    await expect(graph.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "update", node: "a", step: 0 } });
   });
 
   it("a field set to undefined is not a write", async () => {
-    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+    const graph = new Graph({ id: "g", state: { n: last(z.number().optional()) } })
       .node("a", () => ({ n: undefined })).node("b", () => ({ n: 2 }))
       .edge("a", END).edge("b", END).start(["a", "b"]);
     const result = await graph.run({ n: 1 });
@@ -231,22 +232,22 @@ describe("superstep engine", () => {
     expect(result.steps[0]!.updates).toEqual({ a: {}, b: { n: 2 } });
   });
 
-  it("a throwing reducer fails with GraphInvalidUpdate and keeps the cause", async () => {
+  it("a throwing reducer fails with GraphNodeFailed in the merge phase and keeps the cause", async () => {
     const cause = new Error("reducer");
-    const graph = new Graph({ id: "g", state: { v: reduce((_a: number, _b: number): number => { throw cause; }, 0) } })
+    const graph = new Graph({ id: "g", state: { v: reduce(z.number(), (): number => { throw cause; }, 0) } })
       .node("a", () => ({ v: 1 })).edge("a", END).start("a");
-    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphInvalidUpdate", cause });
+    await expect(graph.run({})).rejects.toMatchObject({ code: "GraphNodeFailed", details: { phase: "merge", step: 0 }, cause });
   });
 
   it("events expose frozen state", async () => {
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", (s) => ({ log: s.log.join("") })).edge("a", "b").edge("b", END).start("a");
     for await (const event of graph.stream({}))
       if (event.type === "step.end") expect(() => (event.state.log as string[]).push("x")).toThrow(TypeError);
   });
 
   it("run() equals the final event of stream()", async () => {
-    const graph = new Graph({ id: "g", state: { log: append<string>() } })
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).edge("a", END).start("a");
     const events = await collect(graph.stream({}));
     const final = events.at(-1) as Extract<GraphEvent<any>, { type: "graph.completed" }>;
@@ -255,7 +256,7 @@ describe("superstep engine", () => {
 
   it("concurrent runs of one graph keep separate state", async () => {
     const gate = deferred();
-    const graph = new Graph({ id: "g", state: { v: last<number>() } })
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
       .node("a", async (s) => { await gate.promise; return { v: s.v! + 1 }; }).edge("a", END).start("a");
     const one = graph.run({ v: 1 }), two = graph.run({ v: 10 });
     gate.resolve();

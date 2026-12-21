@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defineNodeInterruption, END, Graph, last } from "../src/index.js";
 
 const invalid = expect.objectContaining({ code: "GraphInvalid" });
-const shape = () => ({ v: last<number>() });
+const shape = () => ({ v: last(z.number().optional()) });
 const noop = () => ({});
 const approval = defineNodeInterruption({
   id: "approve",
@@ -14,18 +14,16 @@ const approval = defineNodeInterruption({
 
 describe("Graph definition", () => {
   it("describe returns what a playground needs", () => {
-    const inputSchema = z.object({ v: z.number().optional() });
-    const graph = new Graph({ id: "g", state: shape(), inputSchema })
+    const graph = new Graph({ id: "g", state: shape() })
       .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
     const description = graph.describe();
     expect(description).toEqual({
-      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(inputSchema, { io: "input" }),
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(z.strictObject({ v: z.number().optional() }), { io: "input" }),
       interruptions: [{ id: "approve", version: 1, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
     expect(description.inputJsonSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
     expect(description.interruptions[0]!.responseJsonSchema).toMatchObject({ type: "boolean" });
     expect(Object.isFrozen(description.inputJsonSchema)).toBe(true);
-    expect(new Graph({ id: "h", state: shape() }).describe().inputJsonSchema).toBeNull();
   });
 
   it("rejects duplicate node names", () => {
@@ -60,7 +58,7 @@ describe("Graph definition", () => {
 
   it("rejects schemas JSON Schema cannot represent when defined", () => {
     const configuration = expect.objectContaining({ code: "InvalidConfiguration" });
-    expect(() => new Graph({ id: "g", state: shape(), inputSchema: z.object({ at: z.date() }) as never })).toThrow(configuration);
+    expect(() => new Graph({ id: "g", state: { at: last(z.date()) } })).toThrow(configuration);
     expect(() => defineNodeInterruption({ id: "dated", version: 1, responseSchema: z.date(), resolve: () => ({}) })).toThrow(configuration);
   });
 });
@@ -88,26 +86,16 @@ describe("Graph validation", () => {
 });
 
 describe("parseInput", () => {
-  it("wraps input definition failures", () => {
-    const cause = new Error("bad");
-    const graph = new Graph({
-      id: "g",
-      state: shape(),
-      inputSchema: z.object({ v: z.number() }).transform(() => { throw cause; }),
-    });
-    expect(() => graph.parseInput({ v: 1 })).toThrow(expect.objectContaining({ code: "GraphInvalidInput", cause }));
-  });
-
-  it("parses input with inputSchema and rejects input it does not satisfy", async () => {
-    const graph = new Graph({ id: "g", state: { topic: last<string>() }, inputSchema: z.object({ topic: z.string().min(3) }) })
+  it("parses input with the field schemas and rejects input they do not satisfy", async () => {
+    const graph = new Graph({ id: "g", state: { topic: last(z.string().min(3)) } })
       .node("a", noop).edge("a", END).start("a");
-    await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "GraphInvalidInput" });
+    await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: ["topic: too_small"] } });
     expect(await graph.run({ topic: "tessar" })).toMatchObject({ status: "completed", state: { topic: "tessar" } });
   });
 
-  it("rejects unknown keys without an input definition", () => {
+  it("rejects unknown keys and returns the starting state", () => {
     const graph = new Graph({ id: "g", state: shape() });
-    expect(() => graph.parseInput({ z: 1 })).toThrow(expect.objectContaining({ code: "GraphInvalidInput" }));
+    expect(() => graph.parseInput({ z: 1 })).toThrow(expect.objectContaining({ code: "InvalidData" }));
     expect(graph.parseInput({ v: 2 })).toEqual({ v: 2 });
   });
 });

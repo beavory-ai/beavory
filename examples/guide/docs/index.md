@@ -192,8 +192,9 @@ An Agent decides its own steps. When you want to fix the order yourself, use `@t
 
 ```ts
 import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-export const report = new Graph({ id: "report", state: { topic: last<string>(), summary: last<string>() } })
+export const report = new Graph({ id: "report", state: { topic: last(z.string()), summary: last(z.string().optional()) } })
   .node("research", state => ({ summary: `Notes about ${state.topic}` }))
   .edge("research", END)
   .start("research");

@@ -1,18 +1,17 @@
-import type { z } from "zod";
 import { requireId, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphResult, type RunOptions } from "./events.js";
 import { interruptionKey, type NodeInterruption, type Suspend } from "./interruption.js";
 import { jsonSchema } from "./json-schema.js";
-import { initialState, type StateOf, type StateShape, type UpdateOf } from "./state.js";
+import { initialState, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */
 export interface GraphDescription {
   id: string;
   nodes: string[];
   mermaid: string;
-  inputJsonSchema: JsonObject | null;
+  inputJsonSchema: JsonObject;
   interruptions: { id: string; version: number; responseJsonSchema: JsonObject }[];
 }
 
@@ -48,10 +47,13 @@ export interface GraphDefinition {
 
 export interface GraphOptions<R extends StateShape> {
   id: string;
+  /** One reducer per field; together they compose the run-input schema. */
   state: R;
-  /** Parses run input; describe() exposes its input side as JSON Schema. */
-  inputSchema?: z.ZodType<Partial<StateOf<R>>>;
 }
+/** A graph's run input: the input side of its composed state schema. */
+export type GraphInput<G> = G extends Graph<infer R, any> ? InputOf<R> : never;
+/** A graph's state as nodes read it: each field's schema output. */
+export type GraphState<G> = G extends Graph<infer R, any> ? StateOf<R> : never;
 
 type Events<R extends StateShape> = GraphEvent<StateOf<R>, UpdateOf<R>>;
 const RESERVED = new Set<string>([END, START]);
@@ -62,8 +64,7 @@ const MERMAID_KEYWORD = "end";
 export class Graph<R extends StateShape, N extends string = never> {
   readonly id: string;
   readonly #reducers: R;
-  readonly #input?: z.ZodType<Partial<StateOf<R>>>;
-  readonly #inputJsonSchema: JsonObject | null;
+  readonly #inputJsonSchema: JsonObject;
   readonly #nodes = new Map<string, NodeFn<any, any>>();
   readonly #edges: EdgeDefinition[] = [];
   readonly #joins: JoinDefinition[] = [];
@@ -73,8 +74,7 @@ export class Graph<R extends StateShape, N extends string = never> {
   constructor(options: GraphOptions<R>) {
     this.id = requireId(options.id, "graph id");
     this.#reducers = options.state;
-    this.#input = options.inputSchema;
-    this.#inputJsonSchema = options.inputSchema ? jsonSchema(options.inputSchema) : null;
+    this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
   }
 
   node<K extends string>(name: K, fn: NodeFn<StateOf<R>, UpdateOf<R>>): Graph<R, N | K> {
@@ -135,14 +135,9 @@ export class Graph<R extends StateShape, N extends string = never> {
     };
   }
 
-  parseInput(input: unknown): Partial<StateOf<R>> {
-    let value = input;
-    if (this.#input) {
-      try { value = this.#input.parse(input); }
-      catch (error) { graphError(GRAPH_ERROR_CODE.INVALID_INPUT, "Invalid graph input", undefined, error); }
-    }
-    initialState(this.#reducers, value as Partial<StateOf<R>>);
-    return value as Partial<StateOf<R>>;
+  /** Parses run input into the starting state; throws InvalidData (target `input`). */
+  parseInput(input: unknown): StateOf<R> {
+    return initialState(this.#reducers, input);
   }
 
   /** @internal Checks the wiring; every run calls it before any node runs. */
@@ -169,20 +164,19 @@ export class Graph<R extends StateShape, N extends string = never> {
     };
   }
 
-  stream(input: Partial<StateOf<R>>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
+  stream(input: InputOf<R>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     return this.streamParsed(this.parseInput(input), options);
   }
 
-  /** @internal Runs input that `parseInput` already accepted; wiring and options are checked before it returns. */
-  streamParsed(input: Partial<StateOf<R>>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
+  /** @internal Runs from a starting state `parseInput` returned; wiring and options are checked before it returns. */
+  streamParsed(state: StateOf<R>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     const definition = this.validate();
     checkMaxSteps(options);
-    const state = initialState(this.#reducers, input);
     const active = [...definition.nodes.keys()].filter((node) => definition.start.includes(node));
     return execute(definition, { state, step: 0, active, joins: definition.joins.map(() => new Set<string>()) }, options) as AsyncGenerator<Events<R>, void>;
   }
 
-  async run(input: Partial<StateOf<R>>, options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
+  async run(input: InputOf<R>, options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
     return finalResult(this.stream(input, options));
   }
 

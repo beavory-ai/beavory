@@ -9,6 +9,7 @@ export {
   type StateShape,
   type StateOf,
   type UpdateOf,
+  type InputOf,
 } from "./state.js";
 export {
   Graph,
@@ -17,6 +18,8 @@ export {
   type End,
   type GraphDescription,
   type GraphOptions,
+  type GraphInput,
+  type GraphState,
   type NodeContext,
   type NodeFn,
 } from "./graph.js";

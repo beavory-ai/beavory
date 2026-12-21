@@ -1,9 +1,9 @@
-import { assertJson, errorInfo, type ErrorInfo, type JsonObject, type JsonValue, type Scope } from "@tessar/core";
+import { errorInfo, type ErrorInfo, type JsonObject, type JsonValue, type Scope } from "@tessar/core";
 import { withoutUndefined } from "./engine.js";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type RunOptions } from "./events.js";
 import type { Graph } from "./graph.js";
-import type { StateOf, StateShape, UpdateOf } from "./state.js";
+import { checkJsonUpdate, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 import { GRAPH_RUN_STATUS, type GraphRun, type GraphRunOutcome, type GraphStore } from "./store.js";
 
 export const GRAPH_RUNNER_EVENT = { STARTED: "graph.started", FAILED: "graph.failed" } as const;
@@ -117,8 +117,7 @@ async function* persist<S, U>(
 /** Stored values must be JSON on every backend; unset (`undefined`) fields are dropped. */
 function jsonOf<T>(value: unknown): T {
   const json = withoutUndefined(value);
-  try { assertJson(json); }
-  catch (error) { graphError(GRAPH_ERROR_CODE.INVALID_UPDATE, "Graph state and updates must be JSON to be stored", undefined, error); }
+  checkJsonUpdate(json);
   return json as T;
 }
 

@@ -35,6 +35,7 @@ const BANNED = [
 const ALLOWED: readonly { file: RegExp; owner: string; pattern: RegExp; reason: string }[] = [
   { file: /^packages\/core\/dist\/state\/schema\.d\.ts$/, owner: "RecordQuery", pattern: /status\?: string/, reason: "RecordQuery filters every record kind, so no single status union applies" },
   { file: /^packages\/core\/dist\/tools\/tool\.d\.ts$/, owner: "Tool", pattern: /checkResult\(result: unknown\)/, reason: "untrusted tool output validated at the boundary" },
+  { file: /^packages\/core\/dist\/helpers\/schema-data\.d\.ts$/, owner: "parsePayload", pattern: /payload: unknown/, reason: "untrusted suspend payload validated at the boundary" },
   { file: /^packages\/core\/dist\/messages\/codec\.d\.ts$/, owner: "MessageCodec", pattern: /decode\(data: unknown\)/, reason: "untrusted input validated at the boundary" },
   { file: /^packages\/core\/dist\/events\/decision\.d\.ts$/, owner: "mergeDecision", pattern: /result: unknown/, reason: "hook decision values are plugin-defined" },
   { file: /^packages\/core\/dist\/events\/decision\.d\.ts$/, owner: "validateDecision", pattern: /result: unknown/, reason: "hook decision values are plugin-defined" },

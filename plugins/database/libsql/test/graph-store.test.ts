@@ -38,7 +38,7 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
+const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, {})).edge("ask", END).interruption(approval).start("ask");
 
 it("persists runs across reopen", async () => {

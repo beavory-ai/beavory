@@ -1,9 +1,9 @@
-import { assertJson, deepFreeze, type JsonObject } from "@tessar/core";
+import { deepFreeze, TessarError, type JsonObject } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type RunOptions, type StepEntry } from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
-import { mergeStep } from "./state.js";
+import { checkJsonUpdate, checkUpdate, mergeStep } from "./state.js";
 
 export const DEFAULT_MAX_STEPS = 25;
 export const CHECKPOINT_VERSION = 1;
@@ -49,6 +49,15 @@ export async function* execute(
       ...(cause === undefined ? {} : { cause }),
     });
   };
+  /** Rethrows a TessarError (such as InvalidData) with the run's position added to its details; anything else as it is. */
+  function failWith(error: unknown): never {
+    if (!TessarError.isInstance(error)) throw error;
+    const Class = error.constructor as typeof TessarError;
+    throw new Class(error.code, error.message, {
+      details: { ...error.details, step: cursor.step, state: cursor.state, steps },
+      ...(error.cause === undefined ? {} : { cause: error.cause }),
+    });
+  }
   let pending = resumed;
   const { signal } = options;
   while (true) {
@@ -61,7 +70,8 @@ export async function* execute(
         let value: unknown;
         try { value = entry.resolve(); }
         catch (error) { failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Resolving node ${entry.node} failed`, { node: entry.node }, error); }
-        if (!isUpdate(value)) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${entry.node} resolved to a non-object update`, { node: entry.node });
+        try { checkUpdate(value, entry.node); }
+        catch (error) { failWith(error); }
         const update = toUpdate(value);
         settled.push({ node: entry.node, value: update });
         yield { type: GRAPH_EVENT.NODE_END, step: cursor.step, node: entry.node, update };
@@ -80,11 +90,13 @@ export async function* execute(
       const step = yield* runStep(definition, cursor, signal);
       signal?.throwIfAborted();
       const { failure } = step;
-      if (failure?.invalid) failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${failure.node} returned a non-object update`, { node: failure.node });
+      if (failure?.invalid) failWith(failure.error);
       if (failure) failRun(GRAPH_ERROR_CODE.NODE_FAILED, `Node ${failure.node} failed`, { node: failure.node }, failure.error);
       settled = step.settled;
       if (settled.some((entry) => entry.value instanceof Suspend)) {
-        const result = suspension(definition, cursor, settled, failRun);
+        let result: ReturnType<typeof suspension>;
+        try { result = suspension(definition, cursor, settled, failRun); }
+        catch (error) { failWith(error); }
         yield { type: GRAPH_EVENT.SUSPENDED, result: { status: "suspended", state: cursor.state, steps, ...result } };
         return;
       }
@@ -92,8 +104,8 @@ export async function* execute(
     const updates = settled.map((entry) => [entry.node, (entry.value ?? {}) as object] as const);
     try { cursor.state = deepFreeze(mergeStep(definition.reducers, cursor.state, updates)); }
     catch (error) {
-      if (TessarGraphError.isInstance(error)) failRun(error.code as GraphErrorCode, error.message, error.details);
-      else failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, "A state reducer failed", {}, error);
+      if (TessarError.isInstance(error)) failWith(error);
+      failRun(GRAPH_ERROR_CODE.NODE_FAILED, "A state reducer failed", { phase: "merge" }, error);
     }
     steps.push({ index: cursor.step, nodes: [...cursor.active], updates: Object.fromEntries(updates) as Record<string, Record<string, unknown>>, state: cursor.state });
     yield { type: GRAPH_EVENT.STEP_END, step: cursor.step, state: cursor.state };
@@ -132,8 +144,9 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       .then(() => definition.nodes.get(node)!(snapshot, ctx))
       .then(
         (value) => {
-          if (!(value instanceof Suspend) && !isUpdate(value))
-            return fail(new TessarGraphError(GRAPH_ERROR_CODE.INVALID_UPDATE, `Node ${node} returned a non-object update`), true);
+          if (!(value instanceof Suspend))
+            try { checkUpdate(value, node); }
+            catch (error) { return fail(error, true); }
           done = true;
           if (value instanceof Suspend) {
             results.set(node, value);
@@ -194,7 +207,6 @@ function route(
   return [...definition.nodes.keys()].filter((node) => next.has(node));
 }
 
-const isUpdate = (value: unknown) => value === undefined || (typeof value === "object" && value !== null && !Array.isArray(value));
 /** A field set to `undefined` is no write, as a stored step or a checkpoint's pending update (JSON) would replay it. */
 const toUpdate = (value: unknown): Record<string, unknown> =>
   deepFreeze(Object.fromEntries(Object.entries(value ?? {}).filter(([, item]) => item !== undefined)));
@@ -212,6 +224,7 @@ function suspension(
     const { definition: registered, payload } = entry.value;
     if (definition.interruptions.get(interruptionKey(registered.id, registered.version)) !== registered)
       failRun(GRAPH_ERROR_CODE.INVALID, `Node ${entry.node} suspended with an unregistered interruption: ${registered.id}`, { node: entry.node });
+    checkJsonUpdate(payload, { node: entry.node });
     interrupts.push({
       id: `${cursor.step}:${entry.node}`,
       node: entry.node,
@@ -228,8 +241,7 @@ function suspension(
     joins: cursor.joins.map((join) => [...join]),
     pending: { nodes: [...cursor.active], updates, suspended: interrupts },
   }) as GraphCheckpoint;
-  try { assertJson(checkpoint); }
-  catch (error) { failRun(GRAPH_ERROR_CODE.INVALID_UPDATE, "Suspended state, updates and payloads must be JSON: " + (error as Error).message); }
+  checkJsonUpdate(checkpoint);
   return { interrupts, checkpoint: structuredClone(checkpoint) };
 }
 

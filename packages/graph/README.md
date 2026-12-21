@@ -21,10 +21,11 @@ npm install @tessar/core @tessar/graph zod
 
 ```ts
 import { append, END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-const graph = new Graph({ id: "triage", state: { text: last<string>(), tags: append<string>() } })
-  .node("pii", (s) => (/\d{3}-\d{2}-\d{4}/.test(s.text!) ? { tags: "pii" } : {}))
-  .node("lang", (s) => ({ tags: /[à-ỹ]/i.test(s.text!) ? "vi" : "en" }))
+const graph = new Graph({ id: "triage", state: { text: last(z.string()), tags: append(z.string()) } })
+  .node("pii", (s) => (/\d{3}-\d{2}-\d{4}/.test(s.text) ? { tags: "pii" } : {}))
+  .node("lang", (s) => ({ tags: /[à-ỹ]/i.test(s.text) ? "vi" : "en" }))
   .node("route", () => ({}))
   .edge(["pii", "lang"], "route")
   .edge("route", END)
@@ -37,13 +38,13 @@ console.log(graph.toMermaid());
 
 | Builder | Meaning |
 |---|---|
-| `last<T>()`, `append<T>()`, `reduce(fn, initial)` | how a state field merges updates |
+| `last(schema)`, `append(item)`, `reduce(schema, fn, initial)` | a state field: its zod schema and how it merges updates |
 | `.node(name, fn)` | a step; `fn(state, ctx)` returns the fields it changes |
 | `.edge(a, b)`, `.edge(a, [b, c])`, `.edge(a, END)` | a fixed edge, a fan-out, the end of a branch |
 | `.edge(a, (s) => …, [b, END])` | a conditional edge, with every possible target |
 | `.edge([a, b], c)` | a fan-in: `c` waits for both |
 | `.start(a)` or `.start([a, b])` | the first step |
-| `new Graph({ id, state, inputSchema })` | an optional zod schema that parses run input; `describe()` returns it as JSON Schema |
+| `new Graph({ id, state })` | the field schemas compose the run-input schema; `describe()` returns its input side as JSON Schema |
 
 `ctx` gives a node four things:
 
@@ -114,9 +115,7 @@ The suite needs `vitest` (an optional peer dependency).
 Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 
 - `GraphInvalid`
-- `GraphInvalidInput`
 - `GraphUnknownNode`
-- `GraphInvalidUpdate`
 - `GraphStateConflict`
 - `GraphJoinIncomplete`
 - `GraphStepLimit`
@@ -124,5 +123,7 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 - `GraphInvalidResume`
 - `GraphRunNotFound`
 - `GraphRunConflict`
+
+Invalid run input and node updates are core `InvalidData` errors with `details.target` `"input"` or `"update"` (and `details.node` for an update), raised before any node runs for input.
 
 Failures raised during a run carry `{ step, state, steps }` in `details`.

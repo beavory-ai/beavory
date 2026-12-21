@@ -32,18 +32,18 @@ const approval = defineNodeInterruption({
 const store = await createLibsqlGraphStore({ database: new Database("graphs.db") });
 // Stands in for a pooled database connection that the project keeps open: the command must still exit.
 setInterval(() => {}, 60_000);
-const approvalGraph = new Graph({ id: "approval", state: { approved: last<boolean>(), log: append<string>() } })
+const approvalGraph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
   .node("done", (state) => ({ log: state.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
-const boom = new Graph({ id: "boom", state: { v: last<number>() } })
+const boom = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
   .node("a", () => { throw new Error("boom"); }).edge("a", END).start("a");
-const waits = new Graph({ id: "waits", state: { v: last<number>() } })
+const waits = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
   .node("a", (_state, ctx) => new Promise<{ v: number }>((_resolve, reject) => {
     if (ctx.signal.aborted) reject(ctx.signal.reason);
     ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
   })).edge("a", END).start("a");
-const large = new Graph({ id: "large", state: { text: last<string>() } })
+const large = new Graph({ id: "large", state: { text: last(z.string().optional()) } })
   .node("a", () => ({ text: "x".repeat(1_000_000) })).edge("a", END).start("a");
 export default new Tessar({ graphs: [{ graph: approvalGraph, store }, { graph: boom, store }, { graph: waits, store }, { graph: large, store }] });
 `);

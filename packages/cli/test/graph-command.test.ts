@@ -15,13 +15,13 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const linear = () => new Graph({ id: "linear", state: { v: last<number>() } })
+const linear = () => new Graph({ id: "linear", state: { v: last(z.number().optional()) } })
   .node("a", () => ({ v: 1 })).edge("a", END).start("a");
-const approvalGraph = () => new Graph({ id: "approval", state: { approved: last<boolean>(), log: append<string>() } })
+const approvalGraph = () => new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
   .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
   .node("done", (state) => ({ log: state.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
-const twoAsks = () => new Graph({ id: "two", state: { approved: append<boolean>() } })
+const twoAsks = () => new Graph({ id: "two", state: { approved: append(z.boolean()) } })
   .node("a", (_state, ctx) => ctx.suspend(approval, { who: "a" }))
   .node("b", (_state, ctx) => ctx.suspend(approval, { who: "b" }))
   .edge("a", END).edge("b", END).interruption(approval).start(["a", "b"]);
@@ -71,15 +71,15 @@ describe("tessar graph", () => {
   });
 
   it("run with invalid input exits through an error and stores no run", async () => {
-    const graph = new Graph({ id: "typed", state: { v: last<number>() }, inputSchema: z.strictObject({ v: z.number().optional() }) }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
+    const graph = new Graph({ id: "typed", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
     const { command, store } = setup([graph]);
-    await expect(command("run", "typed", "--input", '{"bad":true}')).rejects.toMatchObject({ code: "GraphInvalidInput" });
+    await expect(command("run", "typed", "--input", '{"bad":true}')).rejects.toMatchObject({ code: "InvalidData", details: { target: "input" } });
     await expect(command("run", "typed", "--input", "{nope")).rejects.toMatchObject({ code: "InvalidArguments", message: "--input must be JSON" });
     expect((await store.list({ graphId: "typed" })).items).toEqual([]);
   });
 
   it("a failed run exits 1 and prints its error code", async () => {
-    const graph = new Graph({ id: "boom", state: { v: last<number>() } }).node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
+    const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } }).node("a", () => { throw new Error("secret"); }).edge("a", END).start("a");
     const { command, lines } = setup([graph]);
     expect(await command("run", "boom", "--input", "{}")).toBe(1);
     expect(lines.at(-1)).toMatch(/^failed: GraphNodeFailed: /);
@@ -167,7 +167,7 @@ describe("tessar graph", () => {
   });
 
   it("an aborted run is stored cancelled and rejects", async () => {
-    const graph = new Graph({ id: "waits", state: { v: last<number>() } })
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => {
         if (ctx.signal.aborted) reject(ctx.signal.reason);
         ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason));
@@ -181,7 +181,7 @@ describe("tessar graph", () => {
   });
 
   it("a node progress value that is not JSON is printed without failing the run", async () => {
-    const graph = new Graph({ id: "big", state: { v: last<number>() } })
+    const graph = new Graph({ id: "big", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => { ctx.progress({ n: 1n } as never); return { v: 1 }; }).edge("a", END).start("a");
     const { command, lines } = setup([graph]);
     expect(await command("run", "big", "--input", "{}")).toBe(0);

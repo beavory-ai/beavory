@@ -11,7 +11,7 @@ const approval = defineNodeInterruption({
 const code = (value: string) => expect.objectContaining({ code: value });
 
 function refundGraph(counter = { approve: 0, audit: 0 }) {
-  return new Graph({ id: "refund", state: { amount: last<number>(), approved: last<boolean>(), log: append<string>() } })
+  return new Graph({ id: "refund", state: { amount: last(z.number().optional()), approved: last(z.boolean().optional()), log: append(z.string()) } })
     .node("check", () => ({ log: "check" }))
     .node("approve", (s, ctx) => { counter.approve++; return ctx.suspend(approval, { amount: s.amount! }); })
     .node("audit", () => { counter.audit++; return { log: "audit" }; })
@@ -54,7 +54,7 @@ describe("node suspend and resume", () => {
   });
 
   it("several nodes suspend in one step and all need answers", async () => {
-    const graph = new Graph({ id: "two", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "two", state: { approved: last(z.boolean().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(approval, { n: 1 }))
       .node("b", (_s, ctx) => ctx.suspend(approval, { n: 2 }))
       .edge("a", END).edge("b", END).interruption(approval).start(["a", "b"]);
@@ -78,7 +78,7 @@ describe("node suspend and resume", () => {
 
   it("resolve throwing is GraphNodeFailed", async () => {
     const broken = defineNodeInterruption({ ...approval, resolve: () => { throw new Error("resolve"); } });
-    const graph = new Graph({ id: "g", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(broken, {})).edge("a", END).interruption(broken).start("a");
     const { checkpoint } = (await graph.run({})) as SuspendedResult<any>;
     await expect(graph.resume(checkpoint, { "0:a": { ok: true } })).rejects.toMatchObject({ code: "GraphNodeFailed", details: { node: "a" } });
@@ -99,7 +99,7 @@ describe("node suspend and resume", () => {
   });
 
   it("maxSteps counts across resume", async () => {
-    const graph = new Graph({ id: "g", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
       .node("a", () => ({})).node("b", () => ({}))
       .node("approve", (_s, ctx) => ctx.suspend(approval, {}))
       .node("c", () => ({}))
@@ -111,13 +111,13 @@ describe("node suspend and resume", () => {
   });
 
   it("suspend payload must be JSON", async () => {
-    const graph = new Graph({ id: "g", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(approval, { when: new Date() } as never)).edge("a", END).interruption(approval).start("a");
-    await expect(graph.run({})).rejects.toEqual(code("GraphInvalidUpdate"));
+    await expect(graph.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "update", node: "a" } });
   });
 
   it("suspending with an unregistered interruption is GraphInvalid", async () => {
-    const graph = new Graph({ id: "g", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(approval, {})).edge("a", END).start("a");
     await expect(graph.run({})).rejects.toEqual(code("GraphInvalid"));
   });
@@ -131,16 +131,16 @@ describe("node suspend and resume", () => {
     expect(types).toEqual(["node.end:approve", "step.end", "step.start", "node.end:refund", "step.end", "graph.completed"]);
   });
 
-  it("a resolution that is not an object fails with GraphInvalidUpdate, as on a run", async () => {
+  it("a resolution that is not an object fails with InvalidData, as on a run", async () => {
     const bad = defineNodeInterruption({ id: "bad", version: 1, responseSchema: z.unknown(), resolve: () => 42 as never });
-    const graph = new Graph({ id: "g", state: { n: last<number>() } })
+    const graph = new Graph({ id: "g", state: { n: last(z.number().optional()) } })
       .node("a", (_s, ctx) => ctx.suspend(bad, null)).edge("a", END).interruption(bad).start("a");
     const { checkpoint } = (await graph.run({})) as SuspendedResult<any>;
-    await expect(graph.resume(checkpoint, { "0:a": 1 })).rejects.toMatchObject({ code: "GraphInvalidUpdate", details: { node: "a" } });
+    await expect(graph.resume(checkpoint, { "0:a": 1 })).rejects.toMatchObject({ code: "InvalidData", details: { target: "update", node: "a" } });
   });
 
   it("a field set to undefined beside a suspended node is not a write on resume either", async () => {
-    const graph = new Graph({ id: "g", state: { approved: last<boolean>(), n: last<number>() } })
+    const graph = new Graph({ id: "g", state: { approved: last(z.boolean().optional()), n: last(z.number().optional()) } })
       .node("clear", () => ({ n: undefined })).node("approve", (_s, ctx) => ctx.suspend(approval, {}))
       .edge("clear", END).edge("approve", END).interruption(approval).start(["clear", "approve"]);
     const { checkpoint } = (await graph.run({ n: 1 })) as SuspendedResult<any>;

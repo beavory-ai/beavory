@@ -13,10 +13,12 @@ export const DATA_TARGET = {
   OUTPUT: "output",
   STATE: "state",
   RECORD: "record",
+  INPUT: "input",
+  UPDATE: "update",
 } as const;
 export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
 
-/** @internal Throws InvalidConfiguration for a value that is not a Zod schema; `undefined` (no schema) passes. */
+/** Throws InvalidConfiguration for a value that is not a Zod schema; `undefined` (no schema) passes. */
 export function requireSchema(schema: unknown, name: string): void {
   if (schema !== undefined && !(schema instanceof z.ZodType))
     fail(INVALID_CONFIGURATION, name + " must be a Zod schema");
@@ -127,7 +129,7 @@ export async function parseDataAsync<S extends z.ZodType>(
   return parsed.data;
 }
 
-/** @internal A suspend payload: parsed with the payloadSchema; without one only `undefined` is accepted and the stored payload is null. */
+/** A suspend payload: parsed with the payloadSchema; without one only `undefined` is accepted and the stored payload is null. */
 export function parsePayload(
   schema: z.ZodType | undefined,
   payload: unknown,

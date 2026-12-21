@@ -230,7 +230,7 @@ test("explicit Session abort is separate from disconnect", async () => {
 test("a graph run is aborted from the client on the standalone host, and its node observes the abort", async () => {
   const store = new MemoryGraphStore();
   let observed: unknown;
-  const graph = new Graph({ id: "waits", state: { v: lastValue<number>() } })
+  const graph = new Graph({ id: "waits", state: { v: lastValue(z.number().optional()) } })
     .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => {
       observed = ctx.signal.reason;
       reject(ctx.signal.reason);

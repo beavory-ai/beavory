@@ -1,9 +1,7 @@
 import type { z } from "zod";
 import { fail, requireId, type JsonObject, type JsonValue } from "@tessar/core";
+import { INVALID_CONFIGURATION } from "./errors.js";
 import { jsonSchema } from "./json-schema.js";
-
-/** Core's code for a bad definition, the same one requireId raises for the id. */
-const INVALID_CONFIGURATION = "InvalidConfiguration";
 
 interface NodeInterruptionOptions<R extends z.ZodType, P extends JsonValue, U> {
   readonly id: string;

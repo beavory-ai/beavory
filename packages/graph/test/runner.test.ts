@@ -16,9 +16,9 @@ const collect = async <T>(events: AsyncIterable<T>) => {
   for await (const event of events) out.push(event);
   return out;
 };
-const linear = () => new Graph({ id: "linear", state: { log: append<string>(), note: last<string>() } })
+const linear = () => new Graph({ id: "linear", state: { log: append(z.string()), note: last(z.string().optional()) } })
   .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
-const approvalGraph = () => new Graph({ id: "approval", state: { approved: last<boolean>(), log: append<string>() } })
+const approvalGraph = () => new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
   .node("ask", (_s, ctx) => ctx.suspend(approval, { amount: 5 }))
   .node("done", (s) => ({ log: s.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
@@ -85,7 +85,7 @@ describe("store-backed runner", () => {
 
   it("node failure finishes failed and yields graph.failed without throwing", async () => {
     const store = new MemoryGraphStore();
-    const graph = new Graph({ id: "boom", state: { v: last<number>() } })
+    const graph = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => { throw new Error("boom"); }).edge("a", END).start("a");
     const events = await collect(runGraph(store, graph, {}));
     expect(events.at(-1)).toEqual({ type: "graph.failed", error: expect.objectContaining({ code: "GraphNodeFailed" }) });
@@ -96,7 +96,7 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     const controller = new AbortController();
     const reason = new Error("stop");
-    const graph = new Graph({ id: "slow", state: { v: last<number>() } })
+    const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
       .node("a", async (_s, ctx) => {
         setTimeout(() => controller.abort(reason), 0);
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
@@ -111,7 +111,7 @@ describe("store-backed runner", () => {
   it("an already-aborted resume cancels without resolving the interruption", async () => {
     const resolve = vi.fn(approval.resolve);
     const interrupt = defineNodeInterruption({ ...approval, resolve });
-    const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
       .node("ask", (_s, ctx) => ctx.suspend(interrupt, {})).edge("ask", END).interruption(interrupt).start("ask");
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
@@ -188,7 +188,7 @@ describe("store-backed runner", () => {
   it("an invalid graph or maxSteps creates no run", async () => {
     const store = new MemoryGraphStore();
     await expect(collect(runGraph(store, linear(), {}, { maxSteps: 0 }))).rejects.toEqual(code("GraphInvalid"));
-    const unstarted = new Graph({ id: "linear", state: { v: last<number>() } }).node("a", () => ({})).edge("a", END);
+    const unstarted = new Graph({ id: "linear", state: { v: last(z.number().optional()) } }).node("a", () => ({})).edge("a", END);
     await expect(collect(runGraph(store, unstarted, {}))).rejects.toEqual(code("GraphInvalid"));
     expect((await store.list({ graphId: "linear" })).items).toEqual([]);
   });
@@ -204,7 +204,7 @@ describe("store-backed runner", () => {
   it("rejects a pending step at maxSteps before claiming the run", async () => {
     const resolve = vi.fn(approval.resolve);
     const interrupt = defineNodeInterruption({ ...approval, resolve });
-    const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
       .node("first", () => ({})).node("ask", (_s, ctx) => ctx.suspend(interrupt, {}))
       .edge("first", "ask").edge("ask", END).interruption(interrupt).start("first");
     const store = new MemoryGraphStore();
@@ -220,7 +220,7 @@ describe("store-backed runner", () => {
   it("answers are parsed once per resume", async () => {
     let parses = 0;
     const counted = defineNodeInterruption({ ...approval, responseSchema: approval.responseSchema.transform((value) => { parses++; return value; }) });
-    const graph = new Graph({ id: "counted", state: { approved: last<boolean>() } })
+    const graph = new Graph({ id: "counted", state: { approved: last(z.boolean().optional()) } })
       .node("ask", (_s, ctx) => ctx.suspend(counted, {})).edge("ask", END).interruption(counted).start("ask");
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
@@ -230,7 +230,7 @@ describe("store-backed runner", () => {
 
   it("a stored failure keeps its cause and not the step log", async () => {
     const store = new MemoryGraphStore();
-    const graph = new Graph({ id: "db", state: { v: last<number>() } })
+    const graph = new Graph({ id: "db", state: { v: last(z.number().optional()) } })
       .node("a", () => ({ v: 1 })).node("b", () => { throw new Error("db down"); })
       .edge("a", "b").edge("b", END).start("a");
     const events = await collect(runGraph(store, graph, {}));
@@ -254,17 +254,17 @@ describe("store-backed runner", () => {
     expect(run?.error).toMatchObject({ code: "GraphNodeFailed", details: { node: "failing", cause: { message: "original failure" } } });
   });
 
-  it("non-JSON state fails the stored run with GraphInvalidUpdate", async () => {
+  it("a non-JSON update fails the stored run with InvalidData", async () => {
     const store = new MemoryGraphStore();
-    const graph = new Graph({ id: "dates", state: { at: last<object>() } })
+    const graph = new Graph({ id: "dates", state: { at: last(z.unknown().optional()) } })
       .node("a", () => ({ at: new Date() })).edge("a", END).start("a");
     const events = await collect(runGraph(store, graph, {}));
-    expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: "GraphInvalidUpdate" } });
+    expect(events.at(-1)).toMatchObject({ type: "graph.failed", error: { code: "InvalidData", details: { target: "update", node: "a" } } });
   });
 
   it("invalid input creates no run", async () => {
     const store = new MemoryGraphStore();
-    await expect(collect(runGraph(store, linear(), { ghost: 1 }))).rejects.toEqual(code("GraphInvalidInput"));
+    await expect(collect(runGraph(store, linear(), { ghost: 1 }))).rejects.toMatchObject({ code: "InvalidData", details: { target: "input" } });
     expect((await store.list({ graphId: "linear" })).items).toEqual([]);
   });
 

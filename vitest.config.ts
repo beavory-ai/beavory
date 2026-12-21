@@ -1,7 +1,9 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 const path = (name: string) => fileURLToPath(new URL(name, import.meta.url));
-export default defineConfig({
+// Live provider tests are collected only under `vitest --mode live` (pnpm test:live).
+const LIVE_MODE = "live";
+export default defineConfig(({ mode }) => ({
   resolve: { alias: [
     { find: "@tessar/auth-api-key", replacement: path("./integrations/auth/api-key/src/index.ts") },
     { find: "@tessar/auth-jwt", replacement: path("./integrations/auth/jwt/src/index.ts") },
@@ -37,6 +39,5 @@ export default defineConfig({
     { find: "@tessar/mongodb", replacement: path("./plugins/database/mongodb/src/index.ts") },
     { find: "@tessar/openai", replacement: path("./packages/openai/src/index.ts") },
   ] },
-  test: { include: ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts", "tests/live/**/*.test.ts"], testTimeout: 15000 }
-});
-
+  test: { include: mode === LIVE_MODE ? ["tests/live/**/*.test.ts"] : ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
+}));

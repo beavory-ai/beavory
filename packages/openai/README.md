@@ -252,7 +252,7 @@ changed weights or routing behind an unchanged endpoint/model name.
 | `encoding_format` | Optional `float` or `base64`; both return numeric arrays from Tessar |
 
 `embedDocuments(input: readonly (string | { text: string })[], options?)` returns `Promise<number[][]>` in input
-order, using response indices. `embedQuery(input: string, options?)` returns
+order, using response indices; items without an index are taken in response order. `embedQuery(input: string, options?)` returns
 `Promise<number[]>`. Pass `{ signal }` to cancel: it goes to every request, an
 aborted signal starts no further batch, and the call rejects with the signal's reason. Pass raw strings, Content[] or Chunk[] directly; objects
 contribute only their text. Metadata, source, page numbers and position are not

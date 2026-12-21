@@ -186,9 +186,19 @@ it.each([undefined, "base64"] as const)("decodes base64 vectors when encoding is
   expect(await model.embedQuery("question")).toEqual([1.25, -2.5, 0]);
 });
 
+it("maps response items without index by their order", async () => {
+  const transport = fixture(call => reply(Array.isArray(call.body.input) ? [{ embedding: [1] }, { embedding: [2] }] : [{ embedding: [3] }]));
+  const model = new sdk.OpenAIEmbedding({
+    apiKey: "test", model: "fixture", encoding_format: "float", fetch: transport.fetch,
+  });
+  expect(await model.embedDocuments(["first", "second"])).toEqual([[1], [2]]);
+  expect(await model.embedQuery("question")).toEqual([3]);
+});
+
 it.each([
   undefined, null, {}, [],
   [{ index: 0, embedding: [1] }],
+  [{ embedding: [1] }, { index: 0, embedding: [2] }],
   [{ index: 0, embedding: [1] }, { index: 0, embedding: [2] }],
   [{ index: -1, embedding: [1] }, { index: 1, embedding: [2] }],
   [{ index: 0.5, embedding: [1] }, { index: 1, embedding: [2] }],

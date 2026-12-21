@@ -125,8 +125,10 @@ export class OpenAIEmbedding {
       invalidResponse("Expected one embedding per input");
     const vectors: (number[] | undefined)[] = new Array(count);
     let dimensions: number | undefined;
-    for (const item of response.data) {
-      const index = item?.index;
+    for (const [position, item] of response.data.entries()) {
+      if (!item) invalidResponse("Embedding items must be objects");
+      // Some OpenAI-compatible providers omit index; their items are in input order.
+      const index = item.index ?? position;
       if (!Number.isSafeInteger(index) || index < 0 || index >= count || vectors[index] !== undefined)
         invalidResponse("Embedding indices must be unique integers within the input range");
       const vector = decodeVector(item.embedding);

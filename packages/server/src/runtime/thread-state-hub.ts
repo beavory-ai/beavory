@@ -101,10 +101,12 @@ export class ThreadStateHub {
     const id = session.thread.getId();
     const view = id && this.threads.get(this.key(controllerId, id));
     if (view && view.deleted) throw new TessarServerError(THREAD_UNAVAILABLE.code, THREAD_UNAVAILABLE.message);
-    return view && view.state ? {
-      ...view.state, queuedInputs: own.queuedInputs,
-      error: this.sessions.get(session)?.localError ?? view.state.error
-    } : own;
+    if (!view || !view.state) return own;
+    const shared = { ...view.state, queuedInputs: own.queuedInputs };
+    if (!this.sessions.get(session)?.localError) return shared;
+    // This Session's own execution failed outside the Thread's run: report its outcome, as core's state does, over the shared messages.
+    const { status, interrupt, error, streamId, usage, reason } = own;
+    return { ...shared, status, interrupt, error, streamId, usage, reason };
   }
   private publish(slot: SessionView): void {
     if (!slot.listeners.size) return;

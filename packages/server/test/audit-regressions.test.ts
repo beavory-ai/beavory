@@ -193,8 +193,8 @@ test("binding a raw admission preserves a competing Session error raised after t
     await expect.poll(() => b.state.get().error?.code).toBe("ThreadBusy");
     lifecycle.resolve();
     await expect.poll(() => provider.calls.length).toBe(1);
-    expect((await hub.getSnapshot(controller.id, b)).status).toBe("running");
-    expect((await hub.getSnapshot(controller.id, b)).error?.code).toBe("ThreadBusy");
+    // B reads its own failed admission, as b.state does, while A's run goes on in the shared Thread.
+    expect(await hub.getSnapshot(controller.id, b)).toMatchObject({ status: "failed", error: { code: "ThreadBusy" } });
   } finally {
     lifecycle.resolve(); modelGate.resolve();
     await expect.poll(() => a.isIdle()).toBe(true);

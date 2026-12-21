@@ -61,7 +61,9 @@ test("public hooks share admitted Thread state while Session selections and queu
   await b.followUp("competing input");
   await expect.poll(() => b.state.get().error?.code).toBe("ThreadBusy");
   expect((await hub.getSnapshot(controller.id, a)).error).toBeNull();
-  expect((await hub.getSnapshot(controller.id, b)).error?.code).toBe("ThreadBusy");
+  // B's own admission failed while A runs: B reads its own outcome, as b.state does, not A's "running" with B's error on top.
+  expect(b.state.get().status).toBe("failed");
+  expect(await hub.getSnapshot(controller.id, b)).toMatchObject({ status: "failed", error: { code: "ThreadBusy" }, streamId: b.state.get().streamId });
   await a.followUp("queued");
   expect((await hub.getSnapshot(controller.id, b)).queuedInputs).toBe(0);
   release();
@@ -74,6 +76,34 @@ test("public hooks share admitted Thread state while Session selections and queu
   expect(other.id).not.toBe(shared.id);
   expect(a.thread.getId()).toBe(shared.id);
   off(); hub.close();
+});
+
+test("a failed follow-up admission reads as failed, like the Session's own state, over the Thread's shared messages", async () => {
+  let allow = true;
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ text: "first answer", gate: gate.promise }, { text: "unused" }]);
+  // Context is parsed again at admission: this refine passes at follow-up and fails there.
+  const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model, contextSchema }) });
+  runtimes = new RuntimeRegistry({ controllers: [controller] });
+  const hub = new ThreadStateHub();
+  await controller.initialize();
+  await controller.plugins.attach(new ObserverPlugin(() => { }, hub));
+  const session = await controller.createSession();
+  await session.thread.create();
+  hub.attach(controller.id, session);
+  await session.followUp("first", { context: { user: "u" } });
+  await expect.poll(() => model.calls.length).toBe(1);
+  await session.followUp("second", { context: { user: "u" } });
+  allow = false;
+  gate.resolve();
+  await expect.poll(() => session.state.get().error?.code).toBe("InvalidData");
+  const own = session.state.get();
+  expect(own.status).toBe("failed");
+  const view = await hub.getSnapshot(controller.id, session);
+  expect({ status: view.status, error: view.error?.code, streamId: view.streamId }).toEqual({ status: "failed", error: "InvalidData", streamId: own.streamId });
+  expect(JSON.stringify(view.messages)).toContain("first answer");
+  hub.close();
 });
 
 test("deletion invalidates the other Session view without choosing another Thread", async () => {

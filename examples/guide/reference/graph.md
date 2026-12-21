@@ -557,12 +557,12 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 
 ## Over HTTP
 
-[`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. The [HTTP routes](http-api.md#graphs) keep their own request bodies:
+[`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
 
-- They never send a checkpoint, and their bodies have no `context` field, so a graph runs over HTTP without one.
-- A resume body keys answers by interrupt ID; the server passes them to the graph as `{ interrupt, value }` records.
-- `run` and `stream` answer 400 `InvalidRequest` for an `input` with a `resume` key; resumes go through `/runs/:runId/resume`.
-- A `run` or `resume` request whose run is aborted answers 409 `Cancelled`, and one cut short by `tessar.shutdown()` answers 503 `Disposed`; the run is stored as `cancelled` either way, and a stream ends with a `cancelled` outcome.
+- The body is `{ input, options }` or `{ resume: { runId, answers }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
+- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
+- `stream` sends the `tessar-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
+- An `input` with a `resume` key is refused with 400: over HTTP a resume is the body's `resume`.
 
 ## CLI
 

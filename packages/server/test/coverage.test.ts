@@ -30,7 +30,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
     ...["snapshot", "history", "checkpoints", "checkpoints/:checkpointId", "streams", "streams/:streamId", "turns", "model-attempts", "tool-executions", "interrupts", "interrupts/:interruptId"].map(path => `GET ${THREAD_PATH}/${path}`),
     `POST ${a}/records/:namespace`, `GET ${a}/records/:namespace`, `GET ${a}/records/:namespace/:recordId`,
     "GET /api/graphs", `GET ${g}`, `POST ${g}/run`, `POST ${g}/stream`, `GET ${g}/runs`, `GET ${run}`, `GET ${run}/steps`,
-    `POST ${run}/resume`, `POST ${run}/resume/stream`, `POST ${run}/abort`, `DELETE ${run}`,
+    `POST ${run}/abort`, `DELETE ${run}`,
   ];
   expect(app.routes.map(route => `${route.method} ${route.path}`).sort()).toEqual(expected.sort());
   const document = openapiDocument(app.routes, "/tessar");
@@ -54,15 +54,19 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   type Operation = { parameters: { name: string }[]; requestBody?: { content: { "application/json": { schema: { required: string[]; properties: object } } } }; responses: Record<string, { description: string; content?: Record<string, unknown> }> };
   const op = (path: string, method: string) => (document.paths["/tessar" + path] as Record<string, Operation>)[method]!;
   const graphPath = "/api/graphs/{graphId}", runPath = graphPath + "/runs/{runId}";
-  expect(op(graphPath + "/run", "post").requestBody!.content["application/json"].schema.required).toEqual(["input"]);
+  for (const route of ["/run", "/stream"]) {
+    const variants = (op(graphPath + route, "post").requestBody!.content["application/json"].schema as unknown as { oneOf: { required: string[]; properties: Record<string, { properties?: Record<string, { properties?: object; required?: string[] }>; required?: string[] }> }[] }).oneOf;
+    expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"]]);
+    expect(Object.keys(variants[0]!.properties)).toEqual(["input", "options"]);
+    expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["runId", "maxSteps", "scope", "context"]);
+    expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["maxSteps", "scope", "context"]);
+    expect(variants[1]!.properties.resume!.required).toEqual(["runId", "answers"]);
+  }
   expect(op(graphPath + "/run", "post").responses["200"]!.content).toHaveProperty("application/json");
   expect(op(graphPath + "/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
-  expect(op(runPath + "/resume", "post").requestBody!.content["application/json"].schema.required).toEqual(["answers"]);
-  expect(Object.keys(op(runPath + "/resume", "post").responses)).toContain("200");
+  expect(op(graphPath + "/stream", "post").responses["200"]!.description).not.toContain("state.changed");
   expect(op(runPath + "/abort", "post").requestBody!.content["application/json"].schema.properties).toHaveProperty("scope");
   expect(Object.keys(op(runPath + "/abort", "post").responses)).toContain("204");
-  expect(op(runPath + "/resume/stream", "post").responses["200"]!.content).toHaveProperty("text/event-stream");
-  expect(op(runPath + "/resume/stream", "post").responses["200"]!.description).not.toContain("state.changed");
   expect(op(graphPath + "/runs", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "limit", "cursor", "scope", "status"]);
   expect(op(runPath + "/steps", "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "limit", "cursor", "scope"]);
   expect(op(runPath, "get").parameters.map(parameter => parameter.name)).toEqual(["graphId", "runId", "scope"]);
@@ -99,4 +103,8 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const headers = (operation: Operation) => Object.keys((operation.responses["200"] as { headers?: object }).headers ?? {});
   expect(headers(op(agentPath + "/stream", "post"))).toEqual(["tessar-stream-id", "tessar-thread-id"]);
   expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["tessar-thread-id"]);
+  expect(headers(op(graphPath + "/stream", "post"))).toEqual(["tessar-run-id"]);
+  expect(json(op(graphPath + "/run", "post"), "200")).toEqual({ $ref: "#/components/schemas/GraphOutcome" });
+  expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"] });
+  expect(document.components.schemas.GraphOutcome!.properties).not.toHaveProperty("checkpoint");
 });

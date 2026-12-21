@@ -897,7 +897,7 @@ import { store } from "./store.js";
 export default new Tessar({ graphs: [{ graph: report, store }] });
 ```
 
-This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, resume and delete, in the caller's scope. The [HTTP API reference](../reference/http-api.md#graphs) lists every route. From [`@tessar/client`](client.md):
+This adds `/api/graphs` routes to describe a graph, run or stream it, list its runs, read a run and its steps, abort and delete, in the caller's scope. `POST /api/graphs/:graphId/run` and `/stream` take the same body as `graph.run()` and `graph.stream()`: `{ input, options }` for a new run, or `{ resume: { runId, answers }, options }` to continue a suspended one, where `options` holds `runId` (new runs only), `maxSteps`, `scope` and `context`. The [HTTP API reference](../reference/http-api.md#graphs) lists every route. From [`@tessar/client`](client.md):
 
 ```ts
 // src/client.ts
@@ -908,21 +908,24 @@ const graph = client.getGraph("report");
 
 const run = await graph.run({ topic: "solid-state batteries" });
 if (run.status === "suspended") {
-  const done = await graph.runs.get(run.runId).resume({ [run.interrupts[0]!.id]: { approved: true } });
+  const answers = [{ interrupt: run.interrupts[0]!, value: { approved: true } }];
+  const done = await graph.run({ resume: { runId: run.runId, answers } });
   console.log(done.status, done.state);
 }
 
-for await (const event of await graph.stream({ topic: "sodium-ion batteries" })) {
+const events = await graph.stream({ topic: "sodium-ion batteries" });
+console.log("run", events.runId);
+for await (const event of events) {
   if (event.type === "node.progress") console.log(event.progress);
 }
 ```
 
-- **Checkpoints stay on the server.** Responses and events never contain one. Clients see a run's `interrupts` and answer them by interrupt ID: the HTTP resume body keys answers by ID, and the server passes them to the graph as `{ interrupt, value }` records.
-- **A failed run is a result.** `run` answers 200 with `status: "failed"`, and a stream ends with `graph.end` whose outcome is `failed`. Input or answers their schemas reject answer 400; an unknown run or interrupt 404; a run that is not suspended, one already being resumed, or a checkpoint the graph can no longer continue, 409.
-- **Resumes have their own route.** `run` and `stream` answer 400 for an `input` with a `resume` key, so a resume always goes through `/runs/:runId/resume`, which [`authorize`](server/index.md) sees.
-- **No context over HTTP.** The request bodies have no `context` field, so the routes run a graph without one.
+- **The same calls as in process.** `run` answers the outcome that `graph.run()` resolves with, without its checkpoint: `completed`, `suspended` with its `interrupts`, `failed` or `cancelled`, all with HTTP 200. Errors before the run starts keep their status: input, answers or context their schemas reject answer 400; an unknown run or interrupt 404; a `runId` already taken, a run that is not suspended or one already being resumed, 409 `GraphRunConflict`.
+- **Checkpoints stay on the server.** Responses and events never contain one. A client answers a run's `interrupts` with `{ interrupt: { id }, value }` records; the client sends only each interrupt's `id`, so you can pass `run.interrupts[i]` as is.
+- **The stream names its run first.** `POST .../stream` answers with a `tessar-run-id` header before any event, so a client knows the run before it reads; `@tessar/client` exposes it as `events.runId`.
+- **Context is a call option.** Pass it in `options.context`; the graph's `contextSchema` parses it, and the run stores it for its resumes.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Abort and shutdown.** An aborted run is stored as `cancelled`, and its stream ends with a `cancelled` outcome; a `run` or `resume` request waiting on it answers 409 `Cancelled`. `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`; a waiting `run` or `resume` request answers 503 `Disposed`. It never closes your stores.
+- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404, so `@tessar/client` retries it. `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
 
 ## Run graphs from the CLI
 

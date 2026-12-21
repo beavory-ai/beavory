@@ -155,7 +155,7 @@ const tessar = new Tessar({
 export default tessar;
 ```
 
-The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads or resumes the run through `GET /api/graphs/report/runs/:runId` like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
+The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads the run through `GET /api/graphs/report/runs/:runId` and resumes it through `POST /api/graphs/report/run` with `{ resume }`, like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
 
 Keep Session work on the Tessar routes. The server holds one handle for each open Session, and `controller.getSession()` in your route would open a second handle to the same Session; two handles writing one conversation conflict. A route that must act on a conversation can call the HTTP API, or let the client do it.
 

@@ -1,6 +1,6 @@
 import { expect, test, vi, expectTypeOf } from "vitest";
 import { TessarClient } from "../src/index.js";
-import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient } from "../src/index.js";
+import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
 import type { ModelRef } from "@tessar/core";
 
 test("handles are local and all runtime methods map to the existing routes", async () => {
@@ -89,16 +89,18 @@ test("graph handles are local and map to the graph routes", async () => {
   const cases: [() => Promise<unknown>, string, string, unknown?][] = [
     [() => client.listGraphs(), "GET", "/api/graphs"],
     [() => graph.info(), "GET", G],
-    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, scope: { project: "p" } }],
+    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, options: { scope: { project: "p" } } }],
     [() => graph.runs.list({ status: "suspended", limit: 2 }), "GET", G + "/runs?status=suspended&limit=2"],
     [() => run.info(), "GET", R],
     [() => run.steps({ limit: 2, cursor: "next" }), "GET", R + "/steps?limit=2&cursor=next"],
     // The mocked JSON answer is not SSE; only the request matters here.
-    [() => graph.stream({}, { runId: "order-42", maxSteps: 5 }).catch(() => undefined), "POST", G + "/stream", { input: {}, runId: "order-42", maxSteps: 5 }],
-    [() => graph.run({}, { runId: "order-42", maxSteps: 5 }), "POST", G + "/run", { input: {}, runId: "order-42", maxSteps: 5 }],
-    [() => run.resume({ "0:a": 1 }), "POST", R + "/resume", { answers: { "0:a": 1 } }],
-    [() => run.resume({ "0:a": 1 }, { maxSteps: 5 }), "POST", R + "/resume", { answers: { "0:a": 1 }, maxSteps: 5 }],
-    [() => run.resumeStream({ "0:a": 1 }, { maxSteps: 5 }).catch(() => undefined), "POST", R + "/resume/stream", { answers: { "0:a": 1 }, maxSteps: 5 }],
+    [() => graph.stream({}, { runId: "order-42", maxSteps: 5 }).catch(() => undefined), "POST", G + "/stream", { input: {}, options: { runId: "order-42", maxSteps: 5 } }],
+    [() => graph.run({}, { runId: "order-42", maxSteps: 5, context: { tenant: "a" } }), "POST", G + "/run", { input: {}, options: { runId: "order-42", maxSteps: 5, context: { tenant: "a" } } }],
+    // A run's interrupt is passed as is; only its id is sent.
+    [() => graph.run({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a", node: "a" } as { id: string }, value: 1 }] } }, { maxSteps: 5 }), "POST", G + "/run",
+      { resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: 1 }] }, options: { maxSteps: 5 } }],
+    [() => graph.stream({ resume: { runId: "r", answers: [] } }).catch(() => undefined), "POST", G + "/stream", { resume: { runId: "r", answers: [] }, options: {} }],
+    [() => run.abort({ reason: "stop", scope: { project: "p" } }), "POST", R + "/abort", { reason: "stop", scope: { project: "p" } }],
     [() => run.delete(), "DELETE", R],
   ];
   for (const [call, method, path, body] of cases) {
@@ -234,6 +236,82 @@ test("when no abort can be sent or the server refuses it, the call closes its re
     await expect(call).rejects.toBe("stop");
     expect(refused.order).toEqual(["/api/agents/a/generate", expect.stringMatching(/\/abort$/), "closed /api/agents/a/generate"]);
   }
+});
+
+const graphOutcome = { graphId: "g", runId: "x", status: "cancelled", state: {}, interrupts: [], error: null, startedAt: "t", endedAt: "t" };
+/** Like `cancellable`, for graph runs: each call is held until the run's abort route accepts the abort. */
+function cancellableGraph(aborts: Response[] = []) {
+  const order: string[] = [];
+  const held: (() => void)[] = [];
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    order.push(path);
+    if (path.endsWith("/abort")) {
+      const answer = aborts.shift() ?? new Response(null, { status: 204 });
+      if (answer.ok) for (const answerHeld of held.splice(0)) answerHeld();
+      return answer;
+    }
+    return new Promise<Response>((resolve, reject) => {
+      held.push(() => resolve(path.endsWith("/stream")
+        ? new Response(`event: graph.end\ndata: ${JSON.stringify({ type: "graph.end", outcome: graphOutcome })}\n\n`, { headers: { "content-type": "text/event-stream", "tessar-run-id": "x" } })
+        : Response.json(graphOutcome)));
+      init!.signal!.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
+    });
+  });
+  return { order, fetcher, graph: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g") };
+}
+
+test("aborting a graph call's signal aborts the run through its abort route and resolves the cancelled outcome", async () => {
+  const { order, fetcher, graph } = cancellableGraph([refusal(404, "NotFound")]);
+  const control = new AbortController();
+  const running = graph.run({}, { signal: control.signal, scope: { team: "a" } });
+  control.abort("user left");
+  expect(await running).toEqual(graphOutcome);
+  const { runId } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
+  expect(runId).toMatch(/^[0-9a-f-]{36}$/);
+  // Before the run is stored, its abort route answers 404: the client retries while no response came.
+  expect(order).toEqual(["/api/graphs/g/run", `/api/graphs/g/runs/${runId}/abort`, `/api/graphs/g/runs/${runId}/abort`]);
+  expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
+
+  const mine = cancellableGraph();
+  const stopping = new AbortController();
+  const streamed = mine.graph.stream({}, { signal: stopping.signal, runId: "order-1" });
+  stopping.abort(new DOMException("Stop", "AbortError"));
+  const events = [];
+  for await (const event of await streamed) events.push(event.type);
+  expect(events).toEqual(["graph.end"]);
+  expect(mine.order).toEqual(["/api/graphs/g/stream", "/api/graphs/g/runs/order-1/abort"]);
+  expect(JSON.parse(String(mine.fetcher.mock.calls[1]![1]!.body))).toEqual({});
+
+  const resume = cancellableGraph();
+  const resuming = new AbortController();
+  const resumed = resume.graph.run({ resume: { runId: "waiting", answers: [] } }, { signal: resuming.signal });
+  resuming.abort("stop");
+  expect(await resumed).toMatchObject({ status: "cancelled" });
+  expect(resume.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort"]);
+  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { runId: "waiting", answers: [] }, options: {} });
+
+  const refused = cancellableGraph([refusal(409, "GraphRunConflict")]);
+  const control2 = new AbortController();
+  const call = refused.graph.run({}, { signal: control2.signal });
+  control2.abort("stop");
+  await expect(call).rejects.toBe("stop");
+  expect(refused.order).toEqual(["/api/graphs/g/run", expect.stringMatching(/\/abort$/), "closed /api/graphs/g/run"]);
+
+  const early = cancellableGraph();
+  const aborted = new AbortController();
+  aborted.abort("already");
+  await expect(early.graph.run({}, { signal: aborted.signal })).rejects.toBe("already");
+  expect(early.fetcher).not.toHaveBeenCalled();
+});
+
+test("graph call types: one run/stream pair takes input or a resume, and runs have no resume methods", () => {
+  expectTypeOf<GraphRunClient>().not.toHaveProperty("resume");
+  expectTypeOf<GraphRunClient>().not.toHaveProperty("resumeStream");
+  expectTypeOf<Awaited<ReturnType<GraphClient["stream"]>>["runId"]>().toEqualTypeOf<string>();
+  expectTypeOf<Awaited<ReturnType<GraphClient["run"]>>>().toEqualTypeOf<GraphOutcomeData>();
+  expectTypeOf<keyof GraphCallOptions>().toEqualTypeOf<"signal" | "runId" | "maxSteps" | "scope" | "context">();
+  expectTypeOf<GraphAnswerInput>().toEqualTypeOf<{ interrupt: { id: string }; value: JsonValue }>();
 });
 
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {

@@ -107,7 +107,7 @@ Every route lives under `/api`, behind an optional `prefix`. What appears depend
 | --- | --- |
 | `agents: [agent]` | `/api/agents/:agentId`: describe the Agent, list its tools, `generate` and `stream` (new input, or a `resume` of a paused direct run), send a signal and abort a run |
 | `controllers: [controller]` | Everything above for the Controller's Agent, including `recover` of a direct run, plus Sessions, Threads, history, execution records and JSON records under `/api/agents/:agentId/sessions` and `/records` |
-| `graphs: [{ graph, store }]` | `/api/graphs/:graphId`: run, stream, list, inspect, resume and delete runs |
+| `graphs: [{ graph, store }]` | `/api/graphs/:graphId`: run, stream, resume, list, inspect, abort and delete runs |
 
 The [HTTP API reference](../../reference/http-api.md) lists every route with its body and status codes. A few rules hold for all of them:
 
@@ -172,8 +172,9 @@ export default new Tessar({
 });
 ```
 
-- `POST /api/graphs/report/run` waits for the run to finish or pause and answers the stored run. A failed run is a result, not an HTTP error: it answers 200 with `status: "failed"` and `error`.
-- `POST /api/graphs/report/stream` sends every graph event in order, starting with `graph.started`, which carries the `runId`.
+- `POST /api/graphs/report/run` with `{ input, options }` waits for the run to finish or pause and answers its outcome. A failed or cancelled run is a result, not an HTTP error: it answers 200 with `status: "failed"` or `"cancelled"` and `error`.
+- `POST /api/graphs/report/stream` takes the same body, names the run in a `tessar-run-id` header and sends every graph event in order, starting with `graph.started`.
+- The same two routes continue a suspended run, with `{ resume: { runId, answers: [{ interrupt: { id }, value }] } }` instead of `input`.
 - Clients see a run's state and interrupts, never its checkpoint.
 - The store is yours. Tessar never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph.md#serve-graphs-over-http).
 
@@ -186,7 +187,7 @@ Every host runs the same steps for a Tessar route:
 3. **The body is limited.** Bodies above the host's limit answer 413 `PayloadTooLarge`. The limit is 16 MiB, or `fastifyOptions.bodyLimit` on the standalone host. The Fastify adapter uses your app's `bodyLimit` (Fastify's default is 1 MiB), and a body parser you run before an Express adapter applies its own limit first.
 4. **Credentials are checked**, if you set [`server.auth`](auth.md): the provider, then `authorize`, then `scope`. A request without valid credentials answers 401, a denied one 403.
 5. **The request is validated** and the runtime is called: the Agent, the Session, the Thread or the graph store.
-6. **The result is sent** as JSON, or as an SSE stream for `stream`, `resume`, `state/stream` and the graph streams.
+6. **The result is sent** as JSON, or as an SSE stream for `stream`, `state/stream` and the graph streams.
 
 Because authentication happens in step 4, a hook in step 1 sees requests that will later fail with 401. Put checks that must run before Tessar's own in your hooks; put identity and data separation in `server.auth`.
 
@@ -205,7 +206,7 @@ id: 3
 - **Every event is a full snapshot**, so a client renders the latest one and never merges deltas. When a client reads slowly, the server skips intermediate snapshots and sends the latest one. Nothing is lost, because the latest snapshot contains everything before it.
 - **A Session's state stream stays open between turns.** It starts with the current state, then sends each change of every turn. A `completed` status ends one turn, not the stream. The stream ends when the Session closes or the server shuts down.
 - **A direct run's stream ends with the run**, after its last snapshot.
-- **The ids come first, as headers.** `POST .../stream` answers with `tessar-stream-id` and `tessar-thread-id`, and a Session's state stream with `tessar-thread-id` of its selected Thread, before any event, percent-encoded. A client can abort the run before it reads anything; from a browser on another origin, expose these headers in your CORS setup.
+- **The ids come first, as headers.** `POST .../stream` answers with `tessar-stream-id` and `tessar-thread-id`, a Session's state stream with `tessar-thread-id` of its selected Thread, and a graph stream with `tessar-run-id`, before any event, percent-encoded. A client can abort the run before it reads anything; from a browser on another origin, expose these headers in your CORS setup.
 
 **Graph streams** carry graph events: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, whose `outcome` is the run's outcome without its checkpoint and with a safe `error`; `graph.end` covers completed, failed and cancelled runs. Each event is named by its own type, and every event is sent in order, none skipped.
 
@@ -243,7 +244,7 @@ When a run fails, how the caller learns of it depends on the route:
 
 - **`generate`** answers 200 with the outcome whenever the run ran, so check `status`: `failed`, with `error`, when the model provider, a plugin, a tool policy or Tessar itself failed it; `stopped` when a limit or a hook ended it; `cancelled` when it was aborted; `suspended` when it waits for an answer; `interrupted` when a tool's outcome is unknown. The outcome's `error.message` is always `Runtime request failed`; read `source`, `name`, `code` and `details.status` instead (for example `source: "provider"`, `details.status: 401` for a wrong API key). An error status (4xx or 5xx) means nothing ran or the outcome could not be stored: an invalid body, a denied request, `StorageUnavailable`.
 - **State streams** have already answered 200 when the run fails. The last snapshot carries `status: "failed"` and the safe `error`.
-- **Graph runs** answer 200 with `status: "failed"` and `error`: a failed run is stored like any other.
+- **Graph runs** answer 200 with `status: "failed"` or `"cancelled"` and `error`: a failed or cancelled run is stored like any other.
 
 The full mapping is in [Errors: HTTP status mapping](../../reference/errors.md#http-status-mapping).
 

@@ -191,27 +191,42 @@ const graphEvents = [
 ];
 const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
   events.map((event, index) => `event: ${name(event)}\ndata: ${JSON.stringify(event)}\nid: ${index + 1}\n\n`).join("");
+/** A graph stream response, which names its run in the `tessar-run-id` header. */
+const graphResponse = (text: string, runId: string | null = "r") =>
+  new Response(bytes(text), { headers: { "content-type": "text/event-stream", ...(runId === null ? {} : { "tessar-run-id": runId }) } });
 
-test("graph event streams yield every event in order", async () => {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+test("graph event streams yield every event in order and name their run from the header", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), encodeURIComponent("заказ 1")));
   const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
   const events = [];
-  for await (const value of await client.getGraph("g").stream({ text: "hi" })) events.push(value);
+  const stream = await client.getGraph("g").stream({ text: "hi" });
+  expect(stream.runId).toBe("заказ 1");
+  for await (const value of stream) events.push(value);
   expect(events).toEqual(graphEvents);
   const [url, init] = fetcher.mock.calls[0]!;
   expect(String(url)).toBe("http://test/api/graphs/g/stream");
-  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" } });
-  fetcher.mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" }, options: {} });
+  fetcher.mockResolvedValue(graphResponse(graphFrames(graphEvents)));
   const resumed = [];
-  for await (const value of await client.getGraph("g").runs.get("r").resumeStream({ "0:a": true })) resumed.push(value);
+  const interrupt = { id: "0:a", node: "a", definitionId: "d", definitionVersion: 1, payload: null, responseJsonSchema: {} };
+  for await (const value of await client.getGraph("g").stream({ resume: { runId: "r", answers: [{ interrupt, value: true }] } })) resumed.push(value);
   expect(resumed).toHaveLength(graphEvents.length);
-  expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/runs/r/resume/stream");
+  expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/stream");
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: true }] }, options: {} });
+});
+
+test("a graph stream without its run id header is rejected and its body cancelled", async () => {
+  const response = graphResponse(graphFrames(graphEvents), null);
+  const cancel = vi.spyOn(response.body!, "cancel");
+  await expect(clientFor(response).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
+  expect(cancel).toHaveBeenCalled();
+  await expect(clientFor(graphResponse(graphFrames(graphEvents), "%E0%A4%A")).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
 });
 
 test("a graph event with a mismatched or unknown type, or an outcome of the wrong status, is rejected", async () => {
   const suspendedAsEnd = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, status: "suspended" } };
   for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }]), graphFrames([suspendedAsEnd])]) {
-    const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+    const client = clientFor(graphResponse(text));
     const stream = await client.getGraph("g").stream({});
     await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });
   }
@@ -222,7 +237,7 @@ test.each([
   ["start time", { type: "graph.started", graphId: "g", runId: "r" }],
 ])("a graph.started event must include its %s", async (_field, malformed) => {
   const text = graphFrames([malformed]);
-  const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+  const client = clientFor(graphResponse(text));
   const stream = await client.getGraph("g").stream({});
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: "InvalidResponse" });
 });

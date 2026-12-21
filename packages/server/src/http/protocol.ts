@@ -2,7 +2,7 @@ import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope,
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
-import { outputSchemaFromJson } from "./output-schema.js";
+import { echo, outputSchemaFromJson } from "./output-schema.js";
 
 export const HTTP_STATUS = {
   OK: 200,
@@ -38,6 +38,7 @@ export const HTTP_ERROR_MESSAGE = {
   INPUT_REQUIRED: "input is required",
   CONTINUATION_REQUIRED: "Missing continuation fields",
   ONE_EXECUTION_INPUT: "Provide exactly one of input, resume or recover",
+  ONE_GRAPH_INPUT: "Provide exactly one of input or resume",
   CONTENT_REQUIRED: "content is required",
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;
@@ -76,12 +77,13 @@ export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
 const CONTENT_LENGTH_HEADER = "content-length";
 export const CONTENT_TYPE_HEADER = "content-type";
 /** Stream responses name their ids before the first event. */
-export const ID_HEADER = { STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id" } as const;
+export const ID_HEADER = { STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id", RUN_ID: "tessar-run-id" } as const;
 /** Percent-encoded, so an id outside ISO-8859-1 still fits in a header; absent ids are left out. */
-export function idHeaders(ids: { streamId?: string | null; threadId?: string | null }): Record<string, string> {
+export function idHeaders(ids: { streamId?: string | null; threadId?: string | null; runId?: string }): Record<string, string> {
   const headers: Record<string, string> = {};
   if (ids.streamId) headers[ID_HEADER.STREAM_ID] = encodeURIComponent(ids.streamId);
   if (ids.threadId) headers[ID_HEADER.THREAD_ID] = encodeURIComponent(ids.threadId);
+  if (ids.runId) headers[ID_HEADER.RUN_ID] = encodeURIComponent(ids.runId);
   return headers;
 }
 /** The only request body media type Tessar routes accept, besides `application/*+json`. */
@@ -171,8 +173,9 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
     if (TessarServerError.isInstance(error) && error.code === HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE) throw error;
     return bad("Expected JSON object");
   }
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-    Object.keys(value).some(key => !allowed.includes(key))) bad("Unexpected request fields");
+  if (!value || typeof value !== "object" || Array.isArray(value)) bad("Expected JSON object");
+  const unexpected = unexpectedKey(value, allowed);
+  if (unexpected !== undefined) bad("Unexpected request field " + echo(unexpected));
   const data = value as Record<string, any>;
   if (validate) validateFields(data);
   return data;
@@ -201,14 +204,18 @@ export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "
 export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const;
 export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
   if (options === undefined) return {};
-  if (!options || typeof options !== "object" || Array.isArray(options) ||
-    Object.keys(options).some(key => !allowed.includes(key))) bad("Invalid execution options");
+  if (!options || typeof options !== "object" || Array.isArray(options)) bad("options must be an object");
+  const unexpected = unexpectedKey(options, allowed);
+  if (unexpected !== undefined) bad("Unexpected options field " + echo(unexpected));
   wireModel((options as Record<string, unknown>).model, true);
   validateFields(options as Record<string, unknown>);
   const { outputJsonSchema, ...call } = options as Record<string, any>;
   if (outputJsonSchema === undefined) return call;
   try { return { ...call, outputSchema: outputSchemaFromJson(outputJsonSchema) }; }
   catch (error) { return bad("options.outputJsonSchema " + (error as Error).message); }
+}
+function unexpectedKey(value: object, allowed: readonly string[]): string | undefined {
+  return Object.keys(value).find(key => !allowed.includes(key));
 }
 /** The body field `name` must have exactly these fields; their types are checked by `validateFields`. */
 export function continuationTarget(value: unknown, name: string, fields: readonly string[]): Record<string, any> {

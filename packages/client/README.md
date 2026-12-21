@@ -40,14 +40,14 @@ Each direct Agent call with new input starts its own execution with a new Thread
 | Session | info, dispose, followUp, resume, recover, sendSignal, abort; queue.count/isEmpty; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |
-| Graph run | info, steps, resume, resumeStream, abort, delete |
+| Graph run | info, steps, abort, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
-All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`), with `outputJsonSchema`, a JSON Schema, in place of `outputSchema`; Agent calls also take `scope`, and `id` for new input. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
+All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`), with `outputJsonSchema`, a JSON Schema, in place of `outputSchema`; Agent calls also take `scope`, and `id` for new input. Graph `run` and `stream` take the run's input or `{ resume: { runId, answers } }`, with the graph's call options (`runId`, `maxSteps`, `scope`, `context`); aborting their `signal` aborts the run on the server, which answers its `cancelled` outcome. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
 
 ## Streams and errors
 
-`await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
+`await graph.stream(...)` returns a single-consumer `AsyncIterable<GraphStreamEvent>` with the run's `runId`, from the `tessar-run-id` header: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
 Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
 `await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `StateStream`: an `AsyncIterable<StateEvent>` with `id` and `threadId` from the `tessar-stream-id`/`tessar-thread-id` headers (`id` is `null` on a Session stream) and `abort(reason?)`, which aborts the execution (or the Session), then closes the stream. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.

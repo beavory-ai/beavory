@@ -9,9 +9,8 @@ const positiveInteger: Schema = { type: "integer", minimum: 1 };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
 const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
-const GRAPH_RESUME = /^\/api\/graphs\/:graphId\/runs\/:runId\/resume(\/stream)?$/;
 const GRAPH_ABORT = /^\/api\/graphs\/:graphId\/runs\/:runId\/abort$/;
-const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/(stream|runs\/:runId\/resume\/stream)$/;
+const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/stream$/;
 const WRITE_METHODS: readonly string[] = ["POST", "PUT", "PATCH"];
 const shape = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required, additionalProperties: false });
 
@@ -48,6 +47,12 @@ const schemas: Record<string, Schema> = {
     }, required: ["threadId", "streamId", "status", "reason", "startedAt", "endedAt", "messages", "output", "usage", "interrupt", "error"],
     additionalProperties: true
   },
+  GraphOutcome: {
+    type: "object", properties: {
+      graphId: string, runId: string, status: { enum: ["completed", "suspended", "failed", "cancelled"] }, state: object,
+      interrupts: array(object), error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }, startedAt: string, endedAt: nullableString,
+    }, required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"], additionalProperties: true
+  },
 };
 
 /** AgentCallOptions as JSON (`outputJsonSchema` for `outputSchema`): Sessions own `id` and `scope`; continuations take no `id`. */
@@ -62,12 +67,20 @@ const agent = { type: "object", properties: { id: string, model: ref("ModelRef")
 const idHeader = (description: string): Schema => ({ description, schema: string });
 const AGENT_STREAM_HEADERS = { [ID_HEADER.STREAM_ID]: idHeader("The execution's stream id"), [ID_HEADER.THREAD_ID]: idHeader("The execution's Thread id") };
 const STATE_STREAM_HEADERS = { [ID_HEADER.THREAD_ID]: idHeader("The selected Thread's id, when one is selected") };
+const GRAPH_STREAM_HEADERS = { [ID_HEADER.RUN_ID]: idHeader("The run's id") };
+/** GraphCallOptions as JSON; a resume names its run in `resume.runId`. */
+const graphResumeOptions: Record<string, Schema> = { maxSteps: positiveInteger, scope: object, context: object };
+const graphAnswer = shape({ interrupt: shape({ id: string }, ["id"]), value: {} }, ["interrupt", "value"]);
 const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
 
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
-  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object, runId: string, maxSteps: positiveInteger }, ["input"]);
-  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object, maxSteps: positiveInteger }, ["answers"]);
+  if (GRAPH_RUN.test(path)) return {
+    oneOf: [
+      shape({ input: {}, options: shape({ runId: string, ...graphResumeOptions }) }, ["input"]),
+      shape({ resume: shape({ runId: string, answers: array(graphAnswer) }, ["runId", "answers"]), options: shape(graphResumeOptions) }, ["resume"]),
+    ]
+  };
   if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
   if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return {
     oneOf: [
@@ -96,7 +109,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
 
 function success(path: string, method: string): { status: number; schema?: Schema; streaming?: boolean; events?: boolean } {
   if (GRAPH_STREAM.test(path)) return { status: 200, streaming: true, events: true };
-  if (GRAPH_RUN.test(path) || GRAPH_RESUME.test(path)) return { status: 200, schema: object };
+  if (GRAPH_RUN.test(path)) return { status: 200, schema: ref("GraphOutcome") };
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
   if (path.endsWith("/state/stream") || /\/agents\/:agentId\/stream$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
@@ -143,7 +156,8 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       [result.status]: {
         description: result.events ? "SSE graph events in order, each named by its type; disconnect detaches the viewer without cancelling the run"
           : result.streaming ? "SSE state.changed snapshots; disconnect detaches the viewer without aborting execution" : result.status === 204 ? "No content" : "Success",
-        ...(/\/agents\/:agentId\/stream$/.test(route.path) ? { headers: AGENT_STREAM_HEADERS } : route.path.endsWith("/state/stream") ? { headers: STATE_STREAM_HEADERS } : {}),
+        ...(/\/agents\/:agentId\/stream$/.test(route.path) ? { headers: AGENT_STREAM_HEADERS } : route.path.endsWith("/state/stream") ? { headers: STATE_STREAM_HEADERS }
+          : GRAPH_STREAM.test(route.path) ? { headers: GRAPH_STREAM_HEADERS } : {}),
         ...(result.streaming ? { content: { "text/event-stream": { schema: string } } } : result.schema ? { content: { "application/json": { schema: result.schema } } } : {})
       }
     };

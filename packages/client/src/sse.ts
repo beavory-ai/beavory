@@ -27,6 +27,12 @@ export interface StateStreamControl {
   closed?(): void;
 }
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
+export interface GraphEventStreamControl {
+  /** Used when the response names no run id, such as a run whose id the caller set. */
+  runId?: string;
+  /** Called once when the stream closes. */
+  closed?(): void;
+}
 /** Turns one SSE event into a value, or `undefined` to skip it. */
 type Parse<T> = (event: string, data: string) => T | undefined;
 
@@ -46,14 +52,21 @@ function idHeader(response: Response, name: string): string | null {
   catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid " + name + " header", { cause }); }
 }
 
-/** Every SSE event of a graph stream is a graph event named by its own `type`. */
-export function graphEventStream(response: Response, signal?: AbortSignal): Promise<GraphEventStream> {
-  return open(response, signal, (event, data) => {
-    const value = parseJson(data);
-    if (!isObject(value) || value.type !== event || !validGraphEvent(value))
-      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
-    return value as GraphStreamEvent;
-  });
+/** Every SSE event of a graph stream is a graph event named by its own `type`; the run's id comes from a header. */
+export async function graphEventStream(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl = {}): Promise<GraphEventStream & { readonly runId: string }> {
+  const body = await sseBody(response);
+  let runId: string | null;
+  try {
+    runId = idHeader(response, HEADER.RUN_ID) ?? control.runId ?? null;
+    if (runId === null) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Missing " + HEADER.RUN_ID + " header");
+  } catch (error) { await body.cancel(); throw error; }
+  return new GraphReader(body.getReader(), signal, runId, control.closed);
+}
+function parseGraphEvent(event: string, data: string): GraphStreamEvent {
+  const value = parseJson(data);
+  if (!isObject(value) || value.type !== event || !validGraphEvent(value))
+    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
+  return value as GraphStreamEvent;
 }
 
 function validGraphEvent(value: Record<string, unknown>): boolean {
@@ -83,10 +96,6 @@ function validOutcome(value: unknown): value is Record<string, unknown> {
 
 function strings(value: unknown): boolean {
   return Array.isArray(value) && value.every(item => typeof item === "string");
-}
-
-async function open<T>(response: Response, signal: AbortSignal | undefined, parse: Parse<T>): Promise<AsyncIterable<T>> {
-  return new StreamReader((await sseBody(response)).getReader(), parse, signal);
 }
 
 async function sseBody(response: Response): Promise<ReadableStream<Uint8Array>> {
@@ -187,6 +196,12 @@ class StateReader extends StreamReader<StateEvent> implements StateStream {
     const aborting = this.control.abort(this.id, reason);
     try { await aborting; }
     finally { await this.close(); }
+  }
+}
+
+class GraphReader extends StreamReader<GraphStreamEvent> {
+  constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined, readonly runId: string, closed?: () => void) {
+    super(reader, parseGraphEvent, signal, closed);
   }
 }
 

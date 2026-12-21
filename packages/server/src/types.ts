@@ -36,6 +36,11 @@ export interface ServerGraphCallOptions {
   scope?: Scope;
   runId?: string;
   maxSteps?: number;
+  /**
+   * The request's context, if any, which the graph's contextSchema parses. Typed as a required `never` so that every
+   * Graph's `stream` accepts these options, whatever context its schema takes or requires.
+   */
+  context: never;
   signal?: AbortSignal;
 }
 export interface ServerGraph {

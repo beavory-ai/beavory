@@ -3,7 +3,7 @@ import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageC
 import { ScriptedProvider } from "@tessar/core/testing";
 import { TessarClient, TessarClientError, type StateEvent, type StateStream } from "@tessar/client";
 import { z } from "zod";
-import { END, Graph, MemoryGraphStore, last as lastValue } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
 import { Tessar } from "@tessar/server";
 import { start, startServer } from "../../packages/server/test/helpers.js";
 
@@ -347,6 +347,47 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   expect(rest.at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: run.id, status: "cancelled", error: { code: "Cancelled" } } });
   expect(JSON.stringify(rest)).not.toContain("checkpoint");
   await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
+});
+
+test("a graph runs, suspends and resumes through run and stream with options, and a signal cancels it", async () => {
+  const approval = defineNodeInterruption({ id: "approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => ({ approved: answer.ok }) });
+  const graph = new Graph({ id: "review", state: { approved: lastValue(z.boolean().optional()), log: append(z.string()) }, contextSchema: z.object({ tenant: z.string() }) })
+    .node("ask", (_state, ctx) => ctx.suspend(approval))
+    .node("done", async (state, ctx) => {
+      // A slow tenant's run waits until it is aborted.
+      if (ctx.context.tenant === "slow") await new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)));
+      return { log: `${ctx.context.tenant}:${state.approved}` };
+    })
+    .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
+  const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }] }); server = host.server;
+  const review = new TessarClient({ baseURL: host.url }).getGraph("review");
+
+  const waiting = await review.run({}, { runId: "order-1", context: { tenant: "acme" } });
+  expect(waiting).toMatchObject({ runId: "order-1", status: "suspended", interrupts: [{ id: expect.any(String) }] });
+  expect(waiting).not.toHaveProperty("checkpoint");
+  const done = await review.run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }] } });
+  expect(done).toMatchObject({ runId: "order-1", status: "completed", state: { approved: true, log: ["acme:true"] } });
+
+  const events = await review.stream({}, { context: { tenant: "acme" } });
+  const types = [];
+  let suspended;
+  for await (const event of events) { types.push(event.type); if (event.type === "graph.suspended") suspended = event.outcome; }
+  expect(types).toEqual(["graph.started", "step.start", "graph.suspended"]);
+  expect(suspended).toMatchObject({ runId: events.runId });
+  const resumed = await review.stream({ resume: { runId: events.runId, answers: [{ interrupt: suspended!.interrupts[0]!, value: { ok: false } }] } });
+  expect(resumed.runId).toBe(events.runId);
+  let last;
+  for await (const event of resumed) last = event;
+  expect(last).toMatchObject({ type: "graph.end", outcome: { status: "completed", state: { log: ["acme:false"] } } });
+
+  // The signal aborts the run on the server; the call resolves with its cancelled outcome.
+  const slow = await review.run({}, { context: { tenant: "slow" } });
+  const control = new AbortController();
+  const cancelling = review.run({ resume: { runId: slow.runId, answers: [{ interrupt: slow.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
+  await expect.poll(async () => (await review.runs.get(slow.runId).info()).status).toBe("running");
+  control.abort("not needed");
+  expect(await cancelling).toMatchObject({ runId: slow.runId, status: "cancelled", error: { code: "Cancelled" } });
+  expect(await review.runs.get(slow.runId).info()).toMatchObject({ status: "cancelled" });
 });
 
 test("generate resolves a run that fails with a Tessar error as failed data", async () => {

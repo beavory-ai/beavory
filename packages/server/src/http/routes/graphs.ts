@@ -1,7 +1,10 @@
-import { errorInfo, type JsonObject, type JsonValue } from "@tessar/core";
-import type { GraphEvent, GraphRun } from "@tessar/graph";
+import { errorInfo, systemClock, type JsonObject } from "@tessar/core";
+import type { GraphEvent, GraphOutcome, GraphRun } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
-import { bad, body, query, required, safeError, validateFields, GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS } from "../protocol.js";
+import {
+  bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
+  GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS,
+} from "../protocol.js";
 import { scoped } from "../access.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../../errors.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
@@ -14,10 +17,13 @@ const GRAPH_PATH = GRAPHS_PATH + "/:graphId";
 const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
-const RESUME_KEY = "resume";
+/** `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume names its run in `resume.runId`. */
+const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const;
+const GRAPH_RESUME_OPTION_FIELDS = ["maxSteps", "scope", "context"] as const;
+const GRAPH_INPUTS = ["input", "resume"] as const;
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
-const OUTCOME_STATUS = { FAILED: "failed", CANCELLED: "cancelled" } as const;
+const OUTCOME_STATUS = { FAILED: "failed" } as const;
 const DEFAULT_ABORT_REASON = "Graph run cancelled";
 const DELETED_RUN_REASON = "Graph run deleted";
 
@@ -31,14 +37,30 @@ function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
   return { ...run, error: safeError(run.error) };
 }
 /** An outcome leaves the server without its checkpoint and with a safe error. */
+function wireOutcome({ checkpoint: _checkpoint, ...outcome }: GraphOutcome) {
+  return { ...outcome, error: safeError(outcome.error) };
+}
 function wireEvent(event: GraphEvent): WireEvent {
-  if (event.type !== GRAPH_EVENT.SUSPENDED && event.type !== GRAPH_EVENT.END) return event;
-  const { checkpoint: _checkpoint, ...outcome } = event.outcome;
-  return { ...event, outcome: { ...outcome, error: safeError(outcome.error) } };
+  return event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END ? { ...event, outcome: wireOutcome(event.outcome) } : event;
+}
+/** A run id names a URL segment and a percent-encoded header. */
+function runIdOf(value: unknown): string {
+  if (typeof value !== "string" || !value.trim() || isDotSegment(value) || !value.isWellFormed()) bad("runId must be an addressable URL segment");
+  return value;
+}
+/** `{ runId, answers: [{ interrupt: { id }, value }] }`, exactly. */
+function resumeTarget(value: unknown): { runId: string; answers: unknown[] } {
+  const resume = continuationTarget(value, "resume", ["runId", "answers"]);
+  runIdOf(resume.runId);
+  if (!Array.isArray(resume.answers)) bad("resume.answers must be an array of { interrupt: { id }, value }");
+  for (const answer of resume.answers)
+    continuationTarget(continuationTarget(answer, "resume.answers[]", ["interrupt", "value"]).interrupt, "resume.answers[].interrupt", ["id"]);
+  return resume as { runId: string; answers: unknown[] };
 }
 
 type GraphRuntime = Pick<RuntimeContext, "track" | "abortGraphRun">;
-type Start = (signal: AbortSignal) => AsyncIterable<GraphEvent>;
+/** A run the request names before it starts: its graph, its id and how to start it. */
+interface Call { graphId: string; runId: string; start: (signal: AbortSignal) => AsyncIterable<GraphEvent> }
 
 export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegistry, runtime: GraphRuntime) {
   const registration = (c: EndpointRequest) => required(runtimes().graphs.get(c.param(ROUTE_PARAM.GRAPH_ID)!));
@@ -49,57 +71,45 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (requested !== undefined) validateFields({ scope: requested });
     return scoped(c.scope, requested as Parameters<typeof scoped>[1]);
   };
-  // `maxSteps` is checked by the graph, which answers GraphInvalid before the run is created or claimed.
-  const runBody = async (c: EndpointRequest) => {
-    const value = await body(c, ["input", "scope", "runId", "maxSteps"], false);
-    if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
-    // Graph.stream reads `{ resume }` as a resume; over HTTP a resume goes through the run's own route, which authorization sees.
-    if (value.input && typeof value.input === "object" && Object.hasOwn(value.input, RESUME_KEY)) bad(`input cannot have a ${RESUME_KEY} key; resume a run through ${RUNS_SEGMENT}/:runId/resume`);
-    const { runId } = value;
-    if (runId !== undefined && (typeof runId !== "string" || !runId.trim() || isDotSegment(runId))) bad("runId must be an addressable URL segment");
-    return { input: value.input as unknown, options: { scope: scopeOf(c, value.scope), runId: runId as string | undefined, maxSteps: value.maxSteps as number | undefined } };
-  };
-  const resumeBody = async (c: EndpointRequest) => {
-    const value = await body(c, ["answers", "scope", "maxSteps"], false);
-    if (!value.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) bad("answers must be an object");
-    // The HTTP body keys answers by interrupt id; the graph takes one { interrupt, value } per answer.
-    const answers = Object.entries(value.answers).map(([id, answer]) => ({ interrupt: { id }, value: answer as JsonValue }));
-    return { answers, options: { scope: scopeOf(c, value.scope), maxSteps: value.maxSteps as number | undefined } };
-  };
   const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
-
-  /** Calls the graph's `stream` with the registered store and `options`. */
-  const streamOf = (c: EndpointRequest, input: unknown, options: object): Start => {
+  /**
+   * `{ input | resume, options }`. A new run gets a `runId` here when it has none, so it is known, and abortable, from the
+   * request on. `maxSteps` is checked by the graph, which answers GraphInvalid before the run is created or claimed.
+   */
+  const callOf = async (c: EndpointRequest): Promise<Call> => {
+    const value = await body(c, ["input", "resume", "options"], false);
+    if (GRAPH_INPUTS.filter(key => value[key] !== undefined).length !== 1) bad(HTTP_ERROR_MESSAGE.ONE_GRAPH_INPUT);
+    const resume = value.resume === undefined ? undefined : resumeTarget(value.resume);
+    const options = callOptions(value.options, resume ? GRAPH_RESUME_OPTION_FIELDS : GRAPH_CALL_OPTION_FIELDS);
+    options.scope = scoped(c.scope, options.scope);
+    if (!resume) options.runId = options.runId === undefined ? crypto.randomUUID() : runIdOf(options.runId);
     const { graph, store } = registration(c);
-    return signal => graph.stream(input, { ...options, store, signal }) as AsyncIterable<GraphEvent>;
+    const input = resume ? { resume } : value.input;
+    return { graphId: graph.id, runId: resume?.runId ?? options.runId, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
   };
-  /** Runs `start` in the runtime; a run becomes abortable at its `graph.started` event. */
-  const track = (start: Start, onEvent: (event: GraphEvent, signal: AbortSignal) => void) =>
-    runtime.track(async (signal, started) => {
+  /** Runs the call in the runtime; an abort that comes before `graph.started` waits for it. */
+  const track = ({ graphId, runId, start }: Call, onEvent: (event: GraphEvent) => void) =>
+    runtime.track(graphId, runId, async (signal, started) => {
       for await (const event of start(signal)) {
-        if (event.type === GRAPH_EVENT.STARTED) started(event.graphId, event.runId);
-        onEvent(event, signal);
+        if (event.type === GRAPH_EVENT.STARTED) started();
+        onEvent(event);
       }
     });
   /**
-   * Runs to the end inside the runtime, then answers with the stored run. A run that an abort or shutdown cancelled
-   * answers with the abort's error, as the stream's caller sees it.
+   * Runs to the end inside the runtime, then answers with the outcome, as `Graph.run` resolves it: an abort or a shutdown
+   * is the `cancelled` outcome. A delete during the run cannot lose it, since the stored run is not read.
    */
-  const complete = async (c: EndpointRequest, scope: ReturnType<typeof scoped>, start: Start) => {
-    const { graph, store } = registration(c);
-    let runId: string | undefined, cancelledBy: AbortSignal | undefined;
-    await track(start, (event, signal) => {
-      if (event.type === GRAPH_EVENT.STARTED) runId = event.runId;
-      if (event.type === GRAPH_EVENT.END && event.outcome.status === OUTCOME_STATUS.CANCELLED && signal.aborted) cancelledBy = signal;
-    });
-    if (cancelledBy) throw cancelledBy.reason;
-    return json(publicRun(required(await store.get(graph.id, runId!, { scope }) as GraphRun | null)));
+  const complete = async (call: Call) => {
+    let outcome: GraphOutcome | undefined;
+    await track(call, event => { if (event.type === GRAPH_EVENT.SUSPENDED || event.type === GRAPH_EVENT.END) outcome = event.outcome; });
+    if (!outcome) throw new Error("Graph stream ended without an outcome");
+    return json(wireOutcome(outcome));
   };
   /**
    * The run is read to its end inside the runtime even after the viewer leaves, so it finishes and is stored.
    * The first event is awaited before answering: a rejection before the run starts is an HTTP error.
    */
-  const deliver = async (start: Start): Promise<EndpointResult> => {
+  const deliver = async (call: Call): Promise<EndpointResult> => {
     const pending: WireEvent[] = [];
     let push: ((event: WireEvent) => void) | undefined, end: (() => void) | undefined;
     let detached = false, done = false;
@@ -110,7 +120,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const send = (wire: WireEvent) => { if (push) push(wire); else if (!detached) pending.push(wire); };
     void (async () => {
       try {
-        await track(start, event => {
+        await track(call, event => {
           if (event.type === GRAPH_EVENT.STARTED) run = event;
           // A merged state is JSON once its unset fields are dropped, as the wire drops them.
           if (event.type === GRAPH_EVENT.STEP_END) state = event.state as JsonObject;
@@ -124,7 +134,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
         const { graphId, runId, startedAt } = run!;
         send(wireEvent({
           type: GRAPH_EVENT.END,
-          outcome: { graphId, runId, status: OUTCOME_STATUS.FAILED, state, interrupts: [], checkpoint: null, error: errorInfo(error), startedAt, endedAt: new Date().toISOString() },
+          outcome: { graphId, runId, status: OUTCOME_STATUS.FAILED, state, interrupts: [], checkpoint: null, error: errorInfo(error), startedAt, endedAt: systemClock.now() },
         }));
       } finally {
         done = true;
@@ -139,19 +149,13 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
       push = onEvent; end = onEnd;
       return () => { push = undefined; end = undefined; detached = true; pending.length = 0; };
     };
-    return { events };
+    return { events, headers: idHeaders({ runId: call.runId }) };
   };
 
   app.get(GRAPHS_PATH, c => { query(c, []); return json([...runtimes().graphs.values()].map(({ graph }) => describe(c, graph))); });
   app.get(GRAPH_PATH, c => { query(c, []); return json(describe(c, registration(c).graph)); });
-  app.post(GRAPH_PATH + "/run", async c => {
-    const { input, options } = await runBody(c);
-    return complete(c, options.scope, streamOf(c, input, options));
-  });
-  app.post(GRAPH_PATH + "/stream", async c => {
-    const { input, options } = await runBody(c);
-    return deliver(streamOf(c, input, options));
-  });
+  app.post(GRAPH_PATH + "/run", async c => complete(await callOf(c)));
+  app.post(GRAPH_PATH + "/stream", async c => deliver(await callOf(c)));
   app.get(GRAPH_PATH + RUNS_SEGMENT, async c => {
     const options = query(c, [...SCOPED_PAGE_QUERY_FIELDS, "status"]);
     if (options.status !== undefined && !RUN_STATUSES.includes(options.status)) bad("Invalid status");
@@ -170,14 +174,6 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     required(await store.get(graph.id, runId, { scope }));
     return json(await store.steps(graph.id, runId, { ...options, scope }));
-  });
-  app.post(RUN_PATH + "/resume", async c => {
-    const { answers, options } = await resumeBody(c);
-    return complete(c, options.scope, streamOf(c, { resume: { runId: c.param(ROUTE_PARAM.RUN_ID)!, answers } }, options));
-  });
-  app.post(RUN_PATH + "/resume/stream", async c => {
-    const { answers, options } = await resumeBody(c);
-    return deliver(streamOf(c, { resume: { runId: c.param(ROUTE_PARAM.RUN_ID)!, answers } }, options));
   });
   app.post(RUN_PATH + "/abort", async c => {
     const value = await body(c, ["reason", "scope"], false);

@@ -112,7 +112,7 @@ Whatever the host, the server must:
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
 - **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
 - **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
-- **expose the `tessar-stream-id` and `tessar-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser and aborting its `signal` cannot reach a `resume` run.
+- **expose the `tessar-stream-id`, `tessar-thread-id` and `tessar-run-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser, aborting its `signal` cannot reach a `resume` run, and a graph `stream()` fails with `InvalidResponse` unless you passed its `runId`.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.
 
@@ -246,7 +246,7 @@ async function watch(session: SessionClient, render: (state: State) => void, sig
 
 **A direct run's stream**, from `agent.stream()`, cannot be reattached; the server has no route to watch a run that a Session does not own. The run itself goes on after the drop. If the conversation matters, run it in a Session. If you only need to stop it, call `agent.abort(streamId)`.
 
-**A graph stream** cannot be reattached either, but the run is stored: read it with `getGraph(id).runs.get(runId).info()`, using the `runId` from the first event, `graph.started`.
+**A graph stream** cannot be reattached either, but the run is stored: read it with `getGraph(id).runs.get(runId).info()`, using the stream's `runId`.
 
 ## Reload a conversation
 
@@ -390,23 +390,26 @@ const review = client.getGraph("review");
 const run = await review.run({ text: "Refund order 42" });
 console.log(run.status, run.runId);
 
-for await (const event of await review.stream({ text: "Refund order 43" })) {
-  if (event.type === "graph.started") console.log("run", event.runId);
+const events = await review.stream({ text: "Refund order 43" });
+console.log("run", events.runId);
+for await (const event of events) {
   if (event.type === "node.end") console.log("finished", event.node);
   if (event.type === "graph.suspended") console.log(event.outcome.interrupts);
 }
 
 const runs = await review.runs.list({ status: "suspended" });
 for (const waiting of runs.items) {
-  const done = await review.runs.get(waiting.runId).resume({ [waiting.interrupts[0]!.id]: { ok: true } });
+  const answers = [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }];
+  const done = await review.run({ resume: { runId: waiting.runId, answers } });
   console.log(done.status, done.state);
 }
 ```
 
-- **`run()`** waits until the run completes, fails or suspends, and returns the stored run. A failed run resolves with `status: "failed"` and `error`; it does not throw.
-- **Pass `{ runId }` to retry safely.** A run started with your own `runId` is created once: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit of `run()`, `stream()`, `resume()` and `resumeStream()`.
-- **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.suspended` or `graph.end`. Both carry the run's `outcome` (`status`, `state`, `interrupts`, `error`, `startedAt`, `endedAt`); `graph.end` covers completed, failed and cancelled runs. No event is skipped.
-- **`resume(answers)`** answers a suspended run's interrupts, keyed by interrupt ID; `resumeStream(answers)` streams the rest. Resuming a run that is not suspended fails with 409 `GraphRunConflict`.
+- **The same two methods as `Graph`.** `run()` and `stream()` take the run's input, or `{ resume: { runId, answers } }` to continue a suspended run. Each answer is `{ interrupt, value }`: pass the run's interrupt as is; only its `id` is sent. Answering a run that is not suspended fails with 409 `GraphRunConflict`.
+- **`run()`** waits until the run completes, fails, suspends or is cancelled, and resolves with its outcome (`graphId`, `runId`, `status`, `state`, `interrupts`, `error`, `startedAt`, `endedAt`). A failed or cancelled run resolves; it does not throw.
+- **Options are the graph's call options.** `{ runId }` names a new run, so it is retried safely: a retry with the same id fails with 409 `GraphRunConflict`, and `runs.get(runId).info()` reads the run the first request started. `{ maxSteps }` sets the step limit, `{ context }` the context the graph's `contextSchema` parses, and `{ scope }` the run's scope. A resume names its run in `resume.runId` and takes no `runId` option.
+- **`stream()`** yields every event in order: `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, then `graph.suspended` or `graph.end`. Both carry the run's `outcome`; `graph.end` covers completed, failed and cancelled runs. No event is skipped. The stream's `runId` comes from the response's `tessar-run-id` header, before the first event.
+- **Aborting `signal` cancels the run.** The client calls the run's abort route, then `run()` resolves with the `cancelled` outcome and a stream ends with its cancelled `graph.end`, as in core. For a new run with a `signal` and no `runId`, the client generates the `runId` with `crypto.randomUUID()` and sends it, so it can abort the run before the server answers.
 - **Leaving a graph stream does not cancel the run.** Read it later with `runs.get(runId).info()` and its steps with `runs.get(runId).steps()`.
 - **`runs.get(runId).abort({ reason })`** stops a running run: its nodes see `ctx.signal` abort, and the call resolves once the run is stored as `cancelled`. A run that is not running fails with 409 `GraphRunConflict`.
 

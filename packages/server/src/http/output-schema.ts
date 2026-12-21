@@ -30,7 +30,7 @@ const isScalar = (value: unknown) => value === null || ["string", "number", "boo
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
 const isType = (value: unknown) => typeof value === "string" && TYPES.includes(value);
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
-const echo = (text: string) => text.length > MAX_ECHOED_CHARS ? text.slice(0, MAX_ECHOED_CHARS) + "…" : text;
+export const echo = (text: string) => text.length > MAX_ECHOED_CHARS ? text.slice(0, MAX_ECHOED_CHARS) + "…" : text;
 const where = (path: string) => path ? "at " + path : "at the root";
 const pointer = (key: string) => "/" + echo(key.replace(/~/g, "~0").replace(/\//g, "~1"));
 // Branches Zod would try one by one keep every failed branch's issues, so only `[schema, { type: "null" }]` is allowed.

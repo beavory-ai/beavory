@@ -1,0 +1,42 @@
+import { ABORT_EVENT } from "../transport.js";
+import { TessarClientError } from "../errors.js";
+
+const ABORT_RETRY_DELAY_MS = 50;
+/** After this long without reaching the execution, the call gives up and closes its request. */
+const ABORT_RETRY_LIMIT_MS = 30_000;
+
+/**
+ * Sends `abort` until it reaches the call's execution. Until the call's request registers it on the server, the abort
+ * route answers 404 with `notYet`: that is retried until the call's response arrives or the limit passes.
+ */
+export async function abortWhenReached(abort: () => Promise<void>, notYet: string, responded: () => boolean): Promise<void> {
+  const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
+  while (true) {
+    const late = responded() || Date.now() >= deadline;
+    try { return await abort(); }
+    catch (error) {
+      if (late || !TessarClientError.isInstance(error) || error.remote?.code !== notYet) throw error;
+      await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
+    }
+  }
+}
+
+/**
+ * Spec 6.9: aborting a call's signal aborts its execution on the server, and the request stays open for the cancelled
+ * outcome. When no abort could be sent, the request closes instead and the call rejects with the signal's reason.
+ */
+export class CallSignal {
+  private readonly controller = new AbortController();
+  /** The signal the request and its SSE body follow; aborted only when the execution could not be. */
+  readonly request?: AbortSignal;
+  constructor(private readonly signal: AbortSignal | undefined, private readonly abortExecution: () => Promise<void>) {
+    if (!signal) return;
+    signal.throwIfAborted();
+    this.request = this.controller.signal;
+    signal.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
+  }
+  private readonly onAbort = (): void => {
+    void this.abortExecution().catch(() => this.controller.abort(this.signal!.reason));
+  };
+  readonly detach = (): void => { this.signal?.removeEventListener(ABORT_EVENT, this.onAbort); };
+}

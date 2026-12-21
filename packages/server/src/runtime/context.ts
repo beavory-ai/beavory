@@ -18,8 +18,9 @@ export class RuntimeContext {
   // Graph runs are aborted on shutdown and awaited, so each is stored as cancelled before the developer closes its store.
   private readonly graphRuns = new Set<Promise<unknown>>();
   private readonly graphShutdown = new AbortController();
-  // Started graph runs by graph and run id, so a route can stop one and wait until it is stored.
-  private readonly activeGraphRuns = new Map<string, { controller: AbortController; settled: Promise<void> }>();
+  // Graph runs by graph and run id from the request on, so a route can stop one and wait until it is stored. Two requests
+  // may name the same run; at most one of them starts it.
+  private readonly activeGraphRuns = new Map<string, Set<ActiveGraphRun>>();
   constructor(options: TessarOptions<any>) {
     this.registry = new RuntimeRegistry(options);
     this.sessions = new SessionRegistry(this.registry, (id, session) => this.hub.attach(id, session),
@@ -45,33 +46,41 @@ export class RuntimeContext {
     if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down");
   }
   /**
-   * Runs a graph with a signal that shutdown or `abortGraphRun()` aborts, and keeps it until it settles.
-   * `run` calls `started` once the run has its id, which makes it abortable.
+   * Runs the graph run `graphId`/`runId` with a signal that shutdown or `abortGraphRun()` aborts, and keeps it until it
+   * settles. `run` calls `started` once the run has started (`graph.started`).
    */
-  track<T>(run: (signal: AbortSignal, started: (graphId: string, runId: string) => void) => Promise<T>): Promise<T> {
+  track<T>(graphId: string, runId: string, run: (signal: AbortSignal, started: () => void) => Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
-    const controller = new AbortController();
-    let key: string | undefined, settle!: () => void;
-    const settled = new Promise<void>(resolve => { settle = resolve; });
-    const result = run(AbortSignal.any([this.graphShutdown.signal, controller.signal]), (graphId, runId) => {
-      key = graphRunKey(graphId, runId);
-      this.activeGraphRuns.set(key, { controller, settled });
-    });
+    const key = graphRunKey(graphId, runId);
+    const started = Promise.withResolvers<boolean>(), settled = Promise.withResolvers<void>();
+    const active = { controller: new AbortController(), started: started.promise, settled: settled.promise };
+    const entries = this.activeGraphRuns.get(key) ?? new Set();
+    this.activeGraphRuns.set(key, entries.add(active));
+    const result = run(AbortSignal.any([this.graphShutdown.signal, active.controller.signal]), () => started.resolve(true));
     this.graphRuns.add(result);
     void result.finally(() => {
       this.graphRuns.delete(result);
-      if (key !== undefined && this.activeGraphRuns.get(key)?.controller === controller) this.activeGraphRuns.delete(key);
-      settle();
+      started.resolve(false);
+      entries.delete(active);
+      if (!entries.size && this.activeGraphRuns.get(key) === entries) this.activeGraphRuns.delete(key);
+      settled.resolve();
     }).catch(() => { });
     return result;
   }
-  /** Stops a graph run started in this runtime and resolves once it is stored; `false` if it is not running here. */
+  /**
+   * Stops a graph run of this runtime and resolves once it is stored; `false` if it is not running here. A request for
+   * the run that has not started it yet (it is still creating or claiming the run) is waited for, so the abort is not
+   * lost; it cancels the run once started.
+   */
   async abortGraphRun(graphId: string, runId: string, reason: unknown): Promise<boolean> {
-    const active = this.activeGraphRuns.get(graphRunKey(graphId, runId));
-    if (!active) return false;
-    active.controller.abort(reason);
-    await active.settled;
-    return true;
+    let aborted = false;
+    await Promise.all([...this.activeGraphRuns.get(graphRunKey(graphId, runId)) ?? []].map(async active => {
+      if (!await active.started) return;
+      aborted = true;
+      active.controller.abort(reason);
+      await active.settled;
+    }));
+    return aborted;
   }
   shutdown(): Promise<void> {
     this.closing = true;
@@ -86,6 +95,7 @@ export class RuntimeContext {
   }
 }
 
+interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<void> }
 function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
 export function createRuntime(tessar: Tessar<any>, options: TessarOptions<any>): void {

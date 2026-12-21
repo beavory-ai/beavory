@@ -12,7 +12,7 @@ export const HTTP_METHOD = { GET: "GET", POST: "POST", PUT: "PUT", PATCH: "PATCH
 /** The event an `AbortSignal` dispatches. */
 export const ABORT_EVENT = "abort";
 export const MIME = { JSON: "application/json", SSE: "text/event-stream" } as const;
-export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type", STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id" } as const;
+export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type", STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id", RUN_ID: "tessar-run-id" } as const;
 const NO_CONTENT = 204;
 /** Tessar servers answer 415 to these methods unless the request declares JSON, with or without a body. */
 const JSON_METHODS = new Set<string>([HTTP_METHOD.POST, HTTP_METHOD.PUT, HTTP_METHOD.PATCH]);

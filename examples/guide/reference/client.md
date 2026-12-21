@@ -207,12 +207,27 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 | Method | Returns | Route |
 | --- | --- | --- |
 | `info(options?: RequestOptions)` | `Promise<GraphInfo>` | `GET` |
-| `run(input: JsonValue, options?: GraphStartOptions)` | `Promise<GraphRunData>` | `POST /run` |
-| `stream(input: JsonValue, options?: GraphStartOptions)` | `Promise<GraphEventStream>` | `POST /stream` (SSE) |
+| `run(input: GraphInput, options?: GraphCallOptions)` | `Promise<GraphOutcomeData>` | `POST /run` |
+| `stream(input: GraphInput, options?: GraphCallOptions)` | `Promise<GraphEventStream & { readonly runId: string }>` | `POST /stream` (SSE) |
 | `runs.get(runId: string)` | `GraphRunClient` | none |
 | `runs.list(options?: GraphRunsOptions)` | `Promise<Page<GraphRunData>>` | `GET /runs` |
 
-`run()` resolves when the run completes, suspends or fails; a failed run resolves with `status: "failed"` and `error`. Leaving a `stream()` does not cancel the run: the first event, `graph.started`, carries its `runId`. `GraphRunOptions` is `{ scope?, signal? }`. `GraphStartOptions` adds `runId?` and `maxSteps?`: with a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
+`GraphInput` is the run's input (a `JsonObject`) or `{ resume: { runId: string; answers: readonly GraphAnswerInput[] } }`, which continues a suspended run, as `graph.run()` takes in core. `GraphAnswerInput` is `{ interrupt: { id: string }; value: JsonValue }`: pass a run's `interrupts[i]` as `interrupt` as is; only its `id` is sent. Answering a run that is not suspended rejects with 409 `GraphRunConflict`.
+
+`run()` resolves with the outcome (`GraphOutcomeData`, without a checkpoint) when the run completes, suspends, fails or is cancelled; a failed or cancelled run resolves, it does not throw. `stream()` resolves once the response arrives; its `runId` comes from the `tessar-run-id` header, so it is known before the first event. Leaving a `stream()` does not cancel the run.
+
+`GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `runId` | `string` | Id of a new run; a resume names its run in `resume.runId` and takes no `runId` (400). With a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. When it is left out, the client generates one if you pass `signal`, and the server otherwise. |
+| `maxSteps` | `number` | The run's step limit, 25 by default. |
+| `scope` | `Scope` | Scope stored on the new run; on a resume, a filter. The server adds its auth scope. |
+| `context` | `JsonObject` | Parsed by the graph's `contextSchema` and stored with the run; a resume without it reuses the stored context. |
+
+Aborting `signal` aborts the run, as for an Agent ([Cancellation](#cancellation)): the client calls `runs.get(runId).abort()` with the reason when it is a string and the call's `scope`, then `run()` resolves with the `cancelled` outcome and `stream()` ends with its cancelled `graph.end`. The run id is `options.runId`, the one the client generates, or `resume.runId`. Until the call's request has stored a new run, the abort route answers 404 `NotFound`; the client retries it every 50 ms while the call's response has not arrived, for up to 30 seconds. An abort the server refuses, such as 409 `GraphRunConflict`, closes the request instead, and the call rejects with the signal's reason.
+
+`GraphRunOptions` is `{ scope?, signal? }`. `GraphRunsOptions` adds `status`, `limit` and `cursor`.
 
 ## GraphRunClient
 
@@ -222,20 +237,15 @@ Returned by `graph.runs.get(runId)`. Routes below start with `/api/graphs/:graph
 | --- | --- | --- |
 | `info(options?: GraphRunOptions)` | `Promise<GraphRunData>` | `GET` |
 | `steps(options?: ScopedPageOptions)` | `Promise<Page<GraphStepData>>` | `GET /steps` |
-| `resume(answers: GraphAnswers, options?: GraphResumeOptions)` | `Promise<GraphRunData>` | `POST /resume` |
-| `resumeStream(answers: GraphAnswers, options?: GraphResumeOptions)` | `Promise<GraphEventStream>` | `POST /resume/stream` (SSE) |
 | `abort(options?: GraphAbortOptions)` | `Promise<void>` | `POST /abort` |
 | `delete(options?: GraphRunOptions)` | `Promise<void>` | `DELETE` |
-
-`GraphAnswers` is `Record<string, JsonValue>`: one answer per interrupt `id` listed in the suspended run's `interrupts`. `GraphResumeOptions` adds `maxSteps?` to `GraphRunOptions`. Resuming a run that is not suspended answers 409 `GraphRunConflict`.
 
 `abort()` stops a running run and resolves once the server has stored it as `cancelled`. `delete()` on a running run aborts it first, then deletes it. `GraphAbortOptions` is `{ reason?, scope?, signal? }`. A run that is not running, or that another server process runs, rejects with 409 `GraphRunConflict`.
 
 ```ts
-const run = review.runs.get(runId);
-const data = await run.info();
-const answers: GraphAnswers = Object.fromEntries(data.interrupts.map(item => [item.id, { ok: true }]));
-const done = await run.resume(answers);
+const data = await review.runs.get(runId).info();
+const answers = data.interrupts.map(interrupt => ({ interrupt, value: { ok: true } }));
+const done = await review.run({ resume: { runId, answers } });
 ```
 
 ## Streams
@@ -247,13 +257,15 @@ interface StateStream extends AsyncIterable<StateEvent> {
   abort(reason?: string): Promise<void>;
 }
 interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
+// graph.stream() resolves with GraphEventStream & { readonly runId: string }
 ```
 
 - `StateStream.id` and `threadId` come from the `tessar-stream-id` and `tessar-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 404 `StreamNotFound` after the run ended, once the stream is closed. On an Agent stream whose response named no stream id it throws `InvalidState` and leaves the stream open.
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
+- A graph stream's `runId` comes from the `tessar-run-id` response header, or the `runId` the call sent; a response with neither, or a header that is not percent-encoded, throws `InvalidResponse`.
 - `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, failed and cancelled runs. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
-- Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` aborts the run, and the stream then ends with its cancelled state ([Cancellation](#cancellation)); on the other streams it only closes the connection.
+- Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` or `graph.stream()` aborts the run, and the stream then ends with its cancelled state or `graph.end` ([Cancellation](#cancellation)); on the other streams it only closes the connection.
 - A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
 
 ## RequestOptions
@@ -262,7 +274,7 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 interface RequestOptions { signal?: AbortSignal }
 ```
 
-Aborting `signal` cancels the request and rejects with the signal's reason, not a `TessarClientError`. `agent.generate()` and `agent.stream()` abort the run instead and end with its cancelled outcome; see [Cancellation](#cancellation).
+Aborting `signal` cancels the request and rejects with the signal's reason, not a `TessarClientError`. `agent.generate()`, `agent.stream()`, `graph.run()` and `graph.stream()` abort the run instead and end with its cancelled outcome; see [Cancellation](#cancellation).
 
 ## TessarClientError
 
@@ -309,8 +321,8 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `SessionCallOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphStartOptions`, `GraphResumeOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
-| Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphAnswers` |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `SessionCallOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphAbortOptions`, `GraphRunsOptions` |
+| Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphInput`, `GraphAnswerInput` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphInterruptData`, `GraphOutcomeData`, `GraphOutcomeStatus`, `GraphStreamEvent` |

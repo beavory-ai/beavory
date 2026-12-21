@@ -100,15 +100,30 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | --- | --- | --- | --- |
 | GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputJsonSchema`, `contextJsonSchema` (`null` without a `contextSchema`), `interruptions` and `links.runs`. |
 | GET | `/api/graphs/:graphId` | 200 | One graph. |
-| POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope?, runId?, maxSteps? }`; an `input` object with a `resume` key answers 400 `InvalidRequest` (resume through `/runs/:runId/resume`). Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. `runId` names the run, so a retry with the same `runId` answers 409 `GraphRunConflict` instead of running twice. `maxSteps` (a positive integer, 25 by default) is the run's step limit; an invalid one answers 400 `GraphInvalid`. |
-| POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `graph.started` (with `runId`) comes first. Disconnecting does not cancel the run. |
+| POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, options? }` for a new run, or `{ resume: { runId, answers }, options? }` to continue a suspended one; see below. Answers the run's outcome, without its checkpoint, once it completes, suspends, fails or is cancelled: every status is 200. |
+| POST | `/api/graphs/:graphId/stream` | 200 | Same bodies. Header `tessar-run-id` names the run before the first event. SSE: every graph event in order, `event:` named by its `type`; `graph.started` comes first. Disconnecting does not cancel the run. |
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
-| POST | `/api/graphs/:graphId/runs/:runId/resume` | 200 | Body `{ answers, scope?, maxSteps? }`, answers keyed by interrupt id. 409 `GraphRunConflict` if the run is not suspended; 409 `GraphStepLimit` if its pending step is already past `maxSteps`. |
-| POST | `/api/graphs/:graphId/runs/:runId/resume/stream` | 200 | Same body; SSE like `/stream`. |
-| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers 409 `Cancelled`; a stream ends with `graph.end` whose outcome is `cancelled`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
-| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing is aborted first, as with `/abort`, and deleted once it has stopped. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
+| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers its `cancelled` outcome; a stream ends with `graph.end` whose outcome is `cancelled`. An abort that arrives while a `/run` or `/stream` request is still creating or claiming the run waits until the run starts, then cancels it; before a new run is stored it answers 404 `NotFound`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
+| DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing is aborted first, as with `/abort`, and deleted once it has stopped; a `/run` call waiting on it answers the `cancelled` outcome. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
+
+`/run` and `/stream` take exactly one of `input` and `resume`:
+
+```json
+{ "input": { "topic": "solid-state batteries" }, "options": { "runId": "order-42", "maxSteps": 10, "context": { "tenantId": "acme" } } }
+{ "resume": { "runId": "order-42", "answers": [{ "interrupt": { "id": "1:review" }, "value": { "approved": true } }] }, "options": { "maxSteps": 10 } }
+```
+
+- **`options`** holds the graph's call options: `runId` (a new run only), `maxSteps`, `scope` and `context`. Any other field, at the top level or in `options`, answers 400 `InvalidRequest` naming it, so a `runId` or `maxSteps` beside `input` is refused, not ignored.
+- **`runId`** names a new run, so a retry with the same `runId` answers 409 `GraphRunConflict` instead of running twice. Without one the server generates it. It must be a URL segment other than `.` and `..`.
+- **`maxSteps`** (a positive integer, 25 by default) is the run's step limit; an invalid one answers 400 `GraphInvalid`, and a resume whose pending step is already past it 409 `GraphStepLimit`.
+- **`context`** is parsed by the graph's `contextSchema` (400 `InvalidData`, `details.target: "context"`) and stored with the run; a graph without a `contextSchema` takes none (400 `InvalidConfiguration`). A resume without `context` reuses the stored one.
+- **`resume.answers`** is an array with one `{ interrupt: { id }, value }` per pending interrupt, exactly those fields. An answer its `responseSchema` rejects answers 400 `InvalidData`; an unknown interrupt 404 `InterruptNotFound`; an unknown run 404 `GraphRunNotFound`; a run that is not suspended 409 `GraphRunConflict`.
+- **`input`** is graph state, not a continuation: an `input` with a `resume` key is refused with 400.
+- **Errors before the run starts** keep their status; once `graph.started` is sent, a node failure or an abort is the outcome.
+
+The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `error` (a safe error, without its message), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `createdAt` and `updatedAt`. `tessar-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
 
 ## Conventions
 

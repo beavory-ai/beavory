@@ -1,26 +1,53 @@
 import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
-import type { JsonValue } from "../wire.js";
-import type { GraphAbortOptions, GraphInfo, GraphResumeOptions, GraphRunData, GraphRunOptions, GraphStartOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
+import { CallSignal, abortWhenReached } from "./call-signal.js";
+import type { Scope } from "../wire.js";
+import type { GraphAbortOptions, GraphCallOptions, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
-/** Answers keyed by interrupt id, as listed in a suspended run's `interrupts`. */
-export type GraphAnswers = Record<string, JsonValue>;
+/** What a run's abort route answers until the call's request has stored the run. */
+const RUN_NOT_FOUND = "NotFound";
+const RESUME_KEY = "resume";
 
 export class GraphClient {
   private readonly path: readonly string[];
   constructor(private readonly transport: Transport, readonly id: string) { this.path = [RESOURCE.GRAPHS, id]; }
   info(options?: RequestOptions): Promise<GraphInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
-  /** Runs to the end or to a suspension; a failed run resolves with `status: "failed"`. */
-  run(input: JsonValue, options: GraphStartOptions = {}): Promise<GraphRunData> {
-    const { signal, ...rest } = options;
-    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal, body: { input, ...rest } });
+  /**
+   * Runs to the end or to a suspension and resolves with the outcome, as `Graph.run`: a failed or cancelled run resolves
+   * too. Aborting `signal` aborts the run on the server, which then answers its cancelled outcome.
+   */
+  async run(input: GraphInput, options: GraphCallOptions = {}): Promise<GraphOutcomeData> {
+    const { signal, ...call } = options;
+    const { body, runId } = graphBody(input, call, signal);
+    let responded = false;
+    const control = new CallSignal(signal, () => this.abortRun(runId!, signal!.reason, call.scope, () => responded));
+    try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RUN], { signal: control.request, body }); }
+    finally { responded = true; control.detach(); }
   }
-  /** Leaving the stream does not cancel the run: read it later with `runs.get(runId).info()`. */
-  async stream(input: JsonValue, options: GraphStartOptions = {}): Promise<GraphEventStream> {
-    const { signal, ...rest } = options;
-    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal, body: { input, ...rest } }, MIME.SSE);
-    return graphEventStream(response, signal);
+  /**
+   * Streams the run's events; `runId` comes from the response header, before the first event. Aborting `signal` aborts
+   * the run on the server; the stream then ends with its cancelled `graph.end`. Leaving a `for await` loop only closes
+   * the stream: the run goes on, and `runs.get(runId).info()` reads it later.
+   */
+  async stream(input: GraphInput, options: GraphCallOptions = {}): Promise<GraphEventStream & { readonly runId: string }> {
+    const { signal, ...call } = options;
+    const { body, runId } = graphBody(input, call, signal);
+    let responded = false;
+    const control = new CallSignal(signal, () => this.abortRun(runId!, signal!.reason, call.scope, () => responded));
+    try {
+      const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: control.request, body }, MIME.SSE);
+      responded = true;
+      return await graphEventStream(response, control.request, { runId, closed: control.detach });
+    } catch (error) {
+      control.detach();
+      throw error;
+    }
+  }
+  /** Rejects when the run could not be aborted, so the call closes its request instead. */
+  private async abortRun(runId: string, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
+    const run = this.runs.get(runId);
+    return abortWhenReached(() => run.abort({ reason: typeof reason === "string" ? reason : undefined, scope }), RUN_NOT_FOUND, responded);
   }
   readonly runs = {
     get: (runId: string): GraphRunClient => new GraphRunClient(this.transport, [...this.path, RESOURCE.RUNS, resourceId(runId)], runId),
@@ -41,15 +68,6 @@ export class GraphRunClient {
     const { signal, ...query } = options;
     return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STEPS], { signal, query });
   }
-  resume(answers: GraphAnswers, options: GraphResumeOptions = {}): Promise<GraphRunData> {
-    const { signal, ...rest } = options;
-    return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME], { signal, body: { answers, ...rest } });
-  }
-  async resumeStream(answers: GraphAnswers, options: GraphResumeOptions = {}): Promise<GraphEventStream> {
-    const { signal, ...rest } = options;
-    const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.RESUME, RESOURCE.STREAM], { signal, body: { answers, ...rest } }, MIME.SSE);
-    return graphEventStream(response, signal);
-  }
   /** Stops a run in progress on the server and resolves once it is stored as `cancelled`; 409 `GraphRunConflict` if it is not running there. */
   abort(options: GraphAbortOptions = {}): Promise<void> {
     const { signal, reason, scope } = options;
@@ -59,4 +77,19 @@ export class GraphRunClient {
     const { signal, ...query } = options;
     return this.transport.request(HTTP_METHOD.DELETE, this.path, { signal, query });
   }
+}
+
+/**
+ * The request body and the run id known before the response: a new run with a signal gets `options.runId`, so it can be
+ * aborted before the server answers; a resume names its run. Answers are sent as `{ interrupt: { id }, value }`, so a
+ * run's whole interrupt can be passed back.
+ */
+function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">, signal: AbortSignal | undefined): { body: object; runId?: string } {
+  if (Object.hasOwn(input, RESUME_KEY)) {
+    const { runId, answers } = (input as Extract<GraphInput, { resume: unknown }>).resume;
+    const sent = Array.isArray(answers) ? answers.map(({ interrupt: { id }, value }) => ({ interrupt: { id }, value })) : answers;
+    return { body: { resume: { runId, answers: sent }, options: call }, runId };
+  }
+  const options = signal && call.runId === undefined ? { ...call, runId: crypto.randomUUID() } : call;
+  return { body: { input, options }, runId: options.runId };
 }

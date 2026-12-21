@@ -1,16 +1,14 @@
-import { Transport, ABORT_EVENT, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
+import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { stateStream, type StateStream } from "../sse.js";
 import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
+import { CallSignal, abortWhenReached } from "./call-signal.js";
 import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { AgentInfo, ToolInfo, AgentInput, Input, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** What the abort route answers until the call's request reaches core and registers the execution. */
 const STREAM_NOT_FOUND = "StreamNotFound";
-const ABORT_RETRY_DELAY_MS = 50;
-/** After this long without reaching the execution, the call gives up and closes its request. */
-const ABORT_RETRY_LIMIT_MS = 30_000;
 
 export class AgentClient {
   private readonly path: readonly string[];
@@ -64,16 +62,8 @@ export class AgentClient {
   private async abortExecution(streamId: string | undefined, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
     // shortcut: a `{ resume }` through generate without the interrupt's streamId has no stream id before its response; pass the whole interrupt record.
     if (streamId === undefined) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "No stream id to abort");
-    const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
-    while (true) {
-      const late = responded() || Date.now() >= deadline;
-      try { return await this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }); }
-      catch (error) {
-        // Core waits for an admission, but the call's request may not have reached it yet: retry that 404 until the response arrives or the limit passes.
-        if (late || !TessarClientError.isInstance(error) || error.remote?.code !== STREAM_NOT_FOUND) throw error;
-        await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
-      }
-    }
+    // Core waits for an admission, but the call's request may not have reached it yet.
+    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), STREAM_NOT_FOUND, responded);
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {
@@ -116,26 +106,6 @@ function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "sig
   }
   const continuation = input as Exclude<AgentInput, Input>;
   return { body: { ...target, options: execution }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId };
-}
-
-/**
- * Spec 6.9: aborting a call's signal aborts its execution on the server, and the request stays open for the cancelled
- * outcome. When no abort could be sent, the request closes instead and the call rejects with the signal's reason.
- */
-class CallSignal {
-  private readonly controller = new AbortController();
-  /** The signal the request and its SSE body follow; aborted only when the execution could not be. */
-  readonly request?: AbortSignal;
-  constructor(private readonly signal: AbortSignal | undefined, private readonly abortExecution: () => Promise<void>) {
-    if (!signal) return;
-    signal.throwIfAborted();
-    this.request = this.controller.signal;
-    signal.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
-  }
-  private readonly onAbort = (): void => {
-    void this.abortExecution().catch(() => this.controller.abort(this.signal!.reason));
-  };
-  readonly detach = (): void => { this.signal?.removeEventListener(ABORT_EVENT, this.onAbort); };
 }
 
 /** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */

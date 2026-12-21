@@ -49,14 +49,14 @@ describe("graph registration", () => {
       }))
       .edge("wait", END).start("wait");
     const tessar = new Tessar({ graphs: [{ graph, store }] });
-    const run = runtimeFor(tessar).track((signal) => drain(graph.stream({}, { store, signal }))).catch(() => undefined);
+    const run = runtimeFor(tessar).track("slow", "r1", (signal) => drain(graph.stream({}, { store, runId: "r1", signal }))).catch(() => undefined);
     await running;
     await tessar.shutdown();
     const [stored] = (await store.list({ graphId: "slow" })).items;
     expect(stored).toMatchObject({ status: "cancelled" });
     expect(close).not.toHaveBeenCalled();
     await run;
-    await expect(runtimeFor(tessar).track(async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
+    await expect(runtimeFor(tessar).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
   });
 });
 
@@ -109,43 +109,65 @@ describe("graph routes", () => {
     expect((await call("/api/graphs/missing")).status).toBe(404);
   });
 
-  it("run returns the stored run without its checkpoint", async () => {
+  it("run takes options and answers the outcome without its checkpoint", async () => {
+    const graph = new Graph({ id: "tenant", state: { tenant: last(z.string().optional()) }, contextSchema: z.object({ tenant: z.string() }) })
+      .node("a", (_state, ctx) => ({ tenant: ctx.context.tenant })).edge("a", END).start("a");
+    const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    const { status, data } = await call("/api/graphs/tenant/run", "POST", { input: {}, options: { runId: "r1", context: { tenant: "acme" } } });
+    expect(status).toBe(200);
+    expect(data).toEqual({
+      graphId: "tenant", runId: "r1", status: "completed", state: { tenant: "acme" }, interrupts: [], error: null,
+      startedAt: expect.any(String), endedAt: expect.any(String),
+    });
+    expect((await call("/api/graphs/tenant/runs/r1")).data).toMatchObject({ status: "completed", context: { tenant: "acme" } });
+    expect(await call("/api/graphs/tenant/run", "POST", { input: {}, options: { context: { tenant: 5 } } }))
+      .toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+  });
+
+  it("a suspended run answers its interrupts, and run with resume completes it; a second resume conflicts", async () => {
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const { status, data } = await call("/api/graphs/approval/run", "POST", { input: {} });
     expect(status).toBe(200);
     expect(data).toMatchObject({ graphId: "approval", status: "suspended", runId: expect.any(String), interrupts: [{ id: "0:ask", payload: { amount: 5 } }] });
     expect(data).not.toHaveProperty("checkpoint");
-  });
-
-  it("resume completes a suspended run and a second resume conflicts", async () => {
-    const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
-    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
-    const resumed = await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } } });
-    expect(resumed).toMatchObject({ status: 200, data: { status: "completed", state: { approved: true, log: ["yes"] } } });
-    const again = await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } } });
-    expect(again).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    const resume = { runId: data.runId, answers: [{ interrupt: { id: data.interrupts[0].id }, value: { ok: true } }] };
+    const resumed = await call("/api/graphs/approval/run", "POST", { resume });
+    expect(resumed).toMatchObject({ status: 200, data: { runId: data.runId, status: "completed", state: { approved: true, log: ["yes"] } } });
+    expect(await call("/api/graphs/approval/run", "POST", { resume })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
   });
 
   it("a bad answer is 400 and the run stays suspended", async () => {
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
-    const bad = await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: "yes" } } });
-    expect(bad).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
-    expect(await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true }, "9:typo": {} } }))
-      .toMatchObject({ status: 404, data: { error: { code: "InterruptNotFound" } } });
+    const answer = (id: string, value: unknown) => ({ interrupt: { id }, value });
+    const resume = (answers: unknown[], target = runId) => call("/api/graphs/approval/run", "POST", { resume: { runId: target, answers } });
+    expect(await resume([answer("0:ask", { ok: "yes" })])).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+    expect(await resume([answer("0:ask", { ok: true }), answer("9:typo", {})])).toMatchObject({ status: 404, data: { error: { code: "InterruptNotFound" } } });
     expect((await call(`/api/graphs/approval/runs/${runId}`)).data.status).toBe("suspended");
-    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: [] })).status).toBe(400);
-    expect((await call(`/api/graphs/approval/runs/missing/resume`, "POST", { answers: {} })).data.error.code).toBe("GraphRunNotFound");
+    expect((await resume([])).status).toBe(400);
+    expect((await resume([], "missing")).data.error.code).toBe("GraphRunNotFound");
   });
 
-  it("run and stream input cannot resume a run, so resumes stay on the run's own route", async () => {
+  it("old request shapes are refused, naming the field, and the old resume routes are gone", async () => {
     const { call, url } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
-    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
-    const input = { resume: { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] } };
-    expect(await call("/api/graphs/approval/run", "POST", { input })).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
-    const streamed = await fetch(url + "/api/graphs/approval/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input }) });
+    const { runId, interrupts } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    const answers = [{ interrupt: { id: interrupts[0].id }, value: { ok: true } }];
+    const refused = (field: string) => ({ status: 400, data: { error: { code: "InvalidRequest", message: expect.stringContaining(field) } } });
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } } })).status).toBe(404);
+    expect((await call(`/api/graphs/approval/runs/${runId}/resume/stream`, "POST", { answers: { "0:ask": { ok: true } } })).status).toBe(404);
+    expect(await call("/api/graphs/approval/run", "POST", { input: {}, runId: "r2" })).toMatchObject(refused("runId"));
+    expect(await call("/api/graphs/approval/run", "POST", { input: {}, maxSteps: 3 })).toMatchObject(refused("maxSteps"));
+    expect(await call("/api/graphs/approval/run", "POST", { input: {}, options: { runId: "r2", limit: 1 } })).toMatchObject(refused("limit"));
+    expect(await call("/api/graphs/approval/run", "POST", { resume: { runId, answers }, options: { runId: "r2" } })).toMatchObject(refused("runId"));
+    expect(await call("/api/graphs/approval/run", "POST", { resume: { runId, answers: { "0:ask": { ok: true } } } })).toMatchObject(refused("answers"));
+    expect(await call("/api/graphs/approval/run", "POST", { resume: { runId, answers: [{ interrupt: { id: "0:ask", node: "ask" }, value: 1 }] } })).toMatchObject(refused("interrupt"));
+    expect(await call("/api/graphs/approval/run", "POST", { resume: { runId, answers: [{ interrupt: { id: "0:ask" } }] } })).toMatchObject(refused("value"));
+    expect(await call("/api/graphs/approval/run", "POST", { resume: { runId: ".", answers } })).toMatchObject(refused("runId"));
+    expect(await call("/api/graphs/approval/run", "POST", { input: {}, resume: { runId, answers } })).toMatchObject(refused("resume"));
+    // Input is graph state: a `resume` key inside it is not a continuation over HTTP.
+    expect((await call("/api/graphs/approval/run", "POST", { input: { resume: { runId, answers } } })).status).toBe(400);
+    const streamed = await fetch(url + "/api/graphs/approval/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, runId: "r3" }) });
     expect(streamed.status).toBe(400);
-    expect(await streamed.json()).toMatchObject({ error: { code: "InvalidRequest" } });
     expect((await call(`/api/graphs/approval/runs/${runId}`)).data.status).toBe("suspended");
     expect((await call("/api/graphs/approval/runs")).data.items).toHaveLength(1);
   });
@@ -176,7 +198,12 @@ describe("graph routes", () => {
       .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(null); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
-    const events = await streamEvents(url + "/api/graphs/events/stream", { input: {} });
+    const response = await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "заказ 1" } }) });
+    expect(response.headers.get("tessar-run-id")).toBe(encodeURIComponent("заказ 1"));
+    const events = parseEvents(await response.text());
+    expect(events[0].runId).toBe("заказ 1");
+    expect(decodeURIComponent((await fetch(url + "/api/graphs/events/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {} }) })).headers.get("tessar-run-id")!))
+      .toMatch(/^[0-9a-f-]{36}$/);
     expect(events.map((event) => event.type)).toEqual([
       "graph.started", "step.start", "node.progress", "node.progress", "node.end", "step.end", "step.start", "node.end", "step.end", "graph.end",
     ]);
@@ -200,8 +227,9 @@ describe("graph routes", () => {
   it("a disconnected stream still completes the run", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
+    const finished = vi.fn();
     const graph = new Graph({ id: "slow", state: { log: append(z.string()) } })
-      .node("a", () => ({ log: "a" })).node("b", async () => { await gate; return { log: "b" }; })
+      .node("a", () => ({ log: "a" })).node("b", async () => { await gate; finished(); return { log: "b" }; })
       .edge("a", "b").edge("b", END).start("a");
     const { url, call } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const controller = new AbortController();
@@ -218,6 +246,8 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/slow/runs/${first.runId}`)).data.status).toBe("running");
     release();
     await expect.poll(async () => (await call(`/api/graphs/slow/runs/${first.runId}`)).data.status, { timeout: 2000 }).toBe("completed");
+    expect(finished).toHaveBeenCalledOnce();
+    expect((await call(`/api/graphs/slow/runs/${first.runId}`)).data.state).toEqual({ log: ["a", "b"] });
   });
 
   it("runs are confined to the caller's scope", async () => {
@@ -227,11 +257,12 @@ describe("graph routes", () => {
     };
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }], { auth });
     const run = await call("/api/graphs/approval/run", "POST", { input: {} }, "u1");
-    expect(run.data.scope).toEqual({ userId: "u1" });
     const base = `/api/graphs/approval/runs/${run.data.runId}`;
+    expect((await call(base, "GET", undefined, "u1")).data.scope).toEqual({ userId: "u1" });
     expect((await call(base, "GET", undefined, "u2")).status).toBe(404);
     expect((await call(base + "/steps", "GET", undefined, "u2")).status).toBe(404);
-    expect((await call(base + "/resume", "POST", { answers: { "0:ask": { ok: true } } }, "u2")).status).toBe(404);
+    const resume = { runId: run.data.runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] };
+    expect((await call("/api/graphs/approval/run", "POST", { resume }, "u2")).status).toBe(404);
     expect((await call(base, "DELETE", undefined, "u2")).status).toBe(404);
     expect((await call("/api/graphs/approval/runs", "GET", undefined, "u2")).data.items).toEqual([]);
     expect((await call(base, "GET", undefined, "u1")).data.status).toBe("suspended");
@@ -241,7 +272,7 @@ describe("graph routes", () => {
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const first = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     await call("/api/graphs/approval/run", "POST", { input: {} });
-    await call(`/api/graphs/approval/runs/${first.runId}/resume`, "POST", { answers: { "0:ask": { ok: false } } });
+    await call("/api/graphs/approval/run", "POST", { resume: { runId: first.runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: false } }] } });
     const completed = await call("/api/graphs/approval/runs?status=completed");
     expect(completed.data.items.map((run: { runId: string }) => run.runId)).toEqual([first.runId]);
     const page = await call("/api/graphs/approval/runs?limit=1");
@@ -306,10 +337,55 @@ describe("graph routes", () => {
     expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
     expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
     expect((await store.get("waits", runId)) ).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
-    expect(await pending).toMatchObject({ status: 409, data: { error: { code: "Cancelled", message: "user left" } } });
+    // Like every outcome on the wire, its error is a safe error, without the message.
+    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
     expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
     const done = (await call("/api/graphs/linear/run", "POST", { input: {} }, "u1")).data;
     expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
+  });
+
+  it("an abort that arrives before a resumed run starts waits for its start, then cancels it", async () => {
+    let claiming!: () => void, release!: () => void;
+    const claimed = new Promise<void>((resolve) => { claiming = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    class SlowClaim extends MemoryGraphStore {
+      override async claim(...args: Parameters<MemoryGraphStore["claim"]>): ReturnType<MemoryGraphStore["claim"]> {
+        claiming();
+        await gate;
+        return super.claim(...args);
+      }
+    }
+    const store = new SlowClaim();
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    const resumed = call("/api/graphs/approval/run", "POST", { resume: { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] } });
+    await claimed;
+    // The stored run is still suspended: without waiting, this abort would answer 409.
+    const aborted = call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "too late" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    release();
+    expect((await aborted).status).toBe(204);
+    expect(await resumed).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", error: { message: "too late" } });
+  });
+
+  it("an abort before a new run is stored answers 404, so a client can retry it", async () => {
+    let creating!: () => void, release!: () => void;
+    const created = new Promise<void>((resolve) => { creating = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    class SlowCreate extends MemoryGraphStore {
+      override async create(...args: Parameters<MemoryGraphStore["create"]>): ReturnType<MemoryGraphStore["create"]> {
+        creating();
+        await gate;
+        return super.create(...args);
+      }
+    }
+    const { call } = await serve([{ graph: approvalGraph(), store: new SlowCreate() }]);
+    const pending = call("/api/graphs/approval/run", "POST", { input: {}, options: { runId: "early" } });
+    await created;
+    expect(await call("/api/graphs/approval/runs/early/abort", "POST", {})).toMatchObject({ status: 404, data: { error: { code: "NotFound" } } });
+    release();
+    expect(await pending).toMatchObject({ status: 200, data: { status: "suspended" } });
   });
 
   it("delete stops a running run before removing it", async () => {
@@ -330,7 +406,8 @@ describe("graph routes", () => {
     expect(observed).toBe(true);
     expect(after).toBe(true);
     expect(await store.get("waits", runId)).toBeNull();
-    expect((await pending).status).toBe(409);
+    // The outcome was captured before the delete removed the run.
+    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
     expect(await store.get("waits", runId)).toBeNull();
   });
 
@@ -340,22 +417,22 @@ describe("graph routes", () => {
       .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).node("c", () => ({ log: "c" }))
       .edge("a", "b").edge("b", "c").edge("c", END).start("a");
     const { call, url } = await serve([{ graph: three, store }, { graph: approvalGraph(), store }]);
-    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { runId: "order-42" } }))
       .toMatchObject({ status: 200, data: { runId: "order-42", status: "completed" } });
-    expect(await call("/api/graphs/three/run", "POST", { input: {}, runId: "order-42" }))
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { runId: "order-42" } }))
       .toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
     expect((await store.list({ graphId: "three" })).items).toHaveLength(1);
-    const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, runId: "order-43" });
+    const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, options: { runId: "order-43" } });
     expect(streamed[0]).toMatchObject({ type: "graph.started", runId: "order-43" });
-    for (const runId of [".", "", 5]) expect((await call("/api/graphs/three/run", "POST", { input: {}, runId })).status).toBe(400);
-    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 2 }))
+    for (const runId of [".", "", 5, "\ud800"]) expect((await call("/api/graphs/three/run", "POST", { input: {}, options: { runId } })).status).toBe(400);
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { maxSteps: 2 } }))
       .toMatchObject({ status: 200, data: { status: "failed", error: { code: "GraphStepLimit" } } });
-    expect(await call("/api/graphs/three/run", "POST", { input: {}, maxSteps: 0 }))
+    expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { maxSteps: 0 } }))
       .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "maxSteps must be a positive integer" } } });
-    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {}, maxSteps: 5 })).data;
-    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true } }, maxSteps: 1 })).data)
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {}, options: { maxSteps: 5 } })).data;
+    const resume = { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] };
+    expect((await call("/api/graphs/approval/run", "POST", { resume, options: { maxSteps: 1 } })).data)
       .toMatchObject({ status: "failed", error: { code: "GraphStepLimit" } });
-    expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: {}, runId: "x" })).status).toBe(400);
   });
 
   it("graph errors raised before a run starts answer 4xx with their message", async () => {
@@ -368,7 +445,7 @@ describe("graph routes", () => {
     expect(limit).toMatchObject({ status: 409, payload: { error: { code: "GraphStepLimit", message: "Graph reached its step limit (3)" } } });
   });
 
-  it("shutdown during /run answers 503 Disposed and stores the run cancelled", async () => {
+  it("shutdown during /run answers the cancelled outcome and stores the run cancelled", async () => {
     const store = new MemoryGraphStore();
     const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => new Promise((_resolve, reject) => {
@@ -383,8 +460,8 @@ describe("graph routes", () => {
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     await tessar.shutdown();
     const response = await pending;
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: { code: "Disposed" } });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 
@@ -407,7 +484,7 @@ describe("graph routes", () => {
   });
 });
 
-type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; type: string; text: string }>;
+type Call = (method: string, path: string, body?: unknown) => Promise<{ status: number; type: string; runId: string | null; text: string }>;
 /** The same graph flow on every adapter, mounted under a prefix. */
 async function exerciseGraphRoutes(call: Call, base: string) {
   const described = await call("GET", base + "/api/graphs/approval");
@@ -416,13 +493,14 @@ async function exerciseGraphRoutes(call: Call, base: string) {
   const run = JSON.parse((await call("POST", base + "/api/graphs/approval/run", { input: {} })).text);
   expect(run).toMatchObject({ status: "suspended" });
   expect(run).not.toHaveProperty("checkpoint");
-  const resumed = await call("POST", `${base}/api/graphs/approval/runs/${run.runId}/resume`, { answers: { "0:ask": { ok: true } } });
+  const resumed = await call("POST", base + "/api/graphs/approval/run", { resume: { runId: run.runId, answers: [{ interrupt: { id: run.interrupts[0].id }, value: { ok: true } }] } });
   expect(JSON.parse(resumed.text)).toMatchObject({ status: "completed", state: { approved: true, log: ["yes"] } });
   const streamed = await call("POST", base + "/api/graphs/approval/stream", { input: {} });
   expect(streamed.type).toContain("text/event-stream");
   const events = parseEvents(streamed.text);
   expect(events.map((event) => event.type)).toEqual(["graph.started", "step.start", "graph.suspended"]);
   expect(streamed.text).not.toContain("checkpoint");
+  expect(streamed.runId).toBe(events[0].runId);
   const read = await call("GET", `${base}/api/graphs/approval/runs/${events[0].runId}`);
   expect(JSON.parse(read.text)).toMatchObject({ status: "suspended" });
 }
@@ -445,7 +523,7 @@ describe("graph routes on application adapters", () => {
     await server.init();
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await app.request(path, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-      return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("tessar-run-id"), text: await response.text() };
     }, "/tessar");
   });
 
@@ -464,7 +542,7 @@ describe("graph routes on application adapters", () => {
     if (!address || typeof address === "string") throw Error("No port");
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await fetch(`http://127.0.0.1:${address.port}${path}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-      return { status: response.status, type: response.headers.get("content-type") ?? "", text: await response.text() };
+      return { status: response.status, type: response.headers.get("content-type") ?? "", runId: response.headers.get("tessar-run-id"), text: await response.text() };
     }, "/tessar");
   });
 
@@ -482,7 +560,7 @@ describe("graph routes on application adapters", () => {
     await app.ready();
     await exerciseGraphRoutes(async (method, path, body) => {
       const response = await app.inject({ method: method as "GET", url: path, ...(body === undefined ? {} : { payload: body as object }) });
-      return { status: response.statusCode, type: String(response.headers["content-type"] ?? ""), text: response.body };
+      return { status: response.statusCode, type: String(response.headers["content-type"] ?? ""), runId: (response.headers["tessar-run-id"] as string | undefined) ?? null, text: response.body };
     }, "/v1/tessar");
   });
 });

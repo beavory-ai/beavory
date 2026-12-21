@@ -30,6 +30,9 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Omit<Client.GraphOutcomeData, "state">>().toEqualTypeOf<Client.Serialized<Omit<Graph.GraphOutcome, "checkpoint" | "state">>>();
   expectTypeOf<Client.GraphOutcomeData["state"]>().toEqualTypeOf<Core.JsonObject>();
   expectTypeOf<Extract<Client.GraphStreamEvent, { type: "graph.suspended" | "graph.end" }>["outcome"]>().toEqualTypeOf<Client.GraphOutcomeData>();
+  // Graph call options over HTTP are the graph's, without the store the server passes.
+  expectTypeOf<Exclude<keyof Client.GraphCallOptions, "signal">>().toEqualTypeOf<Exclude<keyof Graph.GraphCallOptions, "store" | "signal">>();
+  expectTypeOf<Client.GraphAnswerInput>().toEqualTypeOf<Graph.GraphAnswer>();
 });
 
 test("shared JSON types are exported from the client and match core", () => {

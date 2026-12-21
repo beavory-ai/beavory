@@ -20,7 +20,6 @@ import {
   type TurnRecord,
 } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
-import type { Tool } from "./tools/tool.js";
 import { buildContext } from "./engine/context.js";
 import { applySignals, signalMessages } from "./engine/signal-delivery.js";
 import { callTools } from "./engine/tool-executor.js";
@@ -95,8 +94,10 @@ export async function loop(
       const start = frame.cp.state.messages.findIndex((message) => message.id === frame.stream.triggerMessageId);
       const payload = cursor.payload !== null
         ? cursor.payload as unknown as PayloadOf<typeof streamHooks.before>
-        : { input: initialInput ?? frame.signals?.transientInput ??
-            (start < 0 ? [] : frame.cp.state.messages.slice(start)) };
+        : {
+          input: initialInput ?? frame.signals?.transientInput ??
+            (start < 0 ? [] : frame.cp.state.messages.slice(start))
+        };
       const result = await context.hook(frame, streamHooks.before, payload);
       if (result?.decision === "stop") {
         await context.finish(frame, "stopped", result.reason ?? "PolicyStopped");

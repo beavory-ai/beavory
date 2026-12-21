@@ -333,8 +333,11 @@ export async function prepareRecovery(
     if (frame.heartbeat) clearInterval(frame.heartbeat);
     await execution.runtime.backend.ownership.release(frame.lease);
     // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
-    // agent.abort() and signals find it.
-    if (error instanceof Suspension) bindSignals(execution, frame);
+    // agent.abort() and signals find it. Without the frame, whose lease is gone: signals take their own lease.
+    if (error instanceof Suspension) {
+      bindSignals(execution, frame);
+      frame.signals!.frame = undefined;
+    }
     throw error;
   }
 }

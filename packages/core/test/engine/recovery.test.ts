@@ -530,3 +530,77 @@ it.each(["an Agent call", "a closed Session"] as const)(
     }
   },
 );
+
+it.each(["Agent", "Session"] as const)(
+  "a signal sent as soon as model.recover suspended a recover is stored and reaches the resumed model (%s)",
+  async (via) => {
+    const backend = crashingModelCall();
+    let recovering = false, streamId = "";
+    let sent: Promise<string> | undefined;
+    const provider = new ScriptedProvider([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+    // Untyped, like the fixture's: the test's interruption is not in InterruptionMap.
+    const agent: Agent = new Agent({ id: "recover-suspend-signal", model: { providerId: "scripted", modelId: "test" } });
+    let session: Awaited<ReturnType<Controller["createSession"]>> | undefined;
+    // Sends as soon as the suspended stream takes signals: on each microtask until one is accepted.
+    const sendWhenOpen = async () => {
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        await Promise.resolve();
+        const accepted = await (via === "Agent"
+          ? agent.sendSignal({ streamId, content: "late news" })
+          : session!.sendSignal({ content: "late news" })).then(() => true, () => false);
+        if (accepted) return "accepted";
+      }
+      return "refused";
+    };
+    const controller = new Controller({
+      id: "recover-suspend-signal",
+      agent,
+      plugins: [
+        { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
+        { id: "provider", setup(tessar) { tessar.models.register({ id: "scripted", create: (id) => provider.withModel(id) }); } },
+        {
+          id: "ask-before-retry",
+          setup(tessar) {
+            tessar.interruptions.register(RetryApproval);
+            tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+            tessar.hook(streamHooks.suspended, () => { if (recovering) sent ??= sendWhenOpen(); });
+          },
+        },
+      ],
+    });
+    await controller.initialize();
+    try {
+      let threadId: string;
+      if (via === "Agent") {
+        const first = agent.stream("ask");
+        try { for await (const _event of first); } catch { /* the crash may end the stream with an error */ }
+        [threadId, streamId] = [first.threadId, first.id!];
+        recovering = true;
+        expect(await agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "suspended" });
+      } else {
+        session = await controller.createSession();
+        threadId = (await session.thread.create()).id;
+        streamId = (await session.followUp("ask")).streamId;
+        await vi.waitFor(() => expect(session!.isIdle()).toBe(true));
+        recovering = true;
+        await session.recover({ streamId });
+        await vi.waitFor(() => expect(session!.state.get().status).toBe("suspended"));
+      }
+      expect(await sent).toBe("accepted");
+      const pending = async () => (await backend.checkpoints.get((await backend.threads.get(threadId))!.currentCheckpointId))
+        ?.execution?.pendingSignals?.map((message) => message.content);
+      await vi.waitFor(async () => expect(await pending()).toEqual([[{ type: "text", text: "late news" }]]));
+      expect(controller.diagnostics.map((entry) => entry.code)).not.toContain("OwnershipLost");
+      recovering = false;
+      const interrupt = (await backend.executions.page("interrupts", threadId, { streamId, limit: 10 })).items.find((record) => record.status === "pending")!;
+      if (via === "Agent") expect(await agent.generate({ resume: { interrupt: { id: interrupt.id, threadId }, value: { ok: true } } })).toMatchObject({ status: "completed" });
+      else {
+        await session!.resume({ interrupt: { id: interrupt.id }, value: { ok: true } });
+        await vi.waitFor(() => expect(session!.state.get().status).toBe("completed"));
+      }
+      expect(JSON.stringify(provider.calls.at(-1)!.messages)).toContain("late news");
+    } finally {
+      await controller.dispose();
+    }
+  },
+);

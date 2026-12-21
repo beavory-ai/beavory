@@ -27,6 +27,7 @@ export interface ServerGraphDescription {
   nodes: string[];
   mermaid: string;
   inputJsonSchema: Record<string, unknown>;
+  contextJsonSchema: Record<string, unknown> | null;
   interruptions: { id: string; version: number; payloadJsonSchema: Record<string, unknown> | null; responseJsonSchema: Record<string, unknown> }[];
 }
 export interface ServerGraph {

@@ -96,7 +96,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputJsonSchema`, `interruptions` and `links.runs`. |
+| GET | `/api/graphs` | 200 | Each graph's `id`, `nodes`, `mermaid`, `inputJsonSchema`, `contextJsonSchema` (`null` without a `contextSchema`), `interruptions` and `links.runs`. |
 | GET | `/api/graphs/:graphId` | 200 | One graph. |
 | POST | `/api/graphs/:graphId/run` | 200 | Body `{ input, scope?, runId?, maxSteps? }`. Answers the stored run once it completes, suspends or fails; a failed run is 200 with `status: "failed"`. `runId` names the run, so a retry with the same `runId` answers 409 `GraphRunConflict` instead of running twice. `maxSteps` (a positive integer, 25 by default) is the run's step limit; an invalid one answers 400 `GraphInvalid`. |
 | POST | `/api/graphs/:graphId/stream` | 200 | Same body. SSE: every graph event in order, `event:` named by its `type`; `graph.started` (with `runId`) comes first. Disconnecting does not cancel the run. |

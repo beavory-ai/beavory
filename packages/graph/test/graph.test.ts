@@ -18,7 +18,7 @@ describe("Graph definition", () => {
       .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
     const description = graph.describe();
     expect(description).toEqual({
-      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(z.strictObject({ v: z.number().optional() }), { io: "input" }),
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(z.strictObject({ v: z.number().optional() }), { io: "input" }), contextJsonSchema: null,
       interruptions: [{ id: "approve", version: 1, payloadJsonSchema: null, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
     expect(description.inputJsonSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });

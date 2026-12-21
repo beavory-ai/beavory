@@ -27,21 +27,22 @@ type RunnerEvents<R extends StateShape> = AsyncGenerator<GraphRunnerEvent<StateO
 /** Runs a graph and stores its progress after every step. A failed run is stored and reported, not thrown. */
 export async function* runGraph<R extends StateShape>(
   store: GraphStore,
-  graph: Graph<R, any, any, any>,
+  graph: Graph<R, any, any, any, any>,
   input: unknown,
   options: RunGraphOptions = {},
 ): RunnerEvents<R> {
   // Everything that can be rejected before the run is checked before it is created.
   const parsed = graph.parseInput(input);
-  const events = graph.streamParsed(parsed, options);
-  const run = await store.create({ graphId: graph.id, runId: options.runId, scope: options.scope, input: withoutUndefined(input) as JsonValue });
+  const context = graph.parseContext(options.context);
+  const events = graph.streamParsed(parsed, context, options);
+  const run = await store.create({ graphId: graph.id, runId: options.runId, scope: options.scope, input: withoutUndefined(input) as JsonValue, context });
   yield* persist(store, run, events, options.signal);
 }
 
 /** Resumes a stored suspended run. Everything is validated before the run is claimed, so a rejected resume changes nothing. */
 export async function* resumeGraph<R extends StateShape>(
   store: GraphStore,
-  graph: Graph<R, any, any, any>,
+  graph: Graph<R, any, any, any, any>,
   runId: string,
   answers: readonly GraphAnswer[],
   options: ResumeGraphOptions = {},

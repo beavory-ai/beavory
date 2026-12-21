@@ -14,6 +14,7 @@ const ANY_PROGRESS = z.unknown();
 /** Progress between supersteps: everything a run needs to continue. */
 export interface Cursor {
   state: Record<string, unknown>;
+  context: JsonObject | null;
   step: number;
   active: string[];
   joins: Set<string>[];
@@ -45,6 +46,7 @@ export async function* execute(
   const maxSteps = checkMaxSteps(options);
   // State is frozen once per step, so nodes and event consumers share it without copying or mutating it.
   cursor.state = deepFreeze(cursor.state);
+  cursor.context = deepFreeze(cursor.context);
   const steps: StepEntry<any>[] = [];
   const failRun = (code: GraphErrorCode, message: string, details: Record<string, unknown> = {}, cause?: unknown): never => {
     throw new TessarGraphError(code, message, {
@@ -145,9 +147,10 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       controller.abort(error);
       wake();
     };
-    const ctx: NodeContext<any> = {
+    const ctx: NodeContext<any, JsonObject | null> = {
       signal,
       step: cursor.step,
+      context: cursor.context,
       progress: (value: unknown) => {
         if (done) return;
         const progress = parsed(() => parseData(definition.progress.get(node) ?? ANY_PROGRESS, value, DATA_TARGET.PROGRESS, { node }) as JsonValue);
@@ -261,6 +264,7 @@ function suspension(
     graphId: definition.id,
     step: cursor.step,
     state: cursor.state,
+    context: cursor.context,
     joins: cursor.joins.map((join) => [...join]),
     pending: { nodes: [...cursor.active], updates, suspended: interrupts },
   }) as GraphCheckpoint;

@@ -9,7 +9,7 @@ const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
 const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", definitionId: "approve", definitionVersion: 1, payload: { amount: 5 }, responseJsonSchema: { type: "boolean" } };
 const CHECKPOINT: GraphCheckpoint = {
-  version: CHECKPOINT_VERSION, graphId: GRAPH, step: 0, state: { v: 1 }, joins: [[]],
+  version: CHECKPOINT_VERSION, graphId: GRAPH, step: 0, state: { v: 1 }, context: { tenantId: "t1" }, joins: [[]],
   pending: { nodes: ["a", "b"], updates: { b: { v: 2 } }, suspended: [INTERRUPT] },
 };
 const step = (index: number): StepEntry<JsonObject> => ({ index, nodes: ["a"], updates: { a: { v: index } }, state: { v: index } });
@@ -35,6 +35,15 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
       expect((await store.create({ graphId: GRAPH, runId: "fixed", input: null })).runId).toBe("fixed");
+    }));
+
+    it("create keeps context", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null, context: { tenantId: "t1" } });
+      expect(run.context).toEqual({ tenantId: "t1" });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t1" });
+      const without = await store.create({ graphId: GRAPH, input: null, context: null });
+      expect((await store.get(GRAPH, without.runId))!.context).toBeNull();
+      expect((await store.get(GRAPH, (await store.create({ graphId: GRAPH, input: null })).runId))!.context).toBeNull();
     }));
 
     it("duplicate runId conflicts", withStore(async (store) => {

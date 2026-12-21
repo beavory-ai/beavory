@@ -547,6 +547,7 @@ export interface GraphRun {
   status: GraphRunStatus;
   version: number;
   input: JsonValue;
+  context: JsonObject | null;
   state: JsonObject | null;
   interrupts: GraphInterrupt[];
   error: ErrorInfo | null;

@@ -17,6 +17,7 @@ export interface GraphRun {
   status: GraphRunStatus;
   version: number;
   input: JsonValue;
+  context: JsonObject | null;
   state: JsonObject | null;
   interrupts: GraphInterrupt[];
   checkpoint: GraphCheckpoint | null;
@@ -42,6 +43,7 @@ export interface CreateGraphRun {
   runId?: string;
   scope?: Scope;
   input: JsonValue;
+  context?: JsonObject | null;
 }
 export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & StateQuery & PageOptions;
 

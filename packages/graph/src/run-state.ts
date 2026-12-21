@@ -27,7 +27,7 @@ export function prepareGraphRun(run: CreateGraphRun): GraphRun {
     graphId: run.graphId, runId, scope: normalizeScope(run.scope), status: GRAPH_RUN_STATUS.RUNNING,
     // A random start keeps a writer of a deleted run from matching a replacement with the same runId.
     version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1,
-    input: run.input, state: null, interrupts: [], checkpoint: null, error: null, createdAt: now, updatedAt: now,
+    input: run.input, context: run.context ?? null, state: null, interrupts: [], checkpoint: null, error: null, createdAt: now, updatedAt: now,
   });
 }
 

@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, execute, type Resumed } from "./engine.js";
@@ -13,6 +13,8 @@ export interface GraphDescription {
   nodes: string[];
   mermaid: string;
   inputJsonSchema: JsonObject;
+  /** The contextSchema's input side; null without a contextSchema. */
+  contextJsonSchema: JsonObject | null;
   interruptions: { id: string; version: number; payloadJsonSchema: JsonObject | null; responseJsonSchema: JsonObject }[];
 }
 
@@ -21,10 +23,17 @@ export const START = "__start__";
 export type End = typeof END;
 
 type ProgressSchema = z.ZodType | undefined;
-/** `S` is the node's progressSchema. */
-export interface NodeContext<S extends ProgressSchema = undefined> {
+type ContextSchema = z.ZodType | undefined;
+/** What nodes read as `ctx.context`: the contextSchema output, null without one. */
+type ContextOf<C> = [C] extends [z.ZodType] ? z.output<C> : null;
+/** What callers pass as `context`: the contextSchema input; nothing without one. */
+type ContextInput<C> = [C] extends [z.ZodType] ? z.input<C> : never;
+/** `S` is the node's progressSchema, `Context` the graph's parsed run context. */
+export interface NodeContext<S extends ProgressSchema = undefined, Context = null> {
   readonly signal: AbortSignal;
   readonly step: number;
+  /** The run's context parsed by the graph's contextSchema; null without one. A resume keeps it unless it passes a new one. */
+  readonly context: Context;
   /** Sends a `node.progress` event with the value parsed by the node's progressSchema (any JSON without one); throws InvalidData (target `progress`). */
   progress(value: [S] extends [z.ZodType] ? z.input<S> : JsonValue): void;
   /** Pauses the run; the payload is parsed by the payloadSchema, and there is none without one. Throws InvalidData (target `payload`). */
@@ -35,7 +44,7 @@ export interface NodeOptions<S extends ProgressSchema = undefined> {
   progressSchema?: S;
 }
 type Awaitable<T> = T | Promise<T>;
-export type NodeFn<S, U, Progress extends ProgressSchema = undefined> = (state: Readonly<S>, ctx: NodeContext<Progress>) => Awaitable<U | void | Suspend>;
+export type NodeFn<S, U, Progress extends ProgressSchema = undefined, Context = null> = (state: Readonly<S>, ctx: NodeContext<Progress, Context>) => Awaitable<U | void | Suspend>;
 export type RouteFn<S> = (state: Readonly<S>) => string | readonly string[];
 
 export type EdgeDefinition =
@@ -47,7 +56,7 @@ export interface JoinDefinition { readonly sources: readonly string[]; readonly 
 export interface GraphDefinition {
   readonly id: string;
   readonly reducers: StateShape;
-  readonly nodes: ReadonlyMap<string, NodeFn<any, any, any>>;
+  readonly nodes: ReadonlyMap<string, NodeFn<any, any, any, any>>;
   readonly progress: ReadonlyMap<string, z.ZodType>;
   readonly edges: readonly EdgeDefinition[];
   readonly joins: readonly JoinDefinition[];
@@ -55,15 +64,17 @@ export interface GraphDefinition {
   readonly interruptions: ReadonlyMap<string, NodeInterruption>;
 }
 
-export interface GraphOptions<R extends StateShape> {
+export interface GraphOptions<R extends StateShape, C extends ContextSchema = undefined> {
   id: string;
   /** One reducer per field; together they compose the run-input schema. */
   state: R;
+  /** Parses each run's `context` option; nodes read the output as `ctx.context`, and checkpoints keep it. */
+  contextSchema?: C;
 }
 /** A graph's run input: the input side of its composed state schema. */
-export type GraphInput<G> = G extends Graph<infer R, any, any, any> ? InputOf<R> : never;
+export type GraphInput<G> = G extends Graph<infer R, any, any, any, any> ? InputOf<R> : never;
 /** A graph's state as nodes read it: each field's schema output. */
-export type GraphState<G> = G extends Graph<infer R, any, any, any> ? StateOf<R> : never;
+export type GraphState<G> = G extends Graph<infer R, any, any, any, any> ? StateOf<R> : never;
 
 /** An interrupt of a known interruption: `definitionId` and `payload` typed from its definition. */
 export interface GraphInterruptView<DefinitionId extends string = string, Payload = JsonValue>
@@ -73,7 +84,7 @@ export interface GraphInterruptView<DefinitionId extends string = string, Payloa
 }
 type ViewOf<I> = I extends NodeInterruption<any, infer P, any, infer Id> ? GraphInterruptView<Id, PayloadOutput<P>> : never;
 /** One view per interruption registered on the graph, narrowed by `definitionId`; `GraphInterrupt` for an untyped graph. */
-export type GraphInterruptOf<G> = G extends Graph<any, any, infer I, any> ? (0 extends 1 & I ? GraphInterrupt : ViewOf<I>) : GraphInterrupt;
+export type GraphInterruptOf<G> = G extends Graph<any, any, infer I, any, any> ? (0 extends 1 & I ? GraphInterrupt : ViewOf<I>) : GraphInterrupt;
 type UntypedAnswer = { interrupt: { id: string }; value: JsonValue };
 type AnswerOf<I> = 0 extends 1 & I
   ? UntypedAnswer
@@ -82,7 +93,7 @@ type AnswerOf<I> = 0 extends 1 & I
  * The answer to one interrupt: the interrupt, which a stored interrupt satisfies, and the value its responseSchema's
  * input allows. Correlated by `definitionId` on a typed graph; any JSON value by interrupt id otherwise.
  */
-export type GraphAnswer<G = unknown> = G extends Graph<any, any, infer I, any> ? AnswerOf<I> : UntypedAnswer;
+export type GraphAnswer<G = unknown> = G extends Graph<any, any, infer I, any, any> ? AnswerOf<I> : UntypedAnswer;
 
 type Events<R extends StateShape> = GraphEvent<StateOf<R>, UpdateOf<R>>;
 const RESERVED = new Set<string>([END, START]);
@@ -92,30 +103,37 @@ const RESUME_INCOMPATIBLE = "ResumeIncompatible";
 const SAFE_MERMAID_ID = /^[A-Za-z0-9_-]+$/;
 /** Lowercase `end` closes a Mermaid block, so it cannot be a node id. */
 const MERMAID_KEYWORD = "end";
+/** A run context is stored in runs and checkpoints, so the contextSchema output must be a JSON object. */
+const CONTEXT_OBJECT = z.record(z.string(), z.unknown());
 
-/** `R` state reducers, `N` node names, `I` registered interruptions, `P` each node's progressSchema. */
-export class Graph<R extends StateShape, N extends string = never, I extends NodeInterruption = never, P = {}> {
+/** `R` state reducers, `N` node names, `I` registered interruptions, `P` each node's progressSchema, `C` the contextSchema. */
+export class Graph<R extends StateShape, N extends string = never, I extends NodeInterruption = never, P = {}, C extends ContextSchema = undefined> {
   readonly id: string;
   readonly #reducers: R;
   readonly #inputJsonSchema: JsonObject;
-  readonly #nodes = new Map<string, NodeFn<any, any, any>>();
+  readonly #contextSchema: C | undefined;
+  readonly #contextJsonSchema: JsonObject | null;
+  readonly #nodes = new Map<string, NodeFn<any, any, any, any>>();
   readonly #progress = new Map<string, z.ZodType>();
   readonly #edges: EdgeDefinition[] = [];
   readonly #joins: JoinDefinition[] = [];
   readonly #interruptions = new Map<string, NodeInterruption>();
   #start?: readonly string[];
 
-  constructor(options: GraphOptions<R>) {
+  constructor(options: GraphOptions<R, C>) {
     this.id = requireId(options.id, "graph id");
     this.#reducers = options.state;
     this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
+    requireSchema(options.contextSchema, "contextSchema");
+    this.#contextSchema = options.contextSchema;
+    this.#contextJsonSchema = options.contextSchema ? jsonSchema(options.contextSchema) : null;
   }
 
   node<K extends string, S extends ProgressSchema = undefined>(
     name: K,
-    fn: NodeFn<StateOf<R>, UpdateOf<R>, S>,
+    fn: NodeFn<StateOf<R>, UpdateOf<R>, S, ContextOf<C>>,
     options?: NodeOptions<S>,
-  ): Graph<R, N | K, I, P & Record<K, S>> {
+  ): Graph<R, N | K, I, P & Record<K, S>, C> {
     requireId(name, "node name");
     if (RESERVED.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved node name: " + name);
     if (this.#nodes.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Duplicate node: " + name);
@@ -123,7 +141,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     requireSchema(progressSchema, "progressSchema");
     this.#nodes.set(name, fn);
     if (progressSchema) this.#progress.set(name, progressSchema);
-    return this as unknown as Graph<R, N | K, I, P & Record<K, S>>;
+    return this as unknown as Graph<R, N | K, I, P & Record<K, S>, C>;
   }
 
   edge(from: readonly N[], to: N): this;
@@ -155,11 +173,11 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 
   /** Registers a resumable interruption; its `resolve` returns an update of this graph's state. */
-  interruption<D extends NodeInterruption<any, any, UpdateOf<R>>>(definition: D): Graph<R, N, I | D, P> {
+  interruption<D extends NodeInterruption<any, any, UpdateOf<R>>>(definition: D): Graph<R, N, I | D, P, C> {
     const key = interruptionKey(definition.id, definition.version);
     if (this.#interruptions.has(key)) graphError(GRAPH_ERROR_CODE.INVALID, "Duplicate interruption: " + key);
     this.#interruptions.set(key, definition);
-    return this as unknown as Graph<R, N, I | D, P>;
+    return this as unknown as Graph<R, N, I | D, P, C>;
   }
 
   nodes(): readonly string[] {
@@ -172,6 +190,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
       nodes: [...this.#nodes.keys()],
       mermaid: this.toMermaid(),
       inputJsonSchema: this.#inputJsonSchema,
+      contextJsonSchema: this.#contextJsonSchema,
       interruptions: [...this.#interruptions.values()].map(({ id, version, payloadJsonSchema, responseJsonSchema }) => ({ id, version, payloadJsonSchema, responseJsonSchema })),
     };
   }
@@ -179,6 +198,15 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   /** Parses run input into the starting state; throws InvalidData (target `input`). */
   parseInput(input: unknown): StateOf<R> {
     return initialState(this.#reducers, input);
+  }
+
+  /** Parses a run's `context`; throws InvalidData (target `context`), or InvalidConfiguration for a context without a contextSchema. */
+  parseContext(context: unknown): JsonObject | null {
+    if (!this.#contextSchema) {
+      if (context !== undefined) fail(INVALID_CONFIGURATION, `Graph ${this.id} has no contextSchema, so it takes no context`);
+      return null;
+    }
+    return parseData(CONTEXT_OBJECT, parseData(this.#contextSchema, context, DATA_TARGET.CONTEXT), DATA_TARGET.CONTEXT) as JsonObject;
   }
 
   /** @internal Checks the wiring; every run calls it before any node runs. */
@@ -206,19 +234,19 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     };
   }
 
-  stream(input: InputOf<R>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
-    return this.streamParsed(this.parseInput(input), options);
+  stream(input: InputOf<R>, options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
+    return this.streamParsed(this.parseInput(input), this.parseContext(options?.context), options);
   }
 
-  /** @internal Runs from a starting state `parseInput` returned; wiring and options are checked before it returns. */
-  streamParsed(state: StateOf<R>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
+  /** @internal Runs from a starting state `parseInput` and a context `parseContext` returned; wiring and options are checked before it returns. */
+  streamParsed(state: StateOf<R>, context: JsonObject | null, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     const definition = this.validate();
     checkMaxSteps(options);
     const active = [...definition.nodes.keys()].filter((node) => definition.start.includes(node));
-    return execute(definition, { state, step: 0, active, joins: definition.joins.map(() => new Set<string>()) }, options) as AsyncGenerator<Events<R>, void>;
+    return execute(definition, { state, context, step: 0, active, joins: definition.joins.map(() => new Set<string>()) }, options) as AsyncGenerator<Events<R>, void>;
   }
 
-  async run(input: InputOf<R>, options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
+  async run(input: InputOf<R>, options?: RunOptions<ContextInput<C>>): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
     return finalResult(this.stream(input, options));
   }
 
@@ -231,6 +259,8 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     const incompatible = (message: string): never => fail(RESUME_INCOMPATIBLE, message);
     if (!checkpoint || typeof checkpoint !== "object" || checkpoint.version !== CHECKPOINT_VERSION) incompatible("Unsupported checkpoint");
     if (checkpoint.graphId !== this.id) incompatible("Checkpoint belongs to graph " + String(checkpoint.graphId));
+    const { context } = checkpoint;
+    if (context !== null && (typeof context !== "object" || Array.isArray(context))) incompatible("Checkpoint has no context object or null");
     const { nodes, suspended } = checkpoint.pending ?? {};
     if (!Array.isArray(nodes) || !Array.isArray(suspended) || !suspended.length) incompatible("Checkpoint has no pending interrupts");
     for (const node of [...nodes, ...suspended.map((entry) => entry.node)])
@@ -254,14 +284,16 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     return parsed;
   }
 
-  resumeStream(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions): AsyncGenerator<Events<R>, void> {
+  /** A resume keeps the checkpoint's context unless `options.context` passes a new one, which is parsed. */
+  resumeStream(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): AsyncGenerator<Events<R>, void> {
     return this.resumeParsed(checkpoint, this.parseAnswers(checkpoint, answers as readonly GraphAnswer[]), options);
   }
 
-  /** @internal Resumes with answers that `parseAnswers` already parsed, so `parse` runs once per resume. */
+  /** @internal Resumes with answers that `parseAnswers` already parsed, so `parse` runs once per resume; the context is parsed before it returns. */
   resumeParsed(checkpoint: GraphCheckpoint, parsed: ReadonlyMap<string, unknown>, options?: RunOptions): AsyncGenerator<Events<R>, void> {
     const definition = this.validate();
     checkStepLimit(checkpoint, checkMaxSteps(options));
+    const context = options?.context === undefined ? structuredClone(checkpoint.context) : this.parseContext(options.context);
     const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
     const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
     const resumed: Resumed[] = active.map((node) => {
@@ -272,6 +304,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     });
     const cursor = {
       state: structuredClone(checkpoint.state) as Record<string, unknown>,
+      context,
       step: checkpoint.step,
       active,
       joins: definition.joins.map((_join, index) => new Set(checkpoint.joins[index] ?? [])),
@@ -279,7 +312,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     return execute(definition, cursor, options, resumed) as AsyncGenerator<Events<R>, void>;
   }
 
-  async resume(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
+  async resume(checkpoint: GraphCheckpoint, answers: readonly AnswerOf<I>[], options?: RunOptions<ContextInput<C>>): Promise<GraphResult<StateOf<R>, UpdateOf<R>>> {
     return finalResult(this.resumeStream(checkpoint, answers, options));
   }
 

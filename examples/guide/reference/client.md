@@ -301,7 +301,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 | Graphs | `GraphInfo`, `GraphRunData`, `GraphRunStatus`, `GraphStepData`, `GraphStepEntry`, `GraphInterruptData`, `GraphStreamEvent` |
 | Helpers | `Page<T>`, `Serialized<T>` |
 
-`AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.
+`AgentInfo` is `{ id, model, instructions, limits, links: { sessions? } }`. `SessionInfo` is `{ id, agentId, scope, metadata, selectedThreadId, model, idle, disposed }`. `GraphInfo` is `{ id, nodes, mermaid, inputJsonSchema, contextJsonSchema, interruptions, links: { runs } }`. `GraphRunData` has `graphId`, `runId`, `scope`, `status`, `version`, `input`, `context`, `state`, `interrupts`, `error`, `createdAt` and `updatedAt`; the server never sends a run's checkpoint.
 
 The package does not export the helper shapes these types use, such as `Scope`, `JsonValue`, `JsonObject`, `ModelRef`, `MessageData` and `ErrorInfo`. Read them from a field type, for example `NonNullable<SessionOptions["scope"]>`, or write the literal inline.
 

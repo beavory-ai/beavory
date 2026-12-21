@@ -45,13 +45,15 @@ console.log(graph.toMermaid());
 | `.edge([a, b], c)` | a fan-in: `c` waits for both |
 | `.start(a)` or `.start([a, b])` | the first step |
 | `new Graph({ id, state })` | the field schemas compose the run-input schema; `describe()` returns its input side as JSON Schema |
+| `new Graph({ id, state, contextSchema })` | each run's `context` option is parsed by this zod schema; `describe().contextJsonSchema` is its input side |
 
-`ctx` gives a node four things:
+`ctx` gives a node five things:
 
 | Member | Use |
 |---|---|
 | `signal` | an AbortSignal for cancellation |
 | `step` | the step index |
+| `context` | the run's context parsed by `contextSchema`, `null` without one |
 | `progress(value)` | live `node.progress` stream events, parsed by the node's `progressSchema` (any JSON without one) |
 | `suspend(interruption, payload?)` | pause the graph; the payload is parsed by the interruption's `payloadSchema`, and there is none without one |
 
@@ -76,11 +78,12 @@ if (paused.status === "suspended")
 
 - **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update. `GraphInterruptOf<typeof graph>` narrows an interrupt's `payload` by `definitionId`, and `GraphAnswer<typeof graph>` types each answer's `value`.
 - **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, or one that needs an interruption no longer registered, is `ResumeIncompatible`.
+- **Context.** Pass `{ context }` to `run`, `stream` or `resume`. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it, and a resume without `context` uses the checkpoint's.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs
 
-`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`.
+`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`. The stored run keeps the parsed `context` (`null` without one).
 
 | Behavior | Detail |
 |---|---|
@@ -89,7 +92,7 @@ if (paused.status === "suspended")
 | A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
 | A caller abort | stored as `cancelled`, then rethrown |
 | A second concurrent resume | rejected with `GraphRunConflict` |
-| A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed |
+| A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
 | A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
 
 `MemoryGraphStore` is an in-process store for tests and development. Database stores:
@@ -125,6 +128,6 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 - `GraphRunNotFound`
 - `GraphRunConflict`
 
-Invalid run input, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input.
+Invalid run input, run context, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"context"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input and context.
 
 Failures raised during a run carry `{ step, state, steps }` in `details`.

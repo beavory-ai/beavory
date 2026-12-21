@@ -32,6 +32,8 @@ export interface GraphCheckpoint {
   graphId: string;
   step: number;
   state: JsonObject;
+  /** The run's parsed context; null for a graph without a contextSchema. */
+  context: JsonObject | null;
   joins: string[][];
   pending: { nodes: string[]; updates: Record<string, JsonObject>; suspended: GraphInterrupt[] };
 }
@@ -57,7 +59,10 @@ export type GraphEvent<S, U = Record<string, unknown>> =
   | { type: "graph.suspended"; result: SuspendedResult<S, U> }
   | { type: "graph.completed"; result: CompletedResult<S, U> };
 
-export interface RunOptions {
+/** `Context` is what `context` takes: the contextSchema input on a graph's own methods. */
+export interface RunOptions<Context = unknown> {
   signal?: AbortSignal;
   maxSteps?: number;
+  /** Parsed by the graph's contextSchema (InvalidData, target `context`); a graph without one takes none (InvalidConfiguration). */
+  context?: Context;
 }

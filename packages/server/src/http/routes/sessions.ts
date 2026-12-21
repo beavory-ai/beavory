@@ -32,34 +32,57 @@ const CALL_ENDS: ReadonlySet<string> = new Set([streamHooks.end, streamHooks.sus
  * a call's `signal` does in core: a queued input is discarded and a running one cancelled, while the queue stays.
  */
 interface SessionCall { control: AbortController; ended: PromiseWithResolvers<void> }
+interface SessionCalls {
+  open: Map<string, SessionCall>;
+  /** For each call still waiting for its receipt, the stream ids that ended meanwhile: its own may be one of them. */
+  starting: Set<Set<string>>;
+  off: () => void;
+}
 function sessionCalls() {
-  const calls = new WeakMap<Session, Map<string, SessionCall>>();
+  const calls = new WeakMap<Session, SessionCalls>();
+  /** The Session's calls, observed from before a call starts, so no call can end unseen. */
+  const watch = (session: Session): SessionCalls => {
+    const existing = calls.get(session);
+    if (existing) return existing;
+    const watched: SessionCalls = { open: new Map(), starting: new Set(), off: () => { } };
+    watched.off = session.subscribe(event => {
+      const ended = CALL_ENDS.has(event.type) ? event.streamId
+        : event.type === sessionHooks.input.discarded ? (event.payload as { receipt: ExecutionReceipt }).receipt.streamId : undefined;
+      if (ended == null) return;
+      for (const seen of watched.starting) seen.add(ended);
+      const call = watched.open.get(ended);
+      if (!call) return;
+      watched.open.delete(ended);
+      call.ended.resolve();
+      release(session, watched);
+    });
+    calls.set(session, watched);
+    return watched;
+  };
+  const release = (session: Session, watched: SessionCalls): void => {
+    if (watched.open.size || watched.starting.size) return;
+    watched.off();
+    if (calls.get(session) === watched) calls.delete(session);
+  };
   return {
     async start(session: Session, call: (signal: AbortSignal) => Promise<ExecutionReceipt>): Promise<ExecutionReceipt> {
       const control = new AbortController();
-      const receipt = await call(control.signal);
-      let open = calls.get(session);
-      if (!open) {
-        const opened = open = new Map<string, SessionCall>();
-        calls.set(session, opened);
-        const off = session.subscribe(event => {
-          const ended = CALL_ENDS.has(event.type) ? event.streamId
-            : event.type === sessionHooks.input.discarded ? (event.payload as { receipt: ExecutionReceipt }).receipt.streamId : undefined;
-          const call = ended == null ? undefined : opened.get(ended);
-          if (!call) return;
-          opened.delete(ended!);
-          call.ended.resolve();
-          if (opened.size) return;
-          off();
-          if (calls.get(session) === opened) calls.delete(session);
-        });
+      const watched = watch(session);
+      const seen = new Set<string>();
+      watched.starting.add(seen);
+      try {
+        const receipt = await call(control.signal);
+        // A call whose execution already ended is not kept: its signal no longer reaches anything.
+        if (!seen.has(receipt.streamId)) watched.open.set(receipt.streamId, { control, ended: Promise.withResolvers() });
+        return receipt;
+      } finally {
+        watched.starting.delete(seen);
+        release(session, watched);
       }
-      open.set(receipt.streamId, { control, ended: Promise.withResolvers() });
-      return receipt;
     },
     /** Resolves once the call's input is discarded or its execution's outcome is stored, like `session.abort()`. */
     async abort(session: Session, streamId: string, reason: string | undefined): Promise<void> {
-      const call = calls.get(session)?.get(streamId);
+      const call = calls.get(session)?.open.get(streamId);
       if (!call) throw new TessarServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
       call.control.abort(reason);
       await call.ended.promise;

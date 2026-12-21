@@ -948,8 +948,13 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         );
       } catch (error) {
         foreground.status = "failed";
-        this.publishState({ status: "failed", error: errorInfo(error) });
-        rejected(errorInfo(error));
+        const info = errorInfo(error);
+        this.publishState({ status: "failed", error: info });
+        // Reported like a failed admission that admit() delivers itself, so observers, a waiting abort and hooks see it.
+        void this.notify(streamHooks.error, {
+          target: "execution", error: info, lastKnownCheckpointId: null, persistedStatus: null, startedAt: null, endedAt: null,
+        }, { threadId: thread.id, streamId: receipt?.streamId ?? options.recover?.streamId, thread });
+        rejected(info);
         closed();
       }
       admitReturned();

@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, Session, stream, type PluginContext } from "@tessar/core";
+import { Agent, Controller, Session, stream, type ExecutionReceipt, type PluginContext } from "@tessar/core";
+import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
@@ -95,4 +96,56 @@ test("the Session call registry detaches its observer and forgets its calls once
     for (const { streamId } of [a, b])
       expect(await host.request(path + "/abort", "POST", { streamId })).toMatchObject({ status: 404, data: { error: { code: "StreamNotFound" } } });
   } finally { gate.resolve(); spy.mockRestore(); }
+});
+
+/** POSTs a Session abort, or "no answer" when none came within a second. */
+async function abortWithin(url: string, body: unknown): Promise<number | "no answer"> {
+  try {
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(1000) });
+    return response.status;
+  } catch { return "no answer"; }
+}
+
+test("a streamId abort answers for a call whose admission failed synchronously", async () => {
+  let allow = true;
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  // Context is parsed again at admission: this refine passes at follow-up and fails there.
+  const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
+  const agent = new Agent({ id: crypto.randomUUID(), model, contextSchema });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  try {
+    const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
+    const path = `/api/agents/${agent.id}/sessions/${session.id}`;
+    await host.request(path + "/threads", "POST", {});
+    await host.request(path + "/follow-up", "POST", { input: "A", options: { context: { user: "u" } } });
+    await expect.poll(() => model.calls.length).toBe(1);
+    const b = (await host.request(path + "/follow-up", "POST", { input: "B", options: { context: { user: "u" } } })).data;
+    allow = false;
+    gate.resolve();
+    await expect.poll(async () => (await host.request(path + "/queue")).data.count).toBe(0);
+    await expect.poll(async () => (await host.request(path + "/state")).data.error?.code).toBe("InvalidData");
+    expect(await abortWithin(host.url + path + "/abort", { streamId: b.streamId })).toBe(404);
+  } finally { gate.resolve(); }
+});
+
+test("a call that ends before its receipt is registered is not kept: its streamId abort answers 404", async () => {
+  const model = new ScriptedProvider([{ text: "fast" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  const followUp = Session.prototype.followUp;
+  // The receipt reaches the route only after its execution ended.
+  const spy = vi.spyOn(Session.prototype, "followUp").mockImplementation(async function (this: Session, ...args: unknown[]) {
+    const ended = new Promise<void>(done => { const off = this.subscribe(stream.end, () => { off(); done(); }); });
+    const receipt = await (followUp as (...values: unknown[]) => Promise<ExecutionReceipt>).apply(this, args);
+    await ended;
+    return receipt;
+  } as typeof followUp);
+  try {
+    const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
+    const path = `/api/agents/${agent.id}/sessions/${session.id}`;
+    await host.request(path + "/threads", "POST", {});
+    const { data: receipt } = await host.request(path + "/follow-up", "POST", { input: "go" });
+    expect(await abortWithin(host.url + path + "/abort", { streamId: receipt.streamId })).toBe(404);
+  } finally { spy.mockRestore(); }
 });

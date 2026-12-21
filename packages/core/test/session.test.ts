@@ -19,6 +19,8 @@ import {
   ToolDecision,
   createMemoryBackend,
 } from "../src/index.js";
+import { Agent, Controller } from "../src/index.js";
+import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { fixture } from "./test-fixture.js";
 import type { ModelScript } from "@tessar/core/testing";
 
@@ -1037,4 +1039,32 @@ it("runs a followUp sent from the listener of a failed stream.end instead of dis
     await again;
     expect(discarded).toEqual([]);
   } finally { await controller.dispose(); }
+});
+
+it("a queued follow-up whose admission throws synchronously reports stream.error like any failed admission and the Session goes idle", async () => {
+  let allow = true;
+  const gate = Promise.withResolvers<void>();
+  const provider = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  // Context is parsed again at admission: a refine that reads changing state passes at followUp and fails there.
+  const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
+  const controller = new Controller({ id: "sync-admission", agent: new Agent({ id: "sync-admission", model: provider, contextSchema }) });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const a = await session.followUp("A", { context: { user: "u" } });
+    await vi.waitFor(() => expect(provider.calls).toHaveLength(1));
+    const b = await session.followUp("B", { context: { user: "u" } });
+    const errors: { streamId: string | null | undefined; code: string }[] = [];
+    session.subscribe(streamHooks.error, (event) => { errors.push({ streamId: event.streamId, code: event.payload.error.code }); });
+    const ends: string[] = [];
+    session.subscribe(streamHooks.end, (event) => { ends.push(event.streamId!); });
+    allow = false;
+    gate.resolve();
+    await vi.waitFor(() => expect(errors).toEqual([{ streamId: b.streamId, code: "InvalidData" }]));
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(ends).toEqual([a.streamId]);
+    expect(session.state.get()).toMatchObject({ status: "failed", streamId: b.streamId, error: { code: "InvalidData" } });
+    expect(provider.calls).toHaveLength(1);
+  } finally { gate.resolve(); await controller.dispose(); }
 });

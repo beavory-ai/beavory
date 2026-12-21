@@ -1,4 +1,5 @@
 import { expect, test, vi, expectTypeOf } from "vitest";
+import { getEventListeners } from "node:events";
 import { z } from "zod";
 import { TessarClient } from "../src/index.js";
 import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
@@ -319,6 +320,27 @@ test("a Session call's signal cancels its execution through the Session abort ro
   const already = heldSession();
   await expect(already.session.followUp("hi", { signal: AbortSignal.abort("gone") })).rejects.toBe("gone");
   expect(already.order).toEqual([]);
+});
+
+test("a reused Session call signal keeps one listener per call until it aborts, then none; a failed call drops its listener", async () => {
+  const { order, bodies, session, answer } = heldSession();
+  const shared = new AbortController();
+  const calls = Array.from({ length: 12 }, (_, i) => session.followUp("hi " + i, { signal: shared.signal }));
+  await vi.waitFor(() => expect(order).toHaveLength(12));
+  answer();
+  await Promise.all(calls);
+  expect(getEventListeners(shared.signal, "abort")).toHaveLength(12);
+  shared.abort("stop");
+  expect(getEventListeners(shared.signal, "abort")).toHaveLength(0);
+  await vi.waitFor(() => expect(bodies).toHaveLength(12));
+  shared.abort("again");
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(bodies).toHaveLength(12);
+
+  const failing = new TessarClient({ baseURL: "http://test", fetch: async () => refusal(409, "SessionBusy") }).getAgent("a").sessions.get("s");
+  const kept = new AbortController();
+  await expect(failing.followUp("hi", { signal: kept.signal })).rejects.toMatchObject({ status: 409 });
+  expect(getEventListeners(kept.signal, "abort")).toHaveLength(0);
 });
 
 test("a Session call aborted before its receipt closes the request after 30 seconds without one", async () => {

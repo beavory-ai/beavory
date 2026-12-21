@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "vitest";
-import { Agent, Controller } from "@tessar/core";
+import { afterEach, expect, test, vi } from "vitest";
+import { Agent, Controller, Session, stream, type PluginContext } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
@@ -42,7 +42,9 @@ test("abort with a streamId cancels only that Session call, as its signal does i
   const gate = Promise.withResolvers<void>();
   const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "C" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
-  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  // A slow stream.cancel hook delays the cancelled outcome, so an answer before it is stored would show.
+  const slowCancel = { id: "slow-cancel", setup(tessar: PluginContext) { tessar.hook(stream.cancel, () => new Promise<void>(done => setTimeout(done, 200))); } };
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [slowCancel] })] }); server = host.server;
   try {
     const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
     const path = `/api/agents/${agent.id}/sessions/${session.id}`;
@@ -56,10 +58,41 @@ test("abort with a streamId cancels only that Session call, as its signal does i
     expect((await host.request(path + "/queue")).data).toEqual({ count: 1, isEmpty: false });
     expect(await host.request(path + "/abort", "POST", { streamId: a.streamId, reason: "not A" })).toEqual({ status: 204, data: null });
     const stream = (id: string) => host.request(`${path}/threads/${thread.id}/streams/${id}`);
+    // Like the Session abort, it answers once the cancelled outcome is stored.
+    expect((await stream(a.streamId)).data).toMatchObject({ status: "cancelled", reason: "not A" });
     await expect.poll(async () => (await stream(c.streamId)).data?.status).toBe("completed");
     expect((await stream(a.streamId)).data).toMatchObject({ status: "cancelled", reason: "not A" });
     expect((await stream(b.streamId)).status).toBe(404);
     expect(await host.request(path + "/abort", "POST", { streamId: a.streamId })).toMatchObject({ status: 404, data: { error: { code: "StreamNotFound" } } });
     expect(await host.request(path + "/abort", "POST", { streamId: 1 })).toMatchObject({ status: 400 });
   } finally { gate.resolve(); }
+});
+
+test("the Session call registry detaches its observer and forgets its calls once the last call ends", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "B" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  let active = 0;
+  const subscribe = Session.prototype.subscribe;
+  const spy = vi.spyOn(Session.prototype, "subscribe").mockImplementation(function (this: Session, ...args: unknown[]) {
+    const off = (subscribe as (...values: unknown[]) => () => void).apply(this, args);
+    active++;
+    let detached = false;
+    return () => { if (!detached) { detached = true; active--; } off(); };
+  } as typeof subscribe);
+  try {
+    const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
+    const path = `/api/agents/${agent.id}/sessions/${session.id}`;
+    await host.request(path + "/threads", "POST", {});
+    const before = active;
+    const a = (await host.request(path + "/follow-up", "POST", { input: "A" })).data;
+    const b = (await host.request(path + "/follow-up", "POST", { input: "B" })).data;
+    expect(active).toBe(before + 1);
+    gate.resolve();
+    await expect.poll(async () => (await host.request(path + "/state")).data.status).toBe("completed");
+    await expect.poll(() => active).toBe(before);
+    for (const { streamId } of [a, b])
+      expect(await host.request(path + "/abort", "POST", { streamId })).toMatchObject({ status: 404, data: { error: { code: "StreamNotFound" } } });
+  } finally { gate.resolve(); spy.mockRestore(); }
 });

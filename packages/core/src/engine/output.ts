@@ -18,6 +18,8 @@ const STRUCTURED_OUTPUT_NAME = "output";
 const NOT_JSON_TEXT_ISSUE = "answer: expected JSON text";
 // Zod spreads an inner array's issues into one call, which overflows the stack from about 150k failing elements.
 const TOO_MANY_ISSUES = "answer: too many values fail the schema";
+/** V8's message for that overflow; any other RangeError, such as a transform's, is the schema's own failure. */
+const STACK_OVERFLOW_MESSAGE = "Maximum call stack size exceeded";
 /** Issues listed back to the model (and in InvalidData); the rest are counted in one line. */
 const MAX_REPAIR_ISSUES = 20;
 // Issues are reported by path and expectation only, so no message is built: Zod's default one for a failed enum joins every value, once per failing element.
@@ -103,7 +105,7 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
   try {
     parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
   } catch (error) {
-    if (error instanceof RangeError) return { issues: [TOO_MANY_ISSUES] };
+    if (error instanceof RangeError && error.message === STACK_OVERFLOW_MESSAGE) return { issues: [TOO_MANY_ISSUES] };
     throw error;
   }
   if (!parsed.success) {

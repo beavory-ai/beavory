@@ -24,38 +24,45 @@ export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): str
   return id;
 }
 
-/** The events after which a Session call's own signal no longer reaches its execution. */
+/** The events after which a Session call's own signal no longer reaches its execution, sent once its outcome is stored. */
 const CALL_ENDS: ReadonlySet<string> = new Set([streamHooks.end, streamHooks.suspended, streamHooks.error]);
 
 /**
  * Each HTTP Session call's own signal, by the stream id of its receipt, so the abort route can cancel only that execution, as
  * a call's `signal` does in core: a queued input is discarded and a running one cancelled, while the queue stays.
  */
+interface SessionCall { control: AbortController; ended: PromiseWithResolvers<void> }
 function sessionCalls() {
-  const calls = new WeakMap<Session, Map<string, AbortController>>();
+  const calls = new WeakMap<Session, Map<string, SessionCall>>();
   return {
     async start(session: Session, call: (signal: AbortSignal) => Promise<ExecutionReceipt>): Promise<ExecutionReceipt> {
       const control = new AbortController();
       const receipt = await call(control.signal);
       let open = calls.get(session);
       if (!open) {
-        const opened = open = new Map<string, AbortController>();
+        const opened = open = new Map<string, SessionCall>();
         calls.set(session, opened);
         const off = session.subscribe(event => {
           const ended = CALL_ENDS.has(event.type) ? event.streamId
             : event.type === sessionHooks.input.discarded ? (event.payload as { receipt: ExecutionReceipt }).receipt.streamId : undefined;
-          if (ended == null || !opened.delete(ended) || opened.size) return;
+          const call = ended == null ? undefined : opened.get(ended);
+          if (!call) return;
+          opened.delete(ended!);
+          call.ended.resolve();
+          if (opened.size) return;
           off();
           if (calls.get(session) === opened) calls.delete(session);
         });
       }
-      open.set(receipt.streamId, control);
+      open.set(receipt.streamId, { control, ended: Promise.withResolvers() });
       return receipt;
     },
-    abort(session: Session, streamId: string, reason: string | undefined): void {
-      const control = calls.get(session)?.get(streamId);
-      if (!control) throw new TessarServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
-      control.abort(reason);
+    /** Resolves once the call's input is discarded or its execution's outcome is stored, like `session.abort()`. */
+    async abort(session: Session, streamId: string, reason: string | undefined): Promise<void> {
+      const call = calls.get(session)?.get(streamId);
+      if (!call) throw new TessarServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
+      call.control.abort(reason);
+      await call.ended.promise;
     },
   };
 }
@@ -113,7 +120,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     if (streamId !== undefined && typeof streamId !== "string") bad("streamId must be a string");
     const session = await get(c);
     if (streamId === undefined) await session.abort({ reason });
-    else calls.abort(session, streamId, reason);
+    else await calls.abort(session, streamId, reason);
     return noContent();
   });
   app.get(SESSION_PATH + "/queue", async c => {

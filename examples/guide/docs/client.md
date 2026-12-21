@@ -390,7 +390,7 @@ try {
 
 Leaving a `for await` loop without aborting only closes the stream, and the run goes on.
 
-A Session call's `signal` works as in core, on `followUp()`, `resume()` and `recover()`. Aborting it, during the call or after it returned, cancels only that call's execution: a queued input is dropped, a running one is cancelled, and the inputs queued behind it still run. The client aborts it through the Session's abort route with the receipt's `streamId`. Aborted before the receipt arrives, the request stays open and the abort follows the receipt; without a receipt after 30 seconds, the request closes and the call rejects with the signal's reason.
+A Session call's `signal` works as in core, on `followUp()`, `resume()` and `recover()`. Aborting it, during the call or after it returned, cancels only that call's execution: a queued input is dropped, a running one is cancelled, and the inputs queued behind it still run. The client aborts it through the Session's abort route with the receipt's `streamId`. Aborted before the receipt arrives, the request stays open and the abort follows the receipt; without a receipt after 30 seconds, the request closes and the call rejects with the signal's reason. Pass one signal per call, as with `fetch`: the client cannot see when a Session's execution ends, so a signal reused across calls keeps one listener per call until it aborts, and then sends one abort per call.
 
 ```ts
 const stop = new AbortController();

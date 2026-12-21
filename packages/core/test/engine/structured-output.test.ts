@@ -82,6 +82,9 @@ it("fails with InvalidData and a bounded issue list when an inner array has too 
   const grid = z.array(z.array(z.number()));
   const text = JSON.stringify({ value: [Array(150_000).fill("x")] });
   expect(parseFinalOutput(grid, text, true)).toEqual({ issues: ["answer: too many values fail the schema"] });
+  // Any other RangeError, such as a transform's, still fails the output as a schema error.
+  const dated = z.object({ at: z.string().transform((value) => new Date(value).toISOString()) });
+  expect(() => parseFinalOutput(dated, JSON.stringify({ at: "not a date" }), false)).toThrow(new RangeError("Invalid time value"));
   const h = await AgentHarness.create({ modelScripts: [{ text }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: grid, limits: { outputRetries: 0 } });

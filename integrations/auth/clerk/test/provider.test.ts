@@ -1,6 +1,7 @@
-import { beforeAll, expect, test, vi } from "vitest";
+import { beforeAll, expect, expectTypeOf, test, vi } from "vitest";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { ClerkAuth } from "../src/index.js";
+import { z } from "zod";
+import { ClerkAuth, type ClerkUser } from "../src/index.js";
 
 let keys: Awaited<ReturnType<typeof generateKeyPair>>;
 let jwks: { keys: unknown[] };
@@ -31,4 +32,27 @@ test("Clerk fails closed when its JWKS endpoint is unavailable instead of reject
 test("Clerk rejects unknown option keys so a misspelled restriction fails at construction", () => {
   expect(() => new ClerkAuth({ issuer: "https://clerk.example.com", authorizedParty: ["https://app.example.com"] } as never))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+test("Clerk parses verified claims with claimsSchema, returns its output and authenticates a failure as null", async () => {
+  const claimsSchema = z.object({ sub: z.string(), org_role: z.enum(["org:admin", "org:member"]) })
+    .transform(claims => ({ id: claims.sub, admin: claims.org_role === "org:admin" }));
+  const parse = vi.spyOn(claimsSchema, "safeParseAsync");
+  const auth = new ClerkAuth({ issuer: ISSUER, fetch: async () => Response.json(jwks), claimsSchema });
+  const request = (value: string) => new Request("http://test", { headers: { authorization: "Bearer " + value } });
+  expectTypeOf(auth.authenticate).returns.resolves.toEqualTypeOf<{ id: string; admin: boolean } | null>();
+  expect(await auth.authenticate(request(await token({ org_role: "org:admin" })))).toEqual({ id: "clerk-alice", admin: true });
+  expect(await auth.authenticate(request(await token({ org_role: "owner" })))).toBeNull();
+  expect(await auth.authenticate(request(await token()))).toBeNull();
+  parse.mockClear();
+  // Claims are parsed only after the session checks pass.
+  expect(await auth.authenticate(request(await token({ org_role: "org:admin", sts: "pending" })))).toBeNull();
+  expect(parse).not.toHaveBeenCalled();
+});
+test("Clerk without claimsSchema returns the verified claims as ClerkUser", () => {
+  expectTypeOf(new ClerkAuth({ issuer: ISSUER })).toEqualTypeOf<ClerkAuth>();
+  expectTypeOf(new ClerkAuth({ issuer: ISSUER }).authenticate).returns.resolves.toEqualTypeOf<ClerkUser | null>();
+});
+test("Clerk rejects a claimsSchema that is not a Zod schema at construction", () => {
+  for (const claimsSchema of [{}, "schema", null])
+    expect(() => new ClerkAuth({ issuer: ISSUER, claimsSchema } as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

@@ -299,7 +299,7 @@ interface AuthProvider<User extends object = object> {
 }
 ```
 
-Return the user as an object, or `null` when credentials are missing or invalid. `User` must be an object type, so `AuthProvider<string>` does not compile. `Tessar` infers `User` from the provider, and `authorize` and `scope` receive it typed. The request is a clone, so reading its body does not consume the route's body.
+Return the user as an object, or `null` when credentials are missing or invalid. `User` must be an object type, so `AuthProvider<string>` does not compile. `Tessar` infers `User` from the provider, and `authorize` and `scope` receive it typed. `JwtAuth`, `GoogleAuth` and `ClerkAuth` type it as the output of their optional `claimsSchema`, or as their claims type without one; see [Validate and type the claims](../docs/server/auth.md#validate-and-type-the-claims). The request is a clone, so reading its body does not consume the route's body.
 
 ### AuthorizationContext
 

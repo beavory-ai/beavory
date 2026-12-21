@@ -2,13 +2,27 @@
 
 Verifies Google Bearer ID tokens using Google's JWKS, issuer, audience and expiry. This does not implement OAuth login.
 
-Install this package alongside `@tessar/core`, `@tessar/server` and their required peers.
+Install this package alongside `@tessar/core`, `@tessar/server`, `zod` and their required peers.
 
 ```ts
 import { GoogleAuth } from "@tessar/auth-google";
 
 const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID! });
 // Configure: new Tessar({ server: { auth: { provider } } })
+```
+
+Without `claimsSchema` the user is the verified claims, typed `GoogleUser`. With it, the claims are
+parsed after the signature, issuer, audience and expiry checks: the user is the schema's output,
+and `Tessar` infers it for `authorize` and `scope`. Claims that fail the schema authenticate as
+`null`, so the server answers 401 without echoing any claim value.
+
+```ts
+import { z } from "zod";
+import { GoogleAuth } from "@tessar/auth-google";
+
+const claimsSchema = z.object({ sub: z.string(), email: z.email(), email_verified: z.literal(true) });
+const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID!, claimsSchema });
+// scope: (user) => ({ email: user.email })
 ```
 
 Login, token issuance/refresh, user storage and custom route protection remain

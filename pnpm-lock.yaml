@@ -102,6 +102,9 @@ importers:
       '@tessar/server':
         specifier: workspace:*
         version: link:../../../packages/server
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   integrations/auth/google:
     dependencies:
@@ -112,6 +115,9 @@ importers:
       '@tessar/server':
         specifier: workspace:*
         version: link:../../../packages/server
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   integrations/auth/jwt:
     dependencies:
@@ -122,6 +128,9 @@ importers:
       '@tessar/server':
         specifier: workspace:*
         version: link:../../../packages/server
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/cli:
     dependencies:

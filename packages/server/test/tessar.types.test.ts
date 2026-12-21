@@ -2,6 +2,9 @@ import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@tessar/core";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
+import { ClerkAuth, type ClerkUser } from "@tessar/auth-clerk";
+import { GoogleAuth, type GoogleUser } from "@tessar/auth-google";
+import { JwtAuth, type JwtUser } from "@tessar/auth-jwt";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@tessar/graph";
 import { Tessar, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
 
@@ -106,6 +109,37 @@ test("infers the user from the auth provider", () => {
     // @ts-expect-error a user is an object
     const provider: AuthProvider<string> = { authenticate: () => "a" };
     void provider;
+  }
+});
+
+test("infers the user from a token provider's claimsSchema, or its base claims without one", () => {
+  if (false) {
+    const agent = new Agent({ id: "a", model });
+    const claimsSchema = z.object({ sub: z.string(), role: z.enum(["admin", "member"]) })
+      .transform(claims => ({ id: claims.sub, admin: claims.role === "admin" }));
+    type Claims = z.output<typeof claimsSchema>;
+    for (const provider of [
+      new JwtAuth({ secret: "s", claimsSchema }),
+      new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema }),
+      new GoogleAuth({ clientId: "c", claimsSchema }),
+    ]) {
+      const tessar = new Tessar({ agents: [agent], server: { auth: { provider, authorize: ({ user }) => user.admin, scope: user => ({ userId: user.id }) } } });
+      expectTypeOf(tessar.server.auth!.provider).toEqualTypeOf<AuthProvider<Claims>>();
+    }
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<JwtUser>>();
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<ClerkUser>>();
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<GoogleUser>>();
+    new Tessar({
+      agents: [agent], server: {
+        auth: {
+          // @ts-expect-error the schema's output has no role
+          provider: new JwtAuth({ secret: "s", claimsSchema }),
+          scope: (user: { id: string; role: string }) => ({ role: user.role }),
+        },
+      },
+    });
+    // @ts-expect-error claims are an object
+    new JwtAuth({ secret: "s", claimsSchema: z.string() });
   }
 });
 

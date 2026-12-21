@@ -1,5 +1,6 @@
 import { jwtVerify, errors, type JWTPayload } from "jose";
 import { TessarServerError, type AuthProvider } from "@tessar/server";
+import type { z } from "zod";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const AUTHORIZATION_HEADER = "authorization";
@@ -7,13 +8,22 @@ const BEARER_PATTERN = /^Bearer ([^\s]+)$/i;
 const JWT_ALGORITHM = "HS256";
 const MIN_SECRET_BYTES = 32;
 const REQUIRED_CLAIMS = ["sub", "exp"];
-const OPTION_KEYS = ["secret", "issuer", "audience"];
+const OPTION_KEYS = ["secret", "issuer", "audience", "claimsSchema"];
 export interface JwtUser extends JWTPayload { sub: string; exp: number }
-export interface JwtAuthOptions { secret: string; issuer?: string; audience?: string }
-export class JwtAuth implements AuthProvider<JwtUser> {
+/** The schema's output with a claimsSchema, the verified claims without one. */
+type ClaimsUser<C> = [C] extends [z.ZodType] ? z.output<C> : JwtUser;
+export interface JwtAuthOptions<C extends z.ZodType<object> | undefined = undefined> {
+  secret: string;
+  issuer?: string;
+  audience?: string;
+  /** Parses the verified claims; the user is its output, and claims that fail it authenticate as null (401). */
+  claimsSchema?: C;
+}
+export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implements AuthProvider<ClaimsUser<C>> {
   private readonly key: Uint8Array;
   private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
-  constructor(options: JwtAuthOptions) {
+  private readonly claimsSchema?: z.ZodType<object>;
+  constructor(options: JwtAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;
@@ -22,14 +32,22 @@ export class JwtAuth implements AuthProvider<JwtUser> {
     this.key = new TextEncoder().encode(secret);
     if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && (typeof value !== "string" || !value.trim())))
       throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and nonempty issuer/audience when specified");
+    if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
+      throw new TessarServerError(INVALID_CONFIGURATION, "JWT claimsSchema must be a Zod schema");
     this.options = Object.freeze({ issuer, audience });
+    this.claimsSchema = options.claimsSchema;
   }
-  async authenticate(request: Request): Promise<JwtUser | null> {
+  async authenticate(request: Request): Promise<ClaimsUser<C> | null> {
     const token = BEARER_PATTERN.exec(request.headers.get(AUTHORIZATION_HEADER) ?? "")?.[1];
     if (!token) return null;
+    let payload: JWTPayload;
     try {
-      const { payload } = await jwtVerify(token, this.key, { algorithms: [JWT_ALGORITHM], requiredClaims: REQUIRED_CLAIMS, issuer: this.options.issuer, audience: this.options.audience });
-      return typeof payload.sub === "string" && payload.sub.trim() && typeof payload.exp === "number" ? payload as JwtUser : null;
+      ({ payload } = await jwtVerify(token, this.key, { algorithms: [JWT_ALGORITHM], requiredClaims: REQUIRED_CLAIMS, issuer: this.options.issuer, audience: this.options.audience }));
     } catch (error) { if (error instanceof errors.JOSEError) return null; throw error; }
+    if (typeof payload.sub !== "string" || !payload.sub.trim() || typeof payload.exp !== "number") return null;
+    if (!this.claimsSchema) return payload as ClaimsUser<C>;
+    // Issues are dropped: they may quote claim values, and a 401 echoes nothing.
+    const claims = await this.claimsSchema.safeParseAsync(payload);
+    return claims.success ? claims.data as ClaimsUser<C> : null;
   }
 }

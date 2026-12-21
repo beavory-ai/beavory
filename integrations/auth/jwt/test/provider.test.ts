@@ -1,6 +1,7 @@
-import { expect, test, vi } from "vitest";
+import { expect, expectTypeOf, test, vi } from "vitest";
 import { jwtVerify, SignJWT } from "jose";
-import { JwtAuth } from "../src/index.js";
+import { z } from "zod";
+import { JwtAuth, type JwtUser } from "../src/index.js";
 
 vi.mock("jose", async importOriginal => {
   const jose = await importOriginal<typeof import("jose")>();
@@ -48,4 +49,30 @@ test("JWT rejects expired, future, missing claims and malformed tokens", async (
 test("JWT rejects unknown option keys so a misspelled restriction fails at construction", () => {
   expect(() => new JwtAuth({ secret: SECRET, audiance: "test-api" } as never))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+test("JWT parses verified claims with claimsSchema, returns its output and authenticates a failure as null", async () => {
+  const claimsSchema = z.object({ sub: z.string(), role: z.enum(["admin", "member"]) })
+    .transform(claims => ({ id: claims.sub, admin: claims.role === "admin" }));
+  const parse = vi.spyOn(claimsSchema, "safeParseAsync");
+  const auth = new JwtAuth({ secret: SECRET, claimsSchema });
+  expectTypeOf(auth.authenticate).returns.resolves.toEqualTypeOf<{ id: string; admin: boolean } | null>();
+  expect(await auth.authenticate(request(await token({ role: "admin" })))).toEqual({ id: "alice", admin: true });
+  expect(await auth.authenticate(request(await token({ role: "root" })))).toBeNull();
+  expect(await auth.authenticate(request(await token()))).toBeNull();
+  parse.mockClear();
+  // Claims are parsed only after the signature and standard claims verify.
+  expect(await auth.authenticate(request(await token({ role: "admin" }, new TextEncoder().encode("another-long-test-secret-32-bytes!!"))))).toBeNull();
+  expect(parse).not.toHaveBeenCalled();
+  const refined = new JwtAuth({ secret: SECRET, claimsSchema: z.looseObject({ sub: z.string() }).refine(async claims => claims.sub !== "alice") });
+  expect(await refined.authenticate(request(await token()))).toBeNull();
+});
+test("JWT without claimsSchema returns the verified claims as JwtUser", async () => {
+  const auth = new JwtAuth({ secret: SECRET });
+  expectTypeOf(auth).toEqualTypeOf<JwtAuth>();
+  expectTypeOf(auth.authenticate).returns.resolves.toEqualTypeOf<JwtUser | null>();
+  expect(await auth.authenticate(request(await token({ role: "root" })))).toMatchObject({ sub: "alice", role: "root" });
+});
+test("JWT rejects a claimsSchema that is not a Zod schema at construction", () => {
+  for (const claimsSchema of [{}, "schema", null])
+    expect(() => new JwtAuth({ secret: SECRET, claimsSchema } as never)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

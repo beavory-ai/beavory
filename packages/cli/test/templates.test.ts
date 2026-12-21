@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { componentFile, projectFiles, type ScaffoldMetadata } from "../src/scaffolding/templates.js";
 import * as events from "../../core/src/events/type.js";
 import type { Backend, ProjectOptions } from "../src/scaffolding/project-options.js";
@@ -10,6 +13,33 @@ const metadata: ScaffoldMetadata = {
   driverVersions: { libsql: "0.5.29", pg: "^8.16.3", mongodb: "^6.21.0", pgTypes: "^8.15.5" },
   hooks: { "ready": "notification", "context.prepare": "transformation", "turn.before": "decision" },
 };
+const TEMPLATES = fileURLToPath(new URL("../templates/", import.meta.url));
+/** APIs removed or renamed in wave 2 (spec section 8 and the declaration scan); no template may emit them. */
+const REMOVED_APIS = [
+  { pattern: /\bcreateTool\b/, reason: "renamed defineTool" },
+  { pattern: /\blistTool\(/, reason: "renamed listTools" },
+  { pattern: /\bgetInstruction\(|\.limits\(\)/, reason: "renamed getInstructions and getLimits" },
+  { pattern: /\bresumeSchema\b|\bresumeJsonSchema\b/, reason: "renamed responseSchema/responseJsonSchema" },
+  { pattern: /\b(?:agent|graph)\.resume\(/, reason: "Agent and Graph take { resume } as the input of generate/run and stream" },
+  { pattern: /\bnew Tessar</, reason: "Tessar infers its user type from the auth provider" },
+  { pattern: /\boutputJsonSchema\b/, reason: "client calls take a zod outputSchema" },
+  { pattern: /\blist\(\{\s*offset\b/, reason: "vector stores page with a cursor" },
+  { pattern: /\b(?:ctx|context)\.emit\(/, reason: "renamed ctx.progress" },
+  { pattern: /\bfollowUp\.(?:count|isEmpty)\b/, reason: "moved to session.queue" },
+  { pattern: /\bsession\.close\(/, reason: "Sessions end with dispose()" },
+  { pattern: /\bschemaVersion\b/, reason: "plugin state uses version" },
+  { pattern: /\bscore_threshold\b/, reason: "renamed scoreThreshold" },
+  { pattern: /\bbaseUrl\b/, reason: "URL options are baseURL" },
+  { pattern: /\bmodelRef\b/, reason: "renamed model" },
+  { pattern: /\bsearchBM25\b/, reason: "renamed searchText" },
+  { pattern: /\bstopReason\b/, reason: "renamed reason" },
+  { pattern: /\bGenerateOutcome\b/, reason: "replaced by StreamOutcome" },
+  { pattern: /\bAgentResumeOptions\b|\bAgentExecutionOptions\b|\bAgentStreamOptions\b/, reason: "replaced by AgentCallOptions" },
+  { pattern: /\bQueuedInputReceipt\b|\bInputReceipt\b|\bContinuationReceipt\b/, reason: "replaced by ExecutionReceipt" },
+  { pattern: /"tool\.update"|"node\.event"|"run\.start"|"graph\.(?:completed|failed)"/, reason: "renamed tool.progress, node.progress, graph.started, graph.end" },
+  { pattern: /\brunGraph\b|\bGraphResult\b|\bGraphAnswers\b|GraphInvalid(?:Input|Update|Resume)/, reason: "replaced by the graph store option, GraphOutcome, answer records and InvalidData" },
+  { pattern: /\bBetterAuthProvider\b/, reason: "renamed BetterAuth" },
+] as const;
 /** `generate()` resolves provider failures, so a generated script must check the outcome itself. */
 const REPORTS_FAILED_OUTCOME = 'if (result.status !== "completed") throw new Error(result.error?.message ?? `Execution ${result.status}`);';
 
@@ -104,6 +134,18 @@ describe("scaffold templates", () => {
     expect(file.content).toContain("export const myExampleGraph = new Graph(");
     expect(file.content).toContain('id: "my-example"');
     expect(file.content).toContain('from "@tessar/graph"');
+  });
+
+  it("emits no removed or renamed API", () => {
+    const hits = readdirSync(TEMPLATES, { recursive: true, withFileTypes: true })
+      .filter(entry => entry.isFile())
+      .flatMap(entry => {
+        const file = join(entry.parentPath, entry.name);
+        return readFileSync(file, "utf8").split("\n").flatMap((line, index) => REMOVED_APIS
+          .filter(({ pattern }) => pattern.test(line))
+          .map(({ reason }) => `${file}:${index + 1}: ${reason}: ${line.trim()}`));
+      });
+    expect(hits).toEqual([]);
   });
 
   it("rejects incomplete template data instead of writing unresolved placeholders", () => {

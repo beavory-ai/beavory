@@ -161,6 +161,28 @@ Why the batch: the logger hooks are notifications, and Tessar awaits notificatio
 - A transport that throws or rejects is reported as a `diagnostic` event; the logger then logs that diagnostic at `error` to every transport, including the one that failed. Other transports still get every entry, and the run continues.
 - Entries are frozen event objects. Copy them before you add fields, and remove what your destination must not store.
 
+### Read an entry's payload
+
+`LogEntry` is a union with one member per logged event. Check `entry.type` and TypeScript narrows `entry.payload` to that event's payload, as listed in [Events and hooks](../reference/events-and-hooks.md):
+
+```ts
+import { model, stream } from "@tessar/core";
+import { LOGGED_EVENTS, type LogEntry, type LogTransport } from "@tessar/logger";
+
+class FailureTransport implements LogTransport {
+  write(entry: LogEntry): void {
+    if (entry.type === model.error)
+      console.error(entry.threadId, entry.payload.error.code, entry.payload.error.message);
+    else if (entry.type === stream.end && entry.payload.status !== "completed")
+      console.error(entry.streamId, entry.payload.status, entry.payload.reason);
+  }
+}
+
+console.log(LOGGED_EVENTS.includes(model.usage)); // true
+```
+
+`LOGGED_EVENTS` is the list of event names the logger writes, and the logger subscribes to exactly that list. The list is fixed; the level decides which of them reach the transports.
+
 ## Load it from a plugin directory
 
 The package's default export is a logger with default options, so a host using `PluginManager` can install it by name:

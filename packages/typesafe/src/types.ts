@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue, Records, Scope } from "@tessar/core";
+import type { z } from "zod";
 
 export type TypeSafeState = string | JsonObject | readonly JsonValue[];
 export type QuestionContent = TypeSafeState | null;
@@ -41,7 +42,7 @@ export interface TypeSafeRequest<Q extends Questions = Questions> {
   readonly questions: Q;
   readonly assets?: Readonly<Record<string, ImageAsset>>;
 }
-export interface TypeSafeOptions {
+export interface TypeSafeOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   apiKey?: string;
   baseURL?: string;
   model?: string;
@@ -49,11 +50,13 @@ export interface TypeSafeOptions {
   maxRetries?: number;
   records?: Records;
   headers?: Readonly<Record<string, string>>;
+  /** Parses each call's `metadata` before the request; the record stores the schema's output. */
+  metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
-export interface TypeSafeGenerateOptions {
+export interface TypeSafeGenerateOptions<MetadataInput extends JsonObject = JsonObject> {
   id?: string;
   scope?: Scope;
-  metadata?: JsonObject;
+  metadata?: MetadataInput;
   signal?: AbortSignal;
 }
 export interface NoulAnswer {

@@ -318,6 +318,36 @@ database.close();
 - **Reading.** `records.get(typesafeCalls, id, { scope })` returns one record, or `null` outside its scope. `records.list(typesafeCalls, { scope })` pages through them. A facade that no TypeSafe client was built with needs `records.define(typesafeCalls)` first.
 - **A failed write.** If the record cannot be saved, `generate()` throws the storage error, even though TypeSafe answered. If the call and the write both fail, it throws an `AggregateError` with both. The client never calls TypeSafe again because of a storage error.
 
+### Type and check metadata
+
+Pass a Zod `metadataSchema` to type and check the `metadata` of every call. Install `zod` next to `@tessar/typesafe`:
+
+```ts
+import { createMemoryBackend, createRecords } from "@tessar/core";
+import { TypeSafe } from "@tessar/typesafe";
+import { z } from "zod";
+
+const records = createRecords(createMemoryBackend().records);
+const typesafe = new TypeSafe({
+  model: "jev-latest",
+  records,
+  metadataSchema: z.object({
+    channel: z.enum(["email", "chat"]),
+    ticket: z.string().transform(Number),
+  }),
+});
+
+await typesafe.generate(
+  { state: "I was charged twice.", questions: { billing: { type: "noul" } } },
+  { metadata: { channel: "email", ticket: "4521" } }, // recorded as { channel: "email", ticket: 4521 }
+);
+```
+
+- **Types.** `metadata` is typed as the schema's input, so `{ channel: "fax" }` does not compile. Without a schema it is any `JsonObject`.
+- **Checks.** The client parses `metadata` before it sends the request; async refinements work. Metadata that does not match throws a `TessarError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded.
+- **Stored value.** The record holds the schema's output, which must be a plain JSON object; any other output fails with the issue `result: expected object`.
+- **Optional.** `metadata` stays optional: a call without it is not checked. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
+
 ## Handle failures
 
 The client retries timeouts, connection errors, and HTTP 408, 429 and 5xx responses, up to 3 more times by default. It waits as long as a `Retry-After` or `retry-after-ms` header says, up to 60 seconds; otherwise it waits 500 ms, then doubles the wait up to 5 seconds. Other errors are thrown at once:
@@ -345,6 +375,7 @@ try {
 | `TypeSafeAPIError` | An error status, after any retries. Has `status`, the parsed `body` and `requestId`. |
 | `TypeSafeResponseError` | A success status with a body that is not a valid answer, such as a `choice` outside your `criteria`. Has the raw `body`. |
 | `TessarError` with code `InvalidConfiguration` | Invalid options, request or questions, before anything is sent |
+| `TessarError` with code `InvalidData` | `metadata` that does not match your `metadataSchema`, before anything is sent |
 | Your abort reason, network and timeout errors | Thrown unchanged |
 
 - `timeout` (default 30 seconds) applies to each attempt, so a call with retries can take longer. Pass a `signal` to put a limit on the whole call; it also stops a retry wait.

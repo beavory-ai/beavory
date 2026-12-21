@@ -1,5 +1,6 @@
 export {
   default,
+  LOGGED_EVENTS,
   LoggerPlugin,
   type LogEntry,
   type LoggerOptions,

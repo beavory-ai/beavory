@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { AssistantMessage, MessageCodec, defineTool, type EventContext } from "@tessar/core";
 import { z } from "zod";
 import {
   ConsoleTransport,
@@ -25,13 +25,14 @@ async function directory(): Promise<string> {
   return path;
 }
 
-const entry = (identity: Partial<LogEntry> = {}): LogEntry => ({
+// Transports never read the payload, so the fixture payloads need not match their event type.
+const entry = (identity: EventContext & { payload?: object } = {}): LogEntry => ({
   type: "stream.started",
   level: "info",
   timestamp: "2026-10-22T00:00:00.000Z",
   payload: { text: "one\ntwo" },
   ...identity,
-});
+}) as LogEntry;
 
 it.each(["log", "jsonl"])(
   "routes each group and preserves the .%s extension",

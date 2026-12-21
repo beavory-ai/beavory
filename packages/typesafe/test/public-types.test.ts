@@ -1,6 +1,7 @@
 import { it } from "vitest";
 import { TypeSafe, TypeSafeAPIError, TypeSafeResponseError } from "../src/index.js";
-import { TessarError } from "@tessar/core";
+import { TessarError, createMemoryBackend, createRecords } from "@tessar/core";
+import { z } from "zod";
 
 it("infers named answers and choice labels without exposing legacy APIs", async () => {
   if (false) {
@@ -67,4 +68,25 @@ it("narrows unknown errors to the concrete class through the inherited guard", (
   inspect(new TypeSafeAPIError(429, {}, null));
   inspect(new TypeSafeResponseError("Invalid", "body"));
   inspect(new TessarError("InvalidData", "Bad"));
+});
+
+it("types generate metadata as the metadataSchema input", async () => {
+  if (false) {
+    const request = { state: "x", questions: { allowed: { type: "noul" } } } as const;
+    const typed = new TypeSafe({
+      records: createRecords(createMemoryBackend().records),
+      metadataSchema: z.object({ policy: z.string(), tier: z.string().transform(Number) }),
+    });
+    await typed.generate(request, { metadata: { policy: "v1", tier: "2" } });
+    // @ts-expect-error metadata is the schema input
+    await typed.generate(request, { metadata: { policy: "v1", tier: 2 } });
+    // @ts-expect-error metadata keys come from the schema
+    await typed.generate(request, { metadata: { other: "x" } });
+    // @ts-expect-error metadataSchema describes a JSON object
+    new TypeSafe({ metadataSchema: z.string() });
+    const untyped = new TypeSafe();
+    await untyped.generate(request, { metadata: { anything: [1, "two"] } });
+    // @ts-expect-error metadata is JSON without a schema
+    await untyped.generate(request, { metadata: { when: new Date() } });
+  }
 });

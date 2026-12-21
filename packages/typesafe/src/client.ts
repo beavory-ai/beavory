@@ -1,12 +1,17 @@
 import {
+  DATA_TARGET,
+  TessarError,
   errorInfo,
   fail,
   immutable,
   normalizeScope,
+  parseDataAsync,
   requireId,
+  requireSchema,
   type JsonObject,
   type Records,
 } from "@tessar/core";
+import type { z } from "zod";
 import { typesafeCalls } from "./records.js";
 import { prepareRequest, validateResponse } from "./validation.js";
 import { sendRequest } from "./transport.js";
@@ -19,21 +24,34 @@ import type {
 } from "./types.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
+const INVALID_DATA = "InvalidData";
+const OBJECT_OUTPUT_ISSUE = "result: expected object";
 const DEFAULT_BASE_URL = "https://api.typesafe.ai";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RETRIES = 3;
 /** Largest delay setTimeout accepts. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-export class TypeSafe {
+/** The schema's output (async schemas allowed); bad metadata or output that is not a plain object is InvalidData with issue paths. */
+async function parseMetadata(schema: z.ZodType, value: unknown): Promise<JsonObject> {
+  const metadata: unknown = await parseDataAsync(schema, value, DATA_TARGET.METADATA);
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
+    throw new TessarError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`, {
+      details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE] },
+    });
+  return metadata as JsonObject;
+}
+
+export class TypeSafe<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   readonly #url: string;
   readonly #headers: Headers;
   readonly #model?: string;
   readonly #timeout: number;
   readonly #maxRetries: number;
   readonly #records?: Records;
+  readonly #metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 
-  constructor(options: TypeSafeOptions = {}) {
+  constructor(options: TypeSafeOptions<Metadata, MetadataInput> = {}) {
     if ("state" in options || "questions" in options)
       fail(
         INVALID_CONFIGURATION,
@@ -83,19 +101,24 @@ export class TypeSafe {
       );
     if (!Number.isSafeInteger(this.#maxRetries) || this.#maxRetries < 0)
       fail(INVALID_CONFIGURATION, "maxRetries must be a nonnegative integer");
+    requireSchema(options.metadataSchema, "metadataSchema");
+    this.#metadataSchema = options.metadataSchema;
     this.#records = options.records;
     this.#records?.define(typesafeCalls);
   }
 
   async generate<const Q extends Questions>(
     input: TypeSafeRequest<Q>,
-    options: TypeSafeGenerateOptions = {},
+    options: TypeSafeGenerateOptions<MetadataInput> = {},
   ): Promise<TypeSafeResponse<Q>> {
-    const request = prepareRequest(input, this.#model);
+    // A snapshot, since an asynchronous metadataSchema runs before the request is sent.
+    const request = immutable(prepareRequest(input, this.#model));
     const id = requireId(options.id ?? crypto.randomUUID(), "TypeSafe call id");
     const scope = normalizeScope(options.scope);
     let metadata: JsonObject | undefined;
-    if (options.metadata !== undefined) {
+    if (options.metadata !== undefined && this.#metadataSchema)
+      metadata = immutable(await parseMetadata(this.#metadataSchema, options.metadata));
+    else if (options.metadata !== undefined) {
       if (
         !options.metadata ||
         typeof options.metadata !== "object" ||

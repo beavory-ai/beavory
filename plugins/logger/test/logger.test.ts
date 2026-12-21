@@ -2,6 +2,10 @@ import {
   model as modelHooks,
   stream as streamHooks,
   diagnostic as diagnosticHooks,
+  shutdown as shutdownHooks,
+  text,
+  type ErrorInfo,
+  type PluginContext,
 } from "@tessar/core";
 import { expect, it, vi } from "vitest";
 import {
@@ -11,7 +15,7 @@ import {
   type Plugin,
 } from "@tessar/core";
 import { AgentHarness } from "@tessar/core/testing";
-import { LoggerPlugin, type LogEntry } from "@tessar/logger";
+import { LOGGED_EVENTS, LoggerPlugin, type LogEntry } from "@tessar/logger";
 
 it("logs provider errors with execution identity and persists their source", async () => {
   const entries: LogEntry[] = [];
@@ -296,4 +300,51 @@ it("logs model requests only at debug", async () => {
     const starts = entries.filter((entry) => entry.type === modelHooks.start);
     expect(starts.map((entry) => entry.level)).toEqual(level === "debug" ? ["debug"] : []);
   }
+});
+
+it("subscribes to exactly LOGGED_EVENTS and writes only those types", async () => {
+  const hooked: string[] = [];
+  new LoggerPlugin({ transports: [] }).setup({
+    hook: (name: string) => { hooked.push(name); },
+    defer: () => { },
+  } as unknown as PluginContext);
+  expect(hooked.filter((name) => name !== shutdownHooks)).toEqual([...LOGGED_EVENTS]);
+
+  const entries: LogEntry[] = [];
+  const harness = await AgentHarness.create({
+    modelScripts: [{ text: "ok" }],
+    plugins: [new LoggerPlugin({ level: "debug", transports: [{ write: (entry) => { entries.push(entry); } }] })],
+  });
+  try {
+    const session = await harness.controller.createSession({ model: harness.provider.ref });
+    await session.thread.create();
+    const done = new Promise<void>((resolve) => session.subscribe(streamHooks.end, () => resolve()));
+    await session.followUp(new HumanMessage("hi"));
+    await done;
+    await session.close();
+  } finally {
+    await harness.dispose();
+  }
+  expect(entries.length).toBeGreaterThan(10);
+  for (const entry of entries) expect(LOGGED_EVENTS).toContain(entry.type);
+});
+
+it("narrows the payload type by entry type", () => {
+  const inspect = (entry: LogEntry) => {
+    const timestamp: string = entry.timestamp;
+    void timestamp;
+    if (entry.type === modelHooks.error) {
+      const error: ErrorInfo = entry.payload.error;
+      void error;
+    }
+    if (entry.type === text.end) {
+      const value: string = entry.payload.text;
+      void value;
+      // @ts-expect-error text.end carries no error
+      entry.payload.error;
+    }
+    // @ts-expect-error the logger never writes model.select
+    if (entry.type === modelHooks.select) return;
+  };
+  void inspect;
 });

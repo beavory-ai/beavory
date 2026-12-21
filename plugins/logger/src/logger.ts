@@ -14,18 +14,13 @@ import {
 } from "@tessar/core";
 import {
   type EventContext,
+  type PayloadOf,
   type Plugin,
   type PluginContext,
 } from "@tessar/core";
 import { ConsoleTransport, type LogTransport } from "./transports.js";
 
 export type LogLevel = "debug" | "info" | "warn" | "error";
-export interface LogEntry extends EventContext {
-  level: LogLevel;
-  type: string;
-  timestamp: string;
-  payload: unknown;
-}
 export interface LoggerOptions {
   /** Minimum level sent to transports. Defaults to info. */
   level?: LogLevel;
@@ -48,7 +43,8 @@ const DEBUG_EVENTS = new Set<string>([
   modelHooks.start,
   modelHooks.usage,
 ]);
-const EVENTS = [
+/** The events the logger subscribes to; each written entry's `type` is one of them. */
+export const LOGGED_EVENTS = Object.freeze([
   readyHooks,
   threadHooks.started,
   threadHooks.forked,
@@ -85,7 +81,18 @@ const EVENTS = [
   reasoning.delta,
   toolHooks.progress,
   modelHooks.usage,
-] as const;
+] as const);
+type LoggedEvent = (typeof LOGGED_EVENTS)[number];
+type LogEntries = {
+  [N in LoggedEvent]: EventContext & {
+    level: LogLevel;
+    type: N;
+    timestamp: string;
+    payload: PayloadOf<N>;
+  };
+};
+/** One logged event; narrowing on `type` types `payload`. */
+export type LogEntry = LogEntries[LoggedEvent];
 
 async function settle(
   actions: readonly (() => void | Promise<void>)[],
@@ -134,7 +141,7 @@ export class LoggerPlugin implements Plugin {
     tessar.defer(() =>
       settle(this.#transports.map((transport) => () => transport.close?.())),
     );
-    for (const name of EVENTS)
+    for (const name of LOGGED_EVENTS)
       tessar.hook(name, (event) => {
         const level: LogLevel =
           "error" in event.payload && event.payload.error
@@ -145,11 +152,12 @@ export class LoggerPlugin implements Plugin {
                 ? "debug"
                 : "info";
         if (LEVEL_RANK[level] < LEVEL_RANK[this.#level]) return;
-        const entry: LogEntry = Object.freeze({
+        // TypeScript cannot correlate the event's type and payload across the union; the event carries both.
+        const entry = Object.freeze({
           ...event,
           timestamp: event.timestamp,
           level,
-        });
+        }) as LogEntry;
         const writing = settle(
           this.#transports.map((transport) => () => transport.write(entry)),
         );

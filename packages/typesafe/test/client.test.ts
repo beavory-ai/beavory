@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createMemoryBackend, createRecords, type RecordStore } from "@tessar/core";
+import { z } from "zod";
 import {
   TypeSafe,
   TypeSafeAPIError,
@@ -477,4 +478,51 @@ it("does not retry the provider on storage failure and retains both errors when 
   } finally {
     await backend.close();
   }
+});
+
+it("validates metadata with metadataSchema before the request and stores the schema output", async () => {
+  const backend = createMemoryBackend();
+  try {
+    const records = createRecords(backend.records);
+    const metadataSchema = z.object({
+      policy: z.string().refine(async (value) => value.startsWith("v")),
+      tier: z.string().transform(Number),
+    });
+    const api = new TypeSafe({ model: "jev-latest", records, metadataSchema });
+    await api.generate(request, { id: "typed", metadata: { policy: "v1", tier: "2" } });
+    expect((await records.get(typesafeCalls, "typed"))?.data.metadata).toEqual({ policy: "v1", tier: 2 });
+    await expect(
+      api.generate(request, { id: "bad", metadata: { policy: 1, tier: 2 } as never }),
+    ).rejects.toMatchObject({
+      code: "InvalidData",
+      details: { target: "metadata", issues: ["policy: expected string", "tier: expected string"] },
+    });
+    await expect(
+      new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({}).transform(() => "x") as never })
+        .generate(request, { id: "scalar", metadata: {} }),
+    ).rejects.toMatchObject({
+      code: "InvalidData",
+      message: "metadata does not match its schema: result: expected object",
+      details: { target: "metadata", issues: ["result: expected object"] },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await backend.records.get("typesafe.calls", "bad")).toBeNull();
+    expect(await backend.records.get("typesafe.calls", "scalar")).toBeNull();
+    expect(() => client({ metadataSchema: {} })).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+  } finally {
+    await backend.close();
+  }
+});
+
+it("snapshots the request before awaiting an asynchronous metadataSchema", async () => {
+  const state = { text: "original" };
+  const pending = new TypeSafe({
+    model: "jev-latest",
+    metadataSchema: z.object({ policy: z.string() }).refine(async () => true),
+  }).generate({ ...request, state }, { metadata: { policy: "v1" } });
+  state.text = "changed";
+  await pending;
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body)).state).toEqual({ text: "original" });
 });

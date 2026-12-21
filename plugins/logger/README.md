@@ -78,6 +78,14 @@ interface LogTransport {
 }
 ```
 
+`LogEntry` is a union with one member per event in the exported `LOGGED_EVENTS`
+list, which is exactly what the logger subscribes to. Checking `entry.type`
+narrows `entry.payload` to that event's payload:
+
+```ts
+if (entry.type === "model.error") console.error(entry.payload.error.code);
+```
+
 LoggerPlugin owns its transports and calls optional `close()` on cleanup. A
 failed transport is reported through diagnostics without preventing other
 transports from receiving the entry. Custom transport implementations choose

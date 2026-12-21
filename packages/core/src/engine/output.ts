@@ -20,6 +20,10 @@ const NOT_JSON_TEXT_ISSUE = "answer: expected JSON text";
 const MAX_REPAIR_ISSUES = 20;
 // Issues are reported by path and expectation only, so no message is built: Zod's default one for a failed enum joins every value, once per failing element.
 const NO_ISSUE_MESSAGE = () => "";
+/** Allowed values a listed enum issue names, each cut to MAX_REPAIR_VALUE_LENGTH characters, so a message stays O(MAX_REPAIR_ISSUES). */
+const MAX_REPAIR_VALUES = 10;
+const MAX_REPAIR_VALUE_LENGTH = 32;
+const ELLIPSIS = "…";
 
 /** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input), whether it is wrapped as `{ value }`, and its fingerprint. */
 export async function outputSpec(schema: z.ZodType): Promise<ExecutionOutput> {
@@ -96,13 +100,22 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
   const parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
   if (!parsed.success) {
     const { issues } = parsed.error;
-    const listed = formatIssues(root, issues.slice(0, MAX_REPAIR_ISSUES));
+    const listed = formatIssues(root, issues.slice(0, MAX_REPAIR_ISSUES).map(withAllowedValues));
     if (issues.length > MAX_REPAIR_ISSUES) listed.push(`…and ${issues.length - MAX_REPAIR_ISSUES} more`);
     return { issues: listed };
   }
   checkJson(parsed.data, DATA_TARGET.OUTPUT);
   // An optional root can parse to undefined, which is not JSON.
   return { output: wrapped ? (parsed.data as Record<string, JsonValue | undefined>)[OUTPUT_WRAPPER_KEY] ?? null : parsed.data as JsonValue };
+}
+
+/** A listed enum issue expects some of its allowed values: built only for the issues a repair message lists. */
+function withAllowedValues(issue: z.core.$ZodIssue): z.core.$ZodIssue {
+  if (issue.code !== "invalid_value") return issue;
+  const cut = (value: string) => value.length > MAX_REPAIR_VALUE_LENGTH ? value.slice(0, MAX_REPAIR_VALUE_LENGTH) + ELLIPSIS : value;
+  const named = issue.values.slice(0, MAX_REPAIR_VALUES).map((value) => typeof value === "string" ? JSON.stringify(cut(value)) : cut(String(value)));
+  if (issue.values.length > MAX_REPAIR_VALUES) named.push(ELLIPSIS);
+  return { ...issue, expected: "one of " + named.join(", ") } as z.core.$ZodIssue;
 }
 
 /** The user message that asks the model to answer again; `issues` are paths and expectations only, never the received values. */

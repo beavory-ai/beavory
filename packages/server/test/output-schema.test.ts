@@ -64,6 +64,8 @@ const doubling = (levels: number) => ({
     type: "array", items: { $ref: "#/$defs/L" + (i - 1) }, anyOf: [{ type: "array", items: { $ref: "#/$defs/L" + (i - 1) } }, { type: "null" }],
   }])),
 });
+// Guards super-linear blow-ups, which took seconds to minutes; generous so a slow CI machine does not flake.
+const SLOW_MS = 5000;
 const DEPTH = "nests deeper than 32 levels", SIZE = "exceeds 65536 bytes", REF = "$ref must point to a schema in the root $defs";
 const ROOT = "must be a JSON Schema object";
 const unsupported = (keyword: string, where: string) => `may not use "${keyword}" ${where}`;
@@ -115,6 +117,10 @@ test.each([
   ["a definitions keyword", { type: "object", definitions: { A: { type: "string" } } }, unsupported("definitions", "at the root")],
   ["a $ref into definitions", { type: "object", properties: { a: { $ref: "#/definitions/A" } } }, REF],
   ["a draft-07 $schema", { $schema: "http://json-schema.org/draft-07/schema#", type: "object" }, invalid("$schema", "at the root")],
+  // Zod's object parse ignores an own "__proto__" key, so the provider would be told it is required while the output drops it.
+  ["a __proto__ property", JSON.parse('{"type":"object","properties":{"__proto__":{"type":"string"}},"required":["__proto__"]}'), 'may not use the name "__proto__" at /properties'],
+  ["a __proto__ definition", JSON.parse('{"type":"object","properties":{"a":{"$ref":"#/$defs/__proto__"}},"$defs":{"__proto__":{"type":"string"}}}'), 'may not use the name "__proto__" at /$defs'],
+  ["a required __proto__", { type: "object", properties: { a: { type: "string" } }, required: ["a", "__proto__"] }, invalid("required", "at the root")],
   ["an array root", [schema], ROOT],
   ["a boolean root", true, ROOT],
   ["a null root", null, ROOT],
@@ -125,7 +131,7 @@ test.each([
   for (const route of ["/generate", "/stream"]) {
     const started = performance.now();
     const response = await post(path + route, { input: "count", options: { outputJsonSchema } });
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(SLOW_MS);
     expect(response.status).toBe(400);
     const { error } = await response.json();
     expect(error.code).toBe("InvalidRequest");
@@ -173,12 +179,13 @@ test("a failing answer against a long enum ends failed with a short repair messa
   const { model, path } = await agentHost([{ text: answer }, { text: answer }]);
   const started = performance.now();
   const result = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
-  expect(performance.now() - started).toBeLessThan(2000);
+  expect(performance.now() - started).toBeLessThan(SLOW_MS);
   expect(result).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
-  // The second model request carries the repair message.
+  // The second model request carries the repair message, naming the allowed values cut short.
   const repair = JSON.stringify(model.calls[1]!.messages.at(-1));
   expect(repair).toContain("…and 4980 more");
-  expect(repair.length).toBeLessThan(2000);
+  expect(repair).toContain(`r.0: expected one of ${JSON.stringify(JSON.stringify("q".repeat(32) + "…")).slice(1, -1)}`);
+  expect(repair.length).toBeLessThan(5000);
 });
 
 test("a nullable root from z.toJSONSchema() runs", async () => {

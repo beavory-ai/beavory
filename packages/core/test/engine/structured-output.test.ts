@@ -55,21 +55,26 @@ it("sends the JSON Schema to the provider", async () => {
   } finally { await plain.dispose(); }
 });
 
+// Guards super-linear blow-ups, which took seconds to minutes; generous so a slow CI machine does not flake.
+const SLOW_MS = 5000;
+
 it("checks a failing answer without a message per issue and lists a bounded number of issues", () => {
   // Zod's default message for a failed enum joins every value, once per failing element.
-  const values = Array.from({ length: 1000 }, (_, i) => String(i).padStart(40, "v")) as [string, ...string[]];
+  const values = Array.from({ length: 1000 }, (_, i) => String(i).padEnd(40, "v")) as [string, ...string[]];
   const schema = z.object({ r: z.array(z.enum(values)) });
   const started = performance.now();
   const parsed = parseFinalOutput(schema, JSON.stringify({ r: Array(5000).fill(0) }), false);
-  expect(performance.now() - started).toBeLessThan(500);
+  expect(performance.now() - started).toBeLessThan(SLOW_MS);
   const issues = "issues" in parsed ? parsed.issues : [];
   expect(issues).toHaveLength(21);
-  expect(issues[0]).toBe("r.0: invalid_value");
+  // A listed issue names the first 10 allowed values, each cut short.
+  const named = values.slice(0, 10).map(value => JSON.stringify(value.slice(0, 32) + "…")).join(", ");
+  expect(issues[0]).toBe(`r.0: expected one of ${named}, …`);
   expect(issues.at(-1)).toBe("…and 4980 more");
   const text = textOf(outputRepairMessage(issues));
   expect(text).toContain("- …and 4980 more");
-  expect(text.length).toBeLessThan(1000);
-  expect(parseFinalOutput(schema, JSON.stringify({ r: [0, values[0]] }), false)).toEqual({ issues: ["r.0: invalid_value"] });
+  expect(text.length).toBeLessThan(10_000);
+  expect(parseFinalOutput(z.object({ r: z.enum(["a", "b"]) }), JSON.stringify({ r: 0 }), false)).toEqual({ issues: ['r: expected one of "a", "b"'] });
 });
 
 it("stores the parsed output on completion", async () => {

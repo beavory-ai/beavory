@@ -95,7 +95,7 @@ Validation issues for a wrapped schema start with the path `value`, because that
 
 ## When the answer does not match
 
-An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Tessar adds a `user` message that lists the issues (paths and expectations, never the received values; the first 20, then how many more) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
+An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Tessar adds a `user` message that lists the issues (paths and expectations, never the received values; the first 20, then how many more; a listed enum or literal issue names up to 10 allowed values, each cut to 32 characters) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
 
 ```ts
 await agent.generate("Extract the fields.", { outputSchema: report, limits: { outputRetries: 2 } });
@@ -220,6 +220,7 @@ Any other keyword is rejected, among them `pattern` and `patternProperties` (a c
 | Serialized size | at most 65536 bytes of UTF-8 JSON, counted with every `$ref` replaced by its target, so a small schema whose `$ref`s fan out is measured at its full size |
 | Nesting | at most 32 levels of JSON objects and arrays, counting the root and one level for each `$ref` followed |
 | No cycles | a `$ref` that leads back to itself, directly or through others, is rejected, so a recursive schema such as a tree cannot be sent |
+| No `__proto__` name | a property or `$defs` entry named `__proto__`, or `__proto__` in `required`, is rejected: Zod's object parse ignores that key, so the provider would be told it is required and the output would drop it |
 
 A schema that passes can still fail at admission, for example with `UnsupportedOption` when the provider's strict mode needs a field to be required.
 

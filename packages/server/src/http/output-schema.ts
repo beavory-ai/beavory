@@ -20,6 +20,8 @@ const ROOT_KEYWORDS = ["$schema", DEFINITIONS_KEY];
 /** Zod node types the subset converts to, each checked in time linear in the answer. */
 const CONVERTED_TYPES = new Set(["object", "array", "string", "number", "boolean", "null", "enum", "literal", "optional", "nullable", "union", "any", "unknown", "never"]);
 const UNION_TYPE = "union";
+// Zod's object parse ignores an own "__proto__" key: the provider would be told it is required and the output would drop it.
+const PROTO_KEY = "__proto__";
 
 type JsonSchemaObject = Record<string, unknown>;
 /** A value's size in JSON bytes and its nesting depth, with every `$ref` replaced by its target. */
@@ -41,7 +43,7 @@ const isNullBranch = (value: unknown) => isObject(value) && value.type === NULL_
 const VALUE_KEYWORDS: Record<string, [check: (value: unknown) => boolean, expected: string]> = {
   type: [value => isType(value) ||
     (Array.isArray(value) && value.length === 2 && isType(value[0]) && value[0] !== NULL_TYPE && value[1] === NULL_TYPE), 'a type name or [name, "null"]'],
-  required: [value => Array.isArray(value) && value.every(item => typeof item === "string"), "an array of strings"],
+  required: [value => Array.isArray(value) && value.every(item => typeof item === "string" && item !== PROTO_KEY), `an array of strings other than "${PROTO_KEY}"`],
   // Zod checks an all-string enum in one step; any other enum becomes a union of literals.
   enum: [value => Array.isArray(value) && value.length > 0 && value.length <= MAX_OUTPUT_SCHEMA_ENUM_VALUES && value.every(item => typeof item === "string"),
     `1 to ${MAX_OUTPUT_SCHEMA_ENUM_VALUES} strings`],
@@ -122,6 +124,7 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
   const invalid = (key: string, expected: string) => new Error(`has an invalid "${key}" ${where(path)}: expected ${expected}`);
   const schemas = (key: string, value: unknown) => {
     if (!isObject(value)) throw invalid(key, "an object of schemas");
+    if (Object.hasOwn(value, PROTO_KEY)) throw new Error(`may not use the name "${PROTO_KEY}" ${where(path + pointer(key))}`);
     for (const [name, child] of Object.entries(value)) checkSubset(child, path + pointer(key) + pointer(name), level + 2, target);
   };
   for (const [key, value] of Object.entries(schema)) {

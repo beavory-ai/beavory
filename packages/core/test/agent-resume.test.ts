@@ -99,7 +99,7 @@ it("a stream.error handler awaiting abort of its own stream does not block a run
 
 it("a stream.error handler awaiting abort does not block a run that failed before entering execute", async () => {
   const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
-  const { agent, controller, state } = await failingAdmission(async (streamId, agent) => { await agent.abort(streamId).catch(() => undefined); }, [strict as unknown as Tool]);
+  const { agent, controller, state } = await failingAdmission(async (streamId, agent) => { await agent.abort(streamId).catch(() => undefined); }, [strict]);
   try {
     state.armed = true;
     // The plugin tool's context check fails in admit(), before execute().
@@ -146,7 +146,7 @@ async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = [
 
 it("a stream.error handler awaiting session.abort does not block a Session input that failed before entering execute", async () => {
   const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
-  const { controller, session, state } = await failingSessionAdmission([strict as unknown as Tool]);
+  const { controller, session, state } = await failingSessionAdmission([strict]);
   try {
     // The plugin tool's context check fails in admit(), before execute().
     await session.followUp("work");

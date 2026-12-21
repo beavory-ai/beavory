@@ -3,7 +3,7 @@ import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
-import { checkConverted, outputSchemaFromJson } from "../src/http/output-schema.js";
+import { MAX_OUTPUT_SCHEMA_BYTES, checkConverted, outputSchemaFromJson } from "../src/http/output-schema.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { vi.restoreAllMocks(); await host?.server.shutdown(); host = undefined; });
@@ -64,8 +64,14 @@ const doubling = (levels: number) => ({
     type: "array", items: { $ref: "#/$defs/L" + (i - 1) }, anyOf: [{ type: "array", items: { $ref: "#/$defs/L" + (i - 1) } }, { type: "null" }],
   }])),
 });
-// Guards super-linear blow-ups, which took seconds to minutes; generous so a slow CI machine does not flake.
+// Guards super-linear blow-ups in schema checks, which took seconds to minutes; generous so a slow CI machine does not flake.
 const SLOW_MS = 5000;
+/** Runs `run` and counts the default messages Zod builds from its locale: one per issue that has no message of its own. */
+async function countLocaleMessages<T>(run: () => Promise<T>): Promise<[T, number]> {
+  const localeError = vi.spyOn(z.config(), "localeError");
+  try { return [await run(), localeError.mock.calls.length]; }
+  finally { localeError.mockRestore(); }
+}
 const DEPTH = "nests deeper than 32 levels", SIZE = "exceeds 65536 bytes", REF = "$ref must point to a schema in the root $defs";
 const ROOT = "must be a JSON Schema object";
 const unsupported = (keyword: string, where: string) => `may not use "${keyword}" ${where}`;
@@ -144,6 +150,24 @@ test.each([
   expect(fetchSpy.mock.calls.every(([url]) => String(url).startsWith(host!.url))).toBe(true);
 });
 
+test("a schema of exactly the size limit is accepted, and one byte more is not", async () => {
+  // Without $refs the measured size is the schema's JSON byte length.
+  const sized = (bytes: number) => {
+    const empty = { type: "object", description: "" };
+    return { ...empty, description: "x".repeat(bytes - Buffer.byteLength(JSON.stringify(empty))) };
+  };
+  const atLimit = sized(MAX_OUTPUT_SCHEMA_BYTES);
+  expect(Buffer.byteLength(JSON.stringify(atLimit))).toBe(MAX_OUTPUT_SCHEMA_BYTES);
+  const { model, path } = await agentHost([{ text: "{}" }]);
+  const accepted = await post(path + "/generate", { input: "go", options: { outputJsonSchema: atLimit } });
+  expect(accepted.status).toBe(200);
+  expect(await accepted.json()).toMatchObject({ status: "completed", output: {} });
+  const refused = await post(path + "/generate", { input: "go", options: { outputJsonSchema: sized(MAX_OUTPUT_SCHEMA_BYTES + 1) } });
+  expect(refused.status).toBe(400);
+  expect((await refused.json()).error.message).toContain("options.outputJsonSchema " + SIZE);
+  expect(model.calls).toHaveLength(1);
+});
+
 test("the converted Zod schema may only use linear node types", () => {
   for (const schema of [
     z.intersection(z.string(), z.string()), z.union([z.string(), z.number(), z.null()]), z.union([z.string(), z.number()]),
@@ -180,9 +204,9 @@ test("a failing answer against a long enum ends failed with a short repair messa
   };
   const answer = JSON.stringify({ r: Array(5000).fill(0) });
   const { model, path } = await agentHost([{ text: answer }, { text: answer }]);
-  const started = performance.now();
-  const result = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
-  expect(performance.now() - started).toBeLessThan(SLOW_MS);
+  // Zod's default message for a failed value set lists every value, once per failing element; no issue may need one.
+  const [result, built] = await countLocaleMessages(async () => (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json());
+  expect(built).toBe(0);
   expect(result).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
   // The second model request carries the repair message, naming the allowed values cut short.
   const repair = JSON.stringify(model.calls[1]!.messages.at(-1));
@@ -293,9 +317,9 @@ test.each(valueSets)("an answer failing %s on every element ends failed with a s
   const outputJsonSchema = { type: "object", properties: { r: { type: "array", items: valueSet } }, required: ["r"], additionalProperties: false };
   const answer = JSON.stringify({ r: Array(FAILING_ELEMENTS).fill("none") });
   const { model, path } = await agentHost([{ text: answer }, { text: answer }]);
-  const started = performance.now();
-  const result = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
-  expect(performance.now() - started).toBeLessThan(SLOW_MS);
+  // Zod's default message for a failed value set lists every value, once per failing element; no issue may need one.
+  const [result, built] = await countLocaleMessages(async () => (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json());
+  expect(built).toBe(0);
   expect(result).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
   const repair = JSON.stringify(model.calls[1]!.messages.at(-1));
   expect(repair).toContain(`…and ${FAILING_ELEMENTS - 20} more`);

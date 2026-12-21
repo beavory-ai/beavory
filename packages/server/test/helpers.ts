@@ -8,7 +8,7 @@ import { ScriptedProvider } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { GraphRegistration, TessarOptions } from "../src/index.js";
 
-export async function start<User extends object = never>(
+export async function start<User extends object = any>(
   options: TessarOptions<readonly Agent[], readonly Controller[], readonly GraphRegistration[], User> = {}, boot = startServer,
 ) {
   const tessar = new Tessar({

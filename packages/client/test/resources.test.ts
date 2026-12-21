@@ -2,7 +2,7 @@ import { expect, test, vi, expectTypeOf } from "vitest";
 import { getEventListeners } from "node:events";
 import { z } from "zod";
 import { TessarClient } from "../src/index.js";
-import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
+import type { ExecutionOptions, ExecutionOptionsFor, SessionOptions, AgentInfo, Serialized, ThreadClient, AgentClient, SessionClient, GraphClient, GraphRunClient, GraphCallOptions, GraphCallOptionsFor, GraphAnswerInput, GraphOutcomeData, JsonValue } from "../src/index.js";
 import type { ModelRef } from "@tessar/core";
 
 const count = z.object({ n: z.number() });
@@ -441,6 +441,8 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
   expectTypeOf<Awaited<ReturnType<GraphClient["stream"]>>["runId"]>().toEqualTypeOf<string>();
   expectTypeOf<Awaited<ReturnType<GraphClient["run"]>>>().toEqualTypeOf<GraphOutcomeData>();
   expectTypeOf<keyof GraphCallOptions>().toEqualTypeOf<"signal" | "runId" | "maxSteps" | "scope" | "context">();
+  // A resume names its run in `resume.runId`; the server refuses an options `runId` with 400.
+  expectTypeOf<keyof GraphCallOptionsFor<{ resume: { runId: string; answers: [] } }>>().toEqualTypeOf<"signal" | "maxSteps" | "scope" | "context">();
   expectTypeOf<GraphAnswerInput>().toEqualTypeOf<{ interrupt: { id: string }; value: JsonValue }>();
 });
 

@@ -6,27 +6,47 @@ import { z } from "zod";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
 import { start } from "../../packages/server/test/helpers.js";
 
-/** Spec 10.3: the same scenario run in core and over HTTP ends with equal outcomes once ids and timestamps are set aside. */
+/**
+ * Spec 10.3: the same scenario run in core and over HTTP ends with equal outcomes once timestamps are set aside and
+ * generated ids are compared by the relationships between them.
+ */
 let server: Awaited<ReturnType<typeof start>>["server"] | undefined;
 afterEach(async () => { await server?.shutdown(); server = undefined; });
 
-const OUTCOME_FIELDS = ["status", "reason", "output", "usage", "interrupt"] as const;
-/** Ids and timestamps differ between two fixtures; Agent ids (a tool interrupt's pluginId) and Graph ids are process-unique, so they differ too. */
-const VOLATILE_KEYS = new Set([
-  "id", "threadId", "streamId", "runId", "graphId", "checkpointId", "toolExecutionId", "pluginId",
-  "startedAt", "endedAt", "createdAt", "resolvedAt",
-]);
-function normalize(value: unknown, key?: string): unknown {
-  if (Array.isArray(value)) return value.map((item) => normalize(item));
-  if (value !== null && typeof value === "object")
-    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
-  return typeof value === "string" && key !== undefined && VOLATILE_KEYS.has(key) ? expect.any(String) : value;
+// Ids first, so an outcome's own thread and stream are #0 and #1.
+const OUTCOME_FIELDS = ["threadId", "streamId", "status", "reason", "output", "usage", "interrupt"] as const;
+const ID_KEYS = new Set(["id", "threadId", "streamId", "runId", "graphId", "checkpointId", "toolExecutionId", "toolCallId", "pluginId"]);
+const TIMESTAMP_KEYS = new Set(["startedAt", "endedAt", "createdAt", "resolvedAt"]);
+const GENERATED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const OWN_ID = "<own>";
+/**
+ * Ids of one side of a comparison. A generated id becomes `#n`, numbered by first appearance, so two sides match when
+ * the same ids repeat in the same places (an interrupt's streamId is its outcome's, a resume keeps its thread); the
+ * side's own Agent or graph id, which differs between fixtures by design, becomes `<own>`; any other id, such as a
+ * graph interrupt id or a tool call id, must be equal.
+ */
+function idLabels(own: string) {
+  const generated = new Map<string, string>();
+  return (id: string) => id === own ? OWN_ID : GENERATED_ID.test(id) ? generated.get(id) ?? generated.set(id, `#${generated.size}`).get(id)! : id;
 }
-/** The client's serialized form of an outcome or a final state; the wire hides error messages, so errors compare by code. */
-function comparable(value: object, fields: readonly string[] = OUTCOME_FIELDS) {
-  const wire = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
-  const error = wire.error as { code: string } | null;
-  return normalize({ ...Object.fromEntries(fields.map((field) => [field, wire[field]])), error: error && error.code });
+function normalize(value: unknown, label: (id: string) => string, key?: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => normalize(item, label));
+  if (value !== null && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, label, name)]));
+  if (typeof value !== "string" || key === undefined) return value;
+  return TIMESTAMP_KEYS.has(key) ? expect.any(String) : ID_KEYS.has(key) ? label(value) : value;
+}
+/**
+ * The client's serialized form of each outcome or final state of one side, with ids labelled across all of them; the
+ * wire hides error messages, so errors compare by code.
+ */
+function comparable(values: readonly object[], own: string, fields: readonly string[] = OUTCOME_FIELDS) {
+  const label = idLabels(own);
+  return values.map((value) => {
+    const wire = JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
+    const error = wire.error as { code: string } | null;
+    return normalize({ ...Object.fromEntries(fields.map((field) => [field, wire[field]])), error: error && error.code }, label);
+  });
 }
 async function final(stream: StateStream): Promise<StateEvent> {
   let event: StateEvent | undefined;
@@ -47,7 +67,7 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const tools = { ask, boom };
   let agents = 0;
 
-  type Outcome = { threadId: string | null; streamId: string | null; interrupt: unknown } & object;
+  type Outcome = { threadId: string | null; streamId: string | null; interrupt: { id: string; threadId: string } | null } & object;
   type Run = (input: AgentInput, signal?: AbortSignal) => Promise<Outcome>;
   /**
    * Runs `scenario` three times, each against its own Agent with `script`: in core, through the client's
@@ -70,13 +90,13 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
         expect([stream.id, stream.threadId]).toEqual([state.streamId, state.threadId]);
         return state;
       }, servedCalls);
-      return { inCore, generated, streamed };
+      return { inCore, generated, streamed, coreId: core.id, servedId: served.id };
     } finally { await core.shutdown(); }
   }
   function expectParity(runs: Awaited<ReturnType<typeof across>>) {
-    const expected = runs.inCore.map((outcome) => comparable(outcome));
-    expect(runs.generated.map((outcome) => comparable(outcome))).toEqual(expected);
-    expect(runs.streamed.map((outcome) => comparable(outcome))).toEqual(expected);
+    const expected = comparable(runs.inCore, runs.coreId);
+    expect(comparable(runs.generated, runs.servedId)).toEqual(expected);
+    expect(comparable(runs.streamed, runs.servedId)).toEqual(expected);
     return expected;
   }
 
@@ -89,11 +109,12 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     const runs = await across([call("ask"), { text: '{"n":1}' }], async (run) => {
       const suspended = await run("ask");
       // Each side resumes with the interrupt its own call answered.
-      return [suspended, await run({ resume: { interrupt: suspended.interrupt as never, value: "this one" } })];
+      return [suspended, await run({ resume: { interrupt: suspended.interrupt!, value: "this one" } })];
     });
     const [suspended, resumed] = expectParity(runs);
-    expect(suspended).toMatchObject({ status: "suspended", output: null, interrupt: { definitionId: expect.any(String) } });
-    expect(resumed).toMatchObject({ status: "completed", output: { n: 1 }, interrupt: null });
+    expect(suspended).toMatchObject({ status: "suspended", output: null, interrupt: { definitionId: "ask", pluginId: OWN_ID, threadId: "#0", streamId: "#1" }, threadId: "#0", streamId: "#1" });
+    // The resume continues the suspended stream.
+    expect(resumed).toMatchObject({ status: "completed", output: { n: 1 }, interrupt: null, threadId: "#0", streamId: "#1" });
   });
 
   test("failed (a tool throws)", async () => {
@@ -122,14 +143,14 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
     });
     const route = await response.json() as object;
     const client = await new TessarClient({ baseURL: host.url }).getAgent(served.id).generate("count", { outputSchema });
-    expect(normalize(client)).toEqual(normalize(route));
+    expect(normalize(client, idLabels(served.id))).toEqual(normalize(route, idLabels(served.id)));
     expect(route).toMatchObject({ status: "completed", output: { n: 5 } });
   });
 });
 
 describe("Graph outcomes are equal in core, from /run and in the graph.end event of /stream", () => {
   const approval = defineNodeInterruption({ id: "approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => ({ approved: answer.ok }) });
-  const GRAPH_FIELDS = ["status", "state", "interrupts"] as const;
+  const GRAPH_FIELDS = ["runId", "status", "state", "interrupts"] as const;
   let graphs = 0, waiting = 0;
   /** `mode` picks the path: suspend for approval, throw, or wait until aborted. */
   function review(id: string) {
@@ -143,27 +164,30 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
       .node("approved", (state) => ({ log: `approved:${state.approved}` }))
       .edge("work", "approved").edge("approved", END).interruption(approval).start("work");
   }
-  type GraphOutcome = { runId: string; interrupts: readonly unknown[] } & object;
-  type Run = (input: object, signal?: AbortSignal) => Promise<GraphOutcome>;
+  type GraphOutcome = { runId: string; interrupts: readonly { id: string }[] } & object;
+  /** What both core and the client take: a new run's input or a resume answering the approval. */
+  type GraphInput =
+    | { mode: "ask" | "fail" | "wait" | "done" }
+    | { resume: { runId: string; answers: readonly { interrupt: { id: string; definitionId: "approve" }; value: { ok: boolean } }[] } };
+  type Run = (input: GraphInput, signal?: AbortSignal) => Promise<GraphOutcome>;
   async function across(scenario: (run: Run) => Promise<GraphOutcome[]>) {
     const core = review(`parity-core-${++graphs}`), coreStore = new MemoryGraphStore();
     const served = review(`parity-served-${graphs}`);
     const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
     const client = new TessarClient({ baseURL: host.url }).getGraph(served.id);
-    const inCore = await scenario((input, signal) => core.run(input as never, { store: coreStore, ...(signal ? { signal } : {}) }));
-    // Scenario inputs are untyped here; the typed client is pinned by the type tests and fixtures.
-    const ran = await scenario((input, signal) => client.run(input as never, (signal ? { signal } : {}) as never));
+    const inCore = await scenario((input, signal) => core.run(input, { store: coreStore, ...(signal ? { signal } : {}) }));
+    const ran = await scenario((input, signal) => client.run(input, signal ? { signal } : {}));
     const streamed = await scenario(async (input, signal) => {
-      const events = await client.stream(input as never, (signal ? { signal } : {}) as never);
+      const events = await client.stream(input, signal ? { signal } : {});
       let outcome: GraphOutcome | undefined;
       for await (const event of events) if (event.type === "graph.end" || event.type === "graph.suspended") outcome = event.outcome;
       // The id header names the run the outcome ends.
       expect(outcome?.runId).toBe(events.runId);
       return outcome!;
     });
-    const expected = inCore.map((outcome) => comparable(outcome, GRAPH_FIELDS));
-    expect(ran.map((outcome) => comparable(outcome, GRAPH_FIELDS))).toEqual(expected);
-    expect(streamed.map((outcome) => comparable(outcome, GRAPH_FIELDS))).toEqual(expected);
+    const expected = comparable(inCore, core.id, GRAPH_FIELDS);
+    expect(comparable(ran, served.id, GRAPH_FIELDS)).toEqual(expected);
+    expect(comparable(streamed, served.id, GRAPH_FIELDS)).toEqual(expected);
     return expected;
   }
 
@@ -175,10 +199,11 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
   test("suspended, then resumed", async () => {
     const [suspended, resumed] = await across(async (run) => {
       const waiting = await run({ mode: "ask" });
-      return [waiting, await run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0], value: { ok: true } }] } })];
+      return [waiting, await run({ resume: { runId: waiting.runId, answers: [{ interrupt: { id: waiting.interrupts[0]!.id, definitionId: "approve" }, value: { ok: true } }] } })];
     });
-    expect(suspended).toMatchObject({ status: "suspended", interrupts: [{ definitionId: "approve" }] });
-    expect(resumed).toMatchObject({ status: "completed", state: { approved: true, log: ["approved:true"] }, interrupts: [] });
+    // A graph interrupt id is deterministic, so both sides must name it the same; the resume continues the same run.
+    expect(suspended).toMatchObject({ status: "suspended", interrupts: [{ id: "0:work", definitionId: "approve" }], runId: "#0" });
+    expect(resumed).toMatchObject({ status: "completed", state: { approved: true, log: ["approved:true"] }, interrupts: [], runId: "#0" });
   });
 
   test("failed (a node throws)", async () => {
@@ -206,7 +231,7 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
     });
     const route = await response.json() as object;
     const client = await new TessarClient({ baseURL: host.url }).getGraph(served.id).run({ mode: "done" });
-    expect(normalize(client)).toEqual(normalize(route));
+    expect(normalize(client, idLabels(served.id))).toEqual(normalize(route, idLabels(served.id)));
     expect(route).toMatchObject({ status: "completed" });
   });
 });

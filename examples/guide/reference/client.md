@@ -228,11 +228,11 @@ Returned by `client.getGraph(id)`. Routes below start with `/api/graphs/:graphId
 
 `run()` resolves with the outcome (`GraphOutcomeData`, without a checkpoint) when the run completes, suspends, fails or is cancelled; a failed or cancelled run resolves, it does not throw. `stream()` resolves once the response arrives; its `runId` comes from the `tessar-run-id` header, so it is known before the first event. Leaving a `stream()` does not cancel the run.
 
-`GraphCallOptionsFor<In>` is `GraphCallOptions`, with `context` required for a new run when a [registered](#register) graph's `contextSchema` has a required key. `GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
+`GraphCallOptionsFor<In>` is `GraphCallOptions`, with `context` required for a new run when a [registered](#register) graph's `contextSchema` has a required key, and without `runId` for a resume. `GraphCallOptions` extends `RequestOptions` with the graph's call options, without the store the server passes:
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `runId` | `string` | Id of a new run; a resume names its run in `resume.runId` and takes no `runId` (400). With a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. When it is left out, the client generates one with `crypto.randomUUID()` and sends it. |
+| `runId` | `string` | Id of a new run; a resume names its run in `resume.runId`, so its options type has no `runId` (the server refuses one with 400). With a `runId` of your own, retrying a request that failed in transit answers 409 `GraphRunConflict` instead of running the graph twice, and `runs.get(runId)` reads the run. When it is left out, the client generates one with `crypto.randomUUID()` and sends it. |
 | `maxSteps` | `number` | The run's step limit, 25 by default. |
 | `scope` | `Scope` | Scope stored on the new run; on a resume, a filter. The server adds its auth scope. |
 | `context` | `JsonObject` | Parsed by the graph's `contextSchema` and stored with the run; a resume without it reuses the stored context. With a [`Register`](#register), the `contextSchema` input. |

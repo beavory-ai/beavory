@@ -177,9 +177,12 @@ export type GraphInput<G extends GraphTypes = UntypedGraph> =
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
 /** The input parameter for `In`: a resume as given, or run input checked against the graph's input, unknown keys included. */
 export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown } ? In : Serialized<G["input"]>;
-/** A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless given. */
+/**
+ * A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless
+ * given and takes no `runId`, which the server refuses (400): it names its run in `resume.runId`.
+ */
 export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
-  ? GraphCallOptions<ContextInput<G>>
+  ? Omit<GraphCallOptions<ContextInput<G>>, "runId">
   : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 /** Graph stream events in the order the server sends them: `graph.started` first, with the run's id, and `graph.suspended` or `graph.end` last. */

@@ -492,24 +492,38 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     return { id: "user" };
   } } };
   const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }], server: { auth } }); server = host.server;
-  const client = new TessarClient({ baseURL: host.url }).getGraph("held");
+  // Records the abort route's answers, so the test waits for the refusal the client retries past instead of sleeping.
+  const aborts: number[] = [];
+  let refusal: { status: number; seen: () => void } | undefined;
+  const fetcher: typeof fetch = async (url, init) => {
+    const response = await fetch(url, init);
+    if (new URL(String(url)).pathname.endsWith("/abort")) {
+      aborts.push(response.status);
+      if (response.status === refusal?.status) refusal.seen();
+    }
+    return response;
+  };
+  const refused = (status: number) => new Promise<void>((resolve) => { refusal = { status, seen: resolve }; });
+  const client = new TessarClient({ baseURL: host.url, fetch: fetcher }).getGraph("held");
   const hold = () => {
     const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     held = { arrived: arrived.resolve, release: release.promise };
     return { arrived: arrived.promise, release: release.resolve };
   };
-  const retried = async () => { await new Promise((resolve) => setTimeout(resolve, 200)); };
-
   // A resume: its run is stored suspended, so the abort answers 409 until the request reaches the runtime.
   const waiting = await client.run({});
   const resumeHold = hold();
   const control = new AbortController();
   const resumed = client.run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
   await resumeHold.arrived;
+  const conflict = refused(409);
   control.abort("not needed");
-  await retried();
+  await conflict;
   resumeHold.release();
   expect(await resumed).toMatchObject({ runId: waiting.runId, status: "cancelled", error: { code: "Cancelled" } });
+  expect(aborts[0]).toBe(409);
+  expect(aborts.at(-1)).toBe(204);
+  aborts.length = 0;
   expect(await client.runs.get(waiting.runId).info()).toMatchObject({ status: "cancelled" });
 
   // A new run: it is not stored yet, so the abort answers 404 until it is.
@@ -517,11 +531,14 @@ test("a graph call's signal cancels the run even when it aborts before the serve
   const stopping = new AbortController();
   const started = client.run({ wait: true }, { signal: stopping.signal });
   await runHold.arrived;
+  const missing = refused(404);
   stopping.abort("stop");
-  await retried();
+  await missing;
   runHold.release();
   const cancelled = await started;
   expect(cancelled).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  expect(aborts[0]).toBe(404);
+  expect(aborts.at(-1)).toBe(204);
   expect(await client.runs.get(cancelled.runId).info()).toMatchObject({ status: "cancelled" });
 });
 

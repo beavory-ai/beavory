@@ -14,7 +14,7 @@ type RunOutput =
 type RunProgress =
   | { tool: string; seq: number; status: "started" | "completed" | "failed" }
   | { tool: string; seq: number; progress: JsonValue }
-  | { log: string };
+  | { logs: string[] };
 
 test("codemode is in ToolMap with its input, output and progress types", () => {
   expectTypeOf<Parameters<ToolMap["codemode"]["execute"]>[0]>().toEqualTypeOf<{ code: string }>();

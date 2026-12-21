@@ -16,6 +16,7 @@ const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
 const LEFTOVER_LIFETIME_MS = 8_000;
 const RETURN_DEADLINE_MS = 4_000;
+const SLOW_CONSUMER_MS = 2;
 let root: string;
 
 beforeEach(async () => {
@@ -219,20 +220,69 @@ it("reports stdout and stderr as tool.progress events while the command runs and
   }
 });
 
-it("reports a chunk larger than maxOutputBytes in pieces and keeps characters split between them whole", async () => {
-  const bytes = new TextEncoder().encode("héllo wörld");
-  const { sandbox } = fakeSandbox(({ stdout, exit }) => {
-    stdout.enqueue(bytes);
+type Progress = { stream: string; text: string };
+async function runWithProgress(script: Parameters<typeof fakeSandbox>[0], options: { maxOutputBytes?: number } = {}) {
+  const { sandbox } = fakeSandbox(script);
+  const exec = createExecCommand({ sandbox, ...options });
+  const progress: Progress[] = [];
+  const result = await exec.execute({ command: "greet", reason: "Greet" }, { ...context, progress: (value) => progress.push(exec.checkProgress(value) as Progress) });
+  return { progress, data: (message(result).content[0] as unknown as { data: { stdout: string; truncated: boolean } }).data };
+}
+const encoded = (text: string) => new TextEncoder().encode(text);
+
+it("keeps a character split between reads whole and gathers small reads into few events", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    for (const byte of encoded("héllo wörld")) stdout.enqueue(Uint8Array.of(byte));
     setTimeout(() => exit(0), 10);
   });
-  const exec = createExecCommand({ sandbox, maxOutputBytes: 2 });
-  const progress: { stream: string; text: string }[] = [];
-  await exec.execute({ command: "greet", reason: "Greet" }, { ...context, progress: (value) => progress.push(exec.checkProgress(value) as never) });
-  // 13 bytes in pieces of 2; a piece also carries the end of a character the previous piece cut.
-  expect(progress.length).toBeGreaterThan(5);
-  expect(progress.every(({ stream, text }) => stream === "stdout" && !text.includes("\uFFFD"))).toBe(true);
-  expect(progress.map(({ text }) => text).join("")).toBe("héllo wörld");
+  expect(data.stdout).toBe("héllo wörld");
+  expect(progress).toEqual([{ stream: "stdout", text: "héllo wörld" }]);
 });
+
+it("reports at most maxOutputBytes of progress per call and marks the result truncated", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    stdout.enqueue(encoded("0123456789"));
+    stdout.enqueue(encoded("abcdefghij"));
+    setTimeout(() => exit(0), 10);
+  }, { maxOutputBytes: 15 });
+  expect(progress.map(({ text }) => text).join("")).toBe("0123456789abcde");
+  expect(data).toMatchObject({ stdout: "56789abcdefghij", truncated: true });
+});
+
+it("reports the end of an incomplete character at the end of output as the result does", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    stdout.enqueue(Uint8Array.of(0x61, 0xc3));
+    setTimeout(() => exit(0), 10);
+  });
+  expect(data.stdout).toBe("a\uFFFD");
+  expect(progress.map(({ text }) => text).join("")).toBe("a\uFFFD");
+});
+
+it("keeps a slow stream consumer attached through 8 MB of output", async () => {
+  const command = `${node} -e "process.stdout.write('x'.repeat(8 * 1024 * 1024))"`;
+  const harness = await AgentHarness.create({
+    plugins: [new WorkspacePlugin({ root })],
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: { command, reason: "Write a lot" } },
+    ])) } }, { text: "done" }],
+  });
+  const seen: string[] = [];
+  let progressBytes = 0;
+  try {
+    for await (const event of harness.agent.stream("Write a lot")) {
+      seen.push(event.type);
+      if (event.type === tool.progress) progressBytes += Buffer.byteLength((event.payload.progress as Progress).text);
+      if (event.type === "stream.end") expect(event.payload.status).toBe("completed");
+      await delay(SLOW_CONSUMER_MS);
+    }
+  } finally {
+    await harness.dispose();
+  }
+  expect(seen).not.toContain("stream.error");
+  expect(seen).toContain(tool.end);
+  expect(seen).toContain("stream.end");
+  expect(progressBytes).toBe(50 * 1024);
+}, 60_000);
 
 it("returns when the command exits even though a process it left in the background holds its output open", async () => {
   // The leftover inherits stdout and stderr, as with `npm start &`; on Windows it starts elsewhere so root can be removed.

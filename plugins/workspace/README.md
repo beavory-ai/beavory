@@ -179,10 +179,11 @@ a partial tail if no complete line fits. Output is decoded as UTF-8.
 
 While the command runs, the tool reports its output as it arrives through
 `context.progress()` (core's `tool.progress` event), as
-`{ stream: "stdout" | "stderr", text }`. All output is reported, not only the
-tail the result keeps; a chunk longer than `maxOutputBytes` is reported in
-several pieces, and a character cut between pieces arrives whole. The result is
-unchanged. A background command reports no progress.
+`{ stream: "stdout" | "stderr", text }`. Reads are gathered and sent once they
+reach 8 KiB or after 100 ms, and a character cut between reads arrives whole. Progress covers only the first `maxOutputBytes` of output per call, the
+most the result keeps, so a large output cannot flood a stream consumer; after
+that, output reaches only the result, which then has `truncated: true`. The
+result is unchanged. A background command reports no progress.
 
 Set `shell` to select a different executable (see the defaults table),
 `timeoutMs` to set the execution deadline (default 30,000 ms), and

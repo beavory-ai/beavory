@@ -258,7 +258,7 @@ How commands behave:
 - **Process tree.** When the command exits, times out or is cancelled, the processes it started are stopped with it, so `npm start &` does not outlive the call. The call returns when the command itself exits, even if a process it left behind still holds its output open: output arriving in the next half second is kept, the rest is dropped. In a sandbox this uses the sandbox's `kill()`; on a Linux or macOS host it kills the command's process group. On a Windows host, processes left behind by a shell that already exited may survive.
 - **No input.** Commands get no standard input. A command that asks a question reads end of input, so the model should use non-interactive flags such as `--yes`.
 - **Output.** The tool reads all output and keeps the end: the last 2,000 lines or `maxOutputBytes` across stdout and stderr together, preferring complete lines. `truncated` is `true` when something was dropped. Output is decoded as UTF-8.
-- **Live output.** While the command runs, each piece of output arrives as a `tool.progress` event with `{ stream, text }`, where `stream` is `"stdout"` or `"stderr"`. All output is reported, not only the end the result keeps; a chunk longer than `maxOutputBytes` comes in several pieces, and a character cut between them arrives whole. The result does not change.
+- **Live output.** While the command runs, its output arrives as `tool.progress` events with `{ stream, text }`, where `stream` is `"stdout"` or `"stderr"`. Reads are gathered and sent once they reach 8 KiB or after 100 ms, and a character cut between reads arrives whole. Only the first `maxOutputBytes` of output are reported, the most the result keeps, so a command that prints megabytes cannot flood a slow stream consumer; the rest reaches only the result, which then has `truncated: true`. The result does not change.
 - **Exit codes.** A command killed by a signal reports `exitCode: null` on the host, and 128 plus the signal number in a sandbox.
 - **Environment.** On the host, commands inherit only basic variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR` on Linux and macOS, and `PATH`, `PATHEXT`, `SystemRoot`, `SystemDrive`, `windir`, `ComSpec`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE` and `HOMEPATH` on Windows. Your API keys do not leak into commands by default. In a sandbox, commands get the sandbox's own environment. `env` adds variables in both cases.
 
@@ -355,7 +355,7 @@ A hook checks the text the model sent, not what a command does. `cat .env` or a 
 
 ## Types
 
-Importing `@tessar/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent (one built with a concrete model) then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
+Importing `@tessar/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent, one whose type you take with `typeof agent` (see [Types from your Agent](../reference/agent.md#types-from-your-agent)), then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
 
 | Tool | Output | Progress |
 | --- | --- | --- |

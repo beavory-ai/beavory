@@ -149,9 +149,13 @@ call's path:
 on replay does not run and emits nothing, so each tool run reports its status
 once.
 
-Each `console` line is also reported as `{ log }` when the script writes it,
-and still returned in `logs`. A line longer than the value cap is not
-reported. A replay runs the script again, so its lines are reported again.
+Console lines are also reported as `{ logs }` while the script runs: lines are
+gathered and sent once they reach 8 KiB as JSON or after 100 ms, and always
+before the next call's progress. Reporting stops at the first line that would
+take the reported lines past the value cap as JSON, so a script that logs a lot
+cannot flood a stream consumer; the result's `logs` is trimmed as described in
+Limits. A replay reports only the lines written after the call it paused at,
+since the earlier run reported the rest.
 
 The package declares `codemode` in core's `ToolMap`, so a typed Agent's state,
 `tool.progress` and `tool.end` events type its progress and its

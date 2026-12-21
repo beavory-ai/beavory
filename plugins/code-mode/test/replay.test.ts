@@ -279,6 +279,14 @@ it("reports progress for calls that run and none for replayed ones", async () =>
   ]);
 });
 
+it("reports each console line once across a pause and its replay", async () => {
+  const { read, send } = fixture();
+  const code = 'console.log("before"); const a = await mail.read({}); console.log("read"); await mail.send({ a }); console.log("after"); return "sent";';
+  const { progress, data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
+  expect(data).toEqual({ result: "sent", logs: ["before", "read", "after"] });
+  expect(progress.flatMap((value) => (value as { logs?: string[] }).logs ?? [])).toEqual(["before", "read", "after"]);
+});
+
 it("never stores a result over the value cap", async () => {
   const { send } = fixture();
   const large = defineTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });

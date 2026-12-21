@@ -90,10 +90,15 @@ test("plugins handle the untyped tool context", () => {
   expectTypeOf<ToolExecutionContext["suspend"]>().parameters.toEqualTypeOf<[payload?: JsonValue]>();
 });
 
+// The ToolMap entries with a responseSchema, wherever in the program they are declared.
+type ResumableToolMapName = {
+  [K in keyof ToolMap]: ToolMap[K] extends Tool<any, infer R, any, any, any, any, any> ? ([R] extends [z.ZodType] ? K : never) : never;
+}[keyof ToolMap];
+
 test("InterruptOf lists each resumable tool and each declared interruption", () => {
-  // keyof InterruptionMap: this file's "approval" and the entries other files of the test program declare; "codemode":
-  // the resumable tool @tessar/code-mode declares in ToolMap, which is in this program too.
-  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | "search" | "codemode" | keyof InterruptionMap>();
+  // keyof InterruptionMap and ResumableToolMapName: this file's "approval" and "search", and the entries other packages of
+  // the test program declare.
+  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | ResumableToolMapName | keyof InterruptionMap>();
   void ((i: InterruptOf<Shop>) => {
     if (i.definitionId === "refund") {
       expectTypeOf(i.kind).toEqualTypeOf<"tool-result">();
@@ -118,10 +123,10 @@ test("an Agent without tools lists the declared ones; a bare Tool is not resumab
   void (() => {
     const plain = new Agent({ id: "plain", model });
     expectTypeOf<ToolNameOf<typeof plain>>().toEqualTypeOf<keyof ToolMap>();
-    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | "codemode" | keyof InterruptionMap>();
+    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<ResumableToolMapName | keyof InterruptionMap>();
     const bare: Tool = refund;
     const wrapped = new Agent({ id: "wrapped", model, tools: { bare } });
-    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | "codemode" | keyof InterruptionMap>();
+    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<ResumableToolMapName | keyof InterruptionMap>();
   });
 });
 

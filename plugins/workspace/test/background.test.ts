@@ -7,7 +7,8 @@ import { AgentHarness, type ModelScript } from "@tessar/core/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SandboxProcess } from "@tessar/sandbox";
 import { BackgroundCommands } from "../src/background.js";
-import { WorkspacePlugin } from "../src/index.js";
+import type { ToolExecutionContext } from "@tessar/core/tool";
+import { createExecCommand, WorkspacePlugin } from "../src/index.js";
 
 // When on, the log file opens in a directory that does not exist, as if it were removed or the disk were full.
 const unwritableLog = vi.hoisted(() => ({ on: false }));
@@ -198,6 +199,25 @@ function heldOpen(): SandboxProcess {
 }
 const fakeSession = (id: string) => ({ id, isDisposed: () => false, followUp: async () => {} }) as unknown as SessionHookHandle;
 const STOP_DEADLINE_MS = 5_000;
+
+it("reports no progress for a background command", async () => {
+  const commands = new BackgroundCommands();
+  const exec = createExecCommand({ root }, commands);
+  const progress: unknown[] = [];
+  const session = fakeSession("no-progress");
+  commands.claim("start", session);
+  try {
+    const context = { signal: AbortSignal.any([]), toolExecutionId: "start", progress: (value: unknown) => progress.push(value) };
+    await exec.execute(background("console.log('hi')"), context as unknown as ToolExecutionContext);
+    await vi.waitFor(() => {
+      commands.claim("read", session);
+      expect(commands.output("read", "job-1")).toMatchObject({ output: "hi\n", running: false });
+    }, WAIT);
+    expect(progress).toEqual([]);
+  } finally {
+    await commands.dispose();
+  }
+});
 
 it("stops a job, closes its Session and disposes without waiting forever for output a leftover process holds open", async () => {
   const commands = new BackgroundCommands();

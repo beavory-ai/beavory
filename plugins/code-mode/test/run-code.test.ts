@@ -145,25 +145,43 @@ describe("createRunCode", () => {
     ]);
   });
 
-  it("reports each console line as progress while the script runs and still returns every log", async () => {
+  it("reports console lines as progress while the script runs, flushed before each call status", async () => {
     const tool = createRunCode({ tools: { t: [list] } });
     const emitted: JsonValue[] = [];
     const outer = { ...context, progress: (progress: JsonValue) => emitted.push(tool.checkProgress(progress)) } as ToolExecutionContext;
-    const result = data(await tool.execute({ code: 'console.log("a", 1); await t.list({}); console.warn({ b: 2 }); return 0;' }, outer));
-    expect(result).toEqual({ result: 0, logs: ["a 1", "{ b: 2 }"] });
+    const result = data(await tool.execute({ code: 'console.log("a", 1); console.log("b"); await t.list({}); console.warn({ c: 2 }); return 0;' }, outer));
+    expect(result).toEqual({ result: 0, logs: ["a 1", "b", "{ c: 2 }"] });
     expect(emitted).toEqual([
-      { log: "a 1" },
+      { logs: ["a 1", "b"] },
       { tool: "t.list", seq: 0, status: "started" },
       { tool: "t.list", seq: 0, status: "completed" },
-      { log: "{ b: 2 }" },
+      { logs: ["{ c: 2 }"] },
     ]);
   });
 
-  it("does not report a console line longer than the value cap as progress", async () => {
+  it("gathers many console lines into few progress events", async () => {
+    const emitted: { logs: string[] }[] = [];
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress as { logs: string[] }) } as ToolExecutionContext;
+    await run({ t: [list] }, "for (let i = 0; i < 2000; i++) console.log(i); return 0;", outer);
+    expect(emitted.flatMap(({ logs }) => logs)).toEqual(Array.from({ length: 2000 }, (_, i) => String(i)));
+    expect(emitted.length).toBeLessThan(10);
+  });
+
+  it("stops reporting console lines once they would pass the log cap", async () => {
+    const emitted: { logs: string[] }[] = [];
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress as { logs: string[] }) } as ToolExecutionContext;
+    await run({ t: [list] }, 'for (let i = 0; i < 3000; i++) console.log("x".repeat(1000) + i); return null;', outer);
+    const reported = emitted.flatMap(({ logs }) => logs);
+    expect(JSON.stringify(reported).length).toBeLessThanOrEqual(1_000_000);
+    expect(reported).toEqual(Array.from({ length: reported.length }, (_, i) => "x".repeat(1000) + i));
+    expect(reported.length).toBeGreaterThan(900);
+  });
+
+  it("reports no console line after one that does not fit the log cap", async () => {
     const emitted: JsonValue[] = [];
     const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
-    await run({ t: [list] }, 'console.log("x".repeat(1_000_000)); console.log("y"); return 0;', outer);
-    expect(emitted).toEqual([{ log: "y" }]);
+    await run({ t: [list] }, 'console.log("a"); console.log("x".repeat(1_000_000)); console.log("y"); return 0;', outer);
+    expect(emitted).toEqual([{ logs: ["a"] }]);
   });
 
   it("lets the script catch an inner tool's error", async () => {
@@ -231,6 +249,11 @@ describe("createRunCode", () => {
   it("returns an error result when transformResult throws", async () => {
     const result = await run({ t: [list] }, "return 1;", context, { transformResult: () => { throw new RangeError("deep"); } });
     expect(result).toEqual({ error: { name: "RangeError", message: "deep" }, logs: [] });
+  });
+
+  it("fails with InvalidData when transformResult returns a value the output schema rejects", async () => {
+    await expect(createRunCode({ tools: { t: [list] }, transformResult: () => undefined as never }).execute({ code: "return 1;" }, context))
+      .rejects.toMatchObject({ code: "InvalidData", details: { target: "toolOutput" } });
   });
 
   it("rejects a suspending inner tool without CodeModePlugin", async () => {

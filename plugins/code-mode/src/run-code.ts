@@ -20,6 +20,9 @@ const DESCRIBE = `${CODEMODE}.describe`;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const MAX_VALUE_LENGTH = 1_000_000;
 const LOGS_DROPPED_MARKER = "[earlier console output dropped]";
+// Console progress sends gathered lines once they reach this length as JSON, or after this delay, so stream consumers get few events.
+const LOG_PIECE_LENGTH = 8 * 1024;
+const LOG_DELAY_MS = 100;
 const NODE = "node";
 const CODE_TIMEOUT = "CodeTimeout";
 const CODE_VALUE_TOO_LARGE = "CodeValueTooLarge";
@@ -38,19 +41,19 @@ const RESERVED_WORDS = new Set([
 ]);
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
 const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
-// Progress `codemode` emits around each inner call that runs (a replayed call emits none), and for each console line.
+const LOGS = z.array(z.string());
+// Progress `codemode` emits around each inner call that runs (a replayed call emits none), and for console lines.
 type Progress =
   | { tool: string; seq: number; status: (typeof CALL_STATUS)[keyof typeof CALL_STATUS] }
   | { tool: string; seq: number; progress: JsonValue }
-  | { log: string };
+  | { logs: string[] };
 // Annotated so the declared types (core's JsonValue) are what ToolMap shows, not Zod's JSON type.
 const PROGRESS: z.ZodType<Progress> = z.union([
   z.object({ tool: z.string(), seq: z.number(), status: z.enum(Object.values(CALL_STATUS)) }),
   z.object({ tool: z.string(), seq: z.number(), progress: z.json() }),
-  z.object({ log: z.string() }),
+  z.object({ logs: LOGS }),
 ]);
 // ExecuteResult: what the script returned, or why it failed, with its console output.
-const LOGS = z.array(z.string());
 const OUTPUT: z.ZodType<ExecuteResult> = z.union([
   z.object({ result: z.json(), logs: LOGS }),
   z.object({ error: z.object({ name: z.string(), message: z.string(), line: z.number().optional() }), logs: LOGS }),
@@ -142,6 +145,44 @@ function toolValue(message: ToolMessage): JsonValue {
   if (parts.length > 0 && parts.every((part) => part.type === "text"))
     return parts.map((part) => (part as { text: string }).text).join("\n");
   throw scriptError(UNSUPPORTED_TOOL_RESULT, "The tool returned content other than text or JSON data, which a script cannot use.");
+}
+
+/** Reports console lines until they would pass the cap the returned logs have; later lines reach only the result. */
+function logProgress(report: (progress: Progress) => void) {
+  // The length of the reported lines as one JSON array: its brackets, less the comma the first line does not need.
+  let used = 1;
+  let full = false;
+  let pending: string[] = [];
+  let pendingLength = 0;
+  let timer: NodeJS.Timeout | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (pending.length) report({ logs: pending });
+    pending = [];
+    pendingLength = 0;
+  };
+  return {
+    add(text: string): void {
+      if (full) return;
+      const length = size(text) + 1;
+      if (used + length > MAX_VALUE_LENGTH) {
+        full = true;
+        flush();
+        return;
+      }
+      used += length;
+      pending.push(text);
+      pendingLength += length;
+      if (pendingLength >= LOG_PIECE_LENGTH) flush();
+      else timer ??= setTimeout(flush, LOG_DELAY_MS);
+    },
+    flush,
+    end(): void {
+      full = true;
+      flush();
+    },
+  };
 }
 
 function trimLogs(logs: string[]): string[] {
@@ -267,6 +308,12 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       `${message} Scripts that pause must call tools in a fixed order with fixed inputs.`,
     );
     let held = response;
+    const consoleLines = logProgress((value) => context.progress(value));
+    // Lines written before a call's progress are sent first, so a UI shows them in order.
+    const progress = (value: Progress) => {
+      consoleLines.flush();
+      context.progress(value);
+    };
     let seq = 0;
     let queue: Promise<unknown> = Promise.resolve();
 
@@ -285,7 +332,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     };
     // Runs an inner tool, reporting its status through codemode's progress.
     const track = async <T>(path: string, n: number, work: () => Promise<T>): Promise<T> => {
-      const status = (status: string) => context.progress({ tool: path, seq: n, status });
+      const status = (status: (typeof CALL_STATUS)[keyof typeof CALL_STATUS]) => progress({ tool: path, seq: n, status });
       status(CALL_STATUS.started);
       try {
         const result = await work();
@@ -358,7 +405,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         signal,
         ...(tool.contextSchema ? { context: tool.checkContext(executionContext) } : {}),
         ...(tool.progressSchema
-          ? { progress: (value: JsonValue) => context.progress({ tool: path, seq: n, progress: tool.checkProgress(value) }) }
+          ? { progress: (value: JsonValue) => progress({ tool: path, seq: n, progress: tool.checkProgress(value) }) }
           : {}),
         suspend: (payload?: JsonValue) => {
           const suspension = new ToolSuspension(tool.checkPayload(payload));
@@ -392,15 +439,16 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
       timeoutMs,
     );
-    // Like the returned logs, a line over the cap is dropped.
+    // A replay reruns the script: lines written before it reaches the call it paused at were reported by the earlier run.
     const log = (text: string) => {
-      if (size(text) <= MAX_VALUE_LENGTH) context.progress({ log: text });
+      if (held === undefined) consoleLines.add(text);
     };
     const settled = await runner.execute(code, fns, signal, log).then(
       (outcome) => ({ outcome }),
       (error: unknown) => ({ error }),
     );
     clearTimeout(timer);
+    consoleLines.end();
     const reason: unknown = stop.signal.reason;
     stop.abort(new Error("codemode finished before this call completed."));
     // Journal writes commit codemode's execution, so let the aborted call settle first.

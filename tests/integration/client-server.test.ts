@@ -239,7 +239,7 @@ test("explicit Session abort is separate from disconnect", async () => {
   await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(TessarClientError);
 });
 
-test("aborting a call's signal cancels the server execution and rejects with the reason; leaving a loop only detaches", async () => {
+test("aborting a call's signal cancels the server execution and the call ends with the cancelled outcome, as in core; leaving a loop only detaches", async () => {
   const hold = new Promise<void>(() => { });
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
@@ -259,13 +259,15 @@ test("aborting a call's signal cancels the server execution and rejects with the
   expect((await iterator.next()).value).toMatchObject({ streamId: stream.id, threadId: stream.threadId });
   await expect.poll(() => model.calls.length).toBe(1);
   streaming.abort("left the page");
-  await expect(iterator.next()).rejects.toBe("left the page");
+  let final = (await iterator.next()).value as StateEvent;
+  for (let next = await iterator.next(); !next.done; next = await iterator.next()) final = next.value;
+  expect(final.payload.state).toMatchObject({ status: "cancelled", reason: "left the page" });
 
   const generating = new AbortController();
   const result = agent.generate("two", { signal: generating.signal });
   await expect.poll(() => model.calls.length).toBe(2);
   generating.abort("changed my mind");
-  await expect(result).rejects.toBe("changed my mind");
+  expect(await result).toMatchObject({ status: "cancelled", reason: "changed my mind", streamId: generated[0] });
 
   const detached = await agent.stream("three");
   for await (const _event of detached) break;
@@ -277,13 +279,16 @@ test("aborting a call's signal cancels the server execution and rejects with the
   const recovered = agent.generate({ recover: { threadId: failed.threadId, streamId: failed.streamId } }, { signal: recovering.signal });
   await expect.poll(() => model.calls.length).toBe(5);
   recovering.abort("stop recovering");
-  await expect(recovered).rejects.toBe("stop recovering");
+  expect(await recovered).toMatchObject({ status: "cancelled", reason: "stop recovering", streamId: failed.streamId });
 
-  // Aborted before the server answers, even before it admits the execution.
+  // Aborted before the server answers, even before it admits the execution: the stream still opens and ends cancelled.
   const early = new AbortController();
   const pending = agent.stream("six", { signal: early.signal });
   early.abort("too soon");
-  await expect(pending).rejects.toBe("too soon");
+  const cancelled = await last(await pending);
+  expect(cancelled.payload.state).toMatchObject({ status: "cancelled", reason: "too soon" });
+  // The run was cancelled before any answer: the user's message is all it holds.
+  expect(cancelled.payload.state.messages.map(message => message.role)).toEqual(["user"]);
 
   const session = await agent.sessions.create();
   const records = async () => {
@@ -297,8 +302,7 @@ test("aborting a call's signal cancels the server execution and rejects with the
   expect(streams.get(stream.id!)).toMatchObject({ status: "cancelled", reason: "left the page" });
   expect(streams.get(generated[0]!)).toMatchObject({ status: "cancelled", reason: "changed my mind" });
   expect(streams.get(failed.streamId)).toMatchObject({ status: "cancelled", reason: "stop recovering" });
-  expect([...streams.values()].filter(record => record.reason === "too soon")).toHaveLength(1);
-  expect(model.calls.length).toBeLessThanOrEqual(6);
+  expect(streams.get(cancelled.streamId!)).toMatchObject({ status: "cancelled", reason: "too soon" });
 });
 
 test("aborting a generate resume's signal cancels the execution on the interrupt's stream", async () => {
@@ -313,7 +317,7 @@ test("aborting a generate resume's signal cancels the execution on the interrupt
   const resumed = agent.generate({ resume: { interrupt: outcome.interrupt!, value: "yes" } }, { signal: control.signal });
   await expect.poll(() => model.calls.length).toBe(2);
   control.abort("no longer needed");
-  await expect(resumed).rejects.toBe("no longer needed");
+  expect(await resumed).toMatchObject({ status: "cancelled", reason: "no longer needed", streamId: outcome.streamId });
   const session = await agent.sessions.create();
   expect(await session.thread.get(outcome.threadId).getStream(outcome.streamId)).toMatchObject({ status: "cancelled", reason: "no longer needed" });
 });

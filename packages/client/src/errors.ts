@@ -5,6 +5,7 @@ export const CLIENT_ERROR_CODE = {
   HTTP_ERROR: "HttpError",
   INVALID_RESPONSE: "InvalidResponse",
   CONSUMER_ALREADY_ATTACHED: "ConsumerAlreadyAttached",
+  INVALID_STATE: "InvalidState",
 } as const;
 
 export class TessarClientError extends Error {

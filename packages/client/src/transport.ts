@@ -9,6 +9,8 @@ export interface TessarClientOptions {
 }
 export interface RequestOptions { signal?: AbortSignal }
 export const HTTP_METHOD = { GET: "GET", POST: "POST", PUT: "PUT", PATCH: "PATCH", DELETE: "DELETE" } as const;
+/** The event an `AbortSignal` dispatches. */
+export const ABORT_EVENT = "abort";
 export const MIME = { JSON: "application/json", SSE: "text/event-stream" } as const;
 export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type", STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id" } as const;
 const NO_CONTENT = 204;

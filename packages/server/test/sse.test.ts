@@ -5,6 +5,12 @@ import { start } from "./helpers.js";
 import type { Tessar } from "../src/index.js";
 import { EventEnvelope, stateChanged, type RuntimeState } from "@tessar/core";
 import { LatestStateWriter, SseTransport } from "../src/http/sse.js";
+import express from "express";
+import fastify from "fastify";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { TessarServer as ExpressServer } from "../src/framework/express.js";
+import { TessarServer as FastifyServer } from "../src/framework/fastify.js";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
@@ -156,8 +162,34 @@ test("openEvents on a closed transport detaches the viewer so the producer drops
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
 
+/** Serves `tessar` through an adapter on a fresh app and listens on a random local port. */
+async function adapterHost(tessar: Tessar<any>, framework: "express" | "fastify") {
+  const hostname = "127.0.0.1";
+  if (framework === "express") {
+    const app = express();
+    const adapter = new ExpressServer({ app, tessar });
+    await adapter.init();
+    const listener = app.listen(0, hostname);
+    await once(listener, "listening");
+    const { port } = listener.address() as AddressInfo;
+    return { url: `http://${hostname}:${port}`, shutdown: async () => {
+      await adapter.shutdown();
+      listener.closeAllConnections();
+      await new Promise<void>(resolve => listener.close(() => resolve()));
+      await tessar.shutdown();
+    } };
+  }
+  const app = fastify();
+  const adapter = new FastifyServer({ app, tessar });
+  await adapter.init();
+  const url = await app.listen({ port: 0, host: hostname });
+  return { url, shutdown: async () => { await adapter.shutdown(); await app.close(); await tessar.shutdown(); } };
+}
+
 test.each([
   ["Hono adapter", undefined],
+  ["Express adapter", (tessar: Tessar<any>) => adapterHost(tessar, "express")],
+  ["@tessar/server/fastify adapter", (tessar: Tessar<any>) => adapterHost(tessar, "fastify")],
   ["standalone Fastify host", (tessar: Tessar<any>) => tessar.listen(0, "127.0.0.1")],
 ] as const)("%s sends the stream and thread ids as headers before the first event", async (_host, boot) => {
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
@@ -171,6 +203,11 @@ test.each([
   const events = async (response: Response) => (await response.text()).split("\n")
     .filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice("data: ".length)));
   // Header values are percent-encoded, so an id outside ISO-8859-1 cannot break the response.
+  // A lone surrogate could not be encoded: it is refused before anything runs.
+  const lone = await post({ input: "hi", options: { id: "a\uD800" } });
+  expect(lone.status).toBe(400);
+  expect(await lone.json()).toMatchObject({ error: { code: "InvalidRequest", message: "id must be well-formed Unicode" } });
+  expect(model.calls).toHaveLength(0);
   const named = await post({ input: "hi", options: { id: "Việt Nam" } });
   const [namedStream, namedThread] = ids(named);
   expect(namedStream).toBe(encodeURIComponent("Việt Nam"));

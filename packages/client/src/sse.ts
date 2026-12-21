@@ -1,9 +1,8 @@
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
-import { MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
+import { ABORT_EVENT, MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
 
 const STATE_CHANGED = "state.changed";
-const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
 const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
@@ -26,8 +25,6 @@ export interface StateStreamControl {
   abort(id: string | null, reason?: string): Promise<void>;
   /** Called once when the stream closes. */
   closed?(): void;
-  /** While the caller's signal aborts the execution: resolves once the stream's signal is aborted too. */
-  cancelling?(): Promise<void> | undefined;
 }
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
 /** Turns one SSE event into a value, or `undefined` to skip it. */
@@ -35,8 +32,10 @@ type Parse<T> = (event: string, data: string) => T | undefined;
 
 export async function stateStream(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream> {
   const body = await sseBody(response);
-  const id = idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null;
-  return new StateReader(body.getReader(), signal, id, idHeader(response, HEADER.THREAD_ID), control);
+  let id: string | null, threadId: string | null;
+  try { [id, threadId] = [idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null, idHeader(response, HEADER.THREAD_ID)]; }
+  catch (error) { await body.cancel(); throw error; }
+  return new StateReader(body.getReader(), signal, id, threadId, control);
 }
 
 /** Ids are sent percent-encoded, so any id fits in a header. */
@@ -103,7 +102,7 @@ class StreamReader<T> implements AsyncIterable<T> {
   private cleanup?: Promise<void>;
   private readonly iterator: AsyncGenerator<T>;
   constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal,
-    private readonly hooks: Pick<StateStreamControl, "closed" | "cancelling"> = {}) {
+    private readonly closed?: () => void) {
     this.iterator = this.decode();
     if (signal?.aborted) this.onAbort();
     else signal?.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
@@ -112,7 +111,7 @@ class StreamReader<T> implements AsyncIterable<T> {
   protected stop(): Promise<void> {
     return this.cleanup ??= (async () => {
       this.signal?.removeEventListener(ABORT_EVENT, this.onAbort);
-      this.hooks.closed?.();
+      this.closed?.();
       try { await this.reader.cancel(); } catch { /* Preserve the read/fetch failure, not a cleanup error. */ }
       finally { this.reader.releaseLock(); }
     })();
@@ -128,11 +127,7 @@ class StreamReader<T> implements AsyncIterable<T> {
     return {
       next: async () => {
         this.signal?.throwIfAborted();
-        const result = await this.iterator.next();
-        // An event read while the execution was being aborted does not hide the abort: reject with its reason.
-        const cancelling = this.hooks.cancelling?.();
-        if (cancelling) { await cancelling; this.signal?.throwIfAborted(); }
-        return result;
+        return this.iterator.next();
       },
       return: async () => {
         await this.stop();
@@ -185,10 +180,12 @@ class StreamReader<T> implements AsyncIterable<T> {
 class StateReader extends StreamReader<StateEvent> implements StateStream {
   constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined,
     readonly id: string | null, readonly threadId: string | null, private readonly control: StateStreamControl) {
-    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined, signal, control);
+    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined, signal, control.closed);
   }
   async abort(reason?: string): Promise<void> {
-    try { await this.control.abort(this.id, reason); }
+    // Called outside the try: a stream with nothing to abort throws and stays open.
+    const aborting = this.control.abort(this.id, reason);
+    try { await aborting; }
     finally { await this.close(); }
   }
 }

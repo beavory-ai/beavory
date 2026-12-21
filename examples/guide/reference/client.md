@@ -95,11 +95,10 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 
 Aborting the `signal` of `generate()` or `stream()`:
 
-1. calls `abort()` with the call's stream id and the reason, when it is a string, and the call's `scope`. For new input the id is `options.id`, or one the client generates with `crypto.randomUUID()` and sends, so it is known before the response. For `{ recover }` it is the target's `streamId`; for `{ resume }`, the interrupt's `streamId`, else the `tessar-stream-id` response header. A `generate()` resume without the interrupt's `streamId` skips this step. While the server has not admitted the run yet and answers 404 `StreamNotFound` or 409 `InvalidTransition`, the client retries every 50 ms, until the response arrives;
-2. then closes the request or the SSE connection;
-3. then rejects the call, the pending `stream()` or the stream's next `next()`, with the signal's reason. Core's `generate()` resolves with status `cancelled` instead.
+1. calls `abort()` with the call's stream id, the reason when it is a string, and the call's `scope`. For new input the id is `options.id`, or one the client generates with `crypto.randomUUID()` and sends, so it is known before the response. For `{ recover }` it is the target's `streamId`; for `{ resume }`, the interrupt's `streamId`, else the `tessar-stream-id` response header. Until the call's request reaches the server's core, the abort route answers 404 `StreamNotFound`; the client retries it every 50 ms as long as the call's response has not arrived. The server waits for a registered run's admission, then cancels it;
+2. keeps the request open, as core does: `generate()` resolves with the outcome, `cancelled` with the reason (or `completed` if the run finished first), and the stream yields up to the cancelled state and ends. A `stream()` aborted before its response still resolves.
 
-A signal that is already aborted rejects with its reason before any request.
+When no abort can be sent, the client closes the request or the SSE connection instead, and the call, the pending `stream()` or the stream's next `next()` rejects with the signal's reason: a `generate()` resume without the interrupt's `streamId`, or an abort the server refuses (any other error status, or a 404 once the response arrived, as after the run ended). A signal that is already aborted rejects with its reason before any request.
 
 `ExecutionOptions` extends `RequestOptions`:
 
@@ -250,11 +249,11 @@ interface StateStream extends AsyncIterable<StateEvent> {
 interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 ```
 
-- `StateStream.id` and `threadId` come from the `tessar-stream-id` and `tessar-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 404 `StreamNotFound` after the run ended, once the stream is closed.
+- `StateStream.id` and `threadId` come from the `tessar-stream-id` and `tessar-thread-id` response headers, sent before the first event, so they are known before you read. A Session state stream has `id: null` and the selected Thread's `threadId`, or `null` without one. `abort(reason?)` aborts the execution through `agent.abort(id)`, or the Session through `session.abort()`, then closes the stream; it rejects with the server's error, such as 404 `StreamNotFound` after the run ended, once the stream is closed. On an Agent stream whose response named no stream id it throws `InvalidState` and leaves the stream open.
 - `StateStream` yields `state.changed` events. Each `StateEvent` has `type`, `timestamp`, event context such as `sessionId` and `threadId`, and the full `payload.state`, so you can render each one as is. Other SSE events are skipped.
 - `GraphEventStream` yields each graph event in order: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, which carry the run's `outcome` (`GraphOutcomeData`, without a checkpoint); `graph.end` covers completed, failed and cancelled runs. See `GraphStreamEvent` for each shape.
 - A stream has one consumer. Iterating it a second time throws `ConsumerAlreadyAttached`.
-- Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` aborts the run first ([Cancellation](#cancellation)); on the other streams it only closes the connection.
+- Breaking out of the loop closes the connection. On the server this detaches the viewer; it does not stop the execution or the graph run. Aborting the `signal` of `agent.stream()` aborts the run, and the stream then ends with its cancelled state ([Cancellation](#cancellation)); on the other streams it only closes the connection.
 - A response that is not `text/event-stream`, an invalid event and an event over 64 Mi characters throw `InvalidResponse`.
 
 ## RequestOptions
@@ -263,7 +262,7 @@ interface GraphEventStream extends AsyncIterable<GraphStreamEvent> {}
 interface RequestOptions { signal?: AbortSignal }
 ```
 
-Aborting `signal` cancels the request and rejects with the signal's reason, not a `TessarClientError`. `agent.generate()` and `agent.stream()` abort the run first; see [Cancellation](#cancellation).
+Aborting `signal` cancels the request and rejects with the signal's reason, not a `TessarClientError`. `agent.generate()` and `agent.stream()` abort the run instead and end with its cancelled outcome; see [Cancellation](#cancellation).
 
 ## TessarClientError
 
@@ -288,6 +287,7 @@ class TessarClientError extends Error
 | `HttpError` | The server answered a non-2xx status. `status` is set, and `remote` holds the body's `error` when it is a valid `ErrorInfo`. A proxy page leaves `remote` undefined and the message `HTTP request failed (<status>)`. |
 | `InvalidResponse` | A success body that is not a JSON object or array, or an invalid SSE response or event. |
 | `ConsumerAlreadyAttached` | A stream is iterated twice. |
+| `InvalidState` | `abort()` on an Agent stream whose response named no stream id. |
 
 Network and abort failures come from `fetch` unchanged. A successful request can still report a failed run, including a provider failure in `generate()`: check `status` and `error` in the result or state.
 

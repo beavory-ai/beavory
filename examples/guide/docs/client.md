@@ -355,18 +355,16 @@ Every method takes a `signal`. On `agent.generate()` and `agent.stream()` it mea
 const controller = new AbortController();
 const timer = setTimeout(() => controller.abort("Took too long"), 30_000);
 try {
-  await client.getAgent("assistant").generate("Summarize this report.", { signal: controller.signal });
-} catch (error) {
-  if (!controller.signal.aborted) throw error;
-  console.log("cancelled:", controller.signal.reason);
+  const result = await client.getAgent("assistant").generate("Summarize this report.", { signal: controller.signal });
+  if (result.status === "cancelled") console.log("cancelled:", result.reason); // "Took too long"
 } finally {
   clearTimeout(timer);
 }
 ```
 
-1. **The client aborts the run on the server**, through `POST /streams/:streamId/abort`, with the reason when it is a string. For new input it gives the run an `id` itself, unless you passed one, so this works even before the server answers. A `recover` aborts its target stream, and a `resume` the interrupt's stream: pass the whole `interrupt` from the outcome or state, which carries its `streamId`. A `generate()` resume given only `{ id, threadId }` cannot be aborted on the server; its request just closes.
-2. **Then it closes the request or the stream.**
-3. **Then the call rejects with the signal's reason**: `generate()`, a `stream()` still waiting for its response, or the stream's pending `next()`. Core's `generate()` resolves with status `cancelled` instead; over HTTP the request is closed, so there is no outcome to return. Read it with `thread.getStream(streamId)` if you need it.
+- **The client aborts the run on the server**, through `POST /streams/:streamId/abort`, with the reason when it is a string. For new input it gives the run an `id` itself, unless you passed one, so this works even before the server answers. A `recover` aborts its target stream, and a `resume` the interrupt's stream: pass the whole `interrupt` from the outcome or state, which carries its `streamId`.
+- **Then the call ends like a cancelled run in core.** The request stays open: `generate()` resolves with the outcome, status `cancelled` and your reason (or `completed` if the run finished first), and a stream yields the cancelled state and ends. A `stream()` aborted before its response still opens and ends that way.
+- **When no abort can be sent, the request closes instead** and the call rejects with the signal's reason. That happens for a `generate()` resume given only `{ id, threadId }`, which has no stream id before its response, and when the server refuses the abort, for example with 403 or because the run already ended.
 
 Leaving a `for await` loop without aborting only closes the stream, and the run goes on. On every other method, such as `session.state.stream()` or `session.followUp()`, aborting `signal` only cancels the HTTP request, and the method throws the abort reason. To stop a Session's work, call `session.abort()`; `abort()` on a Session state stream does the same.
 

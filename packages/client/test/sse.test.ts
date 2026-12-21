@@ -68,28 +68,64 @@ test("break cancels/releases the reader and a stream cannot be consumed twice", 
   expect(() => stream[Symbol.asyncIterator]()).toThrowError(expect.objectContaining({ code: "ConsumerAlreadyAttached" }));
 });
 
-/** Answers the stream request with `response` and the abort routes with 204, recording each request in order. */
-function abortable(response: Response) {
+/** Answers the stream request with `response` and the abort route with `abort` (204 by default), recording each request in order. */
+function abortable(response: Response, abort: () => Response = () => new Response(null, { status: 204 })) {
   const order: string[] = [];
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async url => {
     order.push(new URL(String(url)).pathname);
-    return order.length === 1 ? response : new Response(null, { status: 204 });
+    return order.length === 1 ? response : abort();
   });
   return { order, fetcher, client: new TessarClient({ baseURL: "http://test", fetch: fetcher }) };
 }
+const cancelledFrame = `event: state.changed\ndata: ${JSON.stringify({ ...event, payload: { state: { ...state, status: "cancelled" } } })}\n\n`;
 
-test("abort before iteration aborts the execution, then releases the body and preserves reason", async () => {
+test("aborting the signal of an open stream aborts the execution and keeps reading until the cancelled state", async () => {
+  let server!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(c) { server = c; c.enqueue(new TextEncoder().encode(frame)); } });
+  const abort = new AbortController();
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1", "tessar-thread-id": "t1" } }), () => {
+    // Like the server: the run ends cancelled and its stream closes.
+    server.enqueue(new TextEncoder().encode(cancelledFrame));
+    server.close();
+    return new Response(null, { status: 204 });
+  });
+  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
+  const statuses = [];
+  for await (const value of stream) {
+    statuses.push(value.payload.state.status);
+    if (statuses.length === 1) abort.abort(new DOMException("Stop", "AbortError"));
+  }
+  expect(statuses).toEqual(["idle", "cancelled"]);
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
+});
+
+test("a stream whose abort the server refuses releases the body and rejects with the reason", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const abort = new AbortController();
-  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1", "tessar-thread-id": "t1" } }));
-  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal });
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1" } }),
+    () => Response.json({ error: { source: "tessar", name: "TessarError", code: "StreamNotFound", message: "gone", retryable: false } }, { status: 404 }));
+  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
   const reason = new DOMException("Stop", "AbortError");
   abort.abort(reason);
   await vi.waitFor(() => expect(body.locked).toBe(false));
   expect(cancel).toHaveBeenCalledTimes(1);
+  // The response had arrived, so a 404 is not retried.
   expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(reason);
+});
+
+test("abort() on a stream without a stream id throws InvalidState and keeps it open; a malformed id header releases the body", async () => {
+  const stream = await clientFor(new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
+  await expect(stream.abort()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidState" });
+  const events = [];
+  for await (const value of stream) events.push(value);
+  expect(events).toEqual([event]);
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ cancel });
+  await expect(clientFor(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "%E0%A4%A" } })).getAgent("a").stream("hi"))
+    .rejects.toMatchObject({ code: "InvalidResponse" });
+  expect(cancel).toHaveBeenCalledTimes(1);
 });
 
 test("a state stream exposes its ids from the headers and abort() aborts the execution, then closes the stream", async () => {

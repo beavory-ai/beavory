@@ -181,6 +181,8 @@ export function validateFields(data: Record<string, unknown>): void {
   for (const [key, field] of Object.entries(data)) {
     if (STRING_FIELDS.includes(key) &&
       (typeof field !== "string" || (!EMPTY_STRING_FIELDS.includes(key) && !field.trim()))) bad(key + " must be a string");
+    // A lone surrogate cannot be percent-encoded into the stream id headers; refuse it before anything starts.
+    if (STRING_FIELDS.includes(key) && !(field as string).isWellFormed()) bad(key + " must be well-formed Unicode");
     if (key === "id" && isDotSegment(field)) bad("id must be an addressable URL segment");
     if (OBJECT_FIELDS.includes(key) &&
       (!field || typeof field !== "object" || Array.isArray(field))) bad(key + " must be an object");

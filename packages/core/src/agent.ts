@@ -481,8 +481,13 @@ export class Agent<
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     if (scope !== undefined && box.scope === undefined)
       await box.runtime.queries.requireThread(box.threadId, { scope });
-    if (!box.admitted)
-      fail(ERROR_CODE.INVALID_TRANSITION, "Execution cannot be aborted before admission");
+    if (!box.admitted) {
+      // Abort once admitted; an execution that ends before its admission leaves nothing to abort.
+      const admitted = box.ready.then(() => this.abort(streamId, { reason, scope }), () => undefined);
+      // A hook of this execution cannot wait for the admission it delays: the abort is accepted and lands once admitted.
+      if (box.frame?.hooksRunning) { void admitted.catch(() => undefined); return; }
+      return admitted;
+    }
     await box.detaching;
     const owns = () => !box.sessionOwned && findSignalTarget(this, { streamId }) === box;
     if (!owns()) fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);

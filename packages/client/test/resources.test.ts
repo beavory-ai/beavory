@@ -134,40 +134,55 @@ test("queue count and isEmpty read the queue route", async () => {
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/sessions/s/queue", "http://test/api/agents/a/sessions/s/queue"]);
 });
 
-/** Answers the abort route with `aborts` in order (204 once they run out) and holds every other request until its signal aborts. */
+const cancelledState = { status: "cancelled", messages: [], currentMessage: null, tools: [], interrupt: null, queuedInputs: 0, error: null };
+
+/**
+ * Like a server: holds each call until the abort route accepts its abort, then answers the cancelled outcome (an SSE body
+ * ending with the cancelled state for `/stream`). The abort route answers `aborts` in order, then 204. A request whose
+ * signal aborts is recorded as closed and rejects with the reason.
+ */
 function cancellable(aborts: Response[] = []) {
   const order: string[] = [];
+  const held: (() => void)[] = [];
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
     const path = new URL(String(url)).pathname;
     order.push(path);
-    if (path.endsWith("/abort")) return aborts.shift() ?? new Response(null, { status: 204 });
-    return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => {
-      order.push("closed " + path);
-      reject(init!.signal!.reason);
-    }));
+    if (path.endsWith("/abort")) {
+      const answer = aborts.shift() ?? new Response(null, { status: 204 });
+      if (answer.ok) for (const answerHeld of held.splice(0)) answerHeld();
+      return answer;
+    }
+    return new Promise<Response>((resolve, reject) => {
+      held.push(() => resolve(path.endsWith("/stream")
+        ? new Response(`event: state.changed\ndata: ${JSON.stringify({ type: "state.changed", timestamp: "t", payload: { state: cancelledState } })}\n\n`, { headers: { "content-type": "text/event-stream" } })
+        : Response.json({ status: "cancelled", reason: "user left" })));
+      init!.signal!.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
+    });
   });
   return { order, fetcher, agent: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a") };
 }
+const refusal = (status: number, code: string) => Response.json({ error: { source: "tessar", name: "TessarError", code, message: code, retryable: false } }, { status });
 
-test("aborting a call's signal calls the abort route with the call's stream id, then closes the request, then rejects with the reason", async () => {
-  const notAdmitted = () => Response.json({ error: { source: "tessar", name: "TessarError", code: "StreamNotFound", message: "Stream not found", retryable: false } }, { status: 404 });
-  const { order, fetcher, agent } = cancellable([notAdmitted()]);
+test("aborting a call's signal aborts the execution with the call's stream id and resolves the cancelled outcome, as core does", async () => {
+  const { order, fetcher, agent } = cancellable([refusal(404, "StreamNotFound")]);
   const control = new AbortController();
   const generating = agent.generate("hi", { signal: control.signal, scope: { team: "a" } });
   control.abort("user left");
-  await expect(generating).rejects.toBe("user left");
+  expect(await generating).toEqual({ status: "cancelled", reason: "user left" });
   const { id } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
-  // An execution the server has not admitted yet answers 404; the client retries until it is.
-  expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`, "closed /api/agents/a/generate"]);
+  // Before the call's request reaches the server's core, the abort route answers 404: the client retries while no response came.
+  expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`]);
   expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
 
+  // Aborted before its response, a stream still opens and ends with the cancelled state.
   const recover = cancellable();
   const recovering = new AbortController();
   const recovered = recover.agent.stream({ recover: { threadId: "t", streamId: "failed" } }, { signal: recovering.signal });
-  const reason = new DOMException("Stop", "AbortError");
-  recovering.abort(reason);
-  await expect(recovered).rejects.toBe(reason);
-  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort", "closed /api/agents/a/stream"]);
+  recovering.abort(new DOMException("Stop", "AbortError"));
+  const states = [];
+  for await (const event of await recovered) states.push(event.payload.state.status);
+  expect(states).toEqual(["cancelled"]);
+  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort"]);
   expect(JSON.parse(String(recover.fetcher.mock.calls[1]![1]!.body))).toEqual({});
 
   const resume = cancellable();
@@ -175,11 +190,19 @@ test("aborting a call's signal calls the abort route with the call's stream id, 
   const interrupt = { id: "i", threadId: "t", streamId: "suspended" };
   const resumed = resume.agent.generate({ resume: { interrupt, value: true } }, { signal: resuming.signal });
   resuming.abort("stop");
-  await expect(resumed).rejects.toBe("stop");
-  expect(resume.order).toEqual(["/api/agents/a/generate", "/api/agents/a/streams/suspended/abort", "closed /api/agents/a/generate"]);
+  expect(await resumed).toMatchObject({ status: "cancelled" });
+  expect(resume.order).toEqual(["/api/agents/a/generate", "/api/agents/a/streams/suspended/abort"]);
   expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: {} });
 
-  // Without the interrupt's streamId, generate has no stream id before its response: it only closes the request.
+  const early = cancellable();
+  const aborted = new AbortController();
+  aborted.abort("already");
+  await expect(early.agent.generate("hi", { signal: aborted.signal })).rejects.toBe("already");
+  expect(early.fetcher).not.toHaveBeenCalled();
+});
+
+test("when no abort can be sent or the server refuses it, the call closes its request and rejects with the reason", async () => {
+  // Without the interrupt's streamId, generate has no stream id before its response.
   const unnamed = cancellable();
   const leaving = new AbortController();
   const left = unnamed.agent.generate({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { signal: leaving.signal });
@@ -187,11 +210,14 @@ test("aborting a call's signal calls the abort route with the call's stream id, 
   await expect(left).rejects.toBe("stop");
   expect(unnamed.order).toEqual(["/api/agents/a/generate", "closed /api/agents/a/generate"]);
 
-  const early = cancellable();
-  const aborted = new AbortController();
-  aborted.abort("already");
-  await expect(early.agent.generate("hi", { signal: aborted.signal })).rejects.toBe("already");
-  expect(early.fetcher).not.toHaveBeenCalled();
+  for (const answer of [refusal(403, "Forbidden"), refusal(409, "InvalidTransition")]) {
+    const refused = cancellable([answer]);
+    const control = new AbortController();
+    const call = refused.agent.generate("hi", { signal: control.signal });
+    control.abort("stop");
+    await expect(call).rejects.toBe("stop");
+    expect(refused.order).toEqual(["/api/agents/a/generate", expect.stringMatching(/\/abort$/), "closed /api/agents/a/generate"]);
+  }
 });
 
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {

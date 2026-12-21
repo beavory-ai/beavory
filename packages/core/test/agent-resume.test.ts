@@ -17,14 +17,44 @@ import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { standaloneFor } from "../src/engine/continuation.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
-it("rejects abort before admission without blocking input.prepare", async () => {
+it("an abort issued before admission cancels the execution once it is admitted, with or without a Controller", async () => {
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const controller = new Controller({ id: randomUUID(), agent });
+  const standalone = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  try {
+    await controller.initialize();
+    for (const target of [agent, standalone]) {
+      const result = target.generate("work", { id: "early-" + target.id });
+      // Registered but not admitted: the abort waits for the admission, then cancels.
+      await expect(target.abort("early-" + target.id, { reason: "too early" })).resolves.toBeUndefined();
+      expect(await result).toMatchObject({ status: "cancelled", reason: "too early" });
+    }
+  } finally { await controller.dispose(); }
+});
+
+it("an abort before an admission that fails resolves without error", async () => {
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+    id: "refuse",
+    setup(plugin) { plugin.hook(input.prepare, async () => { throw new Error("refused"); }); },
+  }] });
+  try {
+    await controller.initialize();
+    const result = agent.generate("work", { id: "refused" });
+    const aborting = agent.abort("refused");
+    await expect(result).rejects.toThrow("refused");
+    await expect(aborting).resolves.toBeUndefined();
+  } finally { await controller.dispose(); }
+});
+
+it("an abort before admission from input.prepare does not block the hook and lands once admitted", async () => {
   const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
   let early: unknown;
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{
     id: "early-abort",
     setup(plugin) {
       plugin.hook(input.prepare, async event => {
-        early = await Promise.race([agent.abort(event.streamId!).catch(error => error), delay(250, "pending")]);
+        early = await Promise.race([agent.abort(event.streamId!, { reason: "from the hook" }).then(() => "accepted"), delay(250, "pending")]);
         return event.payload;
       });
     },
@@ -32,8 +62,8 @@ it("rejects abort before admission without blocking input.prepare", async () => 
   try {
     await controller.initialize();
     const result = await agent.generate("work");
-    expect(early).toMatchObject({ code: "InvalidTransition" });
-    expect(result.status).toBe("completed");
+    expect(early).toBe("accepted");
+    expect(result).toMatchObject({ status: "cancelled", reason: "from the hook" });
   } finally { await controller.dispose(); }
 });
 

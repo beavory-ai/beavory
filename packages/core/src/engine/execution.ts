@@ -347,7 +347,7 @@ export async function execute(
       startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
-    await awaitedHook(frame, execution.runtime.hooks
+    await awaitedHook(frame, () => execution.runtime.hooks
       .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));
     sink.emit(streamHooks.error, payload, context);

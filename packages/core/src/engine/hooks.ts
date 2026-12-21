@@ -42,10 +42,13 @@ export function eventContext(
 }
 
 /** Track a dispatch the execution awaits, so an abort requested from a handler does not wait for the end. */
-export function awaitedHook<T>(frame: ExecutionFrame | undefined, dispatch: Promise<T>): Promise<T> {
-  if (!frame) return dispatch;
+export function awaitedHook<T>(frame: ExecutionFrame | undefined, dispatch: () => Promise<T>): Promise<T> {
+  if (!frame) return dispatch();
+  // Counted before dispatching: a handler's synchronous first step can already call abort().
   frame.hooksRunning = (frame.hooksRunning ?? 0) + 1;
-  return dispatch.finally(() => frame.hooksRunning!--);
+  let running: Promise<T>;
+  try { running = dispatch(); } catch (error) { running = Promise.reject(error); }
+  return running.finally(() => frame.hooksRunning!--);
 }
 
 export async function hook<D extends AnyEvent>(
@@ -144,8 +147,8 @@ export async function hook<D extends AnyEvent>(
         : undefined,
   };
   // tool.progress is dispatched without being awaited, so nothing on the outcome's path waits for it.
-  const dispatch = execution.runtime.hooks.dispatch(definition, payload, context, frame.registry);
-  const value = await (definition === toolHooks.progress ? dispatch : awaitedHook(frame, dispatch));
+  const dispatch = () => execution.runtime.hooks.dispatch(definition, payload, context, frame.registry);
+  const value = await (definition === toolHooks.progress ? dispatch() : awaitedHook(frame, dispatch));
   if (execution.runtime.hooks.kind(definition) === "decision") {
     if ((value as ControlDecision | undefined)?.decision === "suspend")
       await suspend(

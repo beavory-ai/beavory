@@ -43,6 +43,7 @@ test("Clerk parses verified claims with claimsSchema, returns its output and aut
   expect(await auth.authenticate(request(await token({ org_role: "org:admin" })))).toEqual({ id: "clerk-alice", admin: true });
   expect(await auth.authenticate(request(await token({ org_role: "owner" })))).toBeNull();
   expect(await auth.authenticate(request(await token()))).toBeNull();
+  expect(parse).toHaveBeenCalledTimes(3);
   parse.mockClear();
   // Claims are parsed only after the session checks pass.
   expect(await auth.authenticate(request(await token({ org_role: "org:admin", sts: "pending" })))).toBeNull();

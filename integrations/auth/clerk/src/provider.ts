@@ -14,8 +14,8 @@ const HTTPS_PROTOCOL = "https:";
 const PENDING_SESSION = "pending";
 const OPTION_KEYS = ["issuer", "authorizedParties", "fetch", "claimsSchema"];
 export interface ClerkUser extends JWTPayload { sub: string; sid: string; exp: number }
-/** The schema's output with a claimsSchema, the verified claims without one. */
-type ClaimsUser<C> = [C] extends [z.ZodType] ? z.output<C> : ClerkUser;
+/** The schema's output with a claimsSchema, the verified claims without one; both when the schema may be undefined. */
+type ClaimsUser<C> = C extends z.ZodType ? z.output<C> : ClerkUser;
 export interface ClerkAuthOptions<C extends z.ZodType<object> | undefined = undefined> {
   issuer: string;
   authorizedParties?: readonly string[];
@@ -28,7 +28,8 @@ export class ClerkAuth<C extends z.ZodType<object> | undefined = undefined> impl
   private readonly authorizedParties?: readonly string[];
   private readonly keys: ReturnType<typeof createRemoteJWKSet>;
   private readonly claimsSchema?: z.ZodType<object>;
-  constructor(options: ClerkAuthOptions<C>) {
+  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape.
+  constructor(options: ClerkAuthOptions<C> & { claimsSchema: C } | ClerkAuthOptions) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     let issuer: URL;

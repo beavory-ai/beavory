@@ -125,6 +125,9 @@ importers:
         specifier: ^6.1.0
         version: 6.2.15
     devDependencies:
+      '@tessar/core':
+        specifier: workspace:*
+        version: link:../../../packages/core
       '@tessar/server':
         specifier: workspace:*
         version: link:../../../packages/server

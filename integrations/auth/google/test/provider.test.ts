@@ -41,6 +41,7 @@ test("Google parses verified claims with claimsSchema, returns its output and au
   expect(await auth.authenticate(request(await token()))).toEqual({ id: "google-alice", email: "alice@example.com" });
   const other = new GoogleAuth({ clientId: "web-client", fetch: async () => Response.json(jwks), claimsSchema: z.object({ email: z.email().endsWith("@company.example") }) });
   expect(await other.authenticate(request(await token()))).toBeNull();
+  expect(parse).toHaveBeenCalledTimes(1);
   parse.mockClear();
   // Claims are parsed only after the audience verifies.
   expect(await auth.authenticate(request(await token(undefined, "other-client")))).toBeNull();

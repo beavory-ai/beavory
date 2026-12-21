@@ -10,8 +10,8 @@ const MIN_SECRET_BYTES = 32;
 const REQUIRED_CLAIMS = ["sub", "exp"];
 const OPTION_KEYS = ["secret", "issuer", "audience", "claimsSchema"];
 export interface JwtUser extends JWTPayload { sub: string; exp: number }
-/** The schema's output with a claimsSchema, the verified claims without one. */
-type ClaimsUser<C> = [C] extends [z.ZodType] ? z.output<C> : JwtUser;
+/** The schema's output with a claimsSchema, the verified claims without one; both when the schema may be undefined. */
+type ClaimsUser<C> = C extends z.ZodType ? z.output<C> : JwtUser;
 export interface JwtAuthOptions<C extends z.ZodType<object> | undefined = undefined> {
   secret: string;
   issuer?: string;
@@ -23,7 +23,8 @@ export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implem
   private readonly key: Uint8Array;
   private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
   private readonly claimsSchema?: z.ZodType<object>;
-  constructor(options: JwtAuthOptions<C>) {
+  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape.
+  constructor(options: JwtAuthOptions<C> & { claimsSchema: C } | JwtAuthOptions) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;

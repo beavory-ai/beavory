@@ -129,6 +129,15 @@ test("infers the user from a token provider's claimsSchema, or its base claims w
     expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<JwtUser>>();
     expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<ClerkUser>>();
     expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c" }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<GoogleUser>>();
+    // A schema that may be absent types the user as either shape.
+    const maybe = Math.random() > 0.5 ? claimsSchema : undefined;
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new JwtAuth({ secret: "s", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | JwtUser>>();
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | ClerkUser>>();
+    expectTypeOf(new Tessar({ agents: [agent], server: { auth: { provider: new GoogleAuth({ clientId: "c", claimsSchema: maybe }) } } }).server.auth!.provider).toEqualTypeOf<AuthProvider<Claims | GoogleUser>>();
+    expectTypeOf(new JwtAuth({ secret: "s", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | JwtUser | null>();
+    expectTypeOf(new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | ClerkUser | null>();
+    expectTypeOf(new GoogleAuth({ clientId: "c", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | GoogleUser | null>();
+    expectTypeOf(new JwtAuth({ secret: "s", claimsSchema: undefined }).authenticate).returns.resolves.toEqualTypeOf<JwtUser | null>();
     new Tessar({
       agents: [agent], server: {
         auth: {

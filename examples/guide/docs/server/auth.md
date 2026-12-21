@@ -132,7 +132,7 @@ export default new Tessar({
 - **Claims that fail answer 401 `Unauthorized`**, the same as a bad signature. Neither the response nor the server log carries the claim values or the schema's issues, so a client cannot learn what the schema expects.
 - **The output is the user.** A transform, like the role mapping above, reaches `authorize` and `scope` as its result. `z.object` drops the claims it does not name; use `z.looseObject` to keep them.
 - **Async checks work.** The claims are parsed with `safeParseAsync`, so an async `refine`, for example against a revocation list, can reject a token. A schema that throws, instead of failing, answers 500.
-- **The output must be an object.** A schema such as `z.string()` does not compile. A `claimsSchema` that is not a Zod schema throws `InvalidConfiguration` when you create the provider.
+- **The output must be a plain object.** A schema such as `z.string()` does not compile, and an output such as a `Date` or a class instance answers 500 `InvalidAuthResult`. A `claimsSchema` that is not a Zod schema throws `InvalidConfiguration` when you create the provider.
 - **Without a schema** the user is all the verified claims, typed `JwtUser`, `GoogleUser` or `ClerkUser`.
 
 ## Decide who may do what

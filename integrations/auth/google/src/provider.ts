@@ -13,8 +13,8 @@ const JWT_ALGORITHM = "RS256";
 const REQUIRED_CLAIMS = ["exp", "iat", "sub"];
 const OPTION_KEYS = ["clientId", "fetch", "claimsSchema"];
 export interface GoogleUser extends JWTPayload { sub: string; exp: number }
-/** The schema's output with a claimsSchema, the verified claims without one. */
-type ClaimsUser<C> = [C] extends [z.ZodType] ? z.output<C> : GoogleUser;
+/** The schema's output with a claimsSchema, the verified claims without one; both when the schema may be undefined. */
+type ClaimsUser<C> = C extends z.ZodType ? z.output<C> : GoogleUser;
 export interface GoogleAuthOptions<C extends z.ZodType<object> | undefined = undefined> {
   clientId: string;
   fetch?: typeof globalThis.fetch;
@@ -25,7 +25,8 @@ export class GoogleAuth<C extends z.ZodType<object> | undefined = undefined> imp
   private readonly clientId: string;
   private readonly keys: ReturnType<typeof createRemoteJWKSet>;
   private readonly claimsSchema?: z.ZodType<object>;
-  constructor(options: GoogleAuthOptions<C>) {
+  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape.
+  constructor(options: GoogleAuthOptions<C> & { claimsSchema: C } | GoogleAuthOptions) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     if (!options || typeof options.clientId !== "string" || !options.clientId.trim() || options.fetch !== undefined && typeof options.fetch !== "function")

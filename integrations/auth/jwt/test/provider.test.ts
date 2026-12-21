@@ -59,6 +59,7 @@ test("JWT parses verified claims with claimsSchema, returns its output and authe
   expect(await auth.authenticate(request(await token({ role: "admin" })))).toEqual({ id: "alice", admin: true });
   expect(await auth.authenticate(request(await token({ role: "root" })))).toBeNull();
   expect(await auth.authenticate(request(await token()))).toBeNull();
+  expect(parse).toHaveBeenCalledTimes(3);
   parse.mockClear();
   // Claims are parsed only after the signature and standard claims verify.
   expect(await auth.authenticate(request(await token({ role: "admin" }, new TextEncoder().encode("another-long-test-secret-32-bytes!!"))))).toBeNull();

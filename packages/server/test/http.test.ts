@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { start } from "./helpers.js";
 import { Tessar } from "../src/index.js";
-import { Agent, Controller, createMemoryBackend, defineRecord, type PluginContext } from "@tessar/core";
+import { Agent, Controller, createMemoryBackend, defineRecord, defineTool, type PluginContext } from "@tessar/core";
 import { z } from "zod";
 import { ScriptedProvider } from "@tessar/core/testing";
 import { Graph, MemoryGraphStore, last } from "@tessar/graph";
@@ -191,4 +191,29 @@ test("POST, PUT and PATCH routes reject unknown query parameters with 400 before
   for (const [path, method] of [[s + "/dispose", "POST"], [s + "/model", "PUT"], [t, "PATCH"]] as const)
     expect((await request(path + "?unknown=1", method, {})).status, path).toBe(400);
   expect((await request(s)).status).toBe(200);
+});
+
+test("Agent descriptors carry contextJsonSchema and tool descriptors every schema the tool declares", async () => {
+  const typed = new Agent({ id: "typed-context", model: new ScriptedProvider([]), contextSchema: z.object({ tenant: z.string() }) });
+  const plain = new Agent({ id: "plain-context", model: new ScriptedProvider([]) });
+  const ask = defineTool({
+    name: "ask", description: "Ask", inputSchema: z.object({ q: z.string() }), outputSchema: z.object({ a: z.string() }),
+    contextSchema: z.object({ tenant: z.string() }), progressSchema: z.object({ step: z.number() }),
+    payloadSchema: z.object({ question: z.string() }), responseSchema: z.boolean(),
+    execute: (_input, context) => context.suspend({ question: "?" }), resume: answer => ({ a: String(answer) }),
+  });
+  const tooled = new Agent({ id: "tooled", model: new ScriptedProvider([]), contextSchema: z.object({ tenant: z.string() }), tools: { ask } });
+  const host = await start({ agents: [typed, plain, tooled] }); server = host.server;
+  expect((await host.request("/api/agents/typed-context")).data.contextJsonSchema)
+    .toMatchObject({ type: "object", properties: { tenant: { type: "string" } }, required: ["tenant"] });
+  expect((await host.request("/api/agents/plain-context")).data).toMatchObject({ contextJsonSchema: null });
+  expect((await host.request("/api/agents")).data.map((agent: { contextJsonSchema: unknown }) => agent.contextJsonSchema))
+    .toEqual([typed.contextJsonSchema, null, tooled.contextJsonSchema]);
+  expect((await host.request("/api/agents/tooled/tools")).data).toEqual([{
+    name: "ask", description: "Ask", inputJsonSchema: ask.inputJsonSchema, outputJsonSchema: ask.outputJsonSchema,
+    progressJsonSchema: ask.progressJsonSchema, contextJsonSchema: ask.contextJsonSchema,
+    payloadJsonSchema: ask.payloadJsonSchema, responseJsonSchema: ask.responseJsonSchema,
+  }]);
+  expect(ask.progressJsonSchema).toMatchObject({ properties: { step: { type: "number" } } });
+  expect(ask.responseJsonSchema).toMatchObject({ type: "boolean" });
 });

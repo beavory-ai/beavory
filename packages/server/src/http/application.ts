@@ -51,9 +51,9 @@ export class ServerApplication {
             readJson: () => input.json(),
           });
           if ("subscribe" in result)
-            return new Response(head ? null : this.transport.open(result.subscribe), { headers: SSE_HEADERS });
+            return new Response(head ? null : this.transport.open(result.subscribe), { headers: { ...SSE_HEADERS, ...result.headers } });
           if ("events" in result)
-            return new Response(head ? null : this.transport.openEvents(result.events), { headers: SSE_HEADERS });
+            return new Response(head ? null : this.transport.openEvents(result.events), { headers: { ...SSE_HEADERS, ...result.headers } });
           const { status, payload } = result;
           return head || status === HTTP_STATUS.NO_CONTENT ? new Response(null, { status }) : Response.json(payload, { status });
         });

@@ -3,8 +3,8 @@ import {
   EventEnvelope, aggregateUsage, stateChanged, stream as streamEvents, errorInfo, errorFromInfo,
   type Agent, type AgentInput, type RecoverTarget, type ResumeTarget, type StreamEvent,
 } from "@tessar/core";
-import { agentDescriptor } from "../descriptors.js";
-import { body, query, required, bad, safeError, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
+import { agentDescriptor, toolDescriptor } from "../descriptors.js";
+import { body, query, required, bad, safeError, callOptions, continuationTarget, idHeaders, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import type { StateEvent, StateSubscription } from "../sse.js";
 import type { ThreadStateHub } from "../../runtime/thread-state-hub.js";
@@ -23,9 +23,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
     ? c.prefix + AGENTS_PATH + "/" + encodeURIComponent(agent.id) + SESSIONS_SEGMENT : undefined);
   app.get(AGENTS_PATH, c => { query(c, []); return json([...runtimes().agents.values()].map(agent => describe(c, agent))); });
   app.get(AGENT_PATH, c => { query(c, []); return json(describe(c, getAgent(c))); });
-  app.get(AGENT_PATH + "/tools", c => { query(c, []); return json(getAgent(c).listTools().map(tool => ({
-    name: tool.name, description: tool.description, inputJsonSchema: tool.inputJsonSchema, outputJsonSchema: tool.outputJsonSchema,
-  }))); });
+  app.get(AGENT_PATH + "/tools", c => { query(c, []); return json(getAgent(c).listTools().map(toolDescriptor)); });
   app.post(AGENT_PATH + "/generate", async c => {
     const { input, options } = await executionBody(c);
     const agent = getAgent(c);
@@ -62,12 +60,12 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
   app.post(AGENT_PATH + "/stream", async c => {
     const { input, options } = await executionBody(c);
     const agent = getAgent(c);
-    const stream = agent.stream(input, options);
-    if (typeof input === "string" || !("resume" in input || "recover" in input)) return { subscribe: deliver(stream) };
-    // A continuation that core rejects before admission answers with its HTTP status instead of a failed SSE.
-    const iterator = stream[Symbol.asyncIterator]();
+    const continuation = typeof input !== "string" && ("resume" in input || "recover" in input);
+    // The first event names the Thread (and a continuation's stream) for the headers, which precede every event.
+    const iterator = agent.stream(input, options)[Symbol.asyncIterator]();
     const first = await iterator.next();
-    if (!first.done && first.value.type === streamEvents.error) {
+    // A continuation that core rejects before admission answers with its HTTP status instead of a failed SSE.
+    if (continuation && !first.done && first.value.type === streamEvents.error) {
       await iterator.return?.();
       throw errorFromInfo(first.value.payload.error);
     }
@@ -75,7 +73,8 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
       if (!first.done) yield first.value;
       for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
     } };
-    return { subscribe: deliver(events) };
+    const context = first.done ? undefined : first.value;
+    return { subscribe: deliver(events), headers: idHeaders({ streamId: continuation ? context?.streamId : options.id, threadId: context?.threadId }) };
   });
   app.post(AGENT_PATH + "/signals", async c => {
     const value = await body(c, ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"]);

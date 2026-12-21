@@ -37,7 +37,7 @@ Each direct Agent call with new input starts its own execution with a new Thread
 | --- | --- |
 | Client | listAgents, getAgent, listGraphs, getGraph |
 | Agent | info, listTools, generate, stream, sendSignal, abort; sessions.create/get/list; records.append/get/list |
-| Session | info, dispose, followUp, resume, recover, sendSignal, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
+| Session | info, dispose, followUp, resume, recover, sendSignal, abort; queue.count/isEmpty; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |
 | Graph run | info, steps, resume, resumeStream, abort, delete |
@@ -50,9 +50,9 @@ All network operations accept an optional `signal`, combined with domain options
 `await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
 Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
-`await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
+`await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `StateStream`: an `AsyncIterable<StateEvent>` with `id` and `threadId` from the `tessar-stream-id`/`tessar-thread-id` headers (`id` is `null` on a Session stream) and `abort(reason?)`, which aborts the execution (or the Session), then closes the stream. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 
-Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
+Breaking iteration closes the local connection; it does not abort server execution. Aborting the `signal` of `agent.generate()` or `agent.stream()` aborts the execution on the server first (the client sends its own `id` for new input, so this works before the response), then closes the request, and the call rejects with the signal's reason. On other methods, such as `session.state.stream()`, the signal only closes the request. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop other work. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
 HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` resolves every run that ran, including a model provider failure, with its `status` (`"failed"` with `error`, whose message the server replaces with a generic one); it rejects only when the server answers an error status. SSE EOF alone is not proof of execution success.
 

@@ -15,8 +15,11 @@ export type Serialized<T> = T extends Date ? string
   : T extends object ? { [K in keyof T as T[K] extends (...args: never[]) => unknown ? never : K]: Serialized<T[K]> }
   : T;
 export type Input = StartInput;
-/** Pass an outcome's or state's `interrupt` as is; only its `id` and `threadId` are sent. */
-export interface ResumeTarget { interrupt: { id: string; threadId: string }; value: JsonValue }
+/**
+ * Pass an outcome's or state's `interrupt` as is; only its `id` and `threadId` are sent. Its `streamId` lets an aborted
+ * `signal` abort a `generate` resume on the server, which runs on that stream.
+ */
+export interface ResumeTarget { interrupt: { id: string; threadId: string; streamId?: string }; value: JsonValue }
 export interface RecoverTarget { threadId: string; streamId: string }
 /** What `AgentClient.generate` and `stream` take, as in core: new input, a resume or a recovery. */
 export type AgentInput = Input | { resume: ResumeTarget; recover?: never } | { recover: RecoverTarget; resume?: never };
@@ -73,6 +76,8 @@ export interface AgentInfo {
   model: ModelRef;
   instructions: Serialized<Instruction>;
   limits: StreamLimits;
+  /** The JSON Schema of the `context` the Agent takes; `null` when it declares no contextSchema. */
+  contextJsonSchema: JsonObject | null;
   /** `sessions` is present only when the Agent supports sessions. */
   links: { sessions?: string };
 }
@@ -81,7 +86,18 @@ export interface SessionInfo {
   selectedThreadId: string | null; model: ModelInfo; idle: boolean; disposed: boolean;
 }
 export interface ThreadDescriptor { id: string; scope: Scope }
-export interface ToolInfo { name: string; description: string; inputJsonSchema: JsonObject; outputJsonSchema?: JsonObject }
+/** A tool's schemas as JSON Schema; the optional ones are present only when the tool declares them. */
+export interface ToolInfo {
+  name: string;
+  description: string;
+  inputJsonSchema: JsonObject;
+  outputJsonSchema?: JsonObject;
+  progressJsonSchema?: JsonObject;
+  contextJsonSchema?: JsonObject;
+  payloadJsonSchema?: JsonObject;
+  /** `{}` when the tool takes no response. */
+  responseJsonSchema: JsonObject;
+}
 export type ModelInfo = Serialized<SessionModelInfo> & { options?: JsonObject };
 export type State = Serialized<RuntimeState>;
 export type StateEvent = Serialized<EventContext> & { type: "state.changed"; timestamp: string; payload: { state: State } };

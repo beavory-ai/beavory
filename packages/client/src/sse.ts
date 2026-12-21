@@ -12,13 +12,39 @@ const GRAPH_EVENT = {
 } as const;
 const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
 const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
-export interface StateStream extends AsyncIterable<StateEvent> { }
+/** An execution's or Session's state events, with the ids the server sent as headers before the first event. */
+export interface StateStream extends AsyncIterable<StateEvent> {
+  /** The execution's stream id; `null` on a Session state stream. */
+  readonly id: string | null;
+  readonly threadId: string | null;
+  /** Aborts the execution (on a Session state stream, the Session), then closes the stream. */
+  abort(reason?: string): Promise<void>;
+}
+export interface StateStreamControl {
+  /** Used when the response names no stream id, such as a continuation whose id the caller already knows. */
+  id?: string | null;
+  abort(id: string | null, reason?: string): Promise<void>;
+  /** Called once when the stream closes. */
+  closed?(): void;
+  /** While the caller's signal aborts the execution: resolves once the stream's signal is aborted too. */
+  cancelling?(): Promise<void> | undefined;
+}
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
 /** Turns one SSE event into a value, or `undefined` to skip it. */
 type Parse<T> = (event: string, data: string) => T | undefined;
 
-export function stateStream(response: Response, signal?: AbortSignal): Promise<StateStream> {
-  return open(response, signal, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined);
+export async function stateStream(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream> {
+  const body = await sseBody(response);
+  const id = idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null;
+  return new StateReader(body.getReader(), signal, id, idHeader(response, HEADER.THREAD_ID), control);
+}
+
+/** Ids are sent percent-encoded, so any id fits in a header. */
+function idHeader(response: Response, name: string): string | null {
+  const value = response.headers.get(name);
+  if (value === null) return null;
+  try { return decodeURIComponent(value); }
+  catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid " + name + " header", { cause }); }
 }
 
 /** Every SSE event of a graph stream is a graph event named by its own `type`. */
@@ -61,29 +87,40 @@ function strings(value: unknown): boolean {
 }
 
 async function open<T>(response: Response, signal: AbortSignal | undefined, parse: Parse<T>): Promise<AsyncIterable<T>> {
+  return new StreamReader((await sseBody(response)).getReader(), parse, signal);
+}
+
+async function sseBody(response: Response): Promise<ReadableStream<Uint8Array>> {
   if (response.headers.get(HEADER.CONTENT_TYPE)?.split(";")[0]?.trim().toLowerCase() !== MIME.SSE || !response.body) {
     await response.body?.cancel();
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Expected an SSE response body");
   }
-  return new StreamReader(response.body.getReader(), parse, signal);
+  return response.body;
 }
 
 class StreamReader<T> implements AsyncIterable<T> {
   private consumed = false;
   private cleanup?: Promise<void>;
   private readonly iterator: AsyncGenerator<T>;
-  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal) {
+  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal,
+    private readonly hooks: Pick<StateStreamControl, "closed" | "cancelling"> = {}) {
     this.iterator = this.decode();
-    if (signal?.aborted) this.abort();
-    else signal?.addEventListener(ABORT_EVENT, this.abort, { once: true });
+    if (signal?.aborted) this.onAbort();
+    else signal?.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
   }
-  private readonly abort = (): void => { void this.stop(); };
-  private stop(): Promise<void> {
+  private readonly onAbort = (): void => { void this.stop(); };
+  protected stop(): Promise<void> {
     return this.cleanup ??= (async () => {
-      this.signal?.removeEventListener(ABORT_EVENT, this.abort);
+      this.signal?.removeEventListener(ABORT_EVENT, this.onAbort);
+      this.hooks.closed?.();
       try { await this.reader.cancel(); } catch { /* Preserve the read/fetch failure, not a cleanup error. */ }
       finally { this.reader.releaseLock(); }
     })();
+  }
+  /** Closes the stream; a pending or later `next()` ends. */
+  protected async close(): Promise<void> {
+    await this.stop();
+    await this.iterator.return(undefined);
   }
   [Symbol.asyncIterator](): AsyncIterator<T> {
     if (this.consumed) throw new TessarClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "Stream already has a consumer");
@@ -91,7 +128,11 @@ class StreamReader<T> implements AsyncIterable<T> {
     return {
       next: async () => {
         this.signal?.throwIfAborted();
-        return this.iterator.next();
+        const result = await this.iterator.next();
+        // An event read while the execution was being aborted does not hide the abort: reject with its reason.
+        const cancelling = this.hooks.cancelling?.();
+        if (cancelling) { await cancelling; this.signal?.throwIfAborted(); }
+        return result;
       },
       return: async () => {
         await this.stop();
@@ -138,6 +179,17 @@ class StreamReader<T> implements AsyncIterable<T> {
         if (done) return;
       }
     } finally { await this.stop(); }
+  }
+}
+
+class StateReader extends StreamReader<StateEvent> implements StateStream {
+  constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined,
+    readonly id: string | null, readonly threadId: string | null, private readonly control: StateStreamControl) {
+    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined, signal, control);
+  }
+  async abort(reason?: string): Promise<void> {
+    try { await this.control.abort(this.id, reason); }
+    finally { await this.close(); }
   }
 }
 

@@ -235,8 +235,87 @@ test("explicit Session abort is separate from disconnect", async () => {
   await expect.poll(() => model.calls.length).toBe(1);
   await session.abort({ reason: "stop" });
   await expect.poll(async () => (await session.state.get()).status).not.toBe("running");
-  expect(await session.queue.info()).toEqual({ count: 0, isEmpty: true });
+  expect([await session.queue.count(), await session.queue.isEmpty()]).toEqual([0, true]);
   await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(TessarClientError);
+});
+
+test("aborting a call's signal cancels the server execution and rejects with the reason; leaving a loop only detaches", async () => {
+  const hold = new Promise<void>(() => { });
+  let release!: () => void;
+  const gate = new Promise<void>(done => { release = done; });
+  const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
+  const model = new ScriptedProvider([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
+  const host = await start({ controllers: [new Controller({ id: "cancelling", agent: new Agent({ id: "cancel", model }) })] }); server = host.server;
+  const generated: string[] = [];
+  const client = new TessarClient({ baseURL: host.url, fetch: async (url, init) => {
+    if (String(url).endsWith("/generate")) generated.push(JSON.parse(String(init!.body)).options.id);
+    return fetch(url, init);
+  } });
+  const agent = client.getAgent("cancel");
+
+  const streaming = new AbortController();
+  const stream = await agent.stream("one", { signal: streaming.signal });
+  const iterator = stream[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toMatchObject({ streamId: stream.id, threadId: stream.threadId });
+  await expect.poll(() => model.calls.length).toBe(1);
+  streaming.abort("left the page");
+  await expect(iterator.next()).rejects.toBe("left the page");
+
+  const generating = new AbortController();
+  const result = agent.generate("two", { signal: generating.signal });
+  await expect.poll(() => model.calls.length).toBe(2);
+  generating.abort("changed my mind");
+  await expect(result).rejects.toBe("changed my mind");
+
+  const detached = await agent.stream("three");
+  for await (const _event of detached) break;
+  release();
+
+  const failed = await agent.generate("four");
+  expect(failed.status).toBe("failed");
+  const recovering = new AbortController();
+  const recovered = agent.generate({ recover: { threadId: failed.threadId, streamId: failed.streamId } }, { signal: recovering.signal });
+  await expect.poll(() => model.calls.length).toBe(5);
+  recovering.abort("stop recovering");
+  await expect(recovered).rejects.toBe("stop recovering");
+
+  // Aborted before the server answers, even before it admits the execution.
+  const early = new AbortController();
+  const pending = agent.stream("six", { signal: early.signal });
+  early.abort("too soon");
+  await expect(pending).rejects.toBe("too soon");
+
+  const session = await agent.sessions.create();
+  const records = async () => {
+    const streams = new Map<string, { status: string; reason: string | null }>();
+    for (const thread of (await session.thread.list()).items)
+      for (const record of (await session.thread.get(thread.id).listStreams()).items) streams.set(record.id, record);
+    return streams;
+  };
+  await expect.poll(async () => (await records()).get(detached.id!)?.status).toBe("completed");
+  const streams = await records();
+  expect(streams.get(stream.id!)).toMatchObject({ status: "cancelled", reason: "left the page" });
+  expect(streams.get(generated[0]!)).toMatchObject({ status: "cancelled", reason: "changed my mind" });
+  expect(streams.get(failed.streamId)).toMatchObject({ status: "cancelled", reason: "stop recovering" });
+  expect([...streams.values()].filter(record => record.reason === "too soon")).toHaveLength(1);
+  expect(model.calls.length).toBeLessThanOrEqual(6);
+});
+
+test("aborting a generate resume's signal cancels the execution on the interrupt's stream", async () => {
+  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
+  const model = new ScriptedProvider([call, { text: "never", gate: new Promise<void>(() => { }) }]);
+  const host = await start({ controllers: [new Controller({ id: "resuming", agent: new Agent({ id: "ask", model, tools: { ask } }) })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
+  const outcome = await agent.generate("ask");
+  expect(outcome.status).toBe("suspended");
+  const control = new AbortController();
+  const resumed = agent.generate({ resume: { interrupt: outcome.interrupt!, value: "yes" } }, { signal: control.signal });
+  await expect.poll(() => model.calls.length).toBe(2);
+  control.abort("no longer needed");
+  await expect(resumed).rejects.toBe("no longer needed");
+  const session = await agent.sessions.create();
+  expect(await session.thread.get(outcome.threadId).getStream(outcome.streamId)).toMatchObject({ status: "cancelled", reason: "no longer needed" });
 });
 
 test("a graph run is aborted from the client on the standalone host, and its node observes the abort", async () => {

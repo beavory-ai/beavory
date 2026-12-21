@@ -13,10 +13,11 @@ export interface EndpointRequest {
   readJson(): unknown | Promise<unknown>;
 }
 
+/** A stream may name response headers, which are sent before its first event. */
 export type EndpointResult =
   | { status: number; payload: unknown }
-  | { subscribe: StateSubscription }
-  | { events: EventSubscription };
+  | { subscribe: StateSubscription; headers?: Record<string, string> }
+  | { events: EventSubscription; headers?: Record<string, string> };
 
 export interface Endpoint {
   readonly method: typeof METHOD[keyof typeof METHOD];

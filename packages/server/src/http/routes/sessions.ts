@@ -79,9 +79,10 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   app.get(SESSION_PATH + "/model", async c => json((await read(c)).model.info()));
   app.get(SESSION_PATH + "/models", async c => json((await read(c)).model.list()));
   app.put(SESSION_PATH + "/model", async c => {
-    const value = await body(c, ["modelId", "options"]);
-    if (typeof value.modelId !== "string") bad("modelId is required");
-    await (await get(c)).model.switch(value.modelId, value.options); return noContent();
+    const value = await body(c, ["model", "modelOptions"]);
+    if (value.model === undefined) bad("model is required");
+    wireModel(value.model, true);
+    await (await get(c)).model.switch(value.model, value.modelOptions); return noContent();
   });
   app.put(SESSION_PATH + "/model/effort", async c => {
     const { level } = await body(c, ["level"]);

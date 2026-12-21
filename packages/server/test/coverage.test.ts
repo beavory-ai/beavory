@@ -88,4 +88,15 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(body(sessionPath + "/signals").required).toEqual(["content"]);
   expect(body(sessionPath + "/signals").properties).not.toHaveProperty("threadId");
   expect(Object.keys(op(sessionPath + "/signals", "post").responses)).toContain("204");
+  const json = (operation: Operation, status: string) => (operation.responses[status]!.content!["application/json"] as { schema: Record<string, any> }).schema;
+  const tool = json(op(agentPath + "/tools", "get"), "200").items;
+  expect(Object.keys(tool.properties)).toEqual(["name", "description", "inputJsonSchema", "outputJsonSchema", "progressJsonSchema", "contextJsonSchema", "payloadJsonSchema", "responseJsonSchema"]);
+  expect(tool.required).toEqual(["name", "description", "inputJsonSchema", "responseJsonSchema"]);
+  expect(json(op(agentPath, "get"), "200").properties).toHaveProperty("contextJsonSchema");
+  const model = op(sessionPath + "/model", "put").requestBody!.content["application/json"].schema;
+  expect(Object.keys(model.properties)).toEqual(["model", "modelOptions"]);
+  expect(model.required).toEqual(["model"]);
+  const headers = (operation: Operation) => Object.keys((operation.responses["200"] as { headers?: object }).headers ?? {});
+  expect(headers(op(agentPath + "/stream", "post"))).toEqual(["tessar-stream-id", "tessar-thread-id"]);
+  expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["tessar-thread-id"]);
 });

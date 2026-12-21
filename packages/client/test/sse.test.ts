@@ -41,8 +41,10 @@ test("all streaming endpoints are eager and use JSON input without serializing s
   ];
   expect(fetcher).toHaveBeenCalledTimes(3);
   expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/stream", "http://test/api/agents/a/sessions/s/state/stream"]);
-  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual(['{"input":"hello","options":{}}', '{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{}}', undefined]);
-  expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, credentials: "include" });
+  const id = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.id;
+  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual([`{"input":"hello","options":{"id":"${id}"}}`, '{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{}}', undefined]);
+  expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: "include" });
+  expect(fetcher.mock.calls[2]![1]).toMatchObject({ signal });
   expect(new Headers(fetcher.mock.calls[0]![1]!.headers).get("authorization")).toBe("token");
   for (const stream of streams) for await (const value of stream) expect(value).toEqual(event);
 });
@@ -66,16 +68,54 @@ test("break cancels/releases the reader and a stream cannot be consumed twice", 
   expect(() => stream[Symbol.asyncIterator]()).toThrowError(expect.objectContaining({ code: "ConsumerAlreadyAttached" }));
 });
 
-test("abort before iteration releases the body and preserves reason", async () => {
+/** Answers the stream request with `response` and the abort routes with 204, recording each request in order. */
+function abortable(response: Response) {
+  const order: string[] = [];
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async url => {
+    order.push(new URL(String(url)).pathname);
+    return order.length === 1 ? response : new Response(null, { status: 204 });
+  });
+  return { order, fetcher, client: new TessarClient({ baseURL: "http://test", fetch: fetcher }) };
+}
+
+test("abort before iteration aborts the execution, then releases the body and preserves reason", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const abort = new AbortController();
-  const stream = await clientFor(new Response(body, { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi", { signal: abort.signal });
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1", "tessar-thread-id": "t1" } }));
+  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal });
   const reason = new DOMException("Stop", "AbortError");
   abort.abort(reason);
   await vi.waitFor(() => expect(body.locked).toBe(false));
   expect(cancel).toHaveBeenCalledTimes(1);
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(reason);
+});
+
+test("a state stream exposes its ids from the headers and abort() aborts the execution, then closes the stream", async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(frame)); }, cancel });
+  const { order, fetcher, client } = abortable(new Response(body, { headers: {
+    "content-type": "text/event-stream", "tessar-stream-id": encodeURIComponent("Việt Nam"), "tessar-thread-id": "t1",
+  } }));
+  const stream = await client.getAgent("a").stream("hi", { scope: { team: "a" } });
+  expect([stream.id, stream.threadId]).toEqual(["Việt Nam", "t1"]);
+  const iterator = stream[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual(event);
+  await stream.abort("done");
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/Vi%E1%BB%87t%20Nam/abort"]);
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ reason: "done", scope: { team: "a" } });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect((await iterator.next()).done).toBe(true);
+
+  const session = abortable(new Response(bytes(frame), { headers: { "content-type": "text/event-stream", "tessar-thread-id": "t2" } }));
+  const state = await session.client.getAgent("a").sessions.get("s").state.stream();
+  expect([state.id, state.threadId]).toEqual([null, "t2"]);
+  await state.abort("stop");
+  expect(session.order).toEqual(["/api/agents/a/sessions/s/state/stream", "/api/agents/a/sessions/s/abort"]);
+  expect(JSON.parse(String(session.fetcher.mock.calls[1]![1]!.body))).toEqual({ reason: "stop" });
+  const bare = await clientFor(new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
+  expect([bare.id, bare.threadId]).toEqual([null, null]);
 });
 
 test("reader failures keep their native identity", async () => {

@@ -10,6 +10,7 @@ import {
   ToolDecision,
 } from "../src/index.js";
 import { fixture, fixtureRef } from "./test-fixture.js";
+import { ScriptedProvider } from "../src/testing/index.js";
 it("delegates stream and generate to canonical execution and preserves default selection", async () => {
   const { agent, controller, provider } = await fixture([
     { text: "first", usage: { inputTokens: 5, outputTokens: 3 } },
@@ -84,4 +85,15 @@ it("keeps legacy model references dependent on an explicitly registered provider
     expect.objectContaining({ code: "MissingProvider" }),
   );
   await controller.dispose();
+});
+
+it("describes its contextSchema input as contextJsonSchema, null without one", () => {
+  const model = new ScriptedProvider([]);
+  const withContext = new Agent({ id: crypto.randomUUID(), model, contextSchema: z.object({ tenant: z.string(), plan: z.string().default("free") }) });
+  expect(withContext.contextJsonSchema).toMatchObject({ type: "object", properties: { tenant: { type: "string" }, plan: { type: "string" } }, required: ["tenant"] });
+  expect(Object.isFrozen(withContext.contextJsonSchema)).toBe(true);
+  expect(new Agent({ id: crypto.randomUUID(), model }).contextJsonSchema).toBeNull();
+  // Like a tool's or a graph's schemas: an input JSON Schema cannot describe fails when the Agent is built.
+  expect(() => new Agent({ id: crypto.randomUUID(), model, contextSchema: z.object({ at: z.date() }) }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

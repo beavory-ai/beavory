@@ -155,3 +155,39 @@ test("openEvents on a closed transport detaches the viewer so the producer drops
   expect(subscribe).toHaveBeenCalledTimes(1);
   expect(unsubscribe).toHaveBeenCalledTimes(1);
 });
+
+test.each([
+  ["Hono adapter", undefined],
+  ["standalone Fastify host", (tessar: Tessar<any>) => tessar.listen(0, "127.0.0.1")],
+] as const)("%s sends the stream and thread ids as headers before the first event", async (_host, boot) => {
+  const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
+  const model = new ScriptedProvider([{ text: "one" }, failure, { text: "recovered" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }, boot); server = host.server;
+  const post = (body: unknown) => fetch(host.url + `/api/agents/${agent.id}/stream`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  const ids = (response: Response) => [response.headers.get("tessar-stream-id"), response.headers.get("tessar-thread-id")];
+  const events = async (response: Response) => (await response.text()).split("\n")
+    .filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice("data: ".length)));
+  // Header values are percent-encoded, so an id outside ISO-8859-1 cannot break the response.
+  const named = await post({ input: "hi", options: { id: "Việt Nam" } });
+  const [namedStream, namedThread] = ids(named);
+  expect(namedStream).toBe(encodeURIComponent("Việt Nam"));
+  const namedEvents = await events(named);
+  expect(namedEvents[0]).toMatchObject({ streamId: "Việt Nam" });
+  expect(decodeURIComponent(namedThread!)).toBe(namedEvents[0].threadId);
+  const failed = await post({ input: "fail" });
+  const [streamId, threadId] = ids(failed);
+  expect(streamId).toMatch(/^[\w-]+$/);
+  expect((await events(failed)).at(-1)).toMatchObject({ streamId, threadId, payload: { state: { status: "failed" } } });
+  const recovered = await post({ recover: { threadId, streamId } });
+  expect(ids(recovered)).toEqual([streamId, threadId]);
+  expect((await events(recovered)).at(-1)).toMatchObject({ payload: { state: { status: "completed" } } });
+  const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
+  const { data: thread } = await host.request(`/api/agents/${agent.id}/sessions/${session.id}/threads`, "POST", {});
+  const state = await fetch(host.url + `/api/agents/${agent.id}/sessions/${session.id}/state/stream`);
+  expect(state.headers.get("tessar-thread-id")).toBe(thread.id);
+  expect(state.headers.get("tessar-stream-id")).toBeNull();
+  await state.body!.cancel();
+});

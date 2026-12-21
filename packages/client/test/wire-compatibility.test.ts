@@ -31,3 +31,14 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Client.GraphOutcomeData["state"]>().toEqualTypeOf<Core.JsonObject>();
   expectTypeOf<Extract<Client.GraphStreamEvent, { type: "graph.suspended" | "graph.end" }>["outcome"]>().toEqualTypeOf<Client.GraphOutcomeData>();
 });
+
+test("shared JSON types are exported from the client and match core", () => {
+  expectTypeOf<Client.Scope>().toEqualTypeOf<Core.Scope>();
+  expectTypeOf<Client.JsonValue>().toEqualTypeOf<Core.JsonValue>();
+  expectTypeOf<Client.JsonObject>().toEqualTypeOf<Core.JsonObject>();
+  expectTypeOf<Client.ErrorInfo>().toEqualTypeOf<Core.ErrorInfo>();
+  expectTypeOf<Client.ModelRef>().toEqualTypeOf<Core.ModelRef>();
+  type Schemas<T> = { [K in keyof T as K extends `${string}JsonSchema` ? K : never]: T[K] };
+  expectTypeOf<Schemas<Client.ToolInfo>>().toEqualTypeOf<{ -readonly [K in keyof Schemas<Core.Tool>]: Schemas<Core.Tool>[K] }>();
+  expectTypeOf<Client.AgentInfo["contextJsonSchema"]>().toEqualTypeOf<Core.Agent["contextJsonSchema"]>();
+});

@@ -205,6 +205,7 @@ id: 3
 - **Every event is a full snapshot**, so a client renders the latest one and never merges deltas. When a client reads slowly, the server skips intermediate snapshots and sends the latest one. Nothing is lost, because the latest snapshot contains everything before it.
 - **A Session's state stream stays open between turns.** It starts with the current state, then sends each change of every turn. A `completed` status ends one turn, not the stream. The stream ends when the Session closes or the server shuts down.
 - **A direct run's stream ends with the run**, after its last snapshot.
+- **The ids come first, as headers.** `POST .../stream` answers with `tessar-stream-id` and `tessar-thread-id`, and a Session's state stream with `tessar-thread-id` of its selected Thread, before any event, percent-encoded. A client can abort the run before it reads anything; from a browser on another origin, expose these headers in your CORS setup.
 
 **Graph streams** carry graph events: `graph.started`, `step.start`, `node.progress`, `node.end`, `step.end`, then `graph.suspended` or `graph.end`, whose `outcome` is the run's outcome without its checkpoint and with a safe `error`; `graph.end` covers completed, failed and cancelled runs. Each event is named by its own type, and every event is sent in order, none skipped.
 

@@ -38,9 +38,10 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.recover({ streamId: "run" }, { limits: { maxTurns: 1 } }), "POST", S + "/recover", { streamId: "run", options: { limits: { maxTurns: 1 } } }],
     [() => session.sendSignal({ content: "note", persist: true }), "POST", S + "/signals", { content: "note", persist: true }],
     [() => session.abort(), "POST", S + "/abort", {}],
-    [() => session.queue.info(), "GET", S + "/queue"],
+    [() => session.queue.count(), "GET", S + "/queue"], [() => session.queue.isEmpty(), "GET", S + "/queue"],
     [() => session.model.info(), "GET", S + "/model"], [() => session.model.list(), "GET", S + "/models"],
-    [() => session.model.switch("m", { options: { temperature: 0 } }), "PUT", S + "/model", { modelId: "m", options: { temperature: 0 } }],
+    [() => session.model.switch("m", { modelOptions: { temperature: 0 } }), "PUT", S + "/model", { model: "m", modelOptions: { temperature: 0 } }],
+    [() => session.model.switch({ providerId: "p", modelId: "m" }), "PUT", S + "/model", { model: { providerId: "p", modelId: "m" } }],
     [() => session.model.setEffort("low"), "PUT", S + "/model/effort", { level: "low" }],
     [() => session.state.get(), "GET", S + "/state"],
     [() => session.thread.create({ title: "chat" }), "POST", S + "/threads", { title: "chat" }],
@@ -110,12 +111,87 @@ test("graph handles are local and map to the graph routes", async () => {
   }
 });
 
-test("request cancellation is never serialized into execution/domain bodies", async () => {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({}));
+test("request cancellation is never serialized into execution/domain bodies; a new input with a signal gets an id", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({}));
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
   const signal = new AbortController().signal;
   await agent.generate("hi", { signal });
-  expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, body: '{"input":"hi","options":{}}' });
+  const { id } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fetcher.mock.calls[0]![1]!.body).toBe(`{"input":"hi","options":{"id":"${id}"}}`);
+  expect(fetcher.mock.calls[0]![1]!.signal).toBeInstanceOf(AbortSignal);
+  await agent.generate("hi", { signal, id: "mine" });
+  expect(fetcher.mock.calls[1]![1]!.body).toBe('{"input":"hi","options":{"id":"mine"}}');
+  await agent.generate("hi");
+  expect(fetcher.mock.calls[2]![1]!.body).toBe('{"input":"hi","options":{}}');
+});
+
+test("queue count and isEmpty read the queue route", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: 2, isEmpty: false }));
+  const queue = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s").queue;
+  expect(await queue.count()).toBe(2);
+  expect(await queue.isEmpty()).toBe(false);
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/sessions/s/queue", "http://test/api/agents/a/sessions/s/queue"]);
+});
+
+/** Answers the abort route with `aborts` in order (204 once they run out) and holds every other request until its signal aborts. */
+function cancellable(aborts: Response[] = []) {
+  const order: string[] = [];
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    order.push(path);
+    if (path.endsWith("/abort")) return aborts.shift() ?? new Response(null, { status: 204 });
+    return new Promise<Response>((_resolve, reject) => init!.signal!.addEventListener("abort", () => {
+      order.push("closed " + path);
+      reject(init!.signal!.reason);
+    }));
+  });
+  return { order, fetcher, agent: new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a") };
+}
+
+test("aborting a call's signal calls the abort route with the call's stream id, then closes the request, then rejects with the reason", async () => {
+  const notAdmitted = () => Response.json({ error: { source: "tessar", name: "TessarError", code: "StreamNotFound", message: "Stream not found", retryable: false } }, { status: 404 });
+  const { order, fetcher, agent } = cancellable([notAdmitted()]);
+  const control = new AbortController();
+  const generating = agent.generate("hi", { signal: control.signal, scope: { team: "a" } });
+  control.abort("user left");
+  await expect(generating).rejects.toBe("user left");
+  const { id } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options;
+  // An execution the server has not admitted yet answers 404; the client retries until it is.
+  expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`, "closed /api/agents/a/generate"]);
+  expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
+
+  const recover = cancellable();
+  const recovering = new AbortController();
+  const recovered = recover.agent.stream({ recover: { threadId: "t", streamId: "failed" } }, { signal: recovering.signal });
+  const reason = new DOMException("Stop", "AbortError");
+  recovering.abort(reason);
+  await expect(recovered).rejects.toBe(reason);
+  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort", "closed /api/agents/a/stream"]);
+  expect(JSON.parse(String(recover.fetcher.mock.calls[1]![1]!.body))).toEqual({});
+
+  const resume = cancellable();
+  const resuming = new AbortController();
+  const interrupt = { id: "i", threadId: "t", streamId: "suspended" };
+  const resumed = resume.agent.generate({ resume: { interrupt, value: true } }, { signal: resuming.signal });
+  resuming.abort("stop");
+  await expect(resumed).rejects.toBe("stop");
+  expect(resume.order).toEqual(["/api/agents/a/generate", "/api/agents/a/streams/suspended/abort", "closed /api/agents/a/generate"]);
+  expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: {} });
+
+  // Without the interrupt's streamId, generate has no stream id before its response: it only closes the request.
+  const unnamed = cancellable();
+  const leaving = new AbortController();
+  const left = unnamed.agent.generate({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { signal: leaving.signal });
+  leaving.abort("stop");
+  await expect(left).rejects.toBe("stop");
+  expect(unnamed.order).toEqual(["/api/agents/a/generate", "closed /api/agents/a/generate"]);
+
+  const early = cancellable();
+  const aborted = new AbortController();
+  aborted.abort("already");
+  await expect(early.agent.generate("hi", { signal: aborted.signal })).rejects.toBe("already");
+  expect(early.fetcher).not.toHaveBeenCalled();
 });
 
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {

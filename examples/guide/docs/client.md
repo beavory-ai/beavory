@@ -112,6 +112,7 @@ Whatever the host, the server must:
 - **allow your app's origin**, by name when the browser sends cookies (`credentials: "include"`), because browsers refuse `*` with credentials;
 - **allow the `content-type` and `authorization` headers.** The client sends `content-type: application/json` on every write, which the server requires, so every write makes the browser send a preflight `OPTIONS` request first;
 - **answer that preflight.** Tessar has no route for `OPTIONS`, so the CORS middleware must answer it.
+- **expose the `tessar-stream-id` and `tessar-thread-id` headers** (`Access-Control-Expose-Headers`, the `exposedHeaders` option of most CORS middleware), or a stream's `id` and `threadId` are `null` in the browser and aborting its `signal` cannot reach a `resume` run.
 
 Streams use `fetch`, not `EventSource`, so the same rules and headers apply to them.
 
@@ -131,7 +132,7 @@ const result = await agent.generate("Where is order 42?", {
 console.log(result.status, result.threadId);
 ```
 
-- **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one.
+- **`id`** names the run, so you can abort it or send it a signal from elsewhere. Without it, the server generates one; with a `signal`, the client generates one, so it can abort the run before the server answers.
 - **`model`** picks another model, by ID on the Agent's provider or as `{ providerId, modelId }`. `modelOptions` passes provider options for this run.
 - **`limits`** caps what this run may do; see [execution limits](executions.md).
 - **`outputJsonSchema`** asks for a JSON answer that matches a JSON Schema and returns it parsed as `output`; see [Structured output: over HTTP and the client](structured-output.md#over-http-and-the-client).
@@ -140,7 +141,7 @@ console.log(result.status, result.threadId);
 
 The outcome's `status` is `completed` for a normal answer. It can also be `stopped` when a limit or a hook ended the run, `cancelled` when it was aborted, `suspended` when a tool waits for an answer, `failed` when the run failed, for example because the model provider is down, or `interrupted` when a tool's outcome is unknown. A failed run still resolves: check `status`, and read `error.source`, `error.code` and `error.details` (the server replaces `error.message` with a generic one). `generate()` throws a [`TessarClientError`](#handle-errors) only when nothing ran, such as an invalid request or unavailable storage.
 
-`agent.info()` returns the Agent's descriptor, and `agent.listTools()` its tools with their JSON Schemas, for example to show them in a UI.
+`agent.info()` returns the Agent's descriptor, with `contextJsonSchema`, the JSON Schema of the `context` it takes (`null` without a `contextSchema`). `agent.listTools()` returns its tools with their JSON Schemas, for example to show them in a UI: `inputJsonSchema` and `responseJsonSchema` always, and `outputJsonSchema`, `progressJsonSchema`, `contextJsonSchema` and `payloadJsonSchema` when the tool declares them.
 
 ## Stream an Agent run
 
@@ -150,20 +151,22 @@ The outcome's `status` is `completed` for a normal answer. It can also be `stopp
 const agent = client.getAgent("assistant");
 
 const events = await agent.stream("Summarize the history of solid-state batteries.", { id: "summary-1" });
+console.log(events.id, events.threadId); // "summary-1" and the new Thread's ID, before any event
 for await (const event of events) {
   const { status, currentMessage } = event.payload.state;
   const draft = currentMessage?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
   console.log(status, draft.length);
 }
 
-// From anywhere that knows the stream ID:
+// Stop it through the stream, or from anywhere that knows the stream ID:
+await events.abort("User stopped");
 await agent.abort("summary-1", { reason: "User stopped" });
 ```
 
 - **Each event holds the full state** in `event.payload.state`: `status`, the committed `messages`, the `currentMessage` being written, `tools` with their progress, the pending `interrupt` and the `error`. Render it as it is; there are no deltas to merge. If your code reads slowly, the server skips snapshots in between and sends the latest, so you never fall behind.
-- **Events carry their context.** `event.streamId` and `event.threadId` tell you which run and Thread the state belongs to. You need `threadId` to resume a paused direct run.
+- **The stream knows its ids at once.** `events.id` and `events.threadId` come from the response's `tessar-stream-id` and `tessar-thread-id` headers, sent before the first event. Each event also carries them as `event.streamId` and `event.threadId`. You need `threadId` to resume a paused direct run.
 - **The stream ends after the run's last snapshot**, with `status` `completed`, `stopped`, `cancelled`, `suspended`, `failed` or `interrupted`. A failed run's last snapshot carries `error`.
-- **Leaving the loop, or aborting a `signal` you passed, only stops viewing.** The run goes on until it ends or you call `abort()`.
+- **Leaving the loop only stops viewing.** The run goes on until it ends or you abort it. **Aborting a `signal` you passed aborts the run**, as in core: see [Cancel runs](#cancel-runs).
 - **One loop per stream.** Iterating the same stream twice throws `ConsumerAlreadyAttached`.
 
 To add information to a running execution, send it a signal. It becomes a user message the model sees before its next request:
@@ -273,12 +276,12 @@ const branch = await session.thread.fork({ threadId: threads.items[0]!.id });
 await session.thread.switch(branch.id);
 
 const models = await session.model.list();
-await session.model.switch(models[0]!.id);
+await session.model.switch(models[0]!.id, { modelOptions: { temperature: 0.2 } });
 ```
 
 - **`fork()`** copies a Thread, at its latest point or at an earlier checkpoint or message, into a new one, to try another direction without losing the original.
 - **`delete()`** marks a Thread deleted; **`purge()`** removes one that is already deleted for good.
-- **`model.list()`** returns the models the Session may switch to, and **`model.switch(id)`** selects one for the Session. `model.setEffort(level)` sets the reasoning effort when the model supports it.
+- **`model.list()`** returns the models the Session may switch to, and **`model.switch(model, { modelOptions })`** selects one for the Session: an id from the list, a model ID on the current provider, or a `{ providerId, modelId }` reference. `modelOptions` apply over the model's defaults. `model.setEffort(level)` sets the reasoning effort when the model supports it.
 
 Creating, switching or renaming a Thread while a turn runs fails with 409 `SessionBusy` or `ThreadBusy`; wait for the turn to end, or abort it first. A model switch during a turn is accepted.
 
@@ -342,23 +345,30 @@ What to do depends on the status:
 | 429 | `InputQueueFull` | Too much input is waiting. Wait for the queue to drain. |
 | 502, 503 | `StorageUnavailable`, `Disposed`, a provider error outside a run | Storage, the server or a provider call made outside a run is unavailable. Retry later. A provider failure inside a run is a `failed` outcome, not an error status. |
 
-The client never retries. After a failed request, read the state, the queue (`session.queue.info()`) or the history before you send input again, so the same message is not queued twice. A request that succeeds can still carry a failed run: check `status` and `error` in the outcome or the state. The full mapping of codes to statuses is in [Errors](../reference/errors.md#http-status-mapping).
+The client never retries. After a failed request, read the state, the queue (`session.queue.count()`) or the history before you send input again, so the same message is not queued twice. A request that succeeds can still carry a failed run: check `status` and `error` in the outcome or the state. The full mapping of codes to statuses is in [Errors](../reference/errors.md#http-status-mapping).
 
-## Cancel requests
+## Cancel runs
 
-Every method takes a `signal`. Aborting it cancels the HTTP request, and the method throws the abort error:
+Every method takes a `signal`. On `agent.generate()` and `agent.stream()` it means what it means in core: aborting it cancels the run.
 
 ```ts
 const controller = new AbortController();
-const timer = setTimeout(() => controller.abort(), 30_000);
+const timer = setTimeout(() => controller.abort("Took too long"), 30_000);
 try {
   await client.getAgent("assistant").generate("Summarize this report.", { signal: controller.signal });
+} catch (error) {
+  if (!controller.signal.aborted) throw error;
+  console.log("cancelled:", controller.signal.reason);
 } finally {
   clearTimeout(timer);
 }
 ```
 
-Cancelling a request is not cancelling a run. A `generate()` whose request you abort keeps running on the server until it ends. To stop the run, call `agent.abort(streamId)` with the `id` you gave it, or `session.abort()` for a Session.
+1. **The client aborts the run on the server**, through `POST /streams/:streamId/abort`, with the reason when it is a string. For new input it gives the run an `id` itself, unless you passed one, so this works even before the server answers. A `recover` aborts its target stream, and a `resume` the interrupt's stream: pass the whole `interrupt` from the outcome or state, which carries its `streamId`. A `generate()` resume given only `{ id, threadId }` cannot be aborted on the server; its request just closes.
+2. **Then it closes the request or the stream.**
+3. **Then the call rejects with the signal's reason**: `generate()`, a `stream()` still waiting for its response, or the stream's pending `next()`. Core's `generate()` resolves with status `cancelled` instead; over HTTP the request is closed, so there is no outcome to return. Read it with `thread.getStream(streamId)` if you need it.
+
+Leaving a `for await` loop without aborting only closes the stream, and the run goes on. On every other method, such as `session.state.stream()` or `session.followUp()`, aborting `signal` only cancels the HTTP request, and the method throws the abort reason. To stop a Session's work, call `session.abort()`; `abort()` on a Session state stream does the same.
 
 ## Store JSON records
 

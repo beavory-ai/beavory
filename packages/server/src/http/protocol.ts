@@ -69,12 +69,21 @@ export const GRAPH_ERROR_CODE = {
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
 export const SCOPED_PAGE_QUERY_FIELDS = ["scope", ...PAGE_QUERY_FIELDS] as const;
-const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "modelId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName"];
+const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName"];
 const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
 const CONTENT_LENGTH_HEADER = "content-length";
 export const CONTENT_TYPE_HEADER = "content-type";
+/** Stream responses name their ids before the first event. */
+export const ID_HEADER = { STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id" } as const;
+/** Percent-encoded, so an id outside ISO-8859-1 still fits in a header; absent ids are left out. */
+export function idHeaders(ids: { streamId?: string | null; threadId?: string | null }): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (ids.streamId) headers[ID_HEADER.STREAM_ID] = encodeURIComponent(ids.streamId);
+  if (ids.threadId) headers[ID_HEADER.THREAD_ID] = encodeURIComponent(ids.threadId);
+  return headers;
+}
 /** The only request body media type Tessar routes accept, besides `application/*+json`. */
 export const JSON_MEDIA_TYPE = "application/json";
 const JSON_MEDIA_TYPE_PREFIX = "application/";

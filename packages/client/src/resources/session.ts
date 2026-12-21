@@ -1,4 +1,4 @@
-import type { JsonObject } from "../wire.js";
+import type { JsonObject, ModelRef } from "../wire.js";
 import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
@@ -24,21 +24,29 @@ export class SessionClient {
   }
   sendSignal(input: SessionSignalInput, options?: RequestOptions): Promise<void> { return this.post(RESOURCE.SIGNALS, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }
-  readonly queue = { info: (options?: RequestOptions): Promise<{ count: number; isEmpty: boolean }> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.QUEUE], options) };
+  readonly queue = {
+    count: async (options?: RequestOptions): Promise<number> => (await this.queueInfo(options)).count,
+    isEmpty: async (options?: RequestOptions): Promise<boolean> => (await this.queueInfo(options)).isEmpty,
+  };
+  private queueInfo(options?: RequestOptions): Promise<{ count: number; isEmpty: boolean }> {
+    return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.QUEUE], options);
+  }
   readonly model = {
     info: (options?: RequestOptions): Promise<ModelInfo> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.MODEL], options),
     list: (options?: RequestOptions): Promise<readonly ModelInfo[]> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.MODELS], options),
-    switch: (modelId: string, options: RequestOptions & { options?: JsonObject } = {}): Promise<void> => {
-      const { signal, options: modelOptions } = options;
-      return this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL], { signal, body: { modelId, options: modelOptions } });
+    /** A string is read against the selected model, as in core; `modelOptions` apply over its defaults. */
+    switch: (model: string | ModelRef, options: RequestOptions & { modelOptions?: JsonObject } = {}): Promise<void> => {
+      const { signal, modelOptions } = options;
+      return this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL], { signal, body: { model, modelOptions } });
     },
     setEffort: (level: string, options?: RequestOptions): Promise<void> => this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL, RESOURCE.EFFORT], { ...options, body: { level } }),
   };
   readonly state = {
     get: (options?: RequestOptions): Promise<State> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE], options),
+    /** A viewer: `signal` and leaving a `for await` loop only close it; its `abort()` aborts the Session. */
     stream: async (options?: RequestOptions): Promise<StateStream> => {
       const response = await this.transport.response(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE, RESOURCE.STREAM], options, MIME.SSE);
-      return stateStream(response, options?.signal);
+      return stateStream(response, options?.signal, { id: null, abort: (_id, reason) => this.abort({ reason }) });
     },
   };
   readonly thread = {

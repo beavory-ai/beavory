@@ -1,4 +1,4 @@
-import { HTTP_STATUS } from "./protocol.js";
+import { HTTP_STATUS, ID_HEADER } from "./protocol.js";
 
 type Schema = Record<string, unknown>;
 const object: Schema = { type: "object", additionalProperties: true };
@@ -53,6 +53,15 @@ const schemas: Record<string, Schema> = {
 /** AgentCallOptions as JSON (`outputJsonSchema` for `outputSchema`): Sessions own `id` and `scope`; continuations take no `id`. */
 const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object, outputJsonSchema: object };
 const continuationOptions: Record<string, Schema> = { ...sessionOptions, scope: object };
+const tool = shape({
+  name: string, description: string, inputJsonSchema: object, outputJsonSchema: object, progressJsonSchema: object,
+  contextJsonSchema: object, payloadJsonSchema: object, responseJsonSchema: object,
+}, ["name", "description", "inputJsonSchema", "responseJsonSchema"]);
+const agent = { type: "object", properties: { id: string, model: ref("ModelRef"), contextJsonSchema: nullableObject, links: object }, required: ["id", "model", "contextJsonSchema", "links"], additionalProperties: true };
+/** Ids sent before the first event, percent-encoded. */
+const idHeader = (description: string): Schema => ({ description, schema: string });
+const AGENT_STREAM_HEADERS = { [ID_HEADER.STREAM_ID]: idHeader("The execution's stream id"), [ID_HEADER.THREAD_ID]: idHeader("The execution's Thread id") };
+const STATE_STREAM_HEADERS = { [ID_HEADER.THREAD_ID]: idHeader("The selected Thread's id, when one is selected") };
 const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
 
 function requestSchema(path: string, method: string): Schema | undefined {
@@ -75,7 +84,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
   if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
   if (/\/agents\/:agentId\/streams\/:streamId\/abort$/.test(path)) return shape({ reason: string, scope: object });
   if (path.endsWith("/abort")) return shape({ reason: string });
-  if (path.endsWith("/model")) return shape({ modelId: string, options: object }, ["modelId"]);
+  if (path.endsWith("/model")) return shape({ model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object }, ["model"]);
   if (path.endsWith("/model/effort")) return shape({ level: string }, ["level"]);
   if (path.endsWith("/threads")) return shape({ id: string, title: string, messages: array(ref("Message")), metadata: object });
   if (path.endsWith("/thread")) return shape({ threadId: string }, ["threadId"]);
@@ -95,7 +104,10 @@ function success(path: string, method: string): { status: number; schema?: Schem
   if (method === "POST" && /\/(follow-up|resume|recover)$/.test(path)) return { status: 202, schema: ref("ExecutionReceipt") };
   if (method === "POST") return { status: /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
-  if (path === "/api/agents" || path === "/api/graphs" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };
+  if (path === "/api/agents") return { status: 200, schema: array(agent) };
+  if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
+  if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
+  if (path === "/api/graphs" || path.endsWith("/models")) return { status: 200, schema: array(object) };
   if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
@@ -131,6 +143,7 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       [result.status]: {
         description: result.events ? "SSE graph events in order, each named by its type; disconnect detaches the viewer without cancelling the run"
           : result.streaming ? "SSE state.changed snapshots; disconnect detaches the viewer without aborting execution" : result.status === 204 ? "No content" : "Success",
+        ...(/\/agents\/:agentId\/stream$/.test(route.path) ? { headers: AGENT_STREAM_HEADERS } : route.path.endsWith("/state/stream") ? { headers: STATE_STREAM_HEADERS } : {}),
         ...(result.streaming ? { content: { "text/event-stream": { schema: string } } } : result.schema ? { content: { "application/json": { schema: result.schema } } } : {})
       }
     };

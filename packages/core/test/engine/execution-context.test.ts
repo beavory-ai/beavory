@@ -140,9 +140,10 @@ it("clears context at finish", async () => {
 });
 
 it("rejects a non-JSON context output", async () => {
-  const h = await AgentHarness.create({ contextSchema: z.object({ at: z.date() }), modelScripts: [{ text: "x" }] });
+  // The input is JSON, so the Agent can describe it; the output is a Date, which an execution cannot store.
+  const h = await AgentHarness.create({ contextSchema: z.object({ at: z.string().transform(value => new Date(value)) }), modelScripts: [{ text: "x" }] });
   try {
-    await expect(h.agent.generate("hi", { context: { at: new Date() } as never })).rejects.toMatchObject({
+    await expect(h.agent.generate("hi", { context: { at: "2026-01-01" } })).rejects.toMatchObject({
       code: "InvalidData",
       details: { target: "context", issues: expect.any(Array) },
     });

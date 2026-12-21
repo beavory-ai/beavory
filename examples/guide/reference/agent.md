@@ -44,9 +44,9 @@ new Agent(options: AgentOptions)
 | `limits` | `Partial<StreamLimits>` | `{ maxTurns: 32, maxModelAttempts: 64, maxToolCalls: 128, outputRetries: 1 }` | Per-execution loop limits. Values must be integers of at least 1; `outputRetries` may be 0. |
 | `tools` | `AgentTools` | `{}` | Tools keyed by the name the model sees, created with [`defineTool`](define-tool.md). A tool with a `contextSchema` must be satisfied by this Agent's `contextSchema` output; otherwise its entry is a type error naming it (`tool <alias> needs context the Agent does not provide`), including on an Agent without `contextSchema`. |
 | `toolConcurrency` | `number` | `3` | Positive integer. Limits concurrent tool calls in one turn. |
-| `contextSchema` | Zod schema | | Checks every execution's `context` when it is admitted. The parsed value (defaults applied) is what hooks see and the checkpoint stores. Read it back as `agent.contextSchema`, `undefined` when not set. It also types `context` in calls: see [Types from your Agent](#types-from-your-agent). |
+| `contextSchema` | Zod schema | | Checks every execution's `context` when it is admitted. The parsed value (defaults applied) is what hooks see and the checkpoint stores. Read it back as `agent.contextSchema`, `undefined` when not set, and its input side as frozen JSON Schema as `agent.contextJsonSchema`, `null` when not set; the server's Agent descriptor sends it. It also types `context` in calls: see [Types from your Agent](#types-from-your-agent). |
 
-The constructor throws `InvalidConfiguration` for invalid limits, tool values, `toolConcurrency` or a `contextSchema` that is not a Zod schema, `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
+The constructor throws `InvalidConfiguration` for invalid limits, tool values, `toolConcurrency` or a `contextSchema` that is not a Zod schema or whose input JSON Schema cannot represent (such as `z.date()`), `MissingModel` without a model and `RegistrationConflict` for a duplicate live ID.
 
 ### Limits
 

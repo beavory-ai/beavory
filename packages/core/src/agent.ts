@@ -53,6 +53,7 @@ import type { MessageData } from "./messages/message.js";
 import type { AnyEvent, EventEnvelope, PayloadOf } from "./events/definition.js";
 import type { PartialOutput, RuntimeState, StateTool } from "./runtime-state.js";
 import { Tool, type SchemaOutput, type ToolMap } from "./tools/tool.js";
+import { jsonSchema } from "./tools/json-schema.js";
 import { execute, cancel } from "./engine/execution.js";
 import type {
   ExecutionContext,
@@ -320,6 +321,8 @@ export class Agent<
   private readonly model: M;
   /** @internal The default model with a string read as a ModelRef. */ readonly defaultModel: ModelAdapter | Model | ModelRef;
   readonly contextSchema: z.ZodType | undefined;
+  /** The input side of `contextSchema` as frozen JSON Schema, `null` without one. */
+  readonly contextJsonSchema: JsonObject | null;
   private controller?: Controller;
   /** @internal */ attachController(controller: Controller): void {
     if (this.controller)
@@ -374,6 +377,7 @@ export class Agent<
       );
     requireSchema(options.contextSchema, "contextSchema");
     this.contextSchema = options.contextSchema;
+    this.contextJsonSchema = options.contextSchema ? jsonSchema(options.contextSchema, "input") : null;
     const values = Object.values(tools);
     if (values.some((tool) => !(tool instanceof Tool)))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Agent tools must be Tool instances");

@@ -13,11 +13,11 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
-| GET | `/api/agents` | 200 | Agent descriptors; `links.sessions` appears only for agents with a Controller. |
+| GET | `/api/agents` | 200 | Agent descriptors `{ id, model, instructions, limits, contextJsonSchema, links }`. `contextJsonSchema` is the JSON Schema of the `context` the Agent takes, `null` without a `contextSchema`; `links.sessions` appears only for agents with a Controller. |
 | GET | `/api/agents/:agentId` | 200 | One descriptor. |
-| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema? }` per tool; `outputJsonSchema` only when the tool declares one. |
+| GET | `/api/agents/:agentId/tools` | 200 | `{ name, description, inputJsonSchema, outputJsonSchema?, progressJsonSchema?, contextJsonSchema?, payloadJsonSchema?, responseJsonSchema }` per tool; the optional schemas appear only when the tool declares them, and `responseJsonSchema` is `{}` for a tool that takes no response. |
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`, `{ resume, options? }` or `{ recover, options? }`. Returns the outcome. |
-| POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. |
+| POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `tessar-stream-id` and `tessar-thread-id` name the execution before the first event. |
 | POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |
 | POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. |
 
@@ -27,6 +27,8 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 - `recover` is `{ threadId, streamId }` and continues an unfinished execution or retries a failed one. Only an Agent registered through a Controller can recover; otherwise it answers 409 `RecoveryUnsupported`.
 
 `options` accepts `id`, `model` (a model id or `{ providerId, modelId, connectionId? }`), `modelOptions`, `scope`, `context`, `limits` and `outputJsonSchema`. `outputJsonSchema` is a JSON Schema object that the server converts with Zod and runs as core's `outputSchema`; the outcome's `output` holds the parsed answer. It may use only the structured-output subset (`type`, `properties`, `required`, `additionalProperties`, `items`, nullable `anyOf` with only `description`/`title` beside it, string `enum` of up to 1000 values, `const`, string, number and array bounds, `format`, `description`, `title`, `$ref` to `#/$defs/<name>`, and at the root `$defs` and the draft 2020-12 `$schema`). Any other keyword, a wrong value shape, more than 65536 bytes or 32 levels once its `$ref`s are expanded, or a `$ref` cycle answers 400 `InvalidRequest` before any model call; see [Structured output: over HTTP and the client](../docs/structured-output.md#over-http-and-the-client). `id` names a new execution only, so a `resume` or `recover` with `id` answers 400. On a continuation, `scope` filters the Thread like abort. A continuation that core rejects before it starts, such as an unknown interrupt or a recover of a completed execution, answers its error status instead of opening the SSE stream.
+
+`stream` sends the ids percent-encoded (`encodeURIComponent`), so any id fits in a header. For new input `tessar-stream-id` is `options.id`, or the id the server generated; for a continuation both come from its first event, so a `resume` names the interrupt's stream and a `recover` its target. A browser on another origin reads them only if your CORS setup exposes them (`Access-Control-Expose-Headers`).
 
 `signals` takes exactly one of `streamId` or `threadId`; `scope` filters the target like abort, and with `auth` it must agree with the authenticated scope.
 
@@ -46,10 +48,10 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
 | GET | `.../sessions/:sessionId/model` | 200 | Current model. |
 | GET | `.../sessions/:sessionId/models` | 200 | Selectable models. |
-| PUT | `.../sessions/:sessionId/model` | 204 | Body `{ modelId, options? }`. |
+| PUT | `.../sessions/:sessionId/model` | 204 | Body `{ model, modelOptions? }`. `model` is a model id or `{ providerId, modelId, connectionId? }`, read like `session.model.switch()`; `modelOptions` apply over the model's defaults. |
 | PUT | `.../sessions/:sessionId/model/effort` | 204 | Body `{ level }`. |
 | GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. |
-| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Disconnecting detaches the viewer and does not abort execution. |
+| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Header `tessar-thread-id` names the selected Thread, when there is one. Disconnecting detaches the viewer and does not abort execution. |
 
 Paths marked `...` start with `/api/agents/:agentId`. Session `options` accepts `model`, `modelOptions`, `context`, `limits` and `outputJsonSchema`; the Session owns the execution id and scope.
 

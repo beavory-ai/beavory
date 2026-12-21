@@ -202,15 +202,17 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `required` | an array of strings |
 | `additionalProperties` | a boolean or a schema |
 | `items` | one schema |
-| `anyOf` | a non-empty array of schemas |
-| `enum`, `const` | JSON scalars: strings, numbers, booleans and `null` |
+| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`) |
+| `enum` | 1 to 1000 strings |
+| `const` | a JSON scalar: a string, number, boolean or `null` |
 | `description`, `title`, `format` | strings |
 | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | numbers (`multipleOf` above 0) |
 | `minLength`, `maxLength`, `minItems`, `maxItems` | non-negative integers |
-| `$ref` | only `#/$defs/<name>` or `#/definitions/<name>`; the server never fetches a URL |
-| `$defs`, `definitions`, `$schema` | at the root only |
+| `$ref` | only `#/$defs/<name>`; the server never fetches a URL |
+| `$defs` | at the root only: an object whose values are schemas |
+| `$schema` | at the root only, and only `"https://json-schema.org/draft/2020-12/schema"` (what `z.toJSONSchema()` writes) |
 
-Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. The schema must also stay within these limits:
+Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `definitions`, `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. `anyOf` is limited to the nullable form and `enum` to strings because a failed answer is checked against every union branch and every literal, and each failed branch keeps its own issues for every element of an array. For a tagged union, a number enum or a mixed enum, run the Agent in-process with a Zod `outputSchema`. The schema must also stay within these limits:
 
 | Rule | Limit |
 | --- | --- |

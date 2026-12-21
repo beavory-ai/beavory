@@ -2,8 +2,14 @@ import { z } from "zod";
 
 export const MAX_OUTPUT_SCHEMA_BYTES = 65536;
 export const MAX_OUTPUT_SCHEMA_DEPTH = 32;
+export const MAX_OUTPUT_SCHEMA_ENUM_VALUES = 1000;
+/** How much of a client's key, property name or `$ref` an error message repeats. */
+const MAX_ECHOED_CHARS = 64;
 const REF_KEY = "$ref";
-const DEFINITION_KEYS = ["$defs", "definitions"];
+const DEFINITIONS_KEY = "$defs";
+const REF_PREFIX = "#/" + DEFINITIONS_KEY + "/";
+// The only `$schema` accepted: Zod reads `$defs` only for draft 2020-12, the draft it assumes without one.
+const SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const TYPES = ["string", "number", "integer", "boolean", "object", "array", "null"];
 const NULL_TYPE = "null";
 const encoder = new TextEncoder();
@@ -16,8 +22,11 @@ const isScalar = (value: unknown) => value === null || ["string", "number", "boo
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
 const isType = (value: unknown) => typeof value === "string" && TYPES.includes(value);
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+const echo = (text: string) => text.length > MAX_ECHOED_CHARS ? text.slice(0, MAX_ECHOED_CHARS) + "…" : text;
 const where = (path: string) => path ? "at " + path : "at the root";
-const pointer = (key: string) => "/" + key.replace(/~/g, "~0").replace(/\//g, "~1");
+const pointer = (key: string) => "/" + echo(key.replace(/~/g, "~0").replace(/\//g, "~1"));
+// Branches Zod would try one by one keep every failed branch's issues, so only `[schema, { type: "null" }]` is allowed.
+const isNullBranch = (value: unknown) => isObject(value) && value.type === NULL_TYPE && Object.keys(value).every(key => key === "type" || key === "description");
 
 /**
  * Keywords of the structured-output subset whose value is not a schema, with the check and what it expects.
@@ -27,7 +36,9 @@ const VALUE_KEYWORDS: Record<string, [check: (value: unknown) => boolean, expect
   type: [value => isType(value) ||
     (Array.isArray(value) && value.length === 2 && isType(value[0]) && value[0] !== NULL_TYPE && value[1] === NULL_TYPE), 'a type name or [name, "null"]'],
   required: [value => Array.isArray(value) && value.every(item => typeof item === "string"), "an array of strings"],
-  enum: [value => Array.isArray(value) && value.every(isScalar), "an array of JSON scalars"],
+  // Zod checks an all-string enum in one step; any other enum becomes a union of literals.
+  enum: [value => Array.isArray(value) && value.length > 0 && value.length <= MAX_OUTPUT_SCHEMA_ENUM_VALUES && value.every(item => typeof item === "string"),
+    `1 to ${MAX_OUTPUT_SCHEMA_ENUM_VALUES} strings`],
   const: [isScalar, "a JSON scalar"],
   description: [value => typeof value === "string", "a string"],
   title: [value => typeof value === "string", "a string"],
@@ -51,14 +62,13 @@ const VALUE_KEYWORDS: Record<string, [check: (value: unknown) => boolean, expect
  */
 export function outputSchemaFromJson(value: unknown): z.ZodType {
   if (!isObject(value)) throw new Error("must be a JSON Schema object");
-  const definitions = value.$defs || value.definitions;
+  const definitions = value[DEFINITIONS_KEY];
   const target = (ref: string): unknown => {
-    const [hash, key, name, ...rest] = ref.split("/");
+    const name = ref.startsWith(REF_PREFIX) ? ref.slice(REF_PREFIX.length) : undefined;
     const decoded = name?.replace(/~1/g, "/").replace(/~0/g, "~");
-    // The same lookup as Zod's: `$defs`, else `definitions`.
-    if (hash !== "#" || !DEFINITION_KEYS.includes(key!) || decoded === undefined || rest.length ||
-      !isObject(definitions) || !Object.hasOwn(definitions, decoded)) throw new Error(`$ref must point to a schema in the root $defs: ${ref}`);
-    return definitions[decoded];
+    if (name === undefined || name.includes("/") || !isObject(definitions) || !Object.hasOwn(definitions, decoded!))
+      throw new Error(`$ref must point to a schema in the root $defs: ${echo(ref)}`);
+    return definitions[decoded!];
   };
   checkSubset(value, "", 1, target);
   measure(value, target);
@@ -66,7 +76,7 @@ export function outputSchemaFromJson(value: unknown): z.ZodType {
     // A registry per call: the global one would keep each request's annotations (and `id` keys strongly) forever.
     return z.fromJSONSchema(value, { registry: z.registry() });
   } catch (error) {
-    throw new Error("cannot be converted: " + (error as Error).message);
+    throw new Error("cannot be converted: " + echo((error as Error).message));
   }
 }
 
@@ -83,16 +93,17 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
   for (const [key, value] of Object.entries(schema)) {
     const rule = Object.hasOwn(VALUE_KEYWORDS, key) ? VALUE_KEYWORDS[key] : undefined;
     if (rule) { if (!rule[0](value)) throw invalid(key, rule[1]); continue; }
-    if (key === "properties" || (root && DEFINITION_KEYS.includes(key))) schemas(key, value);
+    if (key === "properties" || (root && key === DEFINITIONS_KEY)) schemas(key, value);
     else if (key === "items") checkSubset(value, path + pointer(key), level + 1, target);
     else if (key === "additionalProperties") { if (typeof value !== "boolean") checkSubset(value, path + pointer(key), level + 1, target); }
     else if (key === "anyOf") {
-      if (!Array.isArray(value) || !value.length) throw invalid(key, "a non-empty array of schemas");
+      if (!Array.isArray(value) || value.length !== 2 || !value.some(isNullBranch)) throw invalid(key, '[schema, { "type": "null" }]');
       value.forEach((child, index) => checkSubset(child, path + pointer(key) + "/" + index, level + 2, target));
     } else if (key === REF_KEY) {
       if (typeof value !== "string") throw invalid(key, "a string");
       target(value);
-    } else if (!(root && key === "$schema" && typeof value === "string")) throw new Error(`may not use "${key}" ${where(path)}`);
+    } else if (root && key === "$schema") { if (value !== SCHEMA_DIALECT) throw invalid(key, `"${SCHEMA_DIALECT}"`); }
+    else throw new Error(`may not use "${echo(key)}" ${where(path)}`);
   }
 }
 

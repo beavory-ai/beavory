@@ -78,7 +78,7 @@ test.each([
   ["nested type arrays", { type: "object", properties: { r: typeArray(10) } }, invalid("type", "at /properties/r")],
   ["a pattern on a property", { type: "object", properties: { a: string({ pattern: "^(a+)+$" }) } }, unsupported("pattern", "at /properties/a")],
   ["a pattern in $defs", { type: "object", properties: { a: { $ref: "#/$defs/A" } }, $defs: { A: string({ pattern: "^(a+)+$" }) } }, unsupported("pattern", "at /$defs/A")],
-  ["a pattern under anyOf items", { type: "object", properties: { a: { type: "array", items: { anyOf: [string({ pattern: "^a$" })] } } } }, unsupported("pattern", "at /properties/a/items/anyOf/0")],
+  ["a pattern under anyOf items", { type: "object", properties: { a: { type: "array", items: { anyOf: [string({ pattern: "^a$" }), { type: "null" }] } } } }, unsupported("pattern", "at /properties/a/items/anyOf/0")],
   ["patternProperties", { type: "object", patternProperties: { "^(a+)+$": { type: "string" } } }, unsupported("patternProperties", "at the root")],
   ["propertyNames", { type: "object", propertyNames: { pattern: "^(a+)+$" } }, unsupported("propertyNames", "at the root")],
   ["a keyword outside the subset", { type: "object", if: { required: ["a"] }, then: { required: ["b"] } }, unsupported("if", "at the root")],
@@ -89,7 +89,20 @@ test.each([
   ["a type array without null", { type: "object", properties: { a: { type: ["string", "number"] } } }, invalid("type", "at /properties/a")],
   ["items as an array", { type: "object", properties: { a: { type: "array", items: [{ type: "string" }] } } }, "needs a schema object at /properties/a/items"],
   ["an empty anyOf", { type: "object", properties: { a: { anyOf: [] } } }, invalid("anyOf", "at /properties/a")],
+  ["a three-branch anyOf", { type: "object", properties: { a: { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }] } } }, invalid("anyOf", "at /properties/a")],
+  ["an anyOf without a null branch", { type: "object", properties: { a: { anyOf: [{ type: "string" }, { type: "number" }] } } }, invalid("anyOf", "at /properties/a")],
+  // Every failed branch keeps one issue per array element: 1400 branches over a long answer exhausted the heap.
+  ["an anyOf of many array branches", { type: "object", properties: { r: { anyOf: [
+    ...Array.from({ length: 1399 }, () => ({ type: "array", items: { const: "x" } })), { type: "array", items: { type: "integer" } },
+  ] } } }, invalid("anyOf", "at /properties/r")],
   ["an enum of objects", { type: "object", properties: { a: { enum: [{}] } } }, invalid("enum", "at /properties/a")],
+  ["an empty enum", { type: "object", properties: { a: { enum: [] } } }, invalid("enum", "at /properties/a")],
+  ["a mixed-type enum", { type: "object", properties: { a: { enum: ["a", 1, null] } } }, invalid("enum", "at /properties/a")],
+  ["a number enum", { type: "object", properties: { a: { enum: [1, 2] } } }, invalid("enum", "at /properties/a")],
+  ["an enum over the value limit", { type: "object", properties: { a: { enum: Array.from({ length: 1001 }, (_, i) => "v" + i) } } }, invalid("enum", "at /properties/a")],
+  ["a definitions keyword", { type: "object", definitions: { A: { type: "string" } } }, unsupported("definitions", "at the root")],
+  ["a $ref into definitions", { type: "object", properties: { a: { $ref: "#/definitions/A" } } }, REF],
+  ["a draft-07 $schema", { $schema: "http://json-schema.org/draft-07/schema#", type: "object" }, invalid("$schema", "at the root")],
   ["an array root", [schema], ROOT],
   ["a boolean root", true, ROOT],
   ["a null root", null, ROOT],
@@ -108,6 +121,35 @@ test.each([
   }
   expect(model.calls).toHaveLength(0);
   expect(fetchSpy.mock.calls.every(([url]) => String(url).startsWith(host!.url))).toBe(true);
+});
+
+test("a rejected name is echoed only in part", async () => {
+  const { model, path } = await agentHost([]);
+  const long = "k".repeat(10_000);
+  for (const outputJsonSchema of [
+    { type: "object", [long]: true },
+    { type: "object", properties: { [long]: { type: "string", pattern: "x" } } },
+    { type: "object", properties: { a: { $ref: "#/$defs/" + long } } },
+  ]) {
+    const { error } = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
+    expect(error.code).toBe("InvalidRequest");
+    expect(error.message).toMatch(/k{50,64}…/);
+    expect(error.message.length).toBeLessThan(300);
+  }
+  expect(model.calls).toHaveLength(0);
+});
+
+test("a nullable anyOf and a string enum run", async () => {
+  const { path } = await agentHost([{ text: '{"a":null,"b":["x",null],"c":"two"}' }]);
+  const outputJsonSchema = {
+    type: "object", required: ["a", "b", "c"], additionalProperties: false, properties: {
+      a: { anyOf: [{ type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false }, { type: "null", description: "none" }] },
+      b: { type: "array", items: { anyOf: [{ type: "null" }, { type: "string" }] } },
+      c: { type: "string", enum: Array.from({ length: 1000 }, (_, i) => i === 1 ? "two" : "v" + i) },
+    },
+  };
+  const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
+  expect(await response.json()).toMatchObject({ status: "completed", output: { a: null, b: ["x", null], c: "two" } });
 });
 
 test("keyword names are plain property names inside properties", async () => {

@@ -39,6 +39,17 @@ pnpm test:storage --maxWorkers 4
 These tests use generated schemas/databases and skip when their URLs are absent.
 MongoDB needs a replica set or sharded deployment supporting transactions.
 
+Live provider tests in `tests/live` call real model services and are not part of
+`pnpm test` or `pnpm test:integration`. Set `OPENROUTER_API_KEY` in the environment
+or ignored `.env.live`, then run:
+
+```sh
+pnpm test:live --maxWorkers 2
+```
+
+They skip when the key is absent and use free-tier OpenRouter models, retrying
+rate-limited (HTTP 429) requests with a bounded backoff.
+
 For repeatable local agent execution measurements without a model service, see
 [benchmark/README.md](benchmark/README.md). Benchmarks are manual and separate
 from correctness tests; compare identical workloads and checkpoint semantics.

@@ -37,6 +37,6 @@ export default defineConfig({
     { find: "@tessar/mongodb", replacement: path("./plugins/database/mongodb/src/index.ts") },
     { find: "@tessar/openai", replacement: path("./packages/openai/src/index.ts") },
   ] },
-  test: { include: ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts"], testTimeout: 15000 }
+  test: { include: ["packages/*/test/**/*.test.ts", "integrations/auth/*/test/**/*.test.ts", "plugins/*/test/**/*.test.ts", "plugins/database/*/test/**/*.test.ts", "tests/integration/**/*.test.ts", "tests/live/**/*.test.ts"], testTimeout: 15000 }
 });
 

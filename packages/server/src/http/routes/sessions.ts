@@ -1,6 +1,6 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { sessionDescriptor } from "../descriptors.js";
-import type { Session } from "@tessar/core";
+import { session as sessionHooks, stream as streamHooks, type ExecutionReceipt, type Session } from "@tessar/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
   SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
@@ -24,7 +24,44 @@ export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): str
   return id;
 }
 
+/** The events after which a Session call's own signal no longer reaches its execution. */
+const CALL_ENDS: ReadonlySet<string> = new Set([streamHooks.end, streamHooks.suspended, streamHooks.error]);
+
+/**
+ * Each HTTP Session call's own signal, by the stream id of its receipt, so the abort route can cancel only that execution, as
+ * a call's `signal` does in core: a queued input is discarded and a running one cancelled, while the queue stays.
+ */
+function sessionCalls() {
+  const calls = new WeakMap<Session, Map<string, AbortController>>();
+  return {
+    async start(session: Session, call: (signal: AbortSignal) => Promise<ExecutionReceipt>): Promise<ExecutionReceipt> {
+      const control = new AbortController();
+      const receipt = await call(control.signal);
+      let open = calls.get(session);
+      if (!open) {
+        const opened = open = new Map<string, AbortController>();
+        calls.set(session, opened);
+        const off = session.subscribe(event => {
+          const ended = CALL_ENDS.has(event.type) ? event.streamId
+            : event.type === sessionHooks.input.discarded ? (event.payload as { receipt: ExecutionReceipt }).receipt.streamId : undefined;
+          if (ended == null || !opened.delete(ended) || opened.size) return;
+          off();
+          if (calls.get(session) === opened) calls.delete(session);
+        });
+      }
+      open.set(receipt.streamId, control);
+      return receipt;
+    },
+    abort(session: Session, streamId: string, reason: string | undefined): void {
+      const control = calls.get(session)?.get(streamId);
+      if (!control) throw new TessarServerError(SERVER_ERROR_CODE.STREAM_NOT_FOUND, "No running or queued Session call has stream " + streamId);
+      control.abort(reason);
+    },
+  };
+}
+
 export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeRegistry, sessions: () => SessionRegistry) {
+  const calls = sessionCalls();
   const controller = (c: EndpointRequest) => runtimes().controllers.get(controllerId(runtimes(), c))!;
   app.post(SESSIONS_PATH, async c => {
     const options = await body(c, ["id", "scope", "model", "metadata", "threadId"]);
@@ -47,20 +84,23 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     const value = await body(c, ["input", "options"]);
     if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
     const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
-    return json(await (await get(c)).followUp(value.input, options), HTTP_STATUS.ACCEPTED);
+    const session = await get(c);
+    return json(await calls.start(session, signal => session.followUp(value.input, { ...options, signal })), HTTP_STATUS.ACCEPTED);
   });
   app.post(SESSION_PATH + "/resume", async c => {
     const value = await body(c, ["interrupt", "value", "options"]);
     const { id } = continuationTarget(value.interrupt, "interrupt", ["id"]);
     if (!Object.hasOwn(value, "value")) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
     const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
-    return json(await (await get(c)).resume({ ...options, interrupt: { id }, value: value.value }), HTTP_STATUS.ACCEPTED);
+    const session = await get(c);
+    return json(await calls.start(session, signal => session.resume({ ...options, interrupt: { id }, value: value.value, signal })), HTTP_STATUS.ACCEPTED);
   });
   app.post(SESSION_PATH + "/recover", async c => {
     const value = await body(c, ["streamId", "options"]);
     if (value.streamId === undefined) bad(HTTP_ERROR_MESSAGE.CONTINUATION_REQUIRED);
     const options = callOptions(value.options, SESSION_CALL_OPTION_FIELDS);
-    return json(await (await get(c)).recover({ ...options, streamId: value.streamId }), HTTP_STATUS.ACCEPTED);
+    const session = await get(c);
+    return json(await calls.start(session, signal => session.recover({ ...options, streamId: value.streamId, signal })), HTTP_STATUS.ACCEPTED);
   });
   app.post(SESSION_PATH + "/signals", async c => {
     const value = await body(c, ["content", "persist", "tagName", "attributes", "metadata"]);
@@ -68,9 +108,13 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     await (await get(c)).sendSignal(value as Parameters<Session["sendSignal"]>[0]); return noContent();
   });
   app.post(SESSION_PATH + "/abort", async c => {
-    const { reason } = await body(c, ["reason"]);
+    const { reason, streamId } = await body(c, ["reason", "streamId"]);
     if (reason !== undefined && typeof reason !== "string") bad(HTTP_ERROR_MESSAGE.REASON_MUST_BE_STRING);
-    await (await get(c)).abort({ reason }); return noContent();
+    if (streamId !== undefined && typeof streamId !== "string") bad("streamId must be a string");
+    const session = await get(c);
+    if (streamId === undefined) await session.abort({ reason });
+    else calls.abort(session, streamId, reason);
+    return noContent();
   });
   app.get(SESSION_PATH + "/queue", async c => {
     const session = await read(c);

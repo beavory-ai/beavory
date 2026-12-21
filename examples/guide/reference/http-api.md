@@ -60,7 +60,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interrupt: { id }, value, options? }`. Answers `{ streamId, threadId }`. |
 | POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, options? }`. Answers `{ streamId, threadId }`. Also retries a failed execution that is still the Thread's latest work; otherwise 409 `InvalidTransition`, and 409 `AlreadyTerminal` for one that completed, stopped or was cancelled. |
 | POST | `.../sessions/:sessionId/signals` | 204 | Body `{ content, persist?, tagName?, attributes?, metadata? }`. Signals the selected Thread like `session.sendSignal()`; 409 `ThreadNotSelected` without one. |
-| POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason? }`. |
+| POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason?, streamId? }`. Without `streamId`, aborts the Session like `session.abort()`: the running execution is cancelled and the queue dropped. With the `streamId` of a `follow-up`, `resume` or `recover` receipt, aborts that call's signal as in core: a queued input is discarded, a running execution cancelled, and the rest of the queue stays; it answers without waiting for the cancellation, and 404 `StreamNotFound` once that execution ended or for a call made outside HTTP. |
 | GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
 | GET | `.../sessions/:sessionId/model` | 200 | Current model. |
 | GET | `.../sessions/:sessionId/models` | 200 | Selectable models. |

@@ -143,6 +143,8 @@ interface QueuedInput {
 interface Foreground {
   thread: Thread;
   stream?: Stream;
+  /** Settles once admit() has returned, with or without a stream. */
+  admitting: Promise<void>;
   status: StreamStatus;
   done: Promise<void>;
   close: () => void;
@@ -859,8 +861,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const previous = this.foreground;
     const before = this.view.get();
     const { promise: done, resolve: close } = Promise.withResolvers<void>();
+    const { promise: admitting, resolve: admitReturned } = Promise.withResolvers<void>();
     const foreground: Foreground = {
       thread,
+      admitting,
       status: "running",
       done,
       close,
@@ -948,6 +952,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         rejected(errorInfo(error));
         closed();
       }
+      admitReturned();
     });
   }
   private continue(
@@ -1008,7 +1013,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;
-      // Without a stream, admit() has not returned: only a stream.error hook of its synchronously failed admission gets here, and nothing is left to wait for.
+      // Before admit() returns, as from an observer of the running state or a stream.error hook of a synchronously failed admission, wait for its stream.
+      if (!foreground.stream) await foreground.admitting;
       if (foreground.stream) await this.agent.abortSessionStream(foreground.stream, reason);
       return;
     }

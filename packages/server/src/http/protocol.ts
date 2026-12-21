@@ -107,7 +107,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
   ...[
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
     SERVER_ERROR_CODE.GRAPH_NOT_FOUND, SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
-    "CheckpointNotFound", "InterruptNotFound", "StreamNotFound", "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
+    "CheckpointNotFound", "InterruptNotFound", SERVER_ERROR_CODE.STREAM_NOT_FOUND, "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
     HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", SERVER_ERROR_CODE.CANCELLED,

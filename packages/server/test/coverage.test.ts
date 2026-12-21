@@ -84,7 +84,7 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   }
   expect(body(agentPath + "/signals").properties).toHaveProperty("scope");
   expect(Object.keys(body(agentPath + "/streams/{streamId}/abort").properties)).toEqual(["reason", "scope"]);
-  expect(Object.keys(body(sessionPath + "/abort").properties)).toEqual(["reason"]);
+  expect(Object.keys(body(sessionPath + "/abort").properties)).toEqual(["reason", "streamId"]);
   expect(body(sessionPath + "/follow-up").properties).toHaveProperty("options");
   expect(body(sessionPath + "/resume").required).toEqual(["interrupt", "value"]);
   expect(body(sessionPath + "/recover").required).toEqual(["streamId"]);

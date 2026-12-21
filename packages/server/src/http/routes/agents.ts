@@ -61,11 +61,13 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
     const { input, options } = await executionBody(c);
     const agent = getAgent(c);
     const continuation = typeof input !== "string" && ("resume" in input || "recover" in input);
-    // The first event names the Thread (and a continuation's stream) for the headers, which precede every event.
-    const iterator = agent.stream(input, options)[Symbol.asyncIterator]();
+    const stream = agent.stream(input, options);
+    // A new input's ids are known now; its admission failure is a failed SSE, so the headers need not wait.
+    if (!continuation) return { subscribe: deliver(stream), headers: idHeaders({ streamId: options.id, threadId: stream.threadId }) };
+    // A continuation's first event names its stream; one that core rejects before admission answers with its HTTP status instead of a failed SSE.
+    const iterator = stream[Symbol.asyncIterator]();
     const first = await iterator.next();
-    // A continuation that core rejects before admission answers with its HTTP status instead of a failed SSE.
-    if (continuation && !first.done && first.value.type === streamEvents.error) {
+    if (!first.done && first.value.type === streamEvents.error) {
       await iterator.return?.();
       throw errorFromInfo(first.value.payload.error);
     }
@@ -74,7 +76,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
       for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
     } };
     const context = first.done ? undefined : first.value;
-    return { subscribe: deliver(events), headers: idHeaders({ streamId: continuation ? context?.streamId : options.id, threadId: context?.threadId }) };
+    return { subscribe: deliver(events), headers: idHeaders({ streamId: context?.streamId, threadId: context?.threadId }) };
   });
   app.post(AGENT_PATH + "/signals", async c => {
     const value = await body(c, ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"]);

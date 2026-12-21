@@ -16,6 +16,8 @@ import type { ExecutionRequest } from "./frame.js";
 const STRUCTURED_OUTPUT_NAME = "output";
 // Not "value:" so it cannot be mistaken for the wrapper key in a path.
 const NOT_JSON_TEXT_ISSUE = "answer: expected JSON text";
+// Zod spreads an inner array's issues into one call, which overflows the stack from about 150k failing elements.
+const TOO_MANY_ISSUES = "answer: too many values fail the schema";
 /** Issues listed back to the model (and in InvalidData); the rest are counted in one line. */
 const MAX_REPAIR_ISSUES = 20;
 // Issues are reported by path and expectation only, so no message is built: Zod's default one for a failed enum joins every value, once per failing element.
@@ -97,7 +99,13 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
     return { issues: [NOT_JSON_TEXT_ISSUE] };
   }
   const root = wrapped ? z.object({ [OUTPUT_WRAPPER_KEY]: schema }) : schema;
-  const parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
+  let parsed: z.ZodSafeParseResult<unknown>;
+  try {
+    parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
+  } catch (error) {
+    if (error instanceof RangeError) return { issues: [TOO_MANY_ISSUES] };
+    throw error;
+  }
   if (!parsed.success) {
     const { issues } = parsed.error;
     const listed = formatIssues(root, issues.slice(0, MAX_REPAIR_ISSUES).map(withAllowedValues));

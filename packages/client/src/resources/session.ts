@@ -4,6 +4,7 @@ import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
 import { wireOptions } from "../output.js";
+import { CallSignal, withinAbortLimit } from "./call-signal.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
 import type { SessionInfo, Input, CallArguments, ResumeInput, RecoverInput, SessionCallOptions, SessionContinuationOptions, SessionSignalInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
 
@@ -12,18 +13,19 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
   info(options?: RequestOptions): Promise<SessionInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
   dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
+  /** Aborting `signal`, during the call or after it, cancels this input's execution, as in core; see `call`. */
   async followUp(input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
     const { signal, ...call } = options ?? {};
-    return this.post(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, { signal });
+    return this.call(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, signal);
   }
   /** Pass the state's `interrupt` as is; only its `id` is sent. */
   async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
     const { signal, ...call } = options;
-    return this.post(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, { signal });
+    return this.call(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, signal);
   }
   async recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
     const { signal, ...call } = options;
-    return this.post(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, { signal });
+    return this.call(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, signal);
   }
   sendSignal(input: SessionSignalInput, options?: RequestOptions): Promise<void> { return this.post(RESOURCE.SIGNALS, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }
@@ -76,6 +78,26 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
     delete: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal }),
     purge: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal, query: { permanent: true } }),
   };
+  /**
+   * Spec 6.9: aborting `signal` aborts the call's execution through the abort route with its receipt's `streamId`, so a
+   * queued input is discarded and a running one cancelled, while the rest of the queue stays. Before the receipt, the
+   * request stays open and the abort waits for it; without one after 30 seconds, the request closes and the call rejects
+   * with the signal's reason. The signal keeps working after the call resolves, as a core call's does.
+   */
+  private async call(resource: string, body: object, signal: AbortSignal | undefined): Promise<ExecutionReceipt> {
+    let receipt!: Promise<ExecutionReceipt>;
+    const call = new CallSignal(signal, async () => {
+      const { streamId } = await withinAbortLimit(receipt);
+      const { reason } = signal!;
+      await this.post(RESOURCE.ABORT, { reason: typeof reason === "string" ? reason : undefined, streamId });
+    });
+    receipt = this.post<ExecutionReceipt>(resource, body, { signal: call.request });
+    try {
+      const value = await receipt;
+      await call.sent();
+      return value;
+    } catch (error) { call.detach(); throw error; }
+  }
   private post<T>(resource: string, body: unknown, options?: RequestOptions): Promise<T> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, resource], { ...options, body });
   }

@@ -215,10 +215,6 @@ export async function detachSignals(
 ): Promise<void> {
   const box = frame.signals;
   if (!box) return release();
-  if (!frame.admitted)
-    box.reject(
-      new TessarError("InvalidTransition", "Original input was not admitted"),
-    );
   let finish!: () => void;
   const pending = [...box.operations];
   box.detaching = new Promise<void>((done) => {

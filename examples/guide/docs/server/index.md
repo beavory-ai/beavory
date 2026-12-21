@@ -154,7 +154,7 @@ curl -N $BASE/$SESSION/state/stream
 curl -s -X POST $BASE/$SESSION/follow-up -H "content-type: application/json" -d '{"input":"Where is order 42?"}'
 ```
 
-The stream prints the current state at once, then a `state.changed` event for each change of the turn. The `follow-up` call prints a receipt, `{"streamId":"…","threadId":"…"}`. Reconnecting the stream never sends input again, and work that a restart cut off continues only when a client calls `POST .../resume` or `.../recover`. `POST .../recover` with `{"streamId":"…"}` also retries a turn that ended `failed`, while it is still the Thread's latest work. `POST .../abort` stops the running turn.
+The stream prints the current state at once, then a `state.changed` event for each change of the turn. The `follow-up` call prints a receipt, `{"streamId":"…","threadId":"…"}`. Reconnecting the stream never sends input again, and work that a restart cut off continues only when a client calls `POST .../resume` or `.../recover`. `POST .../recover` with `{"streamId":"…"}` also retries a turn that ended `failed`, while it is still the Thread's latest work. `POST .../abort` stops the running turn and drops the queue; with a receipt's `{"streamId":"…"}` it cancels only that input, queued or running.
 
 ## Serve graphs
 

@@ -77,6 +77,18 @@ it("checks a failing answer without a message per issue and lists a bounded numb
   expect(parseFinalOutput(z.object({ r: z.enum(["a", "b"]) }), JSON.stringify({ r: 0 }), false)).toEqual({ issues: ['r: expected one of "a", "b"'] });
 });
 
+it("fails with InvalidData and a bounded issue list when an inner array has too many failing elements for Zod", async () => {
+  // Zod spreads an inner array's issues into a call, which overflows the stack from about 150k elements.
+  const grid = z.array(z.array(z.number()));
+  const text = JSON.stringify({ value: [Array(150_000).fill("x")] });
+  expect(parseFinalOutput(grid, text, true)).toEqual({ issues: ["answer: too many values fail the schema"] });
+  const h = await AgentHarness.create({ modelScripts: [{ text }] });
+  try {
+    const outcome = await h.agent.generate("hi", { outputSchema: grid, limits: { outputRetries: 0 } });
+    expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output", issues: ["answer: too many values fail the schema"] } } });
+  } finally { await h.dispose(); }
+});
+
 it("stores the parsed output on completion", async () => {
   const deltas = ['{"answer":', '"hi"}'];
   const h = await AgentHarness.create({ modelScripts: [{ textDeltas: deltas }, { textDeltas: deltas }] });

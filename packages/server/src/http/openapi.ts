@@ -96,7 +96,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
   if (path.endsWith("/resume")) return shape({ interrupt: shape({ id: string }, ["id"]), value: {}, options: shape(sessionOptions) }, ["interrupt", "value"]);
   if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
   if (/\/agents\/:agentId\/streams\/:streamId\/abort$/.test(path)) return shape({ reason: string, scope: object });
-  if (path.endsWith("/abort")) return shape({ reason: string });
+  if (path.endsWith("/abort")) return shape({ reason: string, streamId: string });
   if (path.endsWith("/model")) return shape({ model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object }, ["model"]);
   if (path.endsWith("/model/effort")) return shape({ level: string }, ["level"]);
   if (path.endsWith("/threads")) return shape({ id: string, title: string, messages: array(ref("Message")), metadata: object });

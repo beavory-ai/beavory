@@ -249,6 +249,94 @@ test("when no abort can be sent or the server refuses it, the call closes its re
   }
 });
 
+test("a new input's own 4xx stays the call's error after its abort succeeded; only a resume's becomes the signal's reason", async () => {
+  for (const method of ["generate", "stream"] as const) {
+    const order: string[] = [];
+    let refuse!: () => void;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      order.push(path);
+      if (path.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
+      // The lease is held by another execution: admission fails after the abort was accepted.
+      await new Promise<void>(done => { refuse = done; });
+      return refusal(409, "ThreadBusy");
+    });
+    const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+    const control = new AbortController();
+    const call = agent[method]("hi", { signal: control.signal });
+    control.abort("stop");
+    await expect(call).rejects.toMatchObject({ name: "TessarClientError", status: 409, remote: { code: "ThreadBusy" } });
+    expect(order).toEqual([`/api/agents/a/${method}`, expect.stringMatching(/\/abort$/)]);
+  }
+});
+
+/** A Session whose call requests are held until `answer()`; each answers a receipt named after its body's input. */
+function heldSession() {
+  const order: string[] = [];
+  const bodies: unknown[] = [];
+  const held: (() => void)[] = [];
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    order.push(path);
+    if (path.endsWith("/abort")) { bodies.push(JSON.parse(String(init!.body))); return new Response(null, { status: 204 }); }
+    return new Promise<Response>((resolve, reject) => {
+      held.push(() => resolve(Response.json({ streamId: "s-" + path.split("/").at(-1), threadId: "t" }, { status: 202 })));
+      init!.signal?.addEventListener("abort", () => { order.push("closed " + path); reject(init!.signal!.reason); });
+    });
+  });
+  const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+  return { order, bodies, session, answer: () => { for (const answer of held.splice(0)) answer(); } };
+}
+
+test("a Session call's signal cancels its execution through the Session abort route for the receipt's stream, as in core", async () => {
+  const S = "/api/agents/a/sessions/s";
+  // Aborted before the receipt: the request stays open, then the abort names the receipt's stream.
+  const early = heldSession();
+  const stopping = new AbortController();
+  const queued = early.session.followUp("hi", { signal: stopping.signal });
+  stopping.abort("not now");
+  await vi.waitFor(() => expect(early.order).toEqual([S + "/follow-up"]));
+  early.answer();
+  expect(await queued).toEqual({ streamId: "s-follow-up", threadId: "t" });
+  expect(early.order).toEqual([S + "/follow-up", S + "/abort"]);
+  expect(early.bodies).toEqual([{ reason: "not now", streamId: "s-follow-up" }]);
+
+  // Aborted after the receipt, like a core signal that outlives the call: resume and recover too.
+  for (const call of [
+    (session: SessionClient, signal: AbortSignal) => session.resume({ interrupt: { id: "i" }, value: 1 }, { signal }),
+    (session: SessionClient, signal: AbortSignal) => session.recover({ streamId: "failed" }, { signal }),
+  ]) {
+    const late = heldSession();
+    const control = new AbortController();
+    const receipt = call(late.session, control.signal);
+    await vi.waitFor(() => expect(late.order).toHaveLength(1));
+    late.answer();
+    const { streamId } = await receipt;
+    control.abort(new DOMException("Stop", "AbortError"));
+    await vi.waitFor(() => expect(late.bodies).toEqual([{ streamId }]));
+  }
+
+  const already = heldSession();
+  await expect(already.session.followUp("hi", { signal: AbortSignal.abort("gone") })).rejects.toBe("gone");
+  expect(already.order).toEqual([]);
+});
+
+test("a Session call aborted before its receipt closes the request after 30 seconds without one", async () => {
+  vi.useFakeTimers();
+  try {
+    const { order, session } = heldSession();
+    const control = new AbortController();
+    const call = session.followUp("hi", { signal: control.signal });
+    const settled = expect(call).rejects.toBe("stop");
+    control.abort("stop");
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(order).toEqual(["/api/agents/a/sessions/s/follow-up"]);
+    await vi.advanceTimersByTimeAsync(1_100);
+    await settled;
+    expect(order).toEqual(["/api/agents/a/sessions/s/follow-up", "closed /api/agents/a/sessions/s/follow-up"]);
+  } finally { vi.useRealTimers(); }
+});
+
 const graphOutcome = { graphId: "g", runId: "x", status: "cancelled", state: {}, interrupts: [], error: null, startedAt: "t", endedAt: "t" };
 /** Like `cancellable`, for graph runs: each call is held until the run's abort route accepts the abort. */
 function cancellableGraph(aborts: Response[] = []) {

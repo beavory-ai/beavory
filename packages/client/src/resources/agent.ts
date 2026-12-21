@@ -22,7 +22,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
   /** Aborting `signal` aborts the execution on the server, which then answers the cancelled outcome, as core resolves it. */
   async generate<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<GenerateResult<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
-    const { body, streamId } = executionBody(input as AgentInput, execution, signal);
+    const { body, streamId, resume } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     const call = new CallSignal(signal, () => this.abortExecution(streamId, signal!.reason, execution.scope, () => responded));
     try {
@@ -30,13 +30,13 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       if (execution.outputSchema) result.output = parseOutput(execution.outputSchema, result.status, result.output);
       return result as unknown as GenerateResult<A, CallOutput<S>>;
     }
-    catch (error) { responded = true; throw await call.failure(error); }
+    catch (error) { responded = true; throw resume ? await call.failure(error) : error; }
     finally { responded = true; call.detach(); }
   }
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
   async stream<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<StateStream<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
-    const { body, streamId } = executionBody(input as AgentInput, execution, signal);
+    const { body, streamId, resume } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     // A continuation without a known stream id learns it from the response headers.
     const named = Promise.withResolvers<string | undefined>();
@@ -57,7 +57,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       responded = true;
       named.resolve(undefined);
       call.detach();
-      throw await call.failure(error);
+      throw resume ? await call.failure(error) : error;
     }
   }
   sendSignal(input: SignalInput, options?: RequestOptions): Promise<void> {
@@ -108,15 +108,15 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
  * The request body and the stream id known before the response: a new input with a signal gets `options.id`, so it can be
  * aborted before the server answers; a continuation runs on its target's stream.
  */
-function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "signal">, signal: AbortSignal | undefined): { body: object; streamId?: string } {
+function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "signal">, signal: AbortSignal | undefined): { body: object; streamId?: string; resume: boolean } {
   const target = executionInput(input);
   const wire = wireOptions(execution);
   if ("input" in target) {
     const options = signal && wire.id === undefined ? { ...wire, id: crypto.randomUUID() } : wire;
-    return { body: { ...target, options }, streamId: options.id };
+    return { body: { ...target, options }, streamId: options.id, resume: false };
   }
   const continuation = input as Exclude<AgentInput, Input>;
-  return { body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId };
+  return { body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId, resume: "resume" in target };
 }
 
 /** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */

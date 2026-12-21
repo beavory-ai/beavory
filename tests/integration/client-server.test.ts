@@ -267,6 +267,24 @@ test("Session follow-up, resume and recover send call options and signals reach 
   await session.dispose();
 });
 
+test("a Session call's signal discards its queued input or cancels its running execution and keeps the rest of the queue, as in core", async () => {
+  const model = new ScriptedProvider([{ gate: new Promise<void>(() => { }), text: "never" }, { text: "C done" }]);
+  const host = await start({ controllers: [new Controller({ id: "signals", agent: new Agent({ id: "signalled", model }) })] }); server = host.server;
+  const session = await new TessarClient({ baseURL: host.url }).getAgent("signalled").sessions.create();
+  const thread = await session.thread.create();
+  const [stopA, stopB] = [new AbortController(), new AbortController()];
+  const a = await session.followUp("A", { signal: stopA.signal });
+  await expect.poll(() => model.calls.length).toBe(1);
+  const b = await session.followUp("B", { signal: stopB.signal });
+  const c = await session.followUp("C");
+  stopB.abort("not B");
+  await expect.poll(() => session.queue.count()).toBe(1);
+  stopA.abort("not A");
+  await expect.poll(async () => (await thread.getStream(c.streamId))?.status).toBe("completed");
+  expect(await thread.getStream(a.streamId)).toMatchObject({ status: "cancelled", reason: "not A" });
+  await expect(thread.getStream(b.streamId)).rejects.toMatchObject({ status: 404 });
+});
+
 test("explicit Session abort is separate from disconnect", async () => {
   const model = new ScriptedProvider([{ gate: new Promise<void>(() => { }), text: "never" }]);
   const host = await start({ controllers: [new Controller({ id: "main", agent: new Agent({ id: "worker", model }) })] }); server = host.server;

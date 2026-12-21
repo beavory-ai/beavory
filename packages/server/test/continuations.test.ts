@@ -138,7 +138,7 @@ test("Session follow-up, resume and recover take call options; signals reach the
   const followUp = vi.spyOn(Session.prototype, "followUp");
   const receipt = await host!.request(s + "/follow-up", "POST", { input: "choose", options });
   expect(receipt.status).toBe(202);
-  expect(followUp).toHaveBeenCalledWith("choose", options);
+  expect(followUp).toHaveBeenCalledWith("choose", { ...options, signal: expect.any(AbortSignal) });
   followUp.mockRestore();
   await expect.poll(async () => (await host!.request(s + "/state")).data.status).toBe("suspended");
   expect(model.calls[0]!.options).toEqual({ temperature: 0.1 });

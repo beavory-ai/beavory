@@ -11,6 +11,7 @@ export const SERVER_ERROR_CODE = {
   INVALID_AUTH_RESULT: "InvalidAuthResult",
   ALREADY_LISTENING: "AlreadyListening",
   CANCELLED: "Cancelled",
+  STREAM_NOT_FOUND: "StreamNotFound",
 } as const;
 
 export class TessarServerError extends TessarError {

@@ -965,6 +965,28 @@ it("session.abort during a follow-up's admission cancels it and discards the que
   } finally { await controller.dispose(); }
 });
 
+it("session.abort from a synchronous state observer before admit() returns cancels the input like an abort before admission", async () => {
+  const { controller, provider } = await fixture([{ text: "never" }]);
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const discarded: unknown[] = [];
+    session.subscribe(sessionHooks.input.discarded, (event) => { discarded.push(event.payload); });
+    let aborting: Promise<void> | undefined;
+    session.subscribe(stateChanged, (event) => {
+      if (event.payload.state.status === "running") aborting ??= session.abort({ reason: "policy" });
+    });
+    const receipt = await session.followUp("x");
+    await vi.waitFor(() => expect(aborting).toBeDefined());
+    await aborting;
+    // Resolved only once the cancelled input is discarded, as for an abort before admission.
+    expect(discarded).toEqual([{ receipt, cause: "cancelled" }]);
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(provider.calls).toHaveLength(0);
+    expect(session.state.get()).toMatchObject({ status: "idle", streamId: null, error: null });
+  } finally { await controller.dispose(); }
+});
+
 it("publishes a new execution as running without the previous execution's stream, usage or reason", async () => {
   const { controller } = await fixture([{ text: "A done", usage: { inputTokens: 5, outputTokens: 3 } }, { text: "B done" }]);
   try {

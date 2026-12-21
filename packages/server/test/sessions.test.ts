@@ -37,3 +37,29 @@ test("PUT model takes { model, modelOptions } and rejects the old { modelId, opt
   for (const body of [{ modelId: model.id }, { modelId: model.id, options: {} }, {}, { model: "" }, { model: { providerId: "p" } }, { model: model.id, modelOptions: [] }])
     expect(await host.request(path, "PUT", body), JSON.stringify(body)).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
 });
+
+test("abort with a streamId cancels only that Session call, as its signal does in core: a queued input is discarded, a running one cancelled", async () => {
+  const gate = Promise.withResolvers<void>();
+  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "C" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  try {
+    const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
+    const path = `/api/agents/${agent.id}/sessions/${session.id}`;
+    const { data: thread } = await host.request(path + "/threads", "POST", {});
+    const follow = async (input: string) => (await host.request(path + "/follow-up", "POST", { input })).data as { streamId: string };
+    const a = await follow("A");
+    await expect.poll(() => model.calls.length).toBe(1);
+    const b = await follow("B");
+    const c = await follow("C");
+    expect(await host.request(path + "/abort", "POST", { streamId: b.streamId, reason: "not B" })).toEqual({ status: 204, data: null });
+    expect((await host.request(path + "/queue")).data).toEqual({ count: 1, isEmpty: false });
+    expect(await host.request(path + "/abort", "POST", { streamId: a.streamId, reason: "not A" })).toEqual({ status: 204, data: null });
+    const stream = (id: string) => host.request(`${path}/threads/${thread.id}/streams/${id}`);
+    await expect.poll(async () => (await stream(c.streamId)).data?.status).toBe("completed");
+    expect((await stream(a.streamId)).data).toMatchObject({ status: "cancelled", reason: "not A" });
+    expect((await stream(b.streamId)).status).toBe(404);
+    expect(await host.request(path + "/abort", "POST", { streamId: a.streamId })).toMatchObject({ status: 404, data: { error: { code: "StreamNotFound" } } });
+    expect(await host.request(path + "/abort", "POST", { streamId: 1 })).toMatchObject({ status: 400 });
+  } finally { gate.resolve(); }
+});

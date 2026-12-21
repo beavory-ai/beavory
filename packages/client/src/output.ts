@@ -3,10 +3,14 @@ import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
 import type { JsonObject, JsonValue, RuntimeState } from "./wire.js";
 
 const COMPLETED = "completed";
-/** The `format`s the server's `z.fromJSONSchema` turns into Zod's own check; any other format is not checked there. */
+/**
+ * The `format`s z.toJSONSchema() writes beside a `pattern` that the server's `z.fromJSONSchema` also turns into Zod's own
+ * check. Zod writes no pattern beside `uri` or `jwt`, no `format` for `z.iso.time()`, and `uuid` for `z.guid()`; the
+ * server does not check `cidrv4`, `cidrv6` or `hex`, so their pattern is sent and refused.
+ */
 const SERVER_CHECKED_FORMATS = new Set([
-  "email", "uri", "uri-reference", "uuid", "guid", "date-time", "date", "time", "duration", "hostname", "ipv4", "ipv6", "mac",
-  "cidr", "cidr-v6", "base64", "base64url", "e164", "iban", "jwt", "emoji", "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
+  "email", "uuid", "date-time", "date", "duration", "hostname", "ipv4", "ipv6", "mac", "base64", "base64url", "e164", "iban",
+  "emoji", "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
 ]);
 /**
  * The model writes what the schema outputs: a defaulted key is required, so its default tells it nothing, and the server

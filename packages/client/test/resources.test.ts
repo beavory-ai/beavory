@@ -299,7 +299,7 @@ test("a Session call's signal cancels its execution through the Session abort ro
   await vi.waitFor(() => expect(early.order).toEqual([S + "/follow-up"]));
   early.answer();
   expect(await queued).toEqual({ streamId: "s-follow-up", threadId: "t" });
-  expect(early.order).toEqual([S + "/follow-up", S + "/abort"]);
+  await vi.waitFor(() => expect(early.order).toEqual([S + "/follow-up", S + "/abort"]));
   expect(early.bodies).toEqual([{ reason: "not now", streamId: "s-follow-up" }]);
 
   // Aborted after the receipt, like a core signal that outlives the call: resume and recover too.
@@ -320,6 +320,30 @@ test("a Session call's signal cancels its execution through the Session abort ro
   const already = heldSession();
   await expect(already.session.followUp("hi", { signal: AbortSignal.abort("gone") })).rejects.toBe("gone");
   expect(already.order).toEqual([]);
+});
+
+test("a Session call aborted before its receipt returns the receipt at once, as in core, and its abort settles in the background", async () => {
+  // The abort route answers once the cancellation is stored; then a refusal, which must not surface as an unhandled rejection.
+  for (const stored of [new Response(null, { status: 204 }), refusal(500, "Internal")]) {
+    let store!: () => void;
+    const bodies: unknown[] = [];
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/abort")) {
+        bodies.push(JSON.parse(String(init!.body)));
+        await new Promise<void>(done => { store = done; });
+        return stored;
+      }
+      return Response.json({ streamId: "s1", threadId: "t" }, { status: 202 });
+    });
+    const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+    const control = new AbortController();
+    const call = session.followUp("hi", { signal: control.signal });
+    control.abort("not now");
+    expect(await call).toEqual({ streamId: "s1", threadId: "t" });
+    await vi.waitFor(() => expect(bodies).toEqual([{ reason: "not now", streamId: "s1" }]));
+    store();
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
 });
 
 test("a reused Session call signal keeps one listener per call until it aborts, then none; a failed call drops its listener", async () => {

@@ -82,7 +82,8 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
    * Spec 6.9: aborting `signal` aborts the call's execution through the abort route with its receipt's `streamId`, so a
    * queued input is discarded and a running one cancelled, while the rest of the queue stays. Before the receipt, the
    * request stays open and the abort waits for it; without one after 30 seconds, the request closes and the call rejects
-   * with the signal's reason. The signal keeps working after the call resolves, as a core call's does.
+   * with the signal's reason. The call resolves with the receipt at once, as core's does, while the abort is sent and its
+   * cancellation stored in the background. The signal keeps working after the call resolves, as a core call's does.
    */
   private async call(resource: string, body: object, signal: AbortSignal | undefined): Promise<ExecutionReceipt> {
     let receipt!: Promise<ExecutionReceipt>;
@@ -92,11 +93,8 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
       await this.post(RESOURCE.ABORT, { reason: typeof reason === "string" ? reason : undefined, streamId });
     });
     receipt = this.post<ExecutionReceipt>(resource, body, { signal: call.request });
-    try {
-      const value = await receipt;
-      await call.sent();
-      return value;
-    } catch (error) { call.detach(); throw error; }
+    try { return await receipt; }
+    catch (error) { call.detach(); throw error; }
   }
   private post<T>(resource: string, body: unknown, options?: RequestOptions): Promise<T> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, resource], { ...options, body });

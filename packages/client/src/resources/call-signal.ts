@@ -60,7 +60,5 @@ export class CallSignal {
     if (status < HTTP_CLIENT_ERROR_MIN || status >= HTTP_SERVER_ERROR_MIN || !(await this.aborting)) return error;
     return this.signal!.reason;
   }
-  /** Settles once an abort the signal started was sent or given up; at once without one. */
-  async sent(): Promise<void> { await this.aborting; }
   readonly detach = (): void => { this.signal?.removeEventListener(ABORT_EVENT, this.onAbort); };
 }

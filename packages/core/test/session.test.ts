@@ -1068,3 +1068,37 @@ it("a queued follow-up whose admission throws synchronously reports stream.error
     expect(provider.calls).toHaveLength(1);
   } finally { gate.resolve(); await controller.dispose(); }
 });
+
+it("a follow-up aborted by the Session before admission, whose admission then throws synchronously, is reported once, as cancelled", async () => {
+  let allow = true;
+  const gate = Promise.withResolvers<void>();
+  const provider = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
+  const controller = new Controller({ id: "sync-admission-abort", agent: new Agent({ id: "sync-admission-abort", model: provider, contextSchema }) });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    await session.followUp("A", { context: { user: "u" } });
+    await vi.waitFor(() => expect(provider.calls).toHaveLength(1));
+    const b = await session.followUp("B", { context: { user: "u" } });
+    const reports: string[] = [];
+    session.subscribe(streamHooks.error, (event) => { if (event.streamId === b.streamId) reports.push("error"); });
+    session.subscribe(sessionHooks.input.discarded, (event) => {
+      if (event.payload.receipt.streamId === b.streamId) reports.push("discarded " + event.payload.cause);
+    });
+    let aborted: Promise<void> | undefined;
+    // The Session abort wins before admission: B never started.
+    session.subscribe(stateChanged, (event) => {
+      if (event.payload.state.status === "running" && event.payload.state.streamId === b.streamId) aborted ??= session.abort({ reason: "stop" });
+    });
+    allow = false;
+    gate.resolve();
+    await vi.waitFor(() => expect(aborted).toBeDefined());
+    await aborted;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(reports).toEqual(["discarded cancelled"]);
+    expect(provider.calls).toHaveLength(1);
+  } finally { gate.resolve(); await controller.dispose(); }
+});

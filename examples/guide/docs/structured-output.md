@@ -180,7 +180,7 @@ result.output; // { category: "bug" | "question" | "feature"; assignee: string |
 The server accepts only the JSON Schema subset that providers accept for structured output, and checks it before anything runs. A schema outside these rules rejects the call with 400 `InvalidRequest`, whose message names `options.outputJsonSchema` and the first keyword and path at fault, and no model is called. These Zod shapes pass: `z.object()` (nested too), `z.array()`, `z.string()` with `.min()`/`.max()`, `z.number()` with `.int()` and bounds, `z.boolean()`, the string formats listed above, such as `z.email()`, `z.uuid()`, `z.url()`, `z.iso.datetime()` and `z.iso.date()`, `.nullable()`, `.optional()`, `.default()`, `.describe()`, `z.enum()`, `z.literal(x)`, `z.literal([...])` and a `z.union()` of literals. These do not:
 
 - `.regex()`, and the string checks the server does not run: `.startsWith()`, `.endsWith()`, `.includes()`, `.lowercase()`, `.uppercase()`, `z.iso.time()`, `z.cidrv4()` and `z.cidrv6()` (a `pattern`), and `z.base64()` and `z.base64url()` (`contentEncoding`). Over HTTP, describe the constraint with `.describe()` and check the value yourself.
-- `z.union()` of other schemas (other than with `z.null()`), `z.discriminatedUnion()`, `z.record()`, `z.tuple()` and a recursive `z.lazy()`.
+- `z.union()` of other schemas (other than with `z.null()`), `z.discriminatedUnion()`, `z.record()`, `z.tuple()`, a recursive `z.lazy()` and `.readonly()` (`readOnly`).
 - `.transform()` and `z.date()`, which JSON Schema cannot represent: the client rejects the call with `InvalidConfiguration` before any request.
 
 In-process `outputSchema` has none of these restrictions: a Zod schema with `.regex()` or a recursive `z.lazy()` works there as described above. The server's rules for the JSON Schema it receives:
@@ -193,8 +193,8 @@ In-process `outputSchema` has none of these restrictions: a Zod schema with `.re
 | `additionalProperties` | a boolean or a schema |
 | `items` | one schema |
 | `anyOf` | the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); or a value set: 1 to 1000 branches that are each `{ "const": scalar }` with at most a `type` and a `description`, as `z.toJSONSchema()` writes a union of literals. Only `description` and `title` may sit beside `anyOf` in the same schema, and at the root also `$schema` and `$defs`, as `z.toJSONSchema()` writes them for a nullable root |
-| `enum` | a value set: 1 to 1000 JSON scalars (strings, numbers, booleans, `null`), mixed or not |
-| `const` | a JSON scalar: a string, number, boolean or `null` |
+| `enum` | a value set: 1 to 1000 JSON scalars (strings, numbers, booleans, `null`), mixed or not; never beside `const`, and a `type` beside it must match every value, as `z.toJSONSchema()` writes it |
+| `const` | a JSON scalar: a string, number, boolean or `null`; a `type` beside it must match it |
 | `description`, `title`, `format` | strings |
 | `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`, `multipleOf` | numbers (`multipleOf` above 0) |
 | `minLength`, `maxLength`, `minItems`, `maxItems` | non-negative integers |

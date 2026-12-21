@@ -884,6 +884,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       const rejected = (error: ErrorInfo) => {
         reject(errorFromInfo(error));
       };
+      const cancelledBeforeAdmission = () => !foreground.admitted && !!(foreground.abortedBySession || (receipt && options.signal?.aborted));
       const closed = () => {
         foreground.closed = true;
         foreground.close();
@@ -892,7 +893,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
           return;
         }
         // An input cancelled before admission never started: its own signal drops only that input, session.abort() the queue too.
-        if (!foreground.admitted && (foreground.abortedBySession || (receipt && options.signal?.aborted))) {
+        if (cancelledBeforeAdmission()) {
           if (this.foreground === foreground) this.foreground = previous;
           if (receipt) this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
           if (foreground.abortedBySession) this.discard(DISCARD_CAUSE.CANCELLED);
@@ -950,8 +951,9 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         foreground.status = "failed";
         const info = errorInfo(error);
         this.publishState({ status: "failed", error: info });
-        // Reported like a failed admission that admit() delivers itself, so observers, a waiting abort and hooks see it.
-        void this.notify(streamHooks.error, {
+        // Reported like a failed admission that admit() delivers itself, so observers, a waiting abort and hooks see it. An
+        // input already cancelled is reported once, by closed(), as discarded: the abort wins before admission.
+        if (!(input && cancelledBeforeAdmission())) void this.notify(streamHooks.error, {
           target: "execution", error: info, lastKnownCheckpointId: null, persistedStatus: null, startedAt: null, endedAt: null,
         }, { threadId: thread.id, streamId: receipt?.streamId ?? options.recover?.streamId, thread });
         rejected(info);

@@ -76,6 +76,7 @@ const DEPTH = "nests deeper than 32 levels", SIZE = "exceeds 65536 bytes", REF =
 const ROOT = "must be a JSON Schema object";
 const unsupported = (keyword: string, where: string) => `may not use "${keyword}" ${where}`;
 const invalid = (keyword: string, where: string) => `has an invalid "${keyword}" ${where}`;
+const mismatch = (value: string, where: string) => `has a "type" that does not match the value ${value} ${where}`;
 
 test.each([
   ["a remote $ref", { type: "object", properties: { a: { $ref: "https://schemas.invalid/a.json" } } }, REF],
@@ -115,6 +116,12 @@ test.each([
   ["an anyOf beside type", { type: "object", anyOf: [{ type: "object" }, { type: "null" }] }, unsupported("type", 'beside "anyOf" at the root')],
   ["doubling intersections through $defs", doubling(7), unsupported("type", 'beside "anyOf" at /$defs/L1')],
   ["an anyOf beside enum", { type: "object", properties: { a: { enum: ["a"], anyOf: [{ type: "string" }, { type: "null" }] } } }, unsupported("enum", 'beside "anyOf" at /properties/a')],
+  // A value set is compiled from its values alone: a const or type beside it would be dropped without a word.
+  ["a const beside enum", { type: "object", properties: { a: { const: "a", enum: ["a", "b"] } } }, unsupported("const", 'beside "enum" at /properties/a')],
+  ["an integer type beside a fractional enum value", { type: "object", properties: { a: { type: "integer", enum: [1, 2.5] } } }, mismatch("2.5", "at /properties/a")],
+  ["a string type beside number enum values", { type: "object", properties: { a: { type: "string", enum: [1, 2] } } }, mismatch("1", "at /properties/a")],
+  ["a nullable type beside a value it does not allow", { type: "object", properties: { a: { type: ["string", "null"], enum: ["a", true] } } }, mismatch("true", "at /properties/a")],
+  ["a const branch whose type does not match", { type: "object", properties: { a: { anyOf: [{ type: "string", const: 1 }, { const: 2 }] } } }, mismatch("1", "at /properties/a/anyOf/0")],
   ["an enum of objects", { type: "object", properties: { a: { enum: [{}] } } }, invalid("enum", "at /properties/a")],
   ["an empty enum", { type: "object", properties: { a: { enum: [] } } }, invalid("enum", "at /properties/a")],
   ["an enum with an array value", { type: "object", properties: { a: { enum: [1, [1]] } } }, invalid("enum", "at /properties/a")],
@@ -295,6 +302,13 @@ test("an acyclic local $ref is accepted", async () => {
   };
   const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
   expect(await response.json()).toMatchObject({ status: "completed", output: { a: { b: "x" }, c: { b: "y" } } });
+});
+
+test("a type every value of its value set matches is accepted, as z.toJSONSchema() writes it", () => {
+  for (const schema of [
+    z.toJSONSchema(z.object({ a: z.enum(["x", "y"]), b: z.literal(3), c: z.union([z.literal(1), z.literal(2)]), d: z.enum(["x"]).nullable() })),
+    { type: "object", properties: { a: { type: "integer", enum: [1, 2] }, b: { type: "number", enum: [1, 2.5] }, c: { type: ["string", "null"], enum: ["a", null] } } },
+  ]) expect(() => outputSchemaFromJson(schema)).not.toThrow();
 });
 
 // 1000 values of every scalar kind, as an enum and as an anyOf of consts.

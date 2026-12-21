@@ -42,6 +42,10 @@ const pointer = (key: string) => "/" + echo(key.replace(/~/g, "~0").replace(/\//
 const isNullBranch = (value: unknown) => isObject(value) && value.type === NULL_TYPE && Object.keys(value).every(key => key === "type" || key === "description");
 const isValueSetBranch = (value: unknown) => isObject(value) && Object.hasOwn(value, CONST_KEY) && Object.keys(value).every(key => VALUE_SET_BRANCH_KEYS.includes(key));
 const isValueSetSize = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= MAX_OUTPUT_SCHEMA_ENUM_VALUES;
+const TYPE_CHECKS: Record<string, (value: unknown) => boolean> = {
+  string: value => typeof value === "string", number: value => typeof value === "number", integer: Number.isInteger,
+  boolean: value => typeof value === "boolean", [NULL_TYPE]: value => value === null,
+};
 
 /**
  * Keywords of the structured-output subset whose value is not a schema, with the check and what it expects.
@@ -207,6 +211,12 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
     } else if (root && key === "$schema") { if (value !== SCHEMA_DIALECT) throw invalid(key, `"${SCHEMA_DIALECT}"`); }
     else throw new Error(`may not use "${echo(key)}" ${where(path)}`);
   }
+  // Zod checks only the values of an enum or const, so a const or type beside them would be dropped instead of narrowing them.
+  if (Object.hasOwn(schema, ENUM_KEY) && Object.hasOwn(schema, CONST_KEY)) throw new Error(`may not use "${CONST_KEY}" beside "${ENUM_KEY}" ${where(path)}`);
+  const values = Object.hasOwn(schema, ENUM_KEY) ? schema[ENUM_KEY] as unknown[] : Object.hasOwn(schema, CONST_KEY) ? [schema[CONST_KEY]] : [];
+  const types = [schema.type].flat() as string[];
+  const stray = Object.hasOwn(schema, "type") ? values.findIndex(value => !types.some(type => TYPE_CHECKS[type]?.(value))) : -1;
+  if (stray >= 0) throw new Error(`has a "type" that does not match the value ${echo(JSON.stringify(values[stray]))} ${where(path)}`);
 }
 
 /**

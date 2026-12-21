@@ -22,7 +22,8 @@ import type { Tool } from "../tools/tool.js";
 import { canonicalJson } from "../state/commit.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import type { RegistryLease } from "../plugins/registry.js";
-import type { InterruptionDefinition } from "./interrupt.js";
+import { Suspension, type InterruptionDefinition } from "./interrupt.js";
+import { bindSignals } from "./signal-delivery.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
 import { ExecutionPhase, type Checkpoint, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
@@ -331,6 +332,9 @@ export async function prepareRecovery(
   } catch (error) {
     if (frame.heartbeat) clearInterval(frame.heartbeat);
     await execution.runtime.backend.ownership.release(frame.lease);
+    // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
+    // agent.abort() and signals find it.
+    if (error instanceof Suspension) bindSignals(execution, frame);
     throw error;
   }
 }

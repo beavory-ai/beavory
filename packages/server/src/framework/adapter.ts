@@ -7,7 +7,7 @@ import type { TessarServerOptions } from "../types.js";
 
 export abstract class ServerAdapter<App> {
   protected readonly app: App;
-  protected readonly tessar: Tessar<any, any, any, any>;
+  protected readonly tessar: Tessar;
   protected readonly prefix: string;
   protected readonly openapiPath: string;
   private initialization?: Promise<void>;

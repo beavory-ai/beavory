@@ -9,16 +9,18 @@ import type { SelfHost } from "./framework/self-host.js";
 const DEFAULT_HOSTNAME = "127.0.0.1";
 const DEFAULT_PORT = 4117;
 const MAX_PORT = 65535;
+/** `Otherwise` when nothing is registered, so a bare `Tessar` annotation (no registrations) takes every instance. */
+type OrWhenNever<T, Otherwise> = [T] extends [never] ? Otherwise : T;
 
 /**
  * Infers its registrations, so `getAgent` and `getGraph` are typed by id, and `User` from `server.auth.provider`
- * (`never` without auth).
+ * (`any` without auth, so a bare `Tessar` annotation takes every instance).
  */
 export class Tessar<
   const A extends readonly Agent<any, any, any>[] = [],
   const C extends readonly Controller<any>[] = [],
   const G extends readonly GraphRegistration[] = [],
-  User extends object = never,
+  User extends object = any,
 > {
   readonly server: Readonly<ServerOptions<User>>;
   /** Type-only: the registered Agents' and graphs' types, which `@tessar/client` reads through its `Register`. */
@@ -38,10 +40,15 @@ export class Tessar<
     createRuntime(this, options);
   }
   /** An Agent registered directly or through a Controller. */
-  getAgent<Id extends AgentIdOf<A, C>>(id: Id): AgentById<A, C, Id> {
+  getAgent<Id extends AgentIdOf<A, C>>(id: Id): OrWhenNever<AgentById<A, C, Id>, Agent>;
+  /**
+   * An id known only as a string (from a request, say) may name any registered Agent; a literal must be registered.
+   */
+  getAgent<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<A[number] | C[number]["agent"], Agent>;
+  getAgent(id: string): Agent {
     const agent = runtimeFor(this).registry.agents.get(id);
     if (!agent) throw new TessarServerError(SERVER_ERROR_CODE.AGENT_NOT_FOUND, "Agent not found: " + id);
-    return agent as AgentById<A, C, Id>;
+    return agent;
   }
   /** Every registered Agent once: Controllers' Agents, then those registered directly. */
   listAgents(): readonly Agent[] { return [...runtimeFor(this).registry.agents.values()]; }
@@ -50,10 +57,13 @@ export class Tessar<
     if (!controller) throw new TessarServerError(SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND, "Controller not found: " + id);
     return controller;
   }
-  getGraph<Id extends GraphIdOf<G>>(id: Id): GraphById<G, Id> {
+  getGraph<Id extends GraphIdOf<G>>(id: Id): OrWhenNever<GraphById<G, Id>, GraphRegistration>;
+  /** An id known only as a string may name any registered graph; a literal must be registered. */
+  getGraph<Id extends string>(id: string extends Id ? Id : never): OrWhenNever<G[number], GraphRegistration>;
+  getGraph(id: string): GraphRegistration {
     const registration = runtimeFor(this).registry.graphs.get(id);
     if (!registration) throw new TessarServerError(SERVER_ERROR_CODE.GRAPH_NOT_FOUND, "Graph not found: " + id);
-    return registration as GraphById<G, Id>;
+    return registration;
   }
   listGraphs(): readonly GraphRegistration[] { return [...runtimeFor(this).registry.graphs.values()]; }
   shutdown(): Promise<void> { return runtimeFor(this).shutdown(); }

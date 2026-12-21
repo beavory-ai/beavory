@@ -79,6 +79,7 @@ You never write the class's type arguments. They are inferred and grow as you bu
 | Name | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | The graph ID. |
+| `"~types"` | `{ input; state; context; interrupt; answer }` | Type-only, absent at runtime: the run input, state, context input, interrupt view and answer (`{ interrupt, value }` with the responseSchema's input). `@tessar/server` reads it to type the graph over HTTP. |
 
 ## Methods
 

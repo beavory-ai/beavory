@@ -1,5 +1,5 @@
 import type {
-  Agent, Controller, ContextInput, ContextOutput, InterruptOf, JsonObject, JsonValue, SchemaOutput, Scope, Tool, ToolMap, ToolNameOf,
+  Agent, Controller, ContextInput, ContextOutput, InterruptAnswer, InterruptOf, JsonObject, JsonValue, SchemaOutput, Scope, Tool, ToolMap, ToolNameOf,
 } from "@tessar/core";
 import type { FastifyHttp2Options, FastifyHttp2SecureOptions, FastifyHttpOptions, FastifyHttpsOptions, FastifyInstance } from "fastify";
 import type { Server as HttpServer } from "node:http";
@@ -19,7 +19,7 @@ export interface ServerOptions<User extends object = object> {
 export type TessarRequestHandler = (request: Request) => Promise<Response>;
 export interface TessarServerOptions<App> {
   app: App;
-  tessar: Tessar<any, any, any, any>;
+  tessar: Tessar;
   prefix?: string;
   openapiPath?: string;
 }
@@ -95,10 +95,12 @@ type AgentTypes<X> = {
   context: ContextInput<X>;
   contextOutput: ContextOutput<X>;
   interrupt: InterruptOf<X>;
+  /** A resume answer: an interrupt and the value its responseSchema's input allows, correlated by kind and definitionId. */
+  answer: InterruptAnswer<X, {}>;
   tools: string extends ToolNameOf<X> ? Record<string, UntypedTool> : { [K in keyof ToolsOf<X> & string]: ToolTypes<ToolsOf<X>[K]> };
 };
 /** A graph that does not declare its types (`@tessar/graph` does, in its type-only `"~types"`). */
-type UntypedGraph = { input: JsonObject; state: JsonObject; context: JsonObject; interrupt: JsonObject };
+type UntypedGraph = { input: JsonObject; state: JsonObject; context: JsonObject; interrupt: JsonObject; answer: { interrupt: { id: string }; value: JsonValue } };
 type GraphTypes<X> = X extends { readonly "~types": infer T } ? T : UntypedGraph;
 /**
  * The registered Agents' and graphs' types by id, as plain types: what callers pass as context, the interrupts, the

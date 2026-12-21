@@ -1,9 +1,9 @@
 import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
-import { Agent, Controller, defineTool, type Agent as AnyAgent, type InterruptOf, type ModelRef } from "@tessar/core";
+import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@tessar/core";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@tessar/graph";
-import { Tessar, type AuthProvider, type TessarTypes } from "../src/index.js";
+import { Tessar, type AuthProvider } from "../src/index.js";
 
 // Nothing here runs: each check builds its values inside a function that is never called.
 const model: ModelRef = { providerId: "p", modelId: "m" };
@@ -13,7 +13,8 @@ const lookup = defineTool({
   inputSchema: z.object({ q: z.string() }),
   progressSchema: z.object({ pct: z.number() }),
   outputSchema: z.object({ n: z.number() }),
-  responseSchema: z.object({ ok: z.boolean() }),
+  // The answer's input (ok optional) differs from its output (ok set).
+  responseSchema: z.object({ ok: z.boolean().default(true) }),
   execute: () => ({ n: 1 }),
 });
 const contextSchema = z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") });
@@ -21,7 +22,7 @@ const approve = defineNodeInterruption({
   id: "approve",
   version: 1,
   payloadSchema: z.object({ amount: z.number() }),
-  responseSchema: z.object({ ok: z.boolean() }),
+  responseSchema: z.object({ ok: z.boolean().default(true) }),
   resolve: answer => ({ approved: answer.ok }),
 });
 const triage = () => new Graph({ id: "triage", state: { q: last(z.string()), approved: last(z.boolean().optional()) }, contextSchema: z.object({ region: z.string() }) })
@@ -30,7 +31,7 @@ const registered = () => {
   const support = new Agent({ id: "support", model, contextSchema, tools: { lookup } });
   const chat = new Controller({ id: "chat", agent: new Agent({ id: "assistant", model }) });
   const tessar = new Tessar({ agents: [support], controllers: [chat], graphs: [{ graph: triage(), store: new MemoryGraphStore() }] });
-  return { support, tessar };
+  return { support, chat, tessar };
 };
 
 test("getAgent and getGraph are typed by registered id", () => {
@@ -48,7 +49,32 @@ test("getAgent and getGraph are typed by registered id", () => {
     void tessar.getGraph("triage").graph.run({ q: 1 }, { context: { region: "eu" } });
     // @ts-expect-error no graph is registered as "nope"
     tessar.getGraph("nope");
-    expectTypeOf(tessar.listAgents()).toEqualTypeOf<readonly AnyAgent[]>();
+    expectTypeOf(tessar.listAgents()).toEqualTypeOf<readonly Agent[]>();
+  }
+});
+
+test("a string id looks up any registered Agent or graph", () => {
+  if (false) {
+    const { support, chat, tessar } = registered();
+    const id = String(Math.random());
+    expectTypeOf(tessar.getAgent(id)).toEqualTypeOf<typeof support | typeof chat.agent>();
+    expectTypeOf(tessar.getGraph(id).graph.id).toEqualTypeOf<"triage">();
+    const generated = new Agent({ id: crypto.randomUUID(), model });
+    const runtime = new Tessar({ agents: [generated] });
+    expectTypeOf(runtime.getAgent(id)).toEqualTypeOf<typeof generated>();
+    expectTypeOf(runtime.getAgent(generated.id)).toEqualTypeOf<typeof generated>();
+    // @ts-expect-error a literal that is no registered id stays a compile error
+    runtime.getAgent("missing");
+  }
+});
+
+test("a bare Tessar annotation takes every instance", () => {
+  if (false) {
+    const { tessar } = registered();
+    const agent = new Agent({ id: "a", model });
+    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }) } } });
+    const instances: Tessar[] = [tessar, authed, new Tessar({ agents: [agent] })];
+    void instances;
   }
 });
 
@@ -58,7 +84,25 @@ test("infers the user from the auth provider", () => {
     const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }), scope: user => ({ tenantId: user.id }) } } });
     expectTypeOf(authed.server.auth!.provider).toEqualTypeOf<AuthProvider<{ id: string }>>();
     const open = new Tessar({ agents: [agent] });
-    expectTypeOf<NonNullable<typeof open.server.auth>["provider"]>().toEqualTypeOf<AuthProvider<never>>();
+    expectTypeOf<NonNullable<typeof open.server.auth>["provider"]>().toEqualTypeOf<AuthProvider<any>>();
+    new Tessar({
+      agents: [agent], server: {
+        auth: {
+          // @ts-expect-error the provider's user has no role
+          provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }),
+          scope: (user: { id: string; role: string }) => ({ role: user.role }),
+        },
+      },
+    });
+    new Tessar({
+      agents: [agent], server: {
+        auth: {
+          // @ts-expect-error the provider's user has no role
+          provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }),
+          authorize: ({ user }: { user: { id: string; role: string }; request: Request }) => user.role === "admin",
+        },
+      },
+    });
     // @ts-expect-error a user is an object
     const provider: AuthProvider<string> = { authenticate: () => "a" };
     void provider;
@@ -69,12 +113,15 @@ test("\"~types\" holds plain resolved types per registered agent and graph", () 
   if (false) {
     const { support, tessar } = registered();
     type Types = typeof tessar["~types"];
-    expectTypeOf<Types>().toExtend<TessarTypes<any, any, any>>();
+    expectTypeOf<keyof Types>().toEqualTypeOf<"agents" | "graphs">();
     type Support = Types["agents"]["support"];
     expectTypeOf<Support["context"]>().toEqualTypeOf<{ tenantId: string; plan?: "free" | "pro" | undefined }>();
     expectTypeOf<Support["contextOutput"]>().toEqualTypeOf<{ tenantId: string; plan: "free" | "pro" }>();
     expectTypeOf<Support["interrupt"]>().toEqualTypeOf<InterruptOf<typeof support>>();
     expectTypeOf<Extract<Support["interrupt"], { definitionId: "lookup" }>["response"]>().toEqualTypeOf<{ ok: boolean } | null>();
+    // A resume answer takes the responseSchema's input, correlated by definitionId.
+    expectTypeOf<Extract<Support["answer"], { interrupt: { definitionId: "lookup" } }>["value"]>().toEqualTypeOf<{ ok?: boolean | undefined }>();
+    expectTypeOf<Extract<Support["answer"], { interrupt: { definitionId: "lookup" } }>["interrupt"]["kind"]>().toEqualTypeOf<"tool-result">();
     expectTypeOf<Support["tools"]["lookup"]>().toEqualTypeOf<{ input: { q: string }; output: { n: number }; progress: { pct: number } }>();
     expectTypeOf<keyof Types["agents"]>().toEqualTypeOf<"support" | "assistant">();
     type Triage = Types["graphs"]["triage"];
@@ -82,5 +129,6 @@ test("\"~types\" holds plain resolved types per registered agent and graph", () 
     expectTypeOf<Triage["state"]>().toEqualTypeOf<{ q: string; approved: boolean | undefined }>();
     expectTypeOf<Triage["context"]>().toEqualTypeOf<{ region: string }>();
     expectTypeOf<Triage["interrupt"]>().toEqualTypeOf<GraphInterruptView<"approve", { amount: number }>>();
+    expectTypeOf<Triage["answer"]>().toEqualTypeOf<{ interrupt: { id: string; definitionId: "approve" }; value: { ok?: boolean | undefined } }>();
   }
 });

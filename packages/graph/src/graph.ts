@@ -150,7 +150,7 @@ const CONTEXT_OBJECT = z.record(z.string(), z.unknown());
 export class Graph<R extends StateShape, N extends string = never, I extends NodeInterruption = never, P = {}, C extends ContextSchema = undefined, const Id extends string = string> {
   readonly id: Id;
   /** Type-only: what a server reads structurally, without importing this package, to type the graph over HTTP. */
-  declare readonly "~types": { input: InputOf<R>; state: StateOf<R>; context: ContextInput<C>; interrupt: InterruptView<I> };
+  declare readonly "~types": { input: InputOf<R>; state: StateOf<R>; context: ContextInput<C>; interrupt: InterruptView<I>; answer: AnswerOf<I> };
   readonly #reducers: R;
   readonly #inputJsonSchema: JsonObject;
   readonly #contextSchema: C | undefined;

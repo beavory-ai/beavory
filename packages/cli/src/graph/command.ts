@@ -71,7 +71,7 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
 }
 
 /** Runs one `tessar graph` command; resolves to the process exit code. Usage and domain errors are thrown. */
-export async function graphCommand(tessar: Tessar<any, any, any, any>, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
+export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promise<GraphModule>, args: readonly string[], io: GraphIO): Promise<number> {
   const { subcommand, positionals: [graphId, runId], values } = parseGraphCommand(args);
   // A stop that arrived while the project loaded means the command never starts.
   io.signal?.throwIfAborted();

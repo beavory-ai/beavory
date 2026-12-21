@@ -6,7 +6,7 @@ import { SessionRegistry } from "./session-registry.js";
 import { ThreadStateHub } from "./thread-state-hub.js";
 import { ObserverPlugin } from "./observer-plugin.js";
 
-const contexts = new WeakMap<Tessar<any, any, any, any>, RuntimeContext>();
+const contexts = new WeakMap<Tessar, RuntimeContext>();
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
@@ -98,10 +98,10 @@ export class RuntimeContext {
 interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<void> }
 function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
-export function createRuntime(tessar: Tessar<any, any, any, any>, options: TessarOptions<any, any, any, any>): void {
+export function createRuntime(tessar: Tessar, options: TessarOptions<any, any, any, any>): void {
   contexts.set(tessar, new RuntimeContext(options));
 }
-export function runtimeFor(tessar: Tessar<any, any, any, any>): RuntimeContext {
+export function runtimeFor(tessar: Tessar): RuntimeContext {
   const runtime = contexts.get(tessar);
   if (!runtime) throw new TessarServerError("InvalidConfiguration", "Expected a Tessar instance");
   return runtime;

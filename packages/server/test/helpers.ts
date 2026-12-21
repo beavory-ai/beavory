@@ -30,7 +30,7 @@ export async function start<User extends object = never>(
   return { server, url, request };
 }
 
-export async function startServer(tessar: Tessar<any, any, any, any>, configure?: (app: Hono) => void) {
+export async function startServer(tessar: Tessar, configure?: (app: Hono) => void) {
   const app = new Hono();
   configure?.(app);
   const hostname = "127.0.0.1";

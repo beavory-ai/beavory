@@ -53,7 +53,7 @@ curl -X POST http://127.0.0.1:8080/summaries \
 The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary, or a 502 with `{"error":"The summary failed."}` when the run does not complete. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
 
 - **`configure` runs once**, when `listen()` starts and after the Controllers have initialized. Using `tessar` inside it is fine, because the variable is assigned long before `listen()` is called.
-- **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call, typed as that Agent, so `generate` takes its context. `listAgents()` returns them all, and `getController(id)` and `getGraph(id)` return the other registrations. An ID that is not registered is a compile error; at runtime it throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`.
+- **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call, typed as that Agent, so `generate` takes its context. `listAgents()` returns them all, and `getController(id)` and `getGraph(id)` return the other registrations. A literal ID that is not registered is a compile error; an ID from the request (a `string`) compiles, and at runtime an unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`.
 - **`logger: true`** turns on Fastify's request log for your routes and the Tessar routes alike.
 
 ## When to extend the standalone host

@@ -24,7 +24,7 @@ async function listening(server: Server): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
-const hosts: Record<string, (tessar: Tessar<any, any, any, any>) => Promise<string>> = {
+const hosts: Record<string, (tessar: Tessar) => Promise<string>> = {
   async standalone(tessar) { const host = await tessar.listen(0); cleanup.push(host.shutdown); return host.url; },
   async fastify(tessar) {
     const app = fastify(); const server = new FastifyServer({ app, tessar }); await server.init();

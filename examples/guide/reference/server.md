@@ -64,7 +64,7 @@ The runtime registry. It owns the registered Controllers and independent Agents 
 new Tessar(options: TessarOptions)
 ```
 
-`Tessar` infers its registrations from `options`, so `getAgent()` and `getGraph()` are typed by registered ID, and it infers `User` from `server.auth.provider` (`never` without `auth`). Write no type arguments.
+`Tessar` infers its registrations from `options`, so `getAgent()` and `getGraph()` are typed by registered ID, and it infers `User` from `server.auth.provider` (`any` without `auth`). Write no type arguments. A parameter typed as plain `Tessar` takes every instance.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -96,9 +96,7 @@ The constructor starts initializing every registered Controller in the backgroun
 | Name | Type | Description |
 | --- | --- | --- |
 | `server` | `Readonly<ServerOptions<User>>` | The frozen `server` options. Hosts and adapters read them from here. |
-| `"~types"` | `TessarTypes` | Type-only, absent at runtime: each registered Agent's context input and output, interrupts and tools (`input`, `output`, `progress`), and each graph's `input`, `state`, `context` and `interrupt`, by ID. `@tessar/client` reads it through its `Register`. |
-
-A function that takes any `Tessar` types its parameter as `Tessar<any, any, any, any>`.
+| `"~types"` | `TessarTypes` | Type-only, absent at runtime: each registered Agent's context input and output, interrupts, resume `answer` (the interrupt and the responseSchema's input) and tools (`input`, `output`, `progress`), and each graph's `input`, `state`, `context`, `interrupt` and `answer`, by ID. `@tessar/client` reads it through its `Register`. |
 
 ### Methods
 
@@ -108,7 +106,7 @@ A function that takes any `Tessar` types its parameter as `Tessar<any, any, any,
 getAgent(id): Agent
 ```
 
-Returns a registered Agent, whether it came from `agents` or from a Controller, typed as that Agent: `tessar.getAgent("support").generate()` takes its context and returns its outcome. `id` must be a registered ID; an unknown literal ID is a compile error. An Agent whose ID is only known as a `string` matches any ID. At runtime an unknown ID throws `AgentNotFound`.
+Returns a registered Agent, whether it came from `agents` or from a Controller, typed as that Agent: `tessar.getAgent("support").generate()` takes its context and returns its outcome. A literal `id` must be a registered ID; an unknown literal ID is a compile error. An `id` typed as `string`, such as a request parameter, compiles and returns the union of the registered Agents. At runtime an unknown ID throws `AgentNotFound`.
 
 #### listAgents()
 
@@ -132,7 +130,7 @@ Returns a registered Controller by its Controller ID. Throws `ControllerNotFound
 getGraph(id): GraphRegistration
 ```
 
-Returns the `{ graph, store }` registration for a graph ID, with the graph's type kept, so `getGraph("triage").graph.run()` takes that graph's input. An unknown literal ID is a compile error; at runtime it throws `GraphNotFound`.
+Returns the `{ graph, store }` registration for a graph ID, with the graph's type kept, so `getGraph("triage").graph.run()` takes that graph's input. An unknown literal ID is a compile error, and an `id` typed as `string` returns any registered registration; at runtime an unknown ID throws `GraphNotFound`.
 
 #### listGraphs()
 

@@ -57,7 +57,7 @@ export function isAppPath(request: FastifyRequest): boolean {
 }
 
 export function registerFastifyApi(
-  app: FastifyApp, tessar: Tessar<any, any, any, any>, openapiPath: string, transport: SseTransport,
+  app: FastifyApp, tessar: Tessar, openapiPath: string, transport: SseTransport,
   bodyLimit = app.initialConfig.bodyLimit ?? MAX_REQUEST_BODY_BYTES,
 ): void {
   const prefix = app.prefix;

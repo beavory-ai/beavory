@@ -10,7 +10,6 @@ export interface AuthorizationContext<User> {
 }
 export interface AuthOptions<User extends object = object> {
   provider: AuthProvider<User>;
-  // Methods, so a Tessar without auth (User never) still passes where any Tessar is taken.
-  authorize?(context: AuthorizationContext<User>): boolean | Promise<boolean>;
-  scope?(user: User): Scope | Promise<Scope>;
+  authorize?: (context: AuthorizationContext<User>) => boolean | Promise<boolean>;
+  scope?: (user: User) => Scope | Promise<Scope>;
 }

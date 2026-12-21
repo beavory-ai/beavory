@@ -313,6 +313,9 @@ export function validateLimits(limits: Partial<StreamLimits>): void {
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be integers named " + STREAM_LIMIT_KEYS.join(", ") +
         ", at least 1 (outputRetries at least 0)");
 }
+/** What `stream` returns for a call given `outputSchema: S`. */
+type TypedStream<M extends ModelSelection, T extends AgentTools, C extends z.ZodType | undefined, S> =
+  AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
 export class Agent<
   M extends ModelSelection = ModelSelection,
   T extends AgentTools = DefaultTools<M>,
@@ -434,12 +437,12 @@ export class Agent<
   >(
     input: I,
     ...args: CallArguments<CallOptionsFor<I, Selected, ContextInputOf<C>, S>>
-  ): AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>> {
+  ): TypedStream<M, T, C, S> {
     const [options = {}] = args as [CallOptionsFor<AgentInput>?];
     requireCallOptions(options);
     const value = input as AgentInput;
     if (value === null || typeof value !== "object" || Array.isArray(value) || !("resume" in value || "recover" in value))
-      return callAgent(this, value as StartInput, options, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
+      return callAgent(this, value as StartInput, options, this.controller) as TypedStream<M, T, C, S>;
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
@@ -458,12 +461,12 @@ export class Agent<
     // The resolved model replaces the requested one.
     const requested = options as Omit<ContinuationCallOptions, "model" | "modelOptions">;
     const continuation = { ...requested, ...continuationModel(this, options, this.controller) };
-    if (recover) return recoverAgent(this, recover, continuation, this.controller) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
+    if (recover) return recoverAgent(this, recover, continuation, this.controller) as TypedStream<M, T, C, S>;
     return resumeAgent(
       this,
       { ...continuation, threadId, interruptId: resume!.interrupt.id, value: resume!.value },
       this.controller,
-    ) as AgentStream<Agent<M, T, C>, CallOutput<S>, CallPartial<S>>;
+    ) as TypedStream<M, T, C, S>;
   }
   async generate<
     I extends AgentInput<Agent<M, T, C>>,

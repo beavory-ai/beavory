@@ -12,10 +12,8 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  invalid, keys, nonempty, object, predicate,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, top,
 } from "./vector-validation.js";
-
-const INVALID_CONFIGURATION = "InvalidConfiguration";
 
 export interface LibsqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
   extends LibsqlStorageOptions {
@@ -158,10 +156,7 @@ implements VectorStore<Metadata, MetadataInput> {
     const { topK, threshold, where } = callOptions(() => {
       object(options, "search options");
       keys(options, ["topK", "scoreThreshold", "filter"]);
-      const topK = options.topK === undefined ? 5 : options.topK;
-      if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0)
-        invalid("topK must be a positive safe integer");
-      const threshold = options.scoreThreshold;
+      const topK = top(options.topK), threshold = options.scoreThreshold;
       if (threshold !== undefined && (typeof threshold !== "number"
         || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
         invalid("scoreThreshold must be a finite number between -1 and 1");
@@ -202,10 +197,7 @@ implements VectorStore<Metadata, MetadataInput> {
     const { topK, where } = callOptions(() => {
       object(options, "text search options");
       keys(options, ["topK", "filter"]);
-      const topK = options.topK === undefined ? 5 : options.topK;
-      if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0)
-        invalid("topK must be a positive safe integer");
-      return { topK, where: options.filter === undefined ? { sql: "1", values: [] } : predicate(options.filter) };
+      return { topK: top(options.topK), where: options.filter === undefined ? { sql: "1", values: [] } : predicate(options.filter) };
     });
     // Quote each segment so plain text cannot become FTS operators or column syntax.
     const match = query.trim().split(/\s+/u).map(term => '"' + term.replaceAll('"', '""') + '"').join(" OR ");

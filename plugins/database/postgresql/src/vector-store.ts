@@ -11,10 +11,8 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  invalid, keys, nonempty, object, predicate,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, top,
 } from "./vector-validation.js";
-
-const INVALID_CONFIGURATION = "InvalidConfiguration";
 
 export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
@@ -292,11 +290,6 @@ function record<Metadata extends JsonObject>(row: Record<string, unknown>): Vect
 }
 function scored<Metadata extends JsonObject>(row: Record<string, unknown>): SearchResult<Metadata> {
   return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content<Metadata> | Chunk<Metadata>, score: row.score as number };
-}
-function top(value: unknown): number {
-  const topK = value === undefined ? 5 : value;
-  if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0) invalid("topK must be a positive safe integer");
-  return topK;
 }
 function textOptions(query: string, options: unknown) {
   nonempty(query, "text query");

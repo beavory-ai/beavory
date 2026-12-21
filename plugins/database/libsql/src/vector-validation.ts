@@ -4,11 +4,13 @@ import type { z } from "zod";
 import type { SQLInputValue } from "./database.js";
 
 const INVALID_DATA = "InvalidData";
-const INVALID_CONFIGURATION = "InvalidConfiguration";
+export const INVALID_CONFIGURATION = "InvalidConfiguration";
 /** Records per `list` page when the call gives no `limit`. */
 const DEFAULT_LIST_LIMIT = 50;
 /** Most records one `list` page may hold. */
 const MAX_LIST_LIMIT = 200;
+/** Results a search or text search returns when topK is omitted. */
+const DEFAULT_TOP_K = 5;
 /** The issue for schema output that is not an object, in core's issue format. */
 const OBJECT_OUTPUT_ISSUE = "result: expected object";
 
@@ -102,6 +104,12 @@ export function listLimit(value: unknown): number {
   const limit = value === undefined ? DEFAULT_LIST_LIMIT : value;
   if (!integer(limit, 1) || limit > MAX_LIST_LIMIT) invalid(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
   return limit;
+}
+
+export function top(value: unknown): number {
+  const topK = value === undefined ? DEFAULT_TOP_K : value;
+  if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0) invalid("topK must be a positive safe integer");
+  return topK;
 }
 
 /** An opaque `list` cursor: the collection and the last listed sequence, so the next page starts after it whatever was written in between. */

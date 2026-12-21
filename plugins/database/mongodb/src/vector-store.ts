@@ -12,10 +12,9 @@ import { MONGO_ERROR_CODE } from "./error-codes.js";
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  invalid, keys, nonempty, object, predicate, filterTokens, top, textTerms,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, top, textTerms,
 } from "./vector-validation.js";
 
-const INVALID_CONFIGURATION = "InvalidConfiguration";
 const VECTOR_INDEX = "tessar_vector";
 const BM25_INDEX = "tessar_bm25";
 /** MongoDB's `$vectorSearch` accepts at most 10000 ANN candidates. */

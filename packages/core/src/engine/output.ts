@@ -16,6 +16,10 @@ import type { ExecutionRequest } from "./frame.js";
 const STRUCTURED_OUTPUT_NAME = "output";
 // Not "value:" so it cannot be mistaken for the wrapper key in a path.
 const NOT_JSON_TEXT_ISSUE = "answer: expected JSON text";
+/** Issues listed back to the model (and in InvalidData); the rest are counted in one line. */
+const MAX_REPAIR_ISSUES = 20;
+// Issues are reported by path and expectation only, so no message is built: Zod's default one for a failed enum joins every value, once per failing element.
+const NO_ISSUE_MESSAGE = () => "";
 
 /** What an execution stores for its outputSchema: the JSON Schema the model writes (the schema's input), whether it is wrapped as `{ value }`, and its fingerprint. */
 export async function outputSpec(schema: z.ZodType): Promise<ExecutionOutput> {
@@ -89,8 +93,13 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
     return { issues: [NOT_JSON_TEXT_ISSUE] };
   }
   const root = wrapped ? z.object({ [OUTPUT_WRAPPER_KEY]: schema }) : schema;
-  const parsed = root.safeParse(value);
-  if (!parsed.success) return { issues: formatIssues(root, parsed.error.issues) };
+  const parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
+  if (!parsed.success) {
+    const { issues } = parsed.error;
+    const listed = formatIssues(root, issues.slice(0, MAX_REPAIR_ISSUES));
+    if (issues.length > MAX_REPAIR_ISSUES) listed.push(`…and ${issues.length - MAX_REPAIR_ISSUES} more`);
+    return { issues: listed };
+  }
   checkJson(parsed.data, DATA_TARGET.OUTPUT);
   // An optional root can parse to undefined, which is not JSON.
   return { output: wrapped ? (parsed.data as Record<string, JsonValue | undefined>)[OUTPUT_WRAPPER_KEY] ?? null : parsed.data as JsonValue };

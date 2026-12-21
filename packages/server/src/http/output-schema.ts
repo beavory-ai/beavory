@@ -16,6 +16,8 @@ const encoder = new TextEncoder();
 const ANY_OF_KEY = "anyOf";
 // Zod turns an anyOf beside other keywords into an intersection, which runs both sides over the whole answer.
 const ANY_OF_SIBLINGS = [ANY_OF_KEY, "description", "title"];
+// Root-only keywords: a nullable root from z.toJSONSchema() carries them beside its anyOf.
+const ROOT_KEYWORDS = ["$schema", DEFINITIONS_KEY];
 /** Zod node types the subset converts to, each checked in time linear in the answer. */
 const CONVERTED_TYPES = new Set(["object", "array", "string", "number", "boolean", "null", "enum", "literal", "optional", "nullable", "union", "any", "unknown", "never"]);
 const UNION_TYPE = "union";
@@ -116,7 +118,8 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
   if (!isObject(schema)) throw new Error("needs a schema object " + where(path));
   if (level > MAX_OUTPUT_SCHEMA_DEPTH) throw new Error(`nests deeper than ${MAX_OUTPUT_SCHEMA_DEPTH} levels with its $refs expanded`);
   const root = !path;
-  const beside = Object.hasOwn(schema, ANY_OF_KEY) ? Object.keys(schema).find(key => !ANY_OF_SIBLINGS.includes(key)) : undefined;
+  const beside = Object.hasOwn(schema, ANY_OF_KEY)
+    ? Object.keys(schema).find(key => !ANY_OF_SIBLINGS.includes(key) && !(root && ROOT_KEYWORDS.includes(key))) : undefined;
   if (beside !== undefined) throw new Error(`may not use "${echo(beside)}" beside "${ANY_OF_KEY}" ${where(path)}`);
   const invalid = (key: string, expected: string) => new Error(`has an invalid "${key}" ${where(path)}: expected ${expected}`);
   const schemas = (key: string, value: unknown) => {

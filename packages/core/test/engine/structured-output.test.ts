@@ -14,6 +14,7 @@ import { defineTool } from "../../src/tools/tool.js";
 import { InputDecision, context as contextHooks, input as inputHooks, stream as streamHooks, turn as turnHooks, type StreamOutcome } from "../../src/events/type.js";
 import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
 import type { Plugin } from "../../src/plugins/context.js";
+import { outputRepairMessage, parseFinalOutput } from "../../src/engine/output.js";
 
 const schema = z.object({ answer: z.string(), n: z.number().default(1) });
 // The model writes what the schema parses, so the provider gets the schema's input side.
@@ -52,6 +53,23 @@ it("sends the JSON Schema to the provider", async () => {
     await plain.agent.generate("hi");
     expect(plain.provider.calls[0]).not.toHaveProperty("output");
   } finally { await plain.dispose(); }
+});
+
+it("checks a failing answer without a message per issue and lists a bounded number of issues", () => {
+  // Zod's default message for a failed enum joins every value, once per failing element.
+  const values = Array.from({ length: 1000 }, (_, i) => String(i).padStart(40, "v")) as [string, ...string[]];
+  const schema = z.object({ r: z.array(z.enum(values)) });
+  const started = performance.now();
+  const parsed = parseFinalOutput(schema, JSON.stringify({ r: Array(5000).fill(0) }), false);
+  expect(performance.now() - started).toBeLessThan(500);
+  const issues = "issues" in parsed ? parsed.issues : [];
+  expect(issues).toHaveLength(21);
+  expect(issues[0]).toBe("r.0: invalid_value");
+  expect(issues.at(-1)).toBe("…and 4980 more");
+  const text = textOf(outputRepairMessage(issues));
+  expect(text).toContain("- …and 4980 more");
+  expect(text.length).toBeLessThan(1000);
+  expect(parseFinalOutput(schema, JSON.stringify({ r: [0, values[0]] }), false)).toEqual({ issues: ["r.0: invalid_value"] });
 });
 
 it("stores the parsed output on completion", async () => {

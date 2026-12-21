@@ -95,7 +95,7 @@ Validation issues for a wrapped schema start with the path `value`, because that
 
 ## When the answer does not match
 
-An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Tessar adds a `user` message that lists the issues (paths and expectations, never the received values) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
+An answer that is not JSON or fails the schema (a `.refine()` included) is sent back to the model once: Tessar adds a `user` message that lists the issues (paths and expectations, never the received values; the first 20, then how many more) and runs another turn. Change how many times with `limits.outputRetries` (default `1`; `0` turns repair off), on the Agent or for one call:
 
 ```ts
 await agent.generate("Extract the fields.", { outputSchema: report, limits: { outputRetries: 2 } });
@@ -202,7 +202,7 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `required` | an array of strings |
 | `additionalProperties` | a boolean or a schema |
 | `items` | one schema |
-| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); only `description` and `title` may sit beside `anyOf` in the same schema |
+| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); only `description` and `title` may sit beside `anyOf` in the same schema, and at the root also `$schema` and `$defs`, as `z.toJSONSchema()` writes them for a nullable root |
 | `enum` | 1 to 1000 strings |
 | `const` | a JSON scalar: a string, number, boolean or `null` |
 | `description`, `title`, `format` | strings |

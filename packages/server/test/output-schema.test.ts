@@ -164,6 +164,37 @@ test("a rejected name is echoed only in part", async () => {
   expect(model.calls).toHaveLength(0);
 });
 
+test("a failing answer against a long enum ends failed with a short repair message", async () => {
+  const outputJsonSchema = {
+    type: "object", properties: { r: { type: "array", items: { type: "string", enum: ["q".repeat(30000), "w".repeat(30000)] } } },
+    required: ["r"], additionalProperties: false,
+  };
+  const answer = JSON.stringify({ r: Array(5000).fill(0) });
+  const { model, path } = await agentHost([{ text: answer }, { text: answer }]);
+  const started = performance.now();
+  const result = await (await post(path + "/generate", { input: "go", options: { outputJsonSchema } })).json();
+  expect(performance.now() - started).toBeLessThan(2000);
+  expect(result).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
+  // The second model request carries the repair message.
+  const repair = JSON.stringify(model.calls[1]!.messages.at(-1));
+  expect(repair).toContain("…and 4980 more");
+  expect(repair.length).toBeLessThan(2000);
+});
+
+test("a nullable root from z.toJSONSchema() runs", async () => {
+  const person = z.object({ name: z.string() });
+  const { path } = await agentHost([{ text: '{"value":{"name":"Ann"}}' }, { text: '{"value":{"a":{"name":"A"},"b":{"name":"B"}}}' }]);
+  for (const [zodSchema, output] of [
+    [person.nullable(), { name: "Ann" }],
+    [z.object({ a: person, b: person }).nullable(), { a: { name: "A" }, b: { name: "B" } }],
+  ] as const) {
+    const outputJsonSchema = z.toJSONSchema(zodSchema, { reused: "ref" });
+    expect(outputJsonSchema).toHaveProperty("anyOf");
+    const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
+    expect(await response.json()).toMatchObject({ status: "completed", output });
+  }
+});
+
 test("a nullable anyOf and a string enum run", async () => {
   const { path } = await agentHost([{ text: '{"a":null,"b":["x",null],"c":"two"}' }]);
   const outputJsonSchema = {

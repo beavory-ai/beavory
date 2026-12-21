@@ -68,9 +68,28 @@ test("common zod output shapes pass the server's limits and come back parsed", a
   expect(result.output!.owner.team.id).toBe(1);
 });
 
+test("zod string formats pass and come back parsed by the full schema", async () => {
+  const outputSchema = z.object({ email: z.email(), id: z.uuid(), at: z.iso.datetime() });
+  const answer = { email: "ann@example.com", id: "4c5c1d0e-2b4f-4a8e-9a3c-0f6f4e1b2c3d", at: "2026-12-21T10:00:00Z" };
+  const model = new ScriptedProvider([{ text: JSON.stringify(answer) }, { text: JSON.stringify({ ...answer, email: "not an email" }) }, { text: JSON.stringify({ ...answer, email: "still not" }) }]);
+  const host = await start({ agents: [new Agent({ id: "formats", model })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("formats");
+  expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "completed", output: answer });
+  // The server checks each field with Zod's format: a wrong email is repaired, then fails, never reaching the client's parse.
+  expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "failed", error: { code: "InvalidData" } });
+});
+
+test("a string format the server does not know is checked by the client only", async () => {
+  const model = new ScriptedProvider([{ text: '{"code":"b"}' }]);
+  const host = await start({ agents: [new Agent({ id: "starts", model })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("starts");
+  await expect(agent.generate("go", { outputSchema: z.object({ code: z.string().startsWith("a") }) }))
+    .rejects.toMatchObject({ name: "TessarClientError", code: "InvalidResponse" });
+  expect(model.calls).toHaveLength(1);
+});
+
 test.each([
   ["a pattern", z.object({ a: z.string().regex(/^a+$/) }), '"pattern"'],
-  ["a string format Zod writes with a pattern", z.object({ a: z.email() }), '"pattern"'],
   ["a union of objects", z.object({ a: z.union([z.object({ b: z.string() }), z.object({ c: z.number() })]) }), '"anyOf"'],
   ["a record", z.object({ a: z.record(z.string(), z.number()) }), '"propertyNames"'],
 ])("a zod schema with %s is refused with a 400 naming the keyword, before any model call", async (_, outputSchema, keyword) => {

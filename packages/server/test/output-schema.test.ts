@@ -1,7 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent } from "@tessar/core";
 import { ScriptedProvider } from "@tessar/core/testing";
+import { z } from "zod";
 import { start } from "./helpers.js";
+import { checkConverted } from "../src/http/output-schema.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
 afterEach(async () => { vi.restoreAllMocks(); await host?.server.shutdown(); host = undefined; });
@@ -56,6 +58,12 @@ const propertiesArrayDag = (length: number) => ({
   type: "object", properties: [{ $ref: "#/$defs/A0" }],
   $defs: Object.fromEntries(Array.from({ length }, (_, i) => ["A" + i, i === length - 1 ? { type: "string" } : { type: "object", properties: [{ $ref: "#/$defs/A" + (i + 1) }, { $ref: "#/$defs/A" + (i + 1) }] }])),
 });
+const doubling = (levels: number) => ({
+  type: "object", properties: { r: { $ref: "#/$defs/L" + levels } },
+  $defs: Object.fromEntries(Array.from({ length: levels + 1 }, (_, i) => ["L" + i, i === 0 ? { type: "string" } : {
+    type: "array", items: { $ref: "#/$defs/L" + (i - 1) }, anyOf: [{ type: "array", items: { $ref: "#/$defs/L" + (i - 1) } }, { type: "null" }],
+  }])),
+});
 const DEPTH = "nests deeper than 32 levels", SIZE = "exceeds 65536 bytes", REF = "$ref must point to a schema in the root $defs";
 const ROOT = "must be a JSON Schema object";
 const unsupported = (keyword: string, where: string) => `may not use "${keyword}" ${where}`;
@@ -95,6 +103,10 @@ test.each([
   ["an anyOf of many array branches", { type: "object", properties: { r: { anyOf: [
     ...Array.from({ length: 1399 }, () => ({ type: "array", items: { const: "x" } })), { type: "array", items: { type: "integer" } },
   ] } } }, invalid("anyOf", "at /properties/r")],
+  // An anyOf beside `type` converts to an intersection that runs both sides over the whole answer.
+  ["an anyOf beside type", { type: "object", anyOf: [{ type: "object" }, { type: "null" }] }, unsupported("type", 'beside "anyOf" at the root')],
+  ["doubling intersections through $defs", doubling(7), unsupported("type", 'beside "anyOf" at /$defs/L1')],
+  ["an anyOf beside enum", { type: "object", properties: { a: { enum: ["a"], anyOf: [{ type: "string" }, { type: "null" }] } } }, unsupported("enum", 'beside "anyOf" at /properties/a')],
   ["an enum of objects", { type: "object", properties: { a: { enum: [{}] } } }, invalid("enum", "at /properties/a")],
   ["an empty enum", { type: "object", properties: { a: { enum: [] } } }, invalid("enum", "at /properties/a")],
   ["a mixed-type enum", { type: "object", properties: { a: { enum: ["a", 1, null] } } }, invalid("enum", "at /properties/a")],
@@ -121,6 +133,19 @@ test.each([
   }
   expect(model.calls).toHaveLength(0);
   expect(fetchSpy.mock.calls.every(([url]) => String(url).startsWith(host!.url))).toBe(true);
+});
+
+test("the converted Zod schema may only use linear node types", () => {
+  for (const schema of [
+    z.intersection(z.string(), z.string()), z.union([z.string(), z.number(), z.null()]), z.union([z.string(), z.number()]),
+    z.tuple([z.string()]), z.object({ a: z.array(z.tuple([])) }), z.record(z.string(), z.string()), z.lazy(() => z.string()),
+    z.string().transform(value => value.length), z.object({}).catchall(z.intersection(z.string(), z.string())),
+  ]) expect(() => checkConverted(schema), schema._zod.def.type).toThrow("converts to an unsupported Zod");
+  const shared = z.object({ a: z.string() });
+  for (const schema of [
+    z.object({ a: z.string().optional(), b: z.number().int().nullable(), c: z.union([z.null(), z.boolean()]), d: shared, e: shared }).strict(),
+    z.array(z.enum(["a", "b"])), z.literal(3), z.object({}).catchall(z.number()), z.any(),
+  ]) expect(() => checkConverted(schema)).not.toThrow();
 });
 
 test("a rejected name is echoed only in part", async () => {

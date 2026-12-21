@@ -13,6 +13,12 @@ const SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema";
 const TYPES = ["string", "number", "integer", "boolean", "object", "array", "null"];
 const NULL_TYPE = "null";
 const encoder = new TextEncoder();
+const ANY_OF_KEY = "anyOf";
+// Zod turns an anyOf beside other keywords into an intersection, which runs both sides over the whole answer.
+const ANY_OF_SIBLINGS = [ANY_OF_KEY, "description", "title"];
+/** Zod node types the subset converts to, each checked in time linear in the answer. */
+const CONVERTED_TYPES = new Set(["object", "array", "string", "number", "boolean", "null", "enum", "literal", "optional", "nullable", "union", "any", "unknown", "never"]);
+const UNION_TYPE = "union";
 
 type JsonSchemaObject = Record<string, unknown>;
 /** A value's size in JSON bytes and its nesting depth, with every `$ref` replaced by its target. */
@@ -72,11 +78,36 @@ export function outputSchemaFromJson(value: unknown): z.ZodType {
   };
   checkSubset(value, "", 1, target);
   measure(value, target);
+  let schema: z.ZodType;
   try {
     // A registry per call: the global one would keep each request's annotations (and `id` keys strongly) forever.
-    return z.fromJSONSchema(value, { registry: z.registry() });
+    schema = z.fromJSONSchema(value, { registry: z.registry() });
   } catch (error) {
     throw new Error("cannot be converted: " + echo((error as Error).message));
+  }
+  checkConverted(schema);
+  return schema;
+}
+
+interface ConvertedDef { type: string; shape?: Record<string, z.ZodType>; catchall?: z.ZodType; element?: z.ZodType; innerType?: z.ZodType; options?: readonly z.ZodType[] }
+const defOf = (schema: z.ZodType) => schema._zod.def as unknown as ConvertedDef;
+
+/**
+ * Throws unless every node of a converted schema is one the subset is meant to produce, and a union is only
+ * `[schema, null]`: the JSON check predicts what Zod builds, this makes sure. Shared `$ref` targets are visited once.
+ */
+export function checkConverted(schema: z.ZodType): void {
+  const seen = new Set<z.ZodType>(), pending = [schema];
+  while (pending.length) {
+    const node = pending.pop()!;
+    if (seen.has(node)) continue;
+    seen.add(node);
+    const def = defOf(node);
+    const options = def.options ?? [];
+    if (!CONVERTED_TYPES.has(def.type) ||
+      (def.type === UNION_TYPE && (options.length !== 2 || !options.some(option => defOf(option).type === NULL_TYPE))))
+      throw new Error(`converts to an unsupported Zod "${def.type}"`);
+    pending.push(...Object.values(def.shape ?? {}), ...options, ...[def.catchall, def.element, def.innerType].filter(child => child !== undefined));
   }
 }
 
@@ -85,6 +116,8 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
   if (!isObject(schema)) throw new Error("needs a schema object " + where(path));
   if (level > MAX_OUTPUT_SCHEMA_DEPTH) throw new Error(`nests deeper than ${MAX_OUTPUT_SCHEMA_DEPTH} levels with its $refs expanded`);
   const root = !path;
+  const beside = Object.hasOwn(schema, ANY_OF_KEY) ? Object.keys(schema).find(key => !ANY_OF_SIBLINGS.includes(key)) : undefined;
+  if (beside !== undefined) throw new Error(`may not use "${echo(beside)}" beside "${ANY_OF_KEY}" ${where(path)}`);
   const invalid = (key: string, expected: string) => new Error(`has an invalid "${key}" ${where(path)}: expected ${expected}`);
   const schemas = (key: string, value: unknown) => {
     if (!isObject(value)) throw invalid(key, "an object of schemas");
@@ -96,7 +129,7 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
     if (key === "properties" || (root && key === DEFINITIONS_KEY)) schemas(key, value);
     else if (key === "items") checkSubset(value, path + pointer(key), level + 1, target);
     else if (key === "additionalProperties") { if (typeof value !== "boolean") checkSubset(value, path + pointer(key), level + 1, target); }
-    else if (key === "anyOf") {
+    else if (key === ANY_OF_KEY) {
       if (!Array.isArray(value) || value.length !== 2 || !value.some(isNullBranch)) throw invalid(key, '[schema, { "type": "null" }]');
       value.forEach((child, index) => checkSubset(child, path + pointer(key) + "/" + index, level + 2, target));
     } else if (key === REF_KEY) {

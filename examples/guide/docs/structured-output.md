@@ -202,7 +202,7 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `required` | an array of strings |
 | `additionalProperties` | a boolean or a schema |
 | `items` | one schema |
-| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`) |
+| `anyOf` | only the nullable form: exactly two schemas, one of them `{ "type": "null" }` (with at most a `description`); only `description` and `title` may sit beside `anyOf` in the same schema |
 | `enum` | 1 to 1000 strings |
 | `const` | a JSON scalar: a string, number, boolean or `null` |
 | `description`, `title`, `format` | strings |
@@ -212,7 +212,7 @@ Over HTTP, a schema may use only the JSON Schema subset that providers accept fo
 | `$defs` | at the root only: an object whose values are schemas |
 | `$schema` | at the root only, and only `"https://json-schema.org/draft/2020-12/schema"` (what `z.toJSONSchema()` writes) |
 
-Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `definitions`, `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. `anyOf` is limited to the nullable form and `enum` to strings because a failed answer is checked against every union branch and every literal, and each failed branch keeps its own issues for every element of an array. For a tagged union, a number enum or a mixed enum, run the Agent in-process with a Zod `outputSchema`. The schema must also stay within these limits:
+Any other keyword is rejected, among them `pattern` and `patternProperties` (a client's regular expression checked against a long answer could stall the server), `definitions`, `propertyNames`, `oneOf`, `allOf`, `not`, `if`/`then`/`else`, `prefixItems`, `default` and `examples`. `anyOf` is limited to the nullable form and `enum` to strings and kept apart from other keywords because a failed answer is checked against every union branch and every literal, and each failed branch keeps its own issues for every element of an array. For a tagged union, a number enum or a mixed enum, run the Agent in-process with a Zod `outputSchema`. The schema must also stay within these limits:
 
 | Rule | Limit |
 | --- | --- |

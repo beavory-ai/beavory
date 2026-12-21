@@ -182,7 +182,7 @@ export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends 
  * given and takes no `runId`, which the server refuses (400): it names its run in `resume.runId`.
  */
 export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
-  ? Omit<GraphCallOptions<ContextInput<G>>, "runId">
+  ? Omit<GraphCallOptions<ContextInput<G>>, "runId"> & { runId?: never }
   : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }
 /** Graph stream events in the order the server sends them: `graph.started` first, with the run's id, and `graph.suspended` or `graph.end` last. */

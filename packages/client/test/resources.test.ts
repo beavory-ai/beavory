@@ -466,7 +466,20 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
   expectTypeOf<Awaited<ReturnType<GraphClient["run"]>>>().toEqualTypeOf<GraphOutcomeData>();
   expectTypeOf<keyof GraphCallOptions>().toEqualTypeOf<"signal" | "runId" | "maxSteps" | "scope" | "context">();
   // A resume names its run in `resume.runId`; the server refuses an options `runId` with 400.
-  expectTypeOf<keyof GraphCallOptionsFor<{ resume: { runId: string; answers: [] } }>>().toEqualTypeOf<"signal" | "maxSteps" | "scope" | "context">();
+  type ResumeOptions = GraphCallOptionsFor<{ resume: { runId: string; answers: [] } }>;
+  expectTypeOf<Exclude<keyof ResumeOptions, "runId">>().toEqualTypeOf<"signal" | "maxSteps" | "scope" | "context">();
+  expectTypeOf<ResumeOptions["runId"]>().toEqualTypeOf<undefined>();
+  if (false) {
+    const graph = {} as GraphClient;
+    // Excess property checks catch only a literal; a pre-built options variable must be refused too.
+    const options = { runId: "new", maxSteps: 5 };
+    // @ts-expect-error a resume takes no runId option
+    void graph.run({ resume: { runId: "r", answers: [] } }, options);
+    // @ts-expect-error a resume takes no runId option
+    void graph.stream({ resume: { runId: "r", answers: [] } }, options);
+    void graph.run({ topic: "new" }, options);
+    void graph.run({ resume: { runId: "r", answers: [] } }, { maxSteps: options.maxSteps });
+  }
   expectTypeOf<GraphAnswerInput>().toEqualTypeOf<{ interrupt: { id: string }; value: JsonValue }>();
 });
 

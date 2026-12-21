@@ -41,7 +41,7 @@ const pointer = (key: string) => "/" + echo(key.replace(/~/g, "~0").replace(/\//
 // Branches Zod would try one by one keep every failed branch's issues, so only `[schema, { type: "null" }]` is allowed.
 const isNullBranch = (value: unknown) => isObject(value) && value.type === NULL_TYPE && Object.keys(value).every(key => key === "type" || key === "description");
 const isValueSetBranch = (value: unknown) => isObject(value) && Object.hasOwn(value, CONST_KEY) && Object.keys(value).every(key => VALUE_SET_BRANCH_KEYS.includes(key));
-const isValueSet = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= MAX_OUTPUT_SCHEMA_ENUM_VALUES;
+const isValueSetSize = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= MAX_OUTPUT_SCHEMA_ENUM_VALUES;
 
 /**
  * Keywords of the structured-output subset whose value is not a schema, with the check and what it expects.
@@ -52,7 +52,7 @@ const VALUE_KEYWORDS: Record<string, [check: (value: unknown) => boolean, expect
     (Array.isArray(value) && value.length === 2 && isType(value[0]) && value[0] !== NULL_TYPE && value[1] === NULL_TYPE), 'a type name or [name, "null"]'],
   required: [value => Array.isArray(value) && value.every(item => typeof item === "string" && item !== PROTO_KEY), `an array of strings other than "${PROTO_KEY}"`],
   // Compiled to one membership check (see compileValueSets): Zod's own conversion of a non-string enum is a union of literals.
-  [ENUM_KEY]: [value => isValueSet(value) && (value as unknown[]).every(isScalar), `1 to ${MAX_OUTPUT_SCHEMA_ENUM_VALUES} JSON scalars`],
+  [ENUM_KEY]: [value => isValueSetSize(value) && (value as unknown[]).every(isScalar), `1 to ${MAX_OUTPUT_SCHEMA_ENUM_VALUES} JSON scalars`],
   const: [isScalar, "a JSON scalar"],
   description: [value => typeof value === "string", "a string"],
   title: [value => typeof value === "string", "a string"],
@@ -196,7 +196,7 @@ function checkSubset(schema: unknown, path: string, level: number, target: (ref:
     else if (key === "items") checkSubset(value, path + pointer(key), level + 1, target, valueSets);
     else if (key === "additionalProperties") { if (typeof value !== "boolean") checkSubset(value, path + pointer(key), level + 1, target, valueSets); }
     else if (key === ANY_OF_KEY) {
-      const valueSet = isValueSet(value) && (value as unknown[]).every(isValueSetBranch);
+      const valueSet = isValueSetSize(value) && (value as unknown[]).every(isValueSetBranch);
       if (!valueSet && (!Array.isArray(value) || value.length !== 2 || !value.some(isNullBranch)))
         throw invalid(key, `[schema, { "type": "null" }] or 1 to ${MAX_OUTPUT_SCHEMA_ENUM_VALUES} { "const": scalar } branches`);
       if (valueSet) valueSets.add(schema);

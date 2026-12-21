@@ -149,6 +149,17 @@ call's path:
 on replay does not run and emits nothing, so each tool run reports its status
 once.
 
+Each `console` line is also reported as `{ log }` when the script writes it,
+and still returned in `logs`. A line longer than the value cap is not
+reported. A replay runs the script again, so its lines are reported again.
+
+The package declares `codemode` in core's `ToolMap`, so a typed Agent's state,
+`tool.progress` and `tool.end` events type its progress and its
+`{ result, logs }` or `{ error, logs }` output, and its `InterruptOf` includes
+the paused run, a `tool-result` interrupt whose payload is `CodeModePending`.
+The tool from `createRunCode()` is typed as a plain `Tool`, so an Agent without
+a `contextSchema` can take it.
+
 One `CodeModePlugin` per Controller: a second one, or another tool named
 `codemode`, fails with `RegistrationConflict`. Invalid options throw
 `InvalidConfiguration` from the constructor.

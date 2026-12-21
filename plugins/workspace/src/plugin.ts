@@ -10,6 +10,17 @@ import { READ_FILE, createReadFile } from "./read-file.js";
 import { resolveWorkspaceRoot, validateSandbox } from "./workspace.js";
 
 const TOOL_NAMES = new Set<string>([APPLY_PATCH, EDIT_FILE, READ_FILE, EXEC_COMMAND, STOP_COMMAND, COMMAND_OUTPUT]);
+// Under their default names: a renamed tool runs, but typed Agents list it under its default name.
+declare module "@tessar/core" {
+  interface ToolMap {
+    [APPLY_PATCH]: ReturnType<typeof createApplyPatch>;
+    [EDIT_FILE]: ReturnType<typeof createEditFile>;
+    [READ_FILE]: ReturnType<typeof createReadFile>;
+    [EXEC_COMMAND]: ReturnType<typeof createExecCommand>;
+    [STOP_COMMAND]: ReturnType<typeof createStopCommand>;
+    [COMMAND_OUTPUT]: ReturnType<typeof createCommandOutput>;
+  }
+}
 type ToolOptions<Options extends object = object> = false | (Options & { name?: string });
 /** Reject paths that resolve outside root, including through links. On by default with a sandbox, off without one. */
 type Confinable = { confine?: boolean };

@@ -84,6 +84,12 @@ Set a tool to `false` to disable it; `exec_command: false` also removes
 model. `reconcile` takes the callback for that tool. Tools omitted from
 `tools` use their original names and default settings.
 
+The package declares the six tools in core's `ToolMap` under their default
+names, so a typed Agent's state, `tool.progress` and `tool.end` events and
+tool records carry each tool's output type (and `exec_command`'s progress type)
+with no code in your application. A renamed tool still runs, but the types list
+it under its default name.
+
 ## Paths and `confine`
 
 Relative paths start from the workspace root. With `confine` on, a file tool
@@ -170,6 +176,13 @@ keeps the last 2,000 lines or 50 KiB across both streams by default, whichever
 limit is reached first. It drains all output from the child process and sets
 `truncated` to `true` when it drops output. It favors complete lines and keeps
 a partial tail if no complete line fits. Output is decoded as UTF-8.
+
+While the command runs, the tool reports its output as it arrives through
+`context.progress()` (core's `tool.progress` event), as
+`{ stream: "stdout" | "stderr", text }`. All output is reported, not only the
+tail the result keeps; a chunk longer than `maxOutputBytes` is reported in
+several pieces, and a character cut between pieces arrives whole. The result is
+unchanged. A background command reports no progress.
 
 Set `shell` to select a different executable (see the defaults table),
 `timeoutMs` to set the execution deadline (default 30,000 ms), and

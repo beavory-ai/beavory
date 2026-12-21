@@ -145,6 +145,27 @@ describe("createRunCode", () => {
     ]);
   });
 
+  it("reports each console line as progress while the script runs and still returns every log", async () => {
+    const tool = createRunCode({ tools: { t: [list] } });
+    const emitted: JsonValue[] = [];
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(tool.checkProgress(progress)) } as ToolExecutionContext;
+    const result = data(await tool.execute({ code: 'console.log("a", 1); await t.list({}); console.warn({ b: 2 }); return 0;' }, outer));
+    expect(result).toEqual({ result: 0, logs: ["a 1", "{ b: 2 }"] });
+    expect(emitted).toEqual([
+      { log: "a 1" },
+      { tool: "t.list", seq: 0, status: "started" },
+      { tool: "t.list", seq: 0, status: "completed" },
+      { log: "{ b: 2 }" },
+    ]);
+  });
+
+  it("does not report a console line longer than the value cap as progress", async () => {
+    const emitted: JsonValue[] = [];
+    const outer = { ...context, progress: (progress: JsonValue) => emitted.push(progress) } as ToolExecutionContext;
+    await run({ t: [list] }, 'console.log("x".repeat(1_000_000)); console.log("y"); return 0;', outer);
+    expect(emitted).toEqual([{ log: "y" }]);
+  });
+
   it("lets the script catch an inner tool's error", async () => {
     const fail = defineTool({ name: "fail", description: "Fail", inputSchema: empty, execute: () => { throw new Error("boom"); } });
     expect(await run({ t: [fail] }, "try { await t.fail({}); } catch (e) { return e.message; }")).toEqual({ result: "boom", logs: [] });

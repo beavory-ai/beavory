@@ -11,7 +11,7 @@ import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src
 
 const temporaryRoot = resolve(tmpdir());
 const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
-const context = { signal: AbortSignal.any([]) } as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), progress: () => {} } as unknown as ToolExecutionContext;
 const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
 const LEFTOVER_LIFETIME_MS = 8_000;
@@ -191,6 +191,47 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
   expect(alive()).toBe(false);
+});
+
+it("reports stdout and stderr as tool.progress events while the command runs and returns the same result", async () => {
+  await writeFile(join(root, "command.mjs"), 'process.stdout.write("out"); process.stderr.write("err");');
+  const progress: unknown[] = [];
+  const harness = await AgentHarness.create({
+    plugins: [new WorkspacePlugin({ root }), {
+      id: "progress",
+      setup(tessar) {
+        tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
+      },
+    }],
+    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+    ])) } }, { text: "done" }],
+  });
+  try {
+    const result = await harness.agent.generate("Run the project fixture");
+    expect(result.messages.find(({ role }) => role === "tool")?.content).toEqual([
+      { type: "data", data: { stdout: "out", stderr: "err", exitCode: 0, truncated: false } },
+    ]);
+    expect(progress).toHaveLength(2);
+    expect(progress).toEqual(expect.arrayContaining([{ stream: "stdout", text: "out" }, { stream: "stderr", text: "err" }]));
+  } finally {
+    await harness.dispose();
+  }
+});
+
+it("reports a chunk larger than maxOutputBytes in pieces and keeps characters split between them whole", async () => {
+  const bytes = new TextEncoder().encode("héllo wörld");
+  const { sandbox } = fakeSandbox(({ stdout, exit }) => {
+    stdout.enqueue(bytes);
+    setTimeout(() => exit(0), 10);
+  });
+  const exec = createExecCommand({ sandbox, maxOutputBytes: 2 });
+  const progress: { stream: string; text: string }[] = [];
+  await exec.execute({ command: "greet", reason: "Greet" }, { ...context, progress: (value) => progress.push(exec.checkProgress(value) as never) });
+  // 13 bytes in pieces of 2; a piece also carries the end of a character the previous piece cut.
+  expect(progress.length).toBeGreaterThan(5);
+  expect(progress.every(({ stream, text }) => stream === "stdout" && !text.includes("\uFFFD"))).toBe(true);
+  expect(progress.map(({ text }) => text).join("")).toBe("héllo wörld");
 });
 
 it("returns when the command exits even though a process it left in the background holds its output open", async () => {

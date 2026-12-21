@@ -22,6 +22,7 @@ export function createReadFile(location: FileLocation) {
       startLine: z.int().positive().optional().describe("First line to read, counted from 1"),
       limit: z.int().positive().optional().describe(`Maximum lines to read, defaults to and is capped at ${MAX_PAGE_LINES}`),
     }),
+    outputSchema: z.object({ text: z.string(), nextLine: z.int().nullable() }),
     async execute({ path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);

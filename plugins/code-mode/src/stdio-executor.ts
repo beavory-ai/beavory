@@ -28,10 +28,11 @@ const LINE_END = "\n";
 // Tests run child.ts from source; builds run child.js.
 const CHILD_ENTRY = new URL(`./child${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
 // Message types, duplicated in child.ts because the child cannot import package files.
-const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
+const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", log: "log", done: "done" } as const;
 
 type ChildMessage =
   | { type: typeof MESSAGE.ready }
+  | { type: typeof MESSAGE.log; text: string }
   | { type: typeof MESSAGE.call; id: number; name: string; input: JsonValue }
   | ({ type: typeof MESSAGE.done } & ExecuteResult);
 
@@ -51,6 +52,7 @@ function isChildMessage(message: unknown): message is ChildMessage {
   const m = message as Record<string, unknown>;
   if (m.type === MESSAGE.ready) return true;
   if (m.type === MESSAGE.call) return Number.isInteger(m.id) && typeof m.name === "string" && "input" in m;
+  if (m.type === MESSAGE.log) return typeof m.text === "string";
   if (m.type !== MESSAGE.done || !Array.isArray(m.logs) || !m.logs.every((log) => typeof log === "string")) return false;
   if ("result" in m) return !("error" in m);
   const error = m.error as Record<string, unknown> | null | undefined;
@@ -104,7 +106,7 @@ export class StdioExecutor implements CodeExecutor {
     this.#maxLineLength = maxLineLength;
   }
 
-  async execute(code: string, fns: CodeFunctions, signal: AbortSignal): Promise<ExecuteResult> {
+  async execute(code: string, fns: CodeFunctions, signal: AbortSignal, log?: (text: string) => void): Promise<ExecuteResult> {
     signal.throwIfAborted();
     const launched = this.#launch([...NODE_FLAGS, childSource()]);
     // An abort does not wait for a slow start (an image pull, say); a process that arrives later is killed.
@@ -167,6 +169,10 @@ export class StdioExecutor implements CodeExecutor {
           ready = true;
           clearTimeout(startup);
           send({ type: MESSAGE.start, code, names: Object.keys(fns) });
+          return;
+        }
+        if (message.type === MESSAGE.log) {
+          log?.(message.text);
           return;
         }
         if (message.type === MESSAGE.call) {

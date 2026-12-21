@@ -37,6 +37,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
     exclusive: true,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,
     inputSchema: z.object({ patch: z.string().min(1) }),
+    outputSchema: z.object({ paths: z.array(z.string()) }),
     async execute({ patch }, { signal }) {
       signal.throwIfAborted();
       if (!patch.isWellFormed()) invalidPatch("Patch must be UTF-8 text");

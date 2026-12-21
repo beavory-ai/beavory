@@ -91,8 +91,9 @@ test("plugins handle the untyped tool context", () => {
 });
 
 test("InterruptOf lists each resumable tool and each declared interruption", () => {
-  // keyof InterruptionMap: this file's "approval" and the entries other files of the test program declare.
-  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | "search" | keyof InterruptionMap>();
+  // keyof InterruptionMap: this file's "approval" and the entries other files of the test program declare; "codemode":
+  // the resumable tool @tessar/code-mode declares in ToolMap, which is in this program too.
+  expectTypeOf<InterruptOf<Shop>["definitionId"]>().toEqualTypeOf<"refund" | "search" | "codemode" | keyof InterruptionMap>();
   void ((i: InterruptOf<Shop>) => {
     if (i.definitionId === "refund") {
       expectTypeOf(i.kind).toEqualTypeOf<"tool-result">();
@@ -117,10 +118,10 @@ test("an Agent without tools lists the declared ones; a bare Tool is not resumab
   void (() => {
     const plain = new Agent({ id: "plain", model });
     expectTypeOf<ToolNameOf<typeof plain>>().toEqualTypeOf<keyof ToolMap>();
-    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | keyof InterruptionMap>();
+    expectTypeOf<InterruptOf<typeof plain>["definitionId"]>().toEqualTypeOf<"search" | "codemode" | keyof InterruptionMap>();
     const bare: Tool = refund;
     const wrapped = new Agent({ id: "wrapped", model, tools: { bare } });
-    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | keyof InterruptionMap>();
+    expectTypeOf<InterruptOf<typeof wrapped>["definitionId"]>().toEqualTypeOf<"search" | "codemode" | keyof InterruptionMap>();
   });
 });
 
@@ -149,7 +150,8 @@ test("a resume answers the interrupt it names", () => {
 });
 
 test("state, events and outcome carry the tools' schema types", () => {
-  expectTypeOf<AgentState<Shop>["tools"][number]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | "search">();
+  // keyof ToolMap: "search" and the tools other packages of the test program declare.
+  expectTypeOf<AgentState<Shop>["tools"][number]["toolName"]>().toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
   void ((tool: AgentState<Shop>["tools"][number]) => {
     if (tool.toolName === "lookup") {
       expectTypeOf(tool.progress).toEqualTypeOf<{ pct: number } | null>();
@@ -162,7 +164,7 @@ test("state, events and outcome carry the tools' schema types", () => {
     if (tool.toolName === "search") expectTypeOf(tool.output).toEqualTypeOf<{ hits: number } | null>();
   });
   void ((event: AgentEvent<Shop>) => {
-    if (event.type === "tool.start") expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund" | "search">();
+    if (event.type === "tool.start") expectTypeOf(event.payload.toolName).toEqualTypeOf<"lookup" | "refund" | keyof ToolMap>();
     if (event.type === "tool.progress" && event.payload.toolName === "lookup")
       expectTypeOf(event.payload.progress).toEqualTypeOf<{ pct: number }>();
     if (event.type === "tool.end" && event.payload.toolName === "lookup")

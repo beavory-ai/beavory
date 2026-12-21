@@ -9,8 +9,8 @@ export type ExecuteResult =
 
 /**
  * Runs a script that calls each of `fns` as `<namespace>.<toolName>(input)`, splitting its path at the first dot. It must stop the script and release its resources when
- * `signal` aborts, and should then reject with `signal.reason`.
+ * `signal` aborts, and should then reject with `signal.reason`. It may pass each console line to `log` as the script writes it.
  */
 export interface CodeExecutor {
-  execute(code: string, fns: CodeFunctions, signal: AbortSignal): Promise<ExecuteResult>;
+  execute(code: string, fns: CodeFunctions, signal: AbortSignal, log?: (text: string) => void): Promise<ExecuteResult>;
 }

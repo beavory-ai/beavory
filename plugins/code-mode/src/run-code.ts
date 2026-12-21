@@ -38,15 +38,27 @@ const RESERVED_WORDS = new Set([
 ]);
 const APPROVAL_RESPONSE = z.object({ approved: z.boolean() }).strict();
 const CALL_STATUS = { started: "started", completed: "completed", failed: "failed" } as const;
-// Progress `codemode` emits around each inner call that runs; a replayed call emits none.
-const PROGRESS = z.union([
+// Progress `codemode` emits around each inner call that runs (a replayed call emits none), and for each console line.
+type Progress =
+  | { tool: string; seq: number; status: (typeof CALL_STATUS)[keyof typeof CALL_STATUS] }
+  | { tool: string; seq: number; progress: JsonValue }
+  | { log: string };
+// Annotated so the declared types (core's JsonValue) are what ToolMap shows, not Zod's JSON type.
+const PROGRESS: z.ZodType<Progress> = z.union([
   z.object({ tool: z.string(), seq: z.number(), status: z.enum(Object.values(CALL_STATUS)) }),
   z.object({ tool: z.string(), seq: z.number(), progress: z.json() }),
+  z.object({ log: z.string() }),
+]);
+// ExecuteResult: what the script returned, or why it failed, with its console output.
+const LOGS = z.array(z.string());
+const OUTPUT: z.ZodType<ExecuteResult> = z.union([
+  z.object({ result: z.json(), logs: LOGS }),
+  z.object({ error: z.object({ name: z.string(), message: z.string(), line: z.number().optional() }), logs: LOGS }),
 ]);
 // Passes the execution context through, null when the Agent has none; each inner tool parses it with its own contextSchema.
 const EXECUTION_CONTEXT = z.record(z.string(), z.json()).nullable();
 // The CodeModePending payload of a suspended run.
-const PENDING = z.union([
+const PENDING: z.ZodType<CodeModePending> = z.union([
   z.object({ tool: z.string(), input: z.json(), kind: z.literal("approval"), invalidResponse: z.string().optional() }),
   z.object({
     tool: z.string(), input: z.json(), kind: z.literal("suspension"), payload: z.json(),
@@ -216,7 +228,7 @@ export function createRunCode(options: CodeModeOptions): Tool {
 }
 
 /** `executor` replaces the Node child in tests. */
-export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor): Tool {
+export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, executor?: CodeExecutor) {
   const { tools, requireApproval = [], pinned = [], search = new KeywordToolSearch(), timeoutMs = DEFAULT_TIMEOUT_MS, transformResult } = options;
   const byPath = toolsByPath(tools);
   for (const path of requireApproval)
@@ -380,7 +392,11 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
       () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),
       timeoutMs,
     );
-    const settled = await runner.execute(code, fns, signal).then(
+    // Like the returned logs, a line over the cap is dropped.
+    const log = (text: string) => {
+      if (size(text) <= MAX_VALUE_LENGTH) context.progress({ log: text });
+    };
+    const settled = await runner.execute(code, fns, signal, log).then(
       (outcome) => ({ outcome }),
       (error: unknown) => ({ error }),
     );
@@ -415,6 +431,7 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
     name: CODEMODE,
     description: runCodeDescription(tools, approval, pinned),
     inputSchema: schema,
+    outputSchema: OUTPUT,
     contextSchema: EXECUTION_CONTEXT,
     progressSchema: PROGRESS,
     payloadSchema: PENDING,

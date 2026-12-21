@@ -39,6 +39,7 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
       path: z.string().min(1).describe("Workspace-relative file path"),
       edits: z.array(replacementSchema).min(1).describe("Replacements evaluated against the original file"),
     }),
+    outputSchema: z.string(),
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);

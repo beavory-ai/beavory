@@ -298,7 +298,7 @@ return late.map(event => event.title);
 // → { result: ["Review"], logs: ["found 2"] }
 ```
 
-- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs`. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
+- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs` and reported as [progress](#hooks-and-inner-calls) as the script writes it. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
 - **Input.** A call without an argument, such as `crm.listCustomers()`, sends `{}`. The input must be JSON.
 - **Results.** A tool that returns an object or array gives the script that value. A tool that returns text gives a string. A tool whose result holds other content, such as an image, rejects with `UnsupportedToolResult`.
 - **Order.** Inner calls run one at a time, in the order the script makes them, even under `Promise.all`. Writing `Promise.all` is fine; it does not make the calls parallel.
@@ -363,6 +363,21 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 ```
 
 `seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool that declares a `progressSchema` reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
+
+Each line the script writes to `console` arrives the same way as `{ log }`, while the script runs; the result's `logs` still holds every line. A line longer than 1,000,000 characters is not reported. A script that runs again after an approval reports its lines again.
+
+`@tessar/code-mode` declares `codemode` in core's `ToolMap`, so with a typed Agent these progress values, the `{ result, logs }` or `{ error, logs }` output and the paused run's `CodeModePending` payload are typed without a cast:
+
+```ts
+import { tool } from "@tessar/core";
+
+for await (const event of agent.stream("What is on my calendar today?")) {
+  if (event.type !== tool.progress || event.payload.toolName !== "codemode") continue;
+  const progress = event.payload.progress;
+  if ("log" in progress) console.log("script:", progress.log);
+  else if ("status" in progress) console.log(progress.tool, progress.status);
+}
+```
 
 An inner tool that declares a `contextSchema` reads `context.context` as it would when the Agent calls it: Code Mode parses the execution context with that schema at each call. Inner tools are not registered on the Controller, so admission does not check their `contextSchema` before the model runs. A context the schema rejects fails that call with `InvalidData`, which the script can catch.
 
@@ -506,7 +521,7 @@ const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } }
 const agent = new Agent({ id: "assistant", model, tools: { codemode: runCode } });
 ```
 
-It cannot pause: calls are never stored, so there is nothing to replay. `requireApproval` throws `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script. A `sandbox` passed here is started on the first run instead of at initialization.
+It cannot pause: calls are never stored, so there is nothing to replay. `requireApproval` throws `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script. A `sandbox` passed here is started on the first run instead of at initialization. `createRunCode()` returns a plain `Tool`, so an Agent without a `contextSchema` takes it; registered as `codemode`, its events and state still get the `ToolMap` types above.
 
 ## Choosing how to control inner calls
 
@@ -517,6 +532,7 @@ It cannot pause: calls are never stored, so there is nothing to replay. `require
 | A script must never call a tool | Leave it out of `tools` |
 | Block or inspect the whole script | A `tool.before` hook on `codemode`, reading `arguments.code` |
 | Show which tool a script is running | `tool.progress` events with `{ tool, seq, status }` |
+| Show a script's console output as it runs | `tool.progress` events with `{ log }` |
 | Approval without a Controller plugin | Not possible; use `CodeModePlugin` |
 
 ## Related

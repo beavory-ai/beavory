@@ -187,6 +187,7 @@ export function createStopCommand(commands: BackgroundCommands) {
     inputSchema: z.object({
       jobId: z.string().min(1).describe("The jobId exec_command returned"),
     }),
+    outputSchema: z.object({ stopped: z.string() }),
     async execute({ jobId }, { toolExecutionId }) {
       await commands.stop(toolExecutionId, jobId);
       return { stopped: jobId };
@@ -201,6 +202,7 @@ export function createCommandOutput(commands: BackgroundCommands) {
     inputSchema: z.object({
       jobId: z.string().min(1).describe("The jobId exec_command returned"),
     }),
+    outputSchema: z.object({ output: z.string(), truncated: z.boolean(), running: z.boolean(), exitCode: z.number().nullable() }),
     async execute({ jobId }, { toolExecutionId }) {
       return commands.output(toolExecutionId, jobId);
     },

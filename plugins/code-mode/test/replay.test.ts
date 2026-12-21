@@ -97,7 +97,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
           description: first.description,
           inputSchema: first.inputSchema,
           execute: async (input, context) => unwrapped(await first.execute(input, context)),
-          resume: async (response, input, context) => unwrapped(await later.resume!(response, input, context)),
+          resume: async (response, input, context) => unwrapped(await later.resume!(response as never, input, context)),
         }));
       },
     }],

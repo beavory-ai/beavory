@@ -109,7 +109,12 @@ export function mergeStep<R extends StateShape>(
       writers.set(key, node);
     }
   const next: Record<string, unknown> = { ...state };
-  for (const [, update] of parsed)
-    for (const [key, value] of Object.entries(update)) next[key] = reducers[key]!.merge(next[key], value);
+  for (const [node, update] of parsed)
+    for (const [key, value] of Object.entries(update)) {
+      const reducer = reducers[key]!;
+      next[key] = reducer.merge(next[key], value);
+      // A reduce result comes from developer code, not a parsed update; state must stay JSON (R2).
+      if (reducer.kind === "reduce") checkJsonUpdate(next[key], { node });
+    }
   return next as StateOf<R>;
 }

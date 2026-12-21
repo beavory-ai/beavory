@@ -54,6 +54,13 @@ describe("state reducers", () => {
     expect(mergeStep(state, { len: 0 }, [["x", { len: "abc" }]])).toEqual({ len: 3 });
   });
 
+  it("a reduce result that is not JSON is an update issue of the writing node", () => {
+    const infinite = { n: reduce(z.number(), () => Infinity, 0) };
+    expect(() => mergeStep(infinite, { n: 0 }, [["x", { n: 1 }]])).toThrow(invalidData("update", /./, { node: "x" }));
+    const dated = { at: reduce(z.any(), () => new Date(), null) };
+    expect(() => mergeStep(dated, { at: null }, [["x", {}], ["y", { at: 1 }]])).toThrow(invalidData("update", /./, { node: "y" }));
+  });
+
   it("unknown and inherited update keys are update issues", () => {
     for (const key of ["b", "constructor", "toString", "__proto__"])
       expect(() => mergeStep({ a: last(z.number()) }, { a: 0 }, [["x", JSON.parse(`{"${key}":1}`)]]))
@@ -91,6 +98,9 @@ describe("graph state from schemas", () => {
     await expect(graph(() => ({ n: "x" })).run({ q: "a" })).rejects.toEqual(invalidData("update", /^n:/, { node: "a" }));
     await expect(graph(() => ({ ghost: 1 })).run({ q: "a" })).rejects.toEqual(invalidData("update", /./, { node: "a" }));
     await expect(graph(() => [1]).run({ q: "a" })).rejects.toEqual(invalidData("update", /./, { node: "a" }));
+    const infinite = new Graph({ id: "g", state: { n: reduce(z.number(), () => Infinity, 0) } })
+      .node("a", () => ({ n: 1 })).edge("a", END).start("a");
+    await expect(infinite.run({})).rejects.toEqual(invalidData("update", /./, { node: "a" }));
   });
 
   it("stores the schema output of input and updates", async () => {

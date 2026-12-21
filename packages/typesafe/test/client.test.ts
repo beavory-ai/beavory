@@ -526,3 +526,33 @@ it("snapshots the request before awaiting an asynchronous metadataSchema", async
   await pending;
   expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body)).state).toEqual({ text: "original" });
 });
+
+it("runs the metadataSchema when metadata is left out", async () => {
+  fetcher.mockImplementation(async () => Response.json(response));
+  const backend = createMemoryBackend();
+  try {
+    const records = createRecords(backend.records);
+    const required = new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({ tenant: z.string() }) });
+    // @ts-expect-error the schema requires metadata
+    await expect(required.generate(request, { id: "missing" })).rejects.toMatchObject({
+      code: "InvalidData",
+      details: { target: "metadata", issues: ["result: expected object"] },
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await backend.records.get("typesafe.calls", "missing")).toBeNull();
+
+    const defaulted = new TypeSafe({
+      model: "jev-latest",
+      records,
+      metadataSchema: z.object({ tenant: z.string() }).default({ tenant: "acme" }),
+    });
+    await defaulted.generate(request, { id: "defaulted" });
+    expect((await records.get(typesafeCalls, "defaulted"))?.data.metadata).toEqual({ tenant: "acme" });
+
+    const optional = new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({ tenant: z.string() }).optional() });
+    await optional.generate(request, { id: "absent" });
+    expect((await records.get(typesafeCalls, "absent"))?.data).not.toHaveProperty("metadata");
+  } finally {
+    await backend.close();
+  }
+});

@@ -40,7 +40,7 @@ new TypeSafe<Metadata, MetadataInput>(options?: TypeSafeOptions<Metadata, Metada
 | `maxRetries` | `number` | `3` | Additional attempts. `0` disables retry. |
 | `records` | `Records` | | Saves one record per call with the `typesafeCalls` definition, which the constructor registers on it. Pass a plugin's `tessar.storage.records` or `createRecords(backend.records)`. |
 | `headers` | `Record<string, string>` | | Extra HTTP headers. The API key and JSON content type cannot be overridden. |
-| `metadataSchema` | `z.ZodType<Metadata, MetadataInput>` | | Types `generate()`'s `metadata` as `MetadataInput` and parses it before the request (async schemas allowed). The record stores the output, which must be a plain JSON object. A value that is not a Zod schema is `InvalidConfiguration`. |
+| `metadataSchema` | `z.ZodType<Metadata, MetadataInput>` | | Types `generate()`'s `metadata` as `MetadataInput` and parses it before every request, also when it is left out (async schemas allowed). The record stores the output, which must be a plain JSON object; an `undefined` output stores no metadata. A value that is not a Zod schema is `InvalidConfiguration`. |
 
 `state` and `questions` are not constructor options; passing them throws `InvalidConfiguration`. The client has no `initialize()` or `dispose()` and never closes a backend you pass in.
 
@@ -48,6 +48,7 @@ new TypeSafe<Metadata, MetadataInput>(options?: TypeSafeOptions<Metadata, Metada
 
 ```ts
 generate<const Q extends Questions>(request: TypeSafeRequest<Q>, options?: TypeSafeGenerateOptions<MetadataInput>): Promise<TypeSafeResponse<Q>>
+// options is required when MetadataInput does not accept undefined
 ```
 
 | `TypeSafeRequest` field | Type | Description |
@@ -61,7 +62,7 @@ generate<const Q extends Questions>(request: TypeSafeRequest<Q>, options?: TypeS
 | --- | --- | --- |
 | `id` | `string` | Record ID. Default: a generated UUID. Must be unique in the `typesafe.calls` namespace. |
 | `scope` | `Scope` | Saved on the record; filters record reads. |
-| `metadata` | `MetadataInput` (`JsonObject` without a `metadataSchema`) | Saved on the record, after the `metadataSchema` parses it. It does not filter reads. |
+| `metadata` | `MetadataInput` (optional `JsonObject` without a `metadataSchema`) | Required unless the `metadataSchema` input accepts `undefined`. Saved on the record, after the `metadataSchema` parses it. It does not filter reads. |
 | `signal` | `AbortSignal` | Cancels the call, including retry waits. |
 
 None of the options are sent to the API. The response is `{ model, answers, usage: { input_tokens, output_tokens } }` plus any other fields the API returns. `model` can be the resolved name rather than the alias you asked for.
@@ -91,7 +92,7 @@ With `records`, each call appends one record with the exported `typesafeCalls` d
 | `error` | `ErrorInfo`, or `null`. HTTP status, body and request ID are in `error.details`. |
 | `startedAt`, `endedAt` | ISO times. |
 | `attemptCount` | HTTP attempts, including retries. |
-| `metadata` | Your `metadata`, or the `metadataSchema` output, when given. |
+| `metadata` | Your `metadata`, or the `metadataSchema` output, when present. Read back as plain `JsonObject`; parse it with the same schema for the typed output. |
 
 API keys and headers are never recorded. Input rejected locally is not sent and not recorded. The record is written after the call. If the write fails, the provider is not called again: a successful call throws the storage error, and when both fail an `AggregateError` holds both.
 

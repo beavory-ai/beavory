@@ -83,7 +83,13 @@ list, which is exactly what the logger subscribes to. Checking `entry.type`
 narrows `entry.payload` to that event's payload:
 
 ```ts
-if (entry.type === "model.error") console.error(entry.payload.error.code);
+import type { LogEntry, LogTransport } from "@tessar/logger";
+
+const errors: LogTransport = {
+  write(entry: LogEntry) {
+    if (entry.type === "model.error") console.error(entry.payload.error.code);
+  },
+};
 ```
 
 LoggerPlugin owns its transports and calls optional `close()` on cleanup. A

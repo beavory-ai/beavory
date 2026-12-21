@@ -343,10 +343,10 @@ await typesafe.generate(
 );
 ```
 
-- **Types.** `metadata` is typed as the schema's input, so `{ channel: "fax" }` does not compile. Without a schema it is any `JsonObject`.
-- **Checks.** The client parses `metadata` before it sends the request; async refinements work. Metadata that does not match throws a `TessarError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded.
-- **Stored value.** The record holds the schema's output, which must be a plain JSON object; any other output fails with the issue `result: expected object`.
-- **Optional.** `metadata` stays optional: a call without it is not checked. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
+- **Types.** `metadata` is typed as the schema's input, so `{ channel: "fax" }` does not compile. It is required unless that input accepts `undefined`: a schema with an object-level `.default({ ... })` or `.optional()` keeps it optional. Without a schema it is an optional `JsonObject`.
+- **Checks.** The client parses `metadata` before it sends the request, also when you leave it out, so required fields hold and defaults apply; async refinements work. Metadata that does not match throws a `TessarError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
+- **Stored value.** The record holds the schema's output, which must be a plain JSON object. An `.optional()` schema that outputs `undefined` stores no metadata; any other output fails with the issue `result: expected object`.
+- **Reading.** Metadata read back with `records.get(typesafeCalls, ...)` is plain JSON (`JsonObject`), not the schema's type; parse it with the same `metadataSchema` if you need the typed output.
 
 ## Handle failures
 

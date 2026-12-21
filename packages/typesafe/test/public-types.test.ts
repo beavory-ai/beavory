@@ -84,7 +84,19 @@ it("types generate metadata as the metadataSchema input", async () => {
     await typed.generate(request, { metadata: { other: "x" } });
     // @ts-expect-error metadataSchema describes a JSON object
     new TypeSafe({ metadataSchema: z.string() });
+    // @ts-expect-error a schema without a default makes metadata required
+    await typed.generate(request);
+    // @ts-expect-error a schema without a default makes metadata required
+    await typed.generate(request, { id: "call" });
+    const defaulted = new TypeSafe({
+      metadataSchema: z.object({ policy: z.string() }).default({ policy: "v0" }),
+    });
+    await defaulted.generate(request);
+    await defaulted.generate(request, { metadata: { policy: "v1" } });
+    const optional = new TypeSafe({ metadataSchema: z.object({ policy: z.string() }).optional() });
+    await optional.generate(request);
     const untyped = new TypeSafe();
+    await untyped.generate(request);
     await untyped.generate(request, { metadata: { anything: [1, "two"] } });
     // @ts-expect-error metadata is JSON without a schema
     await untyped.generate(request, { metadata: { when: new Date() } });

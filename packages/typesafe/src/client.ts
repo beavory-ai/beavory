@@ -32,9 +32,12 @@ const DEFAULT_MAX_RETRIES = 3;
 /** Largest delay setTimeout accepts. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
-/** The schema's output (async schemas allowed); bad metadata or output that is not a plain object is InvalidData with issue paths. */
-async function parseMetadata(schema: z.ZodType, value: unknown): Promise<JsonObject> {
-  const metadata: unknown = await parseDataAsync(schema, value, DATA_TARGET.METADATA);
+/** The schema's output (async schemas allowed); bad metadata or output that is neither a plain object nor `undefined` is InvalidData with issue paths. */
+async function parseMetadata(schema: z.ZodType, value: unknown): Promise<JsonObject | undefined> {
+  // An optional schema leaves metadata out with an undefined output, which is not JSON; null carries it past the JSON check.
+  const absent = schema.transform((output) => (output === undefined ? null : output));
+  const metadata: unknown = await parseDataAsync(absent, value, DATA_TARGET.METADATA);
+  if (metadata === null) return undefined;
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
     throw new TessarError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`, {
       details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE] },
@@ -42,7 +45,15 @@ async function parseMetadata(schema: z.ZodType, value: unknown): Promise<JsonObj
   return metadata as JsonObject;
 }
 
-export class TypeSafe<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
+/** The optional generate() options argument becomes required when the metadataSchema requires metadata. */
+type GenerateArguments<MetadataInput extends JsonObject | undefined> = undefined extends MetadataInput
+  ? [options?: TypeSafeGenerateOptions<MetadataInput>]
+  : [options: TypeSafeGenerateOptions<MetadataInput>];
+
+export class TypeSafe<
+  Metadata extends JsonObject | undefined = JsonObject,
+  MetadataInput extends JsonObject | undefined = Metadata | undefined,
+> {
   readonly #url: string;
   readonly #headers: Headers;
   readonly #model?: string;
@@ -109,16 +120,18 @@ export class TypeSafe<Metadata extends JsonObject = JsonObject, MetadataInput ex
 
   async generate<const Q extends Questions>(
     input: TypeSafeRequest<Q>,
-    options: TypeSafeGenerateOptions<MetadataInput> = {},
+    ...[supplied]: GenerateArguments<MetadataInput>
   ): Promise<TypeSafeResponse<Q>> {
+    const options: TypeSafeGenerateOptions = supplied ?? {};
     // A snapshot, since an asynchronous metadataSchema runs before the request is sent.
     const request = immutable(prepareRequest(input, this.#model));
     const id = requireId(options.id ?? crypto.randomUUID(), "TypeSafe call id");
     const scope = normalizeScope(options.scope);
     let metadata: JsonObject | undefined;
-    if (options.metadata !== undefined && this.#metadataSchema)
-      metadata = immutable(await parseMetadata(this.#metadataSchema, options.metadata));
-    else if (options.metadata !== undefined) {
+    if (this.#metadataSchema) {
+      const parsed = await parseMetadata(this.#metadataSchema, options.metadata);
+      metadata = parsed === undefined ? undefined : immutable(parsed);
+    } else if (options.metadata !== undefined) {
       if (
         !options.metadata ||
         typeof options.metadata !== "object" ||

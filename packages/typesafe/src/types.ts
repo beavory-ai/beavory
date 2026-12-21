@@ -42,7 +42,11 @@ export interface TypeSafeRequest<Q extends Questions = Questions> {
   readonly questions: Q;
   readonly assets?: Readonly<Record<string, ImageAsset>>;
 }
-export interface TypeSafeOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
+/** `Metadata` is the schema output (`undefined` stores no metadata); `MetadataInput` is what `generate()` takes. */
+export interface TypeSafeOptions<
+  Metadata extends JsonObject | undefined = JsonObject,
+  MetadataInput extends JsonObject | undefined = Metadata | undefined,
+> {
   apiKey?: string;
   baseURL?: string;
   model?: string;
@@ -50,15 +54,15 @@ export interface TypeSafeOptions<Metadata extends JsonObject = JsonObject, Metad
   maxRetries?: number;
   records?: Records;
   headers?: Readonly<Record<string, string>>;
-  /** Parses each call's `metadata` before the request; the record stores the schema's output. */
+  /** Parses every call's `metadata`, even when it is left out, before the request; the record stores the schema's output. */
   metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
-export interface TypeSafeGenerateOptions<MetadataInput extends JsonObject = JsonObject> {
+/** `metadata` is required unless the metadataSchema input accepts `undefined`. */
+export type TypeSafeGenerateOptions<MetadataInput extends JsonObject | undefined = JsonObject | undefined> = {
   id?: string;
   scope?: Scope;
-  metadata?: MetadataInput;
   signal?: AbortSignal;
-}
+} & (undefined extends MetadataInput ? { metadata?: MetadataInput } : { metadata: MetadataInput });
 export interface NoulAnswer {
   readonly type: "noul";
   readonly noul: number;

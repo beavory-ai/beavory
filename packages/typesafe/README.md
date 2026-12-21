@@ -69,7 +69,7 @@ belong to the application.
 | `maxRetries?: number` | Default 3 additional attempts; 0 disables retry |
 | `records?: Records` | `createRecords(backend.records)` or a plugin's `tessar.storage.records`; the client registers its `typesafeCalls` record definition on it |
 | `headers?: Readonly<Record<string,string>>` | Additional provider headers; API key and JSON content type remain authoritative |
-| `metadataSchema?: z.ZodType` | Types `metadata` as the schema input and parses it before HTTP; the record stores the output |
+| `metadataSchema?: z.ZodType` | Types `metadata` as the schema input and parses it before every HTTP call, even when left out; the record stores the output |
 
 Base URL is the service root (optionally a proxy path prefix); the client appends
 `/v1/systemone`. For example, `https://proxy.example/typesafe` becomes
@@ -80,7 +80,7 @@ Base URL is the service root (optionally a proxy path prefix); the client append
 | Argument | Fields |
 | --- | --- |
 | `request` | `state`, nonempty `questions`, optional `model`, optional `assets` |
-| `options` | Optional `id`, `scope`, `metadata` (the `metadataSchema` input, otherwise a JSON object), `signal: AbortSignal` |
+| `options` | `id`, `scope`, `metadata` (the `metadataSchema` input, required unless it accepts `undefined`; otherwise an optional JSON object), `signal: AbortSignal` |
 
 Payload and response follow [TypeSafe's OpenAPI](https://api.typesafe.ai/openapi.json).
 No local id, scope, metadata, timeout or retry option is added to its JSON body.
@@ -151,10 +151,14 @@ reject rather than overwrite. Locally invalid input is rejected before HTTP and
 is not recorded. Raw answers contain probabilities, not an invented explanation.
 
 With `metadataSchema` (a Zod schema; install `zod`), `metadata` is typed as the
-schema input and parsed before the request, async schemas included. The record
-stores the schema output, which must be a plain JSON object. A mismatch throws
-`TessarError` `InvalidData` with `details: { target: "metadata", issues }`
-(issue paths such as `ticket: expected string`), and nothing is sent or recorded.
+schema input and parsed before every request, async schemas included. It is
+required unless the schema input accepts `undefined` (an object-level `.default()`
+or `.optional()`); a left-out value is still parsed, so defaults apply. The record
+stores the schema output, which must be a plain JSON object (an `undefined` output
+stores none). A mismatch throws `TessarError` `InvalidData` with
+`details: { target: "metadata", issues }` (issue paths such as
+`ticket: expected string`), and nothing is sent or recorded. Read-back metadata is
+plain JSON; parse it with the same schema for the typed output.
 
 Record writes are awaited after provider handling. A failed write never retries
 the provider. If the provider succeeded, the original storage error is thrown;

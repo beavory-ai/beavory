@@ -143,8 +143,20 @@ dimensions remain null until its first successful insert and survive deletion.
 Dimensions are inferred from actual model output, with no probe calls, automatic
 re-embedding or conversion to another embedding model.
 
-`get(id)` returns a record or null. `list({ limit, offset, filter })` uses insertion
-order, with limit default 100/max 1000 and offset default 0. `delete({ ids })` or
+`metadataSchema`, an optional zod schema whose output is a JSON object, types the
+store's metadata and parses every content's metadata on insert, before the model
+call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`. The store saves and returns the
+schema output.
+
+`get(id)` returns a record or null. `list({ filter, limit, cursor })` returns a page
+`{ items, nextCursor }` in insertion order, with `limit` default 50 and maximum 200;
+pass `nextCursor` back as `cursor` for the next page (null on the last). The cursor
+is opaque and marks the collection and the last listed sequence, so inserts and
+deletes between pages never make a page skip or repeat a record. A cursor that does
+not decode or comes from another collection fails with `InvalidData`; malformed
+list, search and delete options, including a `limit` outside 1-200, fail with
+`InvalidConfiguration`. `delete({ ids })` or
 `delete({ filter })` returns a deletion count. Filters support exact source URI/page
 and top-level scalar metadata equality, combined with AND; text filters are not
 supported. Filter deletion requires a nonempty filter.

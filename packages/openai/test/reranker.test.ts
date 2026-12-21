@@ -77,8 +77,8 @@ it.each([
 
 it("validates inputs before calling the provider", async () => {
   const { reranker, fetch } = fixture();
-  await expect(reranker.rerank("q", ["one"], { topK: 0 })).rejects.toMatchObject({ code: "InvalidData" });
-  await expect(reranker.rerank("q", ["one"], { scoreThreshold: NaN })).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(reranker.rerank("q", ["one"], { topK: 0 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(reranker.rerank("q", ["one"], { scoreThreshold: NaN })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await expect(reranker.rerank("q", [{} as { text: string }])).rejects.toMatchObject({ code: "InvalidData" });
   expect(fetch).not.toHaveBeenCalled();
 });

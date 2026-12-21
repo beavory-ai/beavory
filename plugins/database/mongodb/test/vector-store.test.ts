@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { MongoServerError, type Db } from "mongodb";
+import { z } from "zod";
+import { TessarRagError } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
-function fixture() {
+function fixture(metadataSchema?: z.ZodType<any, any>) {
   const collections = new Map<string, any>();
   const client = { startSession: vi.fn(), connect: vi.fn(), close: vi.fn() };
   const session = {
@@ -18,6 +20,7 @@ function fixture() {
     if (key === "$text") return true;
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$all) return value.$all.every((v: string) => row[key].includes(v));
+    if (value?.$gt !== undefined) return row[key] > value.$gt;
     return row[key] === value;
   });
   const db = {
@@ -53,7 +56,7 @@ function fixture() {
     })
   };
   const embedding = { ref: { providerId: "test", modelId: "v1" }, embedDocuments: vi.fn(async (contents: readonly unknown[]) => contents.map(() => [1, 0])), embedQuery: vi.fn(async () => [1, 0]) };
-  const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding });
+  const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding, ...(metadataSchema ? { metadataSchema } : {}) });
   const content = { text: "hello world", format: "text" as const, metadata: { "a.$b": null, nested: { a: 1 } }, source: { uri: "doc", page: 1 } };
   const data = () => [...collections.values()].find(c => c.collectionName !== "tessar_vector_collections");
   return { store, db, collections, client, session, embedding, content, data };
@@ -174,8 +177,15 @@ describe("MongoDBVectorStore", () => {
   it("rejects oversized tokens and invalid options before any provider I/O", async () => {
     const f = fixture();
     await expect(f.store.insert([{ ...f.content, metadata: { huge: "é".repeat(17000) } }])).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(f.store.search("x", { scoreThreshold: 2 })).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(f.store.list({ filter: { metadata: { bad: [] } } } as any)).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(f.store.search("x", { scoreThreshold: 2 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.list({ filter: { metadata: { bad: [] } } } as any)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.list({ filter: { metadata: { huge: "é".repeat(17000) } } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const options of [null, { limit: 0 }, { limit: 201 }, { limit: "1" }, { cursor: 1 }, { offset: 1 }])
+      await expect(f.store.list(options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const selector of [{}, { ids: [] }, { ids: [""] }, { filter: {} }, { ids: ["a"], filter: { source: { page: 1 } } }])
+      await expect(f.store.delete(selector as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const options of [null, { topK: 0 }, { filter: { metadata: { x: undefined } } }, { scoreThreshold: 0.5 }])
+      await expect(f.store.searchText("x", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled(); expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   });
 
@@ -230,5 +240,43 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); f.db.collection.mockClear();
     expect(() => new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, namespace })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
     expect(f.db.collection).not.toHaveBeenCalled();
+  });
+
+  it("parses metadata with metadataSchema before any provider or database write and stores the output", async () => {
+    const f = fixture(z.object({ team: z.string().transform(team => team.toUpperCase()), year: z.number().int() }));
+    const error = await f.store.insert([
+      { text: "good", format: "text", metadata: { team: "core", year: 2026 } },
+      { text: "bad", format: "text", metadata: { team: 1, year: "x" } },
+    ]).catch((error: unknown) => error);
+    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect(f.data().insertMany).not.toHaveBeenCalled();
+    const [id] = await f.store.insert([{ text: "good", format: "text", metadata: { team: "core", year: 2026 } }]);
+    expect((await f.store.get(id!))?.content.metadata).toEqual({ team: "CORE", year: 2026 });
+    expect(f.data().rows[0].filterTokens).toContain('["metadata","team","CORE"]');
+    expect((await f.store.list({ filter: { metadata: { team: "CORE" } } })).items.map(r => r.id)).toEqual([id]);
+  });
+
+  it("pages by keyset sequence with opaque cursors and rejects bad or foreign cursors as InvalidData", async () => {
+    const f = fixture();
+    const ids = await f.store.insert([1, 2, 3, 4, 5].map(n => ({ text: "r" + n, format: "text" as const, metadata: {} })));
+    const seen: string[] = [];
+    let page = await f.store.list({ limit: 2 });
+    seen.push(...page.items.map(r => r.id));
+    expect(page.nextCursor).toEqual(expect.any(String));
+    await f.store.delete({ ids: [ids[0]!, ids[3]!] });
+    const added = await f.store.insert([{ text: "n", format: "text", metadata: {} }]);
+    while (page.nextCursor !== null) {
+      page = await f.store.list({ limit: 2, cursor: page.nextCursor });
+      seen.push(...page.items.map(r => r.id));
+    }
+    expect(seen).toEqual([ids[0], ids[1], ids[2], ids[4], ...added]);
+    const all = await f.store.list({ limit: 4 });
+    expect(all.items).toHaveLength(4);
+    expect(all.nextCursor).toBeNull();
+    const foreign = Buffer.from(JSON.stringify(["other", 1])).toString("base64url");
+    for (const cursor of ["", "garbage", "2", foreign, Buffer.from(JSON.stringify(["default", 0])).toString("base64url")])
+      await expect(f.store.list({ cursor })).rejects.toMatchObject({ code: "InvalidData" });
   });
 });

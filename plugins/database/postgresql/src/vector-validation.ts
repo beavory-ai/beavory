@@ -1,8 +1,26 @@
-import { immutable, TessarError } from "@tessar/core";
+import { DATA_TARGET, immutable, parseData, TessarError, type JsonObject } from "@tessar/core";
 import { TessarRagError, type Content, type Chunk } from "@tessar/rag";
+import type { z } from "zod";
 
-export function invalid(message: string, code = "InvalidData"): never {
+const INVALID_DATA = "InvalidData";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
+/** Records per `list` page when the call gives no `limit`. */
+const DEFAULT_LIST_LIMIT = 50;
+/** Most records one `list` page may hold. */
+const MAX_LIST_LIMIT = 200;
+
+export function invalid(message: string, code = INVALID_DATA): never {
   throw new TessarRagError(code, message);
+}
+
+/** Runs checks of call options: what they reject is a malformed option, so InvalidData becomes InvalidConfiguration. */
+export function callOptions<T>(check: () => T): T {
+  try { return check(); }
+  catch (error) {
+    if (TessarRagError.isInstance(error) && error.code === INVALID_DATA)
+      throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error, details: error.details });
+    throw error;
+  }
 }
 
 export function object(value: unknown, label: string): asserts value is Record<string, unknown> {
@@ -25,7 +43,11 @@ function integer(value: unknown, minimum: number): value is number {
 }
 
 function snapshot<T>(value: T): T {
-  try { return immutable(value) as T; }
+  return rag(() => immutable(value) as T);
+}
+
+function rag<T>(action: () => T): T {
+  try { return action(); }
   catch (error) {
     if (TessarError.isInstance(error) && error.constructor === TessarError)
       throw new TessarRagError(error.code, error.message, { cause: error, details: error.details });
@@ -53,6 +75,37 @@ export function contentsInput(value: unknown): readonly (Content | Chunk)[] {
     }
   }
   return contents as readonly (Content | Chunk)[];
+}
+
+/** Contents with metadata replaced by the schema's output; bad metadata is InvalidData with the content `index` and issue paths. */
+export function parseMetadata(contents: readonly (Content | Chunk)[], schema: z.ZodType | undefined): readonly (Content | Chunk)[] {
+  if (!schema) return contents;
+  return contents.map((content, index) => {
+    const metadata = rag(() => parseData(schema, content.metadata, DATA_TARGET.METADATA, { index }));
+    object(metadata, "parsed metadata");
+    return { ...content, metadata: metadata as JsonObject };
+  });
+}
+
+export function listLimit(value: unknown): number {
+  const limit = value === undefined ? DEFAULT_LIST_LIMIT : value;
+  if (!integer(limit, 1) || limit > MAX_LIST_LIMIT) invalid(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
+  return limit;
+}
+
+/** An opaque `list` cursor: the collection and the last listed sequence, so the next page starts after it whatever was written in between. */
+export function encodeCursor(collection: string, sequence: number): string {
+  return Buffer.from(JSON.stringify([collection, sequence])).toString("base64url");
+}
+
+/** The sequence a cursor continues after; InvalidData unless this collection returned it. */
+export function cursorSequence(cursor: string, collection: string): number {
+  let decoded: unknown;
+  try { decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")); } catch { /* reported below */ }
+  const [owner, sequence] = Array.isArray(decoded) && decoded.length === 2 ? decoded : [];
+  if (owner !== collection || !integer(sequence, 1) || encodeCursor(collection, sequence) !== cursor)
+    invalid("cursor is not a nextCursor from this collection");
+  return sequence;
 }
 
 export function vectorsInput(value: unknown, count: number): number[][] {
@@ -84,7 +137,12 @@ function source(value: unknown): asserts value is { uri?: string; page?: number 
   if (value.page !== undefined && !integer(value.page, 1)) invalid("Source page must be a positive integer");
 }
 
+/** SQL conditions for a filter option, with parameters numbered from `start`; a malformed filter is InvalidConfiguration. */
 export function predicate(value: unknown, start = 1): { sql: string; values: unknown[] } {
+  return callOptions(() => conditions(value, start));
+}
+
+function conditions(value: unknown, start: number): { sql: string; values: unknown[] } {
   object(value, "filter");
   keys(value, ["source", "metadata"]);
   const filter = snapshot(value);

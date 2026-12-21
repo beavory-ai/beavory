@@ -384,4 +384,5 @@ Native transport errors propagate; HTTP errors use `RerankFailed` with
 status details; malformed results use `InvalidData`/source `provider`.
 Malformed call options (not an object, or a `signal` that is not an
 `AbortSignal`) reject with `InvalidConfiguration` on both `rerank` and the
-embedding methods.
+embedding methods, and so do a `topK` that is not a positive integer and a
+`scoreThreshold` that is not finite on `rerank`.

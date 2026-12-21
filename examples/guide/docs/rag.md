@@ -211,6 +211,34 @@ console.log(await store.info());
 - **The model is fixed per collection.** The first time a collection is used, it saves the embedding model's `ref`, and the first insert fixes the vector length. Using the collection later with another model fails on the first call with `InvalidConfiguration` ("Existing collection has a different embedding model"), so you never compare vectors from two models. To change models, use a new collection and insert again.
 - **You own the connection.** `store.close()` does not close the database. Close it yourself after the store.
 
+### Type and validate metadata
+
+Pass a zod schema as `metadataSchema` to type a store's metadata and check it on every insert:
+
+```ts
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { OpenAIEmbedding } from "@tessar/openai";
+import Database from "libsql";
+import { z } from "zod";
+
+const embedding = new OpenAIEmbedding({ apiKey: process.env.OPENAI_API_KEY, model: "text-embedding-3-small" });
+const handbook = new LibsqlVectorStore({
+  database: new Database("./vectors.db"),
+  collection: "typed-handbook",
+  embedding,
+  metadataSchema: z.object({ project: z.string(), year: z.string().transform(Number) }),
+});
+
+await handbook.insert([{ text: "Run pnpm dev.", format: "text", metadata: { project: "handbook", year: "2026" } }]);
+const page = await handbook.list({ filter: { metadata: { year: 2026 } } });
+const year: number = page.items[0]!.content.metadata.year;
+```
+
+- **Types.** The store's metadata type is the schema's output, and `insert()` takes the schema's input. Here `insert()` takes `year` as a string and every read returns a number. Filters accept the output's scalar keys with their value types. Without `metadataSchema` both types are `JsonObject`.
+- **Checked before anything is saved.** `insert()` parses each content's metadata before it calls the embedding model. If one fails, nothing is saved and it throws `InvalidData` with `details: { target: "metadata", index, issues }`. `index` is the content's position in the list, and `issues` lists paths and expectations without the values, such as `["year: expected string"]`.
+- **The output is stored.** The store saves what the schema returns, so `get()`, `list()` and search return it and filters match it. Records already in the collection are not checked again.
+- **Metadata types must be JSON objects.** Write your own metadata type as a `type` alias or infer it from a zod schema with `z.output`. An `interface` does not compile as `VectorStore<Metadata>`, because an interface has no index signature and so is not a `JsonObject`.
+
 ### Update and delete chunks
 
 Records are never updated in place. To replace a document's chunks, delete them by a metadata value you set when you read it, then insert the new ones:
@@ -248,6 +276,10 @@ export async function listProject(store: VectorStore, project: string): Promise<
 ```
 
 The cursor is an opaque string: keep it as you got it, and use it only with the store and filter that returned it.
+
+- **Page size.** The built-in stores return 50 records per page by default and at most 200. A `limit` outside 1 to 200 fails with `InvalidConfiguration`.
+- **Stable under writes.** A cursor marks the last record it returned, not a position. Records inserted or deleted between pages do not make a later page skip or repeat a record, and new records appear on later pages.
+- **Bad cursors.** A cursor that is not a `nextCursor` from the same collection fails with `InvalidData`.
 
 ## Search
 
@@ -466,7 +498,7 @@ export class LocalReranker implements Reranker {
 
 ## Use another database
 
-All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own.
+All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own, and each accepts `metadataSchema` and pages `list()` the same way.
 
 PostgreSQL needs the pgvector extension, which an administrator installs. Keyword search also needs `pg_search`; without it only `searchText()` fails:
 
@@ -559,7 +591,8 @@ try {
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Invalid options or input, such as bytes without a `mimeType`, or a collection opened with another embedding model |
+| `InvalidConfiguration` | Invalid options, such as bytes without a `mimeType`, a malformed filter or a `limit` above 200, or a collection opened with another embedding model |
+| `InvalidData` | Data failed a check, such as metadata that fails `metadataSchema` or a cursor from another collection |
 | `UnsupportedFormat` | The reader does not support the file type |
 | `SourceTooLarge` | The source is larger than `maxBytes` |
 | `SourceReadFailed` | A URL answered with an error status |

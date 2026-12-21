@@ -157,9 +157,11 @@ Implement this interface to store vectors in another database. The built-in stor
 
 `SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchText()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
 
-`VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@tessar/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it.
+`VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@tessar/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it. The built-in stores default `limit` to 50 and accept 1 to 200; other values fail with `InvalidConfiguration`. Their cursor marks the last record returned, so records inserted or deleted between pages never make a page skip or repeat a record, and a cursor that is not a `nextCursor` from the same collection fails with `InvalidData`.
 
-`VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store (metadata type `JsonObject`), `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly. A value of `undefined` is rejected with `InvalidData` by the built-in stores; TypeScript catches it at compile time only with `exactOptionalPropertyTypes`.
+`VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store (metadata type `JsonObject`), `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly. A value of `undefined` is a malformed filter, which the built-in stores reject with `InvalidConfiguration` like any other malformed option; TypeScript catches it at compile time only with `exactOptionalPropertyTypes`.
+
+The built-in stores reject malformed `list`, `search`, `searchText` and `delete` options with `InvalidConfiguration`.
 
 A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
 
@@ -167,9 +169,11 @@ A collection saves the `ref` of its embedding model. Opening it with another mod
 
 | Store | Import | Options | Needs |
 | --- | --- | --- | --- |
-| `LibsqlVectorStore` | `@tessar/libsql/vector` | `database`, `embedding`, `collection` (default `"default"`), `namespace` | `libsql`. BM25 uses SQLite FTS5. `list()` defaults to 100 records, up to 1000. |
-| `PostgresqlVectorStore` | `@tessar/postgresql/vector` | `pool`, `embedding`, `schema` (default `"tessar"`), `collection` (default `"default"`) | The pgvector extension; `pg_search` for BM25. Adds `searchNative()`. |
-| `MongoDBVectorStore` | `@tessar/mongodb/vector` | `database`, `embedding`, `namespace`, `collection` (default `"default"`) | A replica set or sharded cluster; a Search deployment for vector and BM25 search. Adds `searchNative()`. |
+| `LibsqlVectorStore` | `@tessar/libsql/vector` | `database`, `embedding`, `collection` (default `"default"`), `namespace`, `metadataSchema` | `libsql`. BM25 uses SQLite FTS5. |
+| `PostgresqlVectorStore` | `@tessar/postgresql/vector` | `pool`, `embedding`, `schema` (default `"tessar"`), `collection` (default `"default"`), `metadataSchema` | The pgvector extension; `pg_search` for BM25. Adds `searchNative()`. |
+| `MongoDBVectorStore` | `@tessar/mongodb/vector` | `database`, `embedding`, `namespace`, `collection` (default `"default"`), `metadataSchema` | A replica set or sharded cluster; a Search deployment for vector and BM25 search. Adds `searchNative()`. |
+
+`metadataSchema` is an optional zod schema whose output is a JSON object. The store's `Metadata` type is inferred as its output and `MetadataInput` as its input; without it both are `JsonObject`. A metadata type you write yourself must be a `type` alias or inferred from zod, because an `interface` is not assignable to `JsonObject`. `insert()` parses every content's metadata before calling the embedding model and stores the output. A failure saves nothing and throws `InvalidData` with `details: { target: "metadata", index, issues }`, where `index` is the content's position and `issues` lists paths and expectations, never values. Stored records are not parsed again on read.
 
 Each needs `@tessar/rag` installed. Tessar never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 

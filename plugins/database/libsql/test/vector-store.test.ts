@@ -5,8 +5,10 @@ import DatabaseSync from "libsql";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 import { DocumentReader, DocumentSplitter, TessarRagError, type Content } from "@tessar/rag";
+import { LibsqlVectorStore } from "../src/vector.js";
 import * as sqlite from "../src/index.js";
 
 const content = (text: string): Content => ({ text, format: "text", metadata: {} });
@@ -67,8 +69,8 @@ it("rejects text filters for list/delete without removing records", async () => 
   const store = open();
   await insertVectors(store, { contents: [content("keep")], vectors: [[1, 2]] });
   const filter = { text: "keep", metadata: { project: "handbook" } };
-  await expect(store.list({ filter } as never)).rejects.toMatchObject({ code: "InvalidData" });
-  await expect(store.delete({ filter } as never)).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(store.list({ filter } as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(store.delete({ filter } as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect((await store.list()).items).toHaveLength(1);
 });
 
@@ -86,8 +88,9 @@ it("filters saved source/metadata, pages in insertion order and deletes without 
   expect((await store.list({ filter: { metadata: { active: true, n: 1, absent: null } } })).items.length).toBe(1);
   expect((await store.list({ filter: { metadata: { n: "1" } } })).items.length).toBe(1);
   expect((await store.list({ filter: { metadata: { missing: null } } })).items).toEqual([]);
-  expect((await store.list({ limit: 1, cursor: "1" })).items[0]?.content.text).toBe("other guide");
-  expect((await store.list({ cursor: "100" })).items).toEqual([]);
+  const first = await store.list({ limit: 1 });
+  expect(first.nextCursor).toEqual(expect.any(String));
+  expect((await store.list({ limit: 1, cursor: first.nextCursor! })).items[0]?.content.text).toBe("other guide");
   expect(await store.delete({ filter: { source: { uri: "file:///manual.pdf" }, metadata: { kind: "manual" } } })).toBe(2);
   expect((await store.list()).items.map(r => r.content.text)).toEqual(["last"]);
   expect(await store.delete({ filter: { source: { uri: "' OR 1=1 --" } } })).toBe(0);
@@ -112,7 +115,8 @@ it.each([
 ])("rejects unsafe delete selectors without deleting anything: %j", async selector => {
   const store = open();
   await insertVectors(store, { contents: [content("keep")], vectors: [[1, 2]] });
-  await expect(store.delete(selector as never)).rejects.toBeInstanceOf(TessarRagError);
+  await expect(store.delete(selector as never)).rejects.toSatisfy(error =>
+    TessarRagError.isInstance(error) && error.code === "InvalidConfiguration");
   expect((await store.list()).items.length).toBe(1);
 });
 
@@ -152,8 +156,9 @@ it("validates configuration, pagination and closed handles", async () => {
   for (const configuration of [{ embedding: null }, { embedding: {} }, { collection: " " }, { database: null }, { unexpected: true }])
     expect(() => open(configuration)).toThrow(TessarRagError);
   const store = open();
-  for (const query of [{ limit: 0 }, { limit: 1001 }, { limit: null }, { limit: "1" }, { offset: 1 }, { cursor: "-1" }, { cursor: "0.5" }, { cursor: null }, { cursor: 1 }, { order: "desc" }])
-    await expect(store.list(query as never)).rejects.toBeInstanceOf(TessarRagError);
+  for (const query of [null, [], { limit: 0 }, { limit: 201 }, { limit: 1.5 }, { limit: null }, { limit: "1" }, { offset: 1 }, { cursor: null }, { cursor: 1 }, { order: "desc" }])
+    await expect(store.list(query as never)).rejects.toSatisfy(error =>
+      TessarRagError.isInstance(error) && error.code === "InvalidConfiguration");
   expect(await insertVectors(store, { contents: [], vectors: [] })).toEqual([]);
   await store.close();
   await store.close();
@@ -188,4 +193,99 @@ it("keeps native SQLite errors for unavailable database paths", async () => {
   expect(error).toBeInstanceOf(Error);
   expect((error as Error).message).toMatch(/open|connection/i);
   expect(TessarRagError.isInstance(error)).toBe(false);
+});
+
+const fixtureEmbedding = () => ({
+  ref: { providerId: "fixture", modelId: "model" },
+  embedDocuments: vi.fn(async (input: readonly unknown[]) => input.map(() => [1, 0])),
+  embedQuery: vi.fn(async () => [1, 0]),
+});
+
+it("parses metadata with metadataSchema before embedding or writing, and stores the output", async () => {
+  const embedding = fixtureEmbedding();
+  const store = new LibsqlVectorStore({
+    database: createTestDatabase(":memory:"), embedding,
+    metadataSchema: z.object({ team: z.string().transform(team => team.toUpperCase()), year: z.number().int() }),
+  });
+  onTestFinished(() => store.close());
+  const error = await store.insert([
+    { ...content("good"), metadata: { team: "core", year: 2026 } },
+    { ...content("bad"), metadata: { team: 1, year: "x" } as never },
+  ]).catch((error: unknown) => error);
+  expect(TessarRagError.isInstance(error)).toBe(true);
+  expect(error).toMatchObject({
+    code: "InvalidData",
+    details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] },
+  });
+  expect(JSON.stringify((error as TessarRagError).details)).not.toContain('"x"');
+  expect(embedding.embedDocuments).not.toHaveBeenCalled();
+  expect((await store.list()).items).toEqual([]);
+  const [id] = await store.insert([{ ...content("good"), metadata: { team: "core", year: 2026 } }]);
+  const saved = await store.get(id!);
+  const team: string = saved!.content.metadata.team;
+  expect(team).toBe("CORE");
+  expect((await store.list({ filter: { metadata: { team: "CORE" } } })).items.map(record => record.id)).toEqual([id]);
+  expect(await store.searchText("good", { filter: { metadata: { year: 2026 } } })).toHaveLength(1);
+  expect(() => new LibsqlVectorStore({ database: createTestDatabase(":memory:"), embedding, metadataSchema: {} as never }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
+it("pages every record exactly once by keyset with inserts and deletes between pages", async () => {
+  const store = open();
+  const initial = await insertVectors(store, { contents: Array.from({ length: 5 }, (_, i) => content("r" + i)), vectors: Array.from({ length: 5 }, () => [1, 2]) });
+  const seen: string[] = [];
+  let page = await store.list({ limit: 2 });
+  seen.push(...page.items.map(record => record.id));
+  expect(page.nextCursor).toEqual(expect.any(String));
+  // Between pages: delete a seen and an unseen record, insert two new ones.
+  await store.delete({ ids: [initial[0]!, initial[3]!] });
+  const added = await insertVectors(store, { contents: [content("n0"), content("n1")], vectors: [[1, 2], [1, 2]] });
+  while (page.nextCursor !== null) {
+    page = await store.list({ limit: 2, cursor: page.nextCursor });
+    seen.push(...page.items.map(record => record.id));
+  }
+  expect(page.items.length).toBeGreaterThan(0);
+  expect(new Set(seen).size).toBe(seen.length);
+  expect(seen).toEqual([initial[0], initial[1], initial[2], initial[4], ...added]);
+  // A full last page has no cursor to an empty page.
+  const exact = await store.list({ limit: 5 });
+  expect(exact.items).toHaveLength(5);
+  expect(exact.nextCursor).toBeNull();
+});
+
+it("defaults list to 50 records, accepts 200 and rejects bad or foreign cursors as InvalidData", async () => {
+  const filename = await file();
+  const store = open({ filename });
+  await insertVectors(store, { contents: Array.from({ length: 51 }, (_, i) => content("r" + i)), vectors: Array.from({ length: 51 }, () => [1, 2]) });
+  const first = await store.list();
+  expect(first.items).toHaveLength(50);
+  expect(first.nextCursor).toEqual(expect.any(String));
+  const last = await store.list({ cursor: first.nextCursor! });
+  expect(last.items.map(record => record.content.text)).toEqual(["r50"]);
+  expect(last.nextCursor).toBeNull();
+  expect((await store.list({ limit: 200 })).items).toHaveLength(51);
+  const other = open({ filename, collection: "other" });
+  await insertVectors(other, { contents: [content("a"), content("b")], vectors: [[1, 2], [1, 2]] });
+  const foreign = (await other.list({ limit: 1 })).nextCursor!;
+  const forged = Buffer.from(JSON.stringify(["default", 1.5])).toString("base64url");
+  for (const cursor of ["", "garbage", "1", "50", foreign, forged, first.nextCursor + "=", first.nextCursor!.slice(1)])
+    await expect(store.list({ cursor })).rejects.toSatisfy(error =>
+      TessarRagError.isInstance(error) && error.code === "InvalidData");
+});
+
+it("matches metadata filter keys and values with quote, dollar and dot characters literally", async () => {
+  const store = open();
+  const literal = { "a'b": "x'y", $where: "1", "c.d": "$gt", 'e"f': '"', "g": "'; DROP TABLE tessar_vectors; --" };
+  const [match] = await insertVectors(store, {
+    contents: [
+      { ...content("literal"), metadata: literal },
+      { ...content("nested"), metadata: { c: { d: "$gt" }, a: "x'y", where: "1" } },
+    ], vectors: [[1, 2], [1, 2]],
+  });
+  for (const [key, value] of Object.entries(literal))
+    expect((await store.list({ filter: { metadata: { [key]: value } } })).items.map(record => record.id)).toEqual([match]);
+  expect((await store.list({ filter: { metadata: literal } })).items.map(record => record.id)).toEqual([match]);
+  expect((await store.list({ filter: { metadata: { "c.d": "x" } } })).items).toEqual([]);
+  expect(await store.delete({ filter: { metadata: { "a'b": "x'y" } } })).toBe(1);
+  expect((await store.list()).items.map(record => record.content.text)).toEqual(["nested"]);
 });

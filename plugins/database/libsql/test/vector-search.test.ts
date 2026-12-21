@@ -61,7 +61,7 @@ it("isolates collections and reflects committed insertion/deletion after reopen"
 
 it("rejects the old score_threshold option", async () => {
   const db = store();
-  await expect(searchVector(db, [1, 0], { score_threshold: 0.5 } as never)).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(searchVector(db, [1, 0], { score_threshold: 0.5 } as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await db.close();
 });
 
@@ -79,7 +79,7 @@ it("rejects malformed search inputs and operations on a closed store", async () 
     ...[NaN, Infinity, "0.5", null, -1.1, 1.1].map(scoreThreshold => ({ scoreThreshold })),
     ...[0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, "5", null].map(topK => ({ topK }))]) {
     await expect(searchVector(db, [1, 0], options as never))
-      .rejects.toMatchObject({ code: "InvalidData" });
+      .rejects.toMatchObject({ code: "InvalidConfiguration" });
   }
   await db.close();
   await expect(searchVector(db, [1, 0])).rejects.toSatisfy(error =>

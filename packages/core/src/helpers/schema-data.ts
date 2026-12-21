@@ -15,6 +15,7 @@ export const DATA_TARGET = {
   RECORD: "record",
   INPUT: "input",
   UPDATE: "update",
+  METADATA: "metadata",
 } as const;
 export type DataTarget = (typeof DATA_TARGET)[keyof typeof DATA_TARGET];
 

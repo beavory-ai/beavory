@@ -48,7 +48,8 @@
     "@tessar/core": "workspace:^",
     "@tessar/graph": "workspace:^",
     "@tessar/rag": "workspace:^",
-    "libsql": "0.5.29"
+    "libsql": "0.5.29",
+    "zod": "^4.6.7"
   },
   "peerDependenciesMeta": {
     "@tessar/graph": {
@@ -65,7 +66,8 @@
     "@tessar/core": "workspace:*",
     "@tessar/graph": "workspace:*",
     "@tessar/rag": "workspace:*",
-    "libsql": "0.5.29"
+    "libsql": "0.5.29",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

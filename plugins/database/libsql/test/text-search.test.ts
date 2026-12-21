@@ -104,7 +104,7 @@ it("rejects invalid queries/options and closed handles", async () => {
   for (const options of [null, [], 5, { scoreThreshold: 0.7 }, { filter: {} }, { filter: { text: "manual" } },
     { filter: { metadata: { nested: {} } } }, { filter: { source: { page: 0 } } },
     ...[0, -1, 1.5, NaN, Infinity, "5", null, Number.MAX_SAFE_INTEGER + 1].map(topK => ({ topK }))])
-    await expect(store.searchText("manual", options as never)).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(store.searchText("manual", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await store.close();
   await expect(store.searchText("manual")).rejects.toSatisfy(error =>
     TessarRagError.isInstance(error) && error.code === "InvalidState");

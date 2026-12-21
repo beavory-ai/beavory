@@ -1,5 +1,6 @@
 import type Database from "libsql";
 import { expect, it } from "vitest";
+import { z } from "zod";
 import type { Page } from "@tessar/core";
 import { LibsqlVectorStore, type LibsqlVectorStoreOptions } from "@tessar/libsql/vector";
 import * as storage from "../src/index.js";
@@ -18,6 +19,20 @@ it("exposes independent vector storage with generated identity and dates", () =>
     const content = {} as Content;
     const ids: Promise<string[]> = store.insert([chunk, content]);
     const info: Promise<VectorCollectionInfo> = store.info();
+    const typed = new LibsqlVectorStore({ ...config, metadataSchema: z.object({ team: z.string(), year: z.string().transform(Number) }) });
+    const typedContract: VectorStore<{ team: string; year: number }, { team: string; year: string }> = typed;
+    typed.insert([{ text: "a", format: "text", metadata: { team: "core", year: "2026" } }]);
+    // @ts-expect-error insert takes the schema input
+    typed.insert([{ text: "a", format: "text", metadata: { team: "core", year: 2026 } }]);
+    const year: Promise<number | undefined> = typed.get("id").then(record => record?.content.metadata.year);
+    typed.list({ filter: { metadata: { year: 2026 } } });
+    // @ts-expect-error filters match the stored schema output
+    typed.list({ filter: { metadata: { year: "2026" } } });
+    // @ts-expect-error metadata must be JSON
+    new LibsqlVectorStore({ ...config, metadataSchema: z.object({ when: z.date() }) });
+    // @ts-expect-error metadataSchema describes an object
+    new LibsqlVectorStore({ ...config, metadataSchema: z.string() });
+    void [typedContract, year];
     // @ts-expect-error dimensions are inferred, not configured on the store
     new LibsqlVectorStore({ ...config, dimensions: 2 });
     const record: Promise<VectorRecord | null> = store.get("id");

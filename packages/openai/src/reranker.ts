@@ -58,9 +58,9 @@ export class OpenAIReranker {
     if (signal !== undefined && !(signal instanceof AbortSignal))
       throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
     if (!Number.isSafeInteger(topK) || topK < 1)
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "topK must be a positive safe integer");
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
     if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "scoreThreshold must be finite");
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
     const documents = Array.from(candidates);
     const texts = documents.map(document => {
       const text = typeof document === "string" ? document

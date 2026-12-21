@@ -2,7 +2,9 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Chunk, Content, EmbeddingModel } from "@tessar/rag";
+import { z } from "zod";
+import type { JsonObject } from "@tessar/core";
+import { TessarRagError, type Chunk, type Content, type EmbeddingModel } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
 const uri = process.env.TESSAR_TEST_MONGODB_URL;
@@ -28,7 +30,12 @@ async function fixture(embedding = model(), endpoint = uri!) {
     stores.push(store);
     return store;
   };
-  return { client, database, connect, store: connect() };
+  const storeWith = <M extends JsonObject, I extends JsonObject>(metadataSchema: z.ZodType<M, I>) => {
+    const store = new MongoDBVectorStore({ database, embedding, namespace: "tessar", metadataSchema });
+    stores.push(store as never);
+    return store;
+  };
+  return { client, database, connect, storeWith, store: connect() };
 }
 afterEach(async () => {
   for (const { client, databaseName, stores } of resources.splice(0)) {
@@ -95,7 +102,9 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     expect((await store.list({ filter: { source: first.source, metadata: { value: 1, enabled: true, nullable: null, "x.$key": false } } })).items.map(row => row.id)).toEqual([ids[0]]);
     expect((await store.list({ filter: { metadata: { value: "1" } } })).items.map(row => row.id)).toEqual([ids[1]]);
     expect((await store.list({ filter: { metadata: { nullable: null } } })).items.map(row => row.id)).toEqual([ids[0]]);
-    expect((await store.list({ cursor: "1", limit: 1 })).items.map(row => row.id)).toEqual([ids[1]]);
+    const firstPage = await store.list({ limit: 1 });
+    expect(firstPage.nextCursor).toEqual(expect.any(String));
+    expect(await store.list({ cursor: firstPage.nextCursor!, limit: 2 })).toEqual({ items: [expect.objectContaining({ id: ids[1] }), expect.objectContaining({ id: ids[2] })], nextCursor: null });
     expect(await store.delete({ ids: [ids[0]!, ids[0]!, randomUUID()] })).toBe(1);
     expect(await store.delete({ filter: { metadata: { value: "1" } } })).toBe(1);
     expect((await store.list()).items.map(row => row.id)).toEqual([ids[2]]);
@@ -228,4 +237,63 @@ describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB
     await visible(() => store.searchText("alpha"), rows => !rows.some(row => row.id === ids[0]) && rows.some(row => row.id === later));
     expect(embedding.embedQuery).not.toHaveBeenCalled();
   }, 300000);
+
+  it("parses metadata with metadataSchema before writing anything and stores the schema output", async () => {
+    const store = (await fixture()).storeWith(z.object({ team: z.string().transform(team => team.toUpperCase()), year: z.number().int() }));
+    const error = await store.insert([
+      content("good", { team: "core", year: 2026 }),
+      content("bad", { team: 1, year: "x" }),
+    ] as never).catch((error: unknown) => error);
+    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
+    expect((await store.list()).items).toEqual([]);
+    expect((await store.info()).dimensions).toBeNull();
+    const [id] = await store.insert([{ text: "good", format: "text", metadata: { team: "core", year: 2026 } }]);
+    const team: string = (await store.get(id!))!.content.metadata.team;
+    expect(team).toBe("CORE");
+    expect((await store.list({ filter: { metadata: { team: "CORE", year: 2026 } } })).items.map(row => row.id)).toEqual([id]);
+  });
+
+  it("pages every record exactly once by keyset with inserts and deletes between pages", async () => {
+    const { store, connect } = await fixture();
+    const initial = await store.insert(Array.from({ length: 51 }, (_, i) => content("r" + i)));
+    const first = await store.list();
+    expect(first.items).toHaveLength(50);
+    expect(first.nextCursor).toEqual(expect.any(String));
+    expect((await store.list({ cursor: first.nextCursor! })).items.map(row => row.id)).toEqual([initial[50]]);
+    expect((await store.list({ limit: 200 })).items).toHaveLength(51);
+    const seen: string[] = [];
+    let page = await store.list({ limit: 20 });
+    seen.push(...page.items.map(row => row.id));
+    await store.delete({ ids: [initial[0]!, initial[30]!] });
+    const added = await store.insert([content("n0"), content("n1")]);
+    while (page.nextCursor !== null) {
+      page = await store.list({ limit: 20, cursor: page.nextCursor });
+      seen.push(...page.items.map(row => row.id));
+    }
+    expect(new Set(seen).size).toBe(seen.length);
+    expect(seen).toEqual([...initial.filter(id => id !== initial[30]), ...added]);
+    const exact = await store.list({ limit: 51 });
+    expect(exact.items).toHaveLength(51);
+    expect(exact.nextCursor).toBeNull();
+    const other = connect("other");
+    await other.insert([content("a"), content("b")]);
+    const foreign = (await other.list({ limit: 1 })).nextCursor!;
+    for (const cursor of ["", "garbage", "1", foreign, first.nextCursor!.slice(1)])
+      await expect(store.list({ cursor })).rejects.toMatchObject({ code: "InvalidData" });
+    for (const limit of [0, 201])
+      await expect(store.list({ limit })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  });
+
+  it("matches metadata filter keys and values with quote, dollar and dot characters literally", async () => {
+    const { store } = await fixture();
+    const literal = { "a'b": "x'y", $where: "1", "c.d": "$gt", 'e"f': '"', g: "'; DROP TABLE x; --", $ne: null };
+    const [match] = await store.insert([content("literal", literal), content("nested", { c: { d: "$gt" }, a: "x'y", where: "1", g: { $ne: 1 } })]);
+    for (const [key, value] of Object.entries(literal))
+      expect((await store.list({ filter: { metadata: { [key]: value } } })).items.map(row => row.id)).toEqual([match]);
+    expect((await store.list({ filter: { metadata: literal } })).items.map(row => row.id)).toEqual([match]);
+    expect((await store.list({ filter: { metadata: { "c.d": "x" } } })).items).toEqual([]);
+    expect(await store.delete({ filter: { metadata: { "a'b": "x'y" } } })).toBe(1);
+    expect((await store.list()).items.map(row => row.content.text)).toEqual(["nested"]);
+  });
 });

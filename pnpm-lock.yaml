@@ -308,6 +308,9 @@ importers:
       libsql:
         specifier: 0.5.29
         version: 0.5.29
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   plugins/database/mongodb:
     devDependencies:
@@ -323,6 +326,9 @@ importers:
       mongodb:
         specifier: ^6.21.0
         version: 6.21.0
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   plugins/database/postgresql:
     devDependencies:
@@ -341,6 +347,9 @@ importers:
       pg:
         specifier: ^8.16.3
         version: 8.16.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   plugins/logger:
     devDependencies:

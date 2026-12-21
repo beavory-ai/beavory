@@ -113,7 +113,7 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
     try {
       await store.insert(chunks);
       console.log(await store.info());
-      console.log(await store.list({ limit: 20 }));
+      console.log((await store.list({ limit: 20 })).items);
       return await store.searchNative("configuration Tessar", { topK: 5 });
     } finally {
       await store.close();
@@ -137,9 +137,21 @@ contract. Inserts retain complete Content/Chunk data and original vectors,
 generate UUIDs and UTC timestamps, and atomically save each batch. Model identity
 is persisted per collection; dimensions are inferred from the first successful
 insert, null beforehand and retained after deletion. Incompatible identity or
-output rejects without automatic re-embedding. `get` returns a record or null;
-list supports insertion-order limit/offset pagination (limit default 100/max
-1000). Delete accepts IDs or a nonempty filter and returns a deletion count.
+output rejects without automatic re-embedding. `get` returns a record or null.
+`list` returns a page `{ items, nextCursor }` in insertion order, with `limit`
+default 50 and maximum 200; pass `nextCursor` back as `cursor` for the next page
+(null on the last). The cursor is opaque and marks the collection and the last
+listed sequence, so inserts and deletes between pages never make a page skip or
+repeat a record. A cursor that does not decode or comes from another collection
+fails with `InvalidData`; malformed list, search and delete options, including a
+`limit` outside 1-200, fail with `InvalidConfiguration`. Delete accepts IDs or a
+nonempty filter and returns a deletion count.
+
+`metadataSchema`, an optional zod schema whose output is a JSON object, types
+the store's metadata and parses every content's metadata on insert, before the
+model call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`. The schema output is what the
+store saves, returns and builds filter tokens from.
 
 Filters use exact source URI/page and top-level scalar metadata equality combined
 with AND. Scalar types stay distinct, including null versus a missing key. No text

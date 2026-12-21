@@ -2,24 +2,31 @@ import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { canonicalJson, immutable, TessarError, type ModelRef, type Page } from "@tessar/core";
+import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
   type VectorSearchOptions, type TextSearchOptions, type SearchResult,
 } from "@tessar/rag";
-import { contentsInput, vectorsInput, invalid, keys, nonempty, object, predicate } from "./vector-validation.js";
+import type { z } from "zod";
+import {
+  callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
+  invalid, keys, nonempty, object, predicate,
+} from "./vector-validation.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 
-export interface PostgresqlVectorStoreOptions {
+export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
   embedding: EmbeddingModel;
   schema?: string;
   collection?: string;
+  /** Parses each content's metadata on insert; the store saves and returns the schema's output. */
+  metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
 
-export class PostgresqlVectorStore implements VectorStore {
+export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
+implements VectorStore<Metadata, MetadataInput> {
   readonly #db: Database;
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;
@@ -27,16 +34,18 @@ export class PostgresqlVectorStore implements VectorStore {
   readonly #table: string;
   readonly #name: string;
   readonly #collections: string;
+  readonly #metadataSchema?: z.ZodType<Metadata, MetadataInput>;
   #vectorSchema = "";
   #initializing?: Promise<void>;
   #bm25Initializing?: Promise<void>;
   #bm25OperatorSchema = "";
   #closed = false;
 
-  constructor(options: PostgresqlVectorStoreOptions) {
+  constructor(options: PostgresqlVectorStoreOptions<Metadata, MetadataInput>) {
     try {
       object(options, "vector store options");
-      keys(options, ["pool", "embedding", "schema", "collection"]);
+      keys(options, ["pool", "embedding", "schema", "collection", "metadataSchema"]);
+      requireSchema(options.metadataSchema, "metadataSchema");
       this.#db = openDatabase(options);
       nonempty(options.collection === undefined ? "default" : options.collection, "collection");
       if (!options.embedding || typeof options.embedding.embedDocuments !== "function" || typeof options.embedding.embedQuery !== "function")
@@ -52,6 +61,7 @@ export class PostgresqlVectorStore implements VectorStore {
       throw error;
     }
     this.#embedding = options.embedding;
+    this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
     this.#name = "tessar_v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40);
     this.#table = this.#db.table(this.#name.slice("tessar_".length));
@@ -65,9 +75,9 @@ export class PostgresqlVectorStore implements VectorStore {
     return { collection: this.#collection, model: this.#model, dimensions };
   }
 
-  async insert(input: readonly (Content | Chunk)[]): Promise<string[]> {
+  async insert(input: readonly (Content<MetadataInput> | Chunk<MetadataInput>)[]): Promise<string[]> {
     this.#assertOpen();
-    const contents = contentsInput(input);
+    const contents = parseMetadata(contentsInput(input), this.#metadataSchema);
     if (!contents.length) return [];
     this.#assertModel();
     await this.#init();
@@ -94,43 +104,44 @@ export class PostgresqlVectorStore implements VectorStore {
     return rows.map(row => row.id);
   }
 
-  async get(id: string): Promise<VectorRecord | null> {
+  async get(id: string): Promise<VectorRecord<Metadata> | null> {
     this.#assertOpen();
     nonempty(id, "record id");
     await this.#init();
     return this.#transaction(async client => {
       const result = await client.query(`SELECT id,created_at,content,vector FROM ${this.#table} WHERE id=$1`, [id]);
-      return result.rows[0] ? record(result.rows[0]) : null;
+      return result.rows[0] ? record<Metadata>(result.rows[0]) : null;
     });
   }
 
-  async list(options: VectorListOptions = {}): Promise<Page<VectorRecord>> {
+  async list(options: VectorListOptions<Metadata> = {}): Promise<Page<VectorRecord<Metadata>>> {
     this.#assertOpen();
-    object(options, "list options");
-    keys(options, ["filter", "limit", "cursor"]);
-    const limit = options.limit === undefined ? 100 : options.limit;
-    // shortcut: the cursor is a decimal offset; Task 2 replaces it with a keyset cursor and the 50/200 page limits.
-    const offset = options.cursor === undefined ? 0 : Number(options.cursor);
-    if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
-      || (options.cursor !== undefined && (typeof options.cursor !== "string" || !/^\d+$/.test(options.cursor)))
-      || !Number.isSafeInteger(offset))
-      invalid("Require integer limit 1..1000 and a cursor from a previous page");
-    const where = options.filter === undefined ? { sql: "true", values: [] } : predicate(options.filter);
+    const { limit, where } = callOptions(() => {
+      object(options, "list options");
+      keys(options, ["filter", "limit", "cursor"]);
+      if (options.cursor !== undefined && typeof options.cursor !== "string") invalid("cursor must be a string");
+      return { limit: listLimit(options.limit), where: options.filter === undefined ? { sql: "true", values: [] } : predicate(options.filter) };
+    });
+    const after = options.cursor === undefined ? 0 : cursorSequence(options.cursor, this.#collection);
     await this.#init();
-    return page(await this.#transaction(async client => (await client.query(`SELECT id,created_at,content,vector FROM ${this.#table}
-      WHERE ${where.sql} ORDER BY sequence LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
-      [...where.values, limit, offset])).rows.map(record)), limit, offset);
+    // One extra row tells whether another page exists.
+    const rows = await this.#transaction(async client => (await client.query(`SELECT sequence,id,created_at,content,vector FROM ${this.#table}
+      WHERE ${where.sql} AND sequence>$${where.values.length + 1} ORDER BY sequence LIMIT $${where.values.length + 2}`,
+      [...where.values, after, limit + 1])).rows);
+    return page(rows, limit, this.#collection);
   }
 
-  async search(query: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
+  async search(query: string, options: VectorSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     nonempty(query, "search query");
-    object(options, "search options");
-    keys(options, ["topK", "scoreThreshold", "filter"]);
-    const topK = top(options.topK), threshold = options.scoreThreshold;
-    if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
-      invalid("scoreThreshold must be a finite number between -1 and 1");
-    const where = options.filter === undefined ? undefined : predicate(options.filter, 2);
+    const { topK, threshold, where } = callOptions(() => {
+      object(options, "search options");
+      keys(options, ["topK", "scoreThreshold", "filter"]);
+      const topK = top(options.topK), threshold = options.scoreThreshold;
+      if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
+        invalid("scoreThreshold must be a finite number between -1 and 1");
+      return { topK, threshold, where: options.filter === undefined ? undefined : predicate(options.filter, 2) };
+    });
     await this.#init();
     const dimensions = await this.#transaction(async client => {
       const dimensions = await this.#dimensions(client);
@@ -158,12 +169,12 @@ export class PostgresqlVectorStore implements VectorStore {
         [JSON.stringify(vector), ...(where?.values ?? []), topK]);
       return result.rows.map(row => {
         if (typeof row.score !== "number" || !Number.isFinite(row.score)) invalid("Vector search returned a nonfinite similarity score");
-        return { ...scored(row), score: Math.max(-1, Math.min(1, row.score)) };
+        return { ...scored<Metadata>(row), score: Math.max(-1, Math.min(1, row.score)) };
       }).filter(row => threshold === undefined || row.score >= threshold);
     });
   }
 
-  async searchText(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
+  async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
@@ -183,10 +194,10 @@ export class PostgresqlVectorStore implements VectorStore {
     await this.#bm25Initializing;
     return this.#transaction(async client => (await client.query(`SELECT id,created_at,content,pdb.score(sequence) AS score
       FROM ${this.#table} WHERE search_text OPERATOR(${this.#bm25OperatorSchema}.|||) $1::text AND ${where.sql}
-      ORDER BY score DESC,sequence LIMIT $${where.values.length + 2}`, [query, ...where.values, topK])).rows.map(scored));
+      ORDER BY score DESC,sequence LIMIT $${where.values.length + 2}`, [query, ...where.values, topK])).rows.map(row => scored<Metadata>(row)));
   }
 
-  async searchNative(query: string, options: TextSearchOptions = {}): Promise<SearchResult[]> {
+  async searchNative(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
@@ -196,21 +207,21 @@ export class PostgresqlVectorStore implements VectorStore {
     ) SELECT id,created_at,content,ts_rank(to_tsvector('simple'::regconfig,search_text),terms.query) AS score
       FROM ${this.#table} CROSS JOIN terms
       WHERE to_tsvector('simple'::regconfig,search_text) @@ terms.query AND ${where.sql}
-      ORDER BY score DESC,sequence LIMIT $${where.values.length + 2}`, [query, ...where.values, topK])).rows.map(scored));
+      ORDER BY score DESC,sequence LIMIT $${where.values.length + 2}`, [query, ...where.values, topK])).rows.map(row => scored<Metadata>(row)));
   }
 
-  async delete(selector: VectorDelete): Promise<number> {
+  async delete(selector: VectorDelete<Metadata>): Promise<number> {
     this.#assertOpen();
-    object(selector, "delete selector");
-    keys(selector, ["ids", "filter"]);
-    if (Object.hasOwn(selector, "ids") === Object.hasOwn(selector, "filter")) invalid("Delete requires exactly one of ids or filter");
-    let where;
-    if (Object.hasOwn(selector, "ids")) {
+    const where = callOptions(() => {
+      object(selector, "delete selector");
+      keys(selector, ["ids", "filter"]);
+      if (Object.hasOwn(selector, "ids") === Object.hasOwn(selector, "filter")) invalid("Delete requires exactly one of ids or filter");
+      if (!Object.hasOwn(selector, "ids")) return predicate(selector.filter);
       if (!Array.isArray(selector.ids) || !selector.ids.length) invalid("Delete IDs must be a nonempty array");
       const ids = Array.from(selector.ids);
       for (const id of ids) nonempty(id, "record id");
-      where = { sql: "id=ANY($1::text[])", values: [ids] };
-    } else where = predicate(selector.filter);
+      return { sql: "id=ANY($1::text[])", values: [ids] };
+    });
     await this.#init();
     return this.#transaction(async client => (await client.query(`DELETE FROM ${this.#table} WHERE ${where.sql}`, where.values)).rowCount ?? 0, true);
   }
@@ -270,24 +281,29 @@ function quote(value: string): string { return '"' + value.replaceAll('"', '""')
 function identity(ref: Readonly<ModelRef>): ModelRef {
   return { providerId: ref.providerId, modelId: ref.modelId, ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }) };
 }
-const page = (items: VectorRecord[], limit: number, offset: number): Page<VectorRecord> =>
-  ({ items, nextCursor: items.length === limit ? String(offset + limit) : null });
-
-function record(row: Record<string, unknown>): VectorRecord {
-  return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content | Chunk, vector: row.vector as number[] };
+/** A page from up to `limit + 1` rows in sequence order; the extra row only shows that another page exists. */
+function page<Metadata extends JsonObject>(rows: readonly Record<string, unknown>[], limit: number, collection: string): Page<VectorRecord<Metadata>> {
+  const items = rows.slice(0, limit);
+  return { items: items.map(row => record<Metadata>(row)), nextCursor: rows.length > limit ? encodeCursor(collection, Number(items.at(-1)!.sequence)) : null };
 }
-function scored(row: Record<string, unknown>): SearchResult {
-  return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content | Chunk, score: row.score as number };
+
+function record<Metadata extends JsonObject>(row: Record<string, unknown>): VectorRecord<Metadata> {
+  return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content<Metadata> | Chunk<Metadata>, vector: row.vector as number[] };
+}
+function scored<Metadata extends JsonObject>(row: Record<string, unknown>): SearchResult<Metadata> {
+  return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content<Metadata> | Chunk<Metadata>, score: row.score as number };
 }
 function top(value: unknown): number {
   const topK = value === undefined ? 5 : value;
   if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0) invalid("topK must be a positive safe integer");
   return topK;
 }
-function textOptions(query: string, options: TextSearchOptions) {
+function textOptions(query: string, options: unknown) {
   nonempty(query, "text query");
   if (query.includes("\u0000")) invalid("Text query must not contain NUL");
-  object(options, "text search options");
-  keys(options, ["topK", "filter"]);
-  return { topK: top(options.topK), where: options.filter === undefined ? { sql: "true", values: [] } : predicate(options.filter, 2) };
+  return callOptions(() => {
+    object(options, "text search options");
+    keys(options, ["topK", "filter"]);
+    return { topK: top(options.topK), where: options.filter === undefined ? { sql: "true", values: [] } : predicate(options.filter, 2) };
+  });
 }

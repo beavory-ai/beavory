@@ -44,8 +44,8 @@ try {
   });
   try {
     const ids = await store.insert(chunks);
-    const records = await store.list({ filter: { metadata: { project: "handbook" } }, limit: 20, offset: 0 });
-    const first = records[0];
+    const page = await store.list({ filter: { metadata: { project: "handbook" } }, limit: 20 });
+    const first = page.items[0];
     if (first) {
       console.log(await store.get(first.id));
       await store.delete({ ids: [first.id] });
@@ -68,21 +68,34 @@ all with the same dimensions. Empty arrays insert nothing and make no model call
 Provider calls run outside the database transaction; saved rows and both indexes
 commit atomically after validation. Provider errors retain their identity.
 
+Pass `metadataSchema`, a zod schema whose output is a JSON object, to type the
+store's metadata (`insert` takes the schema input; records, results and filters
+use its output) and to parse every content's metadata on insert, before the
+model call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`; issues name paths, never
+values. The store saves the schema output and does not parse stored records
+again on read.
+
 Each saved record is `{ id, createdAt, content, vector }`. IDs are generated UUIDs;
 createdAt is an automatic ISO 8601 UTC insertion time. Neither may be supplied by
 the caller. Insert returns IDs in input order; ignoring them does not lose access
 to records. List/get return persisted IDs and dates after restart. Re-inserting
 the same content creates new records, not updates.
 
-`list(options?)` returns up to `limit` records (default 100, maximum 1000), ordered
-by insertion sequence. `offset` defaults to 0. It returns [] when no rows match.
-Pages are not a snapshot if other connections insert/delete between calls.
+`list(options?)` returns a page `{ items, nextCursor }` of up to `limit` records
+(default 50, maximum 200), ordered by insertion sequence. Pass `nextCursor` back
+as `cursor` for the next page; it is null on the last page. The cursor is opaque
+and marks the collection and the last listed record, so inserts and deletes
+between calls never make a page skip or repeat a record. A cursor that does not
+decode or comes from another collection fails with `InvalidData`; a `limit`
+outside 1-200 and other malformed list, search or delete options fail with
+`InvalidConfiguration`.
 `get(id)` returns one record or null, always within the selected collection.
 
 List and delete share a filter. All specified conditions must match:
 
 ```ts
-const records = await store.list({
+const page = await store.list({
   filter: {
     source: { uri: "file:///manual.pdf", page: 3 }, // Exact matches.
     metadata: { project: "handbook", active: true }, // Exact top-level JSON scalars.

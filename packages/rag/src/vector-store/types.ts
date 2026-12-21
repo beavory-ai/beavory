@@ -60,7 +60,7 @@ export interface VectorListOptions<Metadata extends JsonObject = JsonObject> {
   filter?: VectorFilter<Metadata>;
   /** Opaque `nextCursor` from the previous page; omitted starts at the first record. */
   cursor?: string;
-  /** Most records per page. */
+  /** Most records per page; the built-in stores default to 50 and accept 1 to 200. */
   limit?: number;
 }
 

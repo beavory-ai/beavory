@@ -12,6 +12,7 @@ import { projectSpecifier } from "../src/development/project.js";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
+  payloadSchema: z.object({ amount: z.number().optional(), who: z.string().optional() }),
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
@@ -180,13 +181,12 @@ describe("tessar graph", () => {
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 
-  it("a node progress value that is not JSON is printed without failing the run", async () => {
+  it("a node progress value that is not JSON fails the run with InvalidData", async () => {
     const graph = new Graph({ id: "big", state: { v: last(z.number().optional()) } })
       .node("a", (_state, ctx) => { ctx.progress({ n: 1n } as never); return { v: 1 }; }).edge("a", END).start("a");
     const { command, lines } = setup([graph]);
-    expect(await command("run", "big", "--input", "{}")).toBe(0);
-    expect(lines).toContain("  a progress [object Object]");
-    expect(lines).toContain("completed");
+    expect(await command("run", "big", "--input", "{}")).toBe(1);
+    expect(lines.at(-1)).toMatch(/^failed: InvalidData: /);
   });
 
   it("--input and --input-file are exclusive and the file is read as JSON", async () => {

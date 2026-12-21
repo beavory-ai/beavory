@@ -1,4 +1,4 @@
-import { errorInfo } from "@tessar/core";
+import { errorInfo, type JsonValue } from "@tessar/core";
 import type { GraphRun, GraphRunnerEvent } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import { bad, body, query, required, safeError, validateFields, GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS } from "../protocol.js";
@@ -15,7 +15,7 @@ const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
-const GRAPH_EVENT = { STARTED: "graph.started", NODE_PROGRESS: "node.progress", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
+const GRAPH_EVENT = { STARTED: "graph.started", SUSPENDED: "graph.suspended", FAILED: "graph.failed" } as const;
 const DEFAULT_ABORT_REASON = "Graph run cancelled";
 const DELETED_RUN_REASON = "Graph run deleted";
 
@@ -35,7 +35,6 @@ function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
 }
 function wireEvent(event: GraphRunnerEvent<unknown>): WireEvent {
   if (event.type === GRAPH_EVENT.FAILED) return { ...event, error: safeError(event.error) };
-  if (event.type === GRAPH_EVENT.NODE_PROGRESS && event.progress === undefined) return { ...event, progress: null };
   if (event.type === GRAPH_EVENT.SUSPENDED) {
     const { checkpoint: _checkpoint, ...result } = event.result;
     return { ...event, result };
@@ -66,7 +65,9 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   const resumeBody = async (c: EndpointRequest) => {
     const value = await body(c, ["answers", "scope", "maxSteps"], false);
     if (!value.answers || typeof value.answers !== "object" || Array.isArray(value.answers)) bad("answers must be an object");
-    return { answers: value.answers as Record<string, unknown>, options: { scope: scopeOf(c, value.scope), maxSteps: value.maxSteps as number | undefined } };
+    // The HTTP body keys answers by interrupt id; the graph takes one { interrupt, value } per answer.
+    const answers = Object.entries(value.answers).map(([id, answer]) => ({ interrupt: { id }, value: answer as JsonValue }));
+    return { answers, options: { scope: scopeOf(c, value.scope), maxSteps: value.maxSteps as number | undefined } };
   };
   const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
 

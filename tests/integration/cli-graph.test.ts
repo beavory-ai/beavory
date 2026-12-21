@@ -33,7 +33,7 @@ const store = await createLibsqlGraphStore({ database: new Database("graphs.db")
 // Stands in for a pooled database connection that the project keeps open: the command must still exit.
 setInterval(() => {}, 60_000);
 const approvalGraph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
-  .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
+  .node("ask", (_state, ctx) => ctx.suspend(approval))
   .node("done", (state) => ({ log: state.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
 const boom = new Graph({ id: "boom", state: { v: last(z.number().optional()) } })

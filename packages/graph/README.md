@@ -39,7 +39,7 @@ console.log(graph.toMermaid());
 | Builder | Meaning |
 |---|---|
 | `last(schema)`, `append(item)`, `reduce(schema, fn, initial)` | a state field: its zod schema and how it merges updates |
-| `.node(name, fn)` | a step; `fn(state, ctx)` returns the fields it changes |
+| `.node(name, fn, { progressSchema? })` | a step; `fn(state, ctx)` returns the fields it changes |
 | `.edge(a, b)`, `.edge(a, [b, c])`, `.edge(a, END)` | a fixed edge, a fan-out, the end of a branch |
 | `.edge(a, (s) => …, [b, END])` | a conditional edge, with every possible target |
 | `.edge([a, b], c)` | a fan-in: `c` waits for both |
@@ -52,8 +52,8 @@ console.log(graph.toMermaid());
 |---|---|
 | `signal` | an AbortSignal for cancellation |
 | `step` | the step index |
-| `progress(value)` | live `node.progress` stream events |
-| `suspend(interruption, payload)` | pause the graph |
+| `progress(value)` | live `node.progress` stream events, parsed by the node's `progressSchema` (any JSON without one) |
+| `suspend(interruption, payload?)` | pause the graph; the payload is parsed by the interruption's `payloadSchema`, and there is none without one |
 
 ## Suspend and resume
 
@@ -63,6 +63,7 @@ import { defineNodeInterruption } from "@tessar/graph";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
+  payloadSchema: z.object({ amount: z.number() }),
   responseSchema: z.boolean(),
   resolve: (ok) => ({ approved: ok }),
 });
@@ -70,10 +71,11 @@ graph.node("approve", (s, ctx) => ctx.suspend(approval, { amount: s.amount })).i
 
 const paused = await graph.run(input);
 if (paused.status === "suspended")
-  await graph.resume(paused.checkpoint, { [paused.interrupts[0].id]: true });
+  await graph.resume(paused.checkpoint, [{ interrupt: { id: paused.interrupts[0].id, definitionId: "approve" }, value: true }]);
 ```
 
-- **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update.
+- **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update. `GraphInterruptOf<typeof graph>` narrows an interrupt's `payload` by `definitionId`, and `GraphAnswer<typeof graph>` types each answer's `value`.
+- **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, or one that needs an interruption no longer registered, is `ResumeIncompatible`.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs
@@ -120,10 +122,9 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 - `GraphJoinIncomplete`
 - `GraphStepLimit`
 - `GraphNodeFailed`
-- `GraphInvalidResume`
 - `GraphRunNotFound`
 - `GraphRunConflict`
 
-Invalid run input and node updates are core `InvalidData` errors with `details.target` `"input"` or `"update"` (and `details.node` for an update), raised before any node runs for input.
+Invalid run input, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input.
 
 Failures raised during a run carry `{ step, state, steps }` in `details`.

@@ -19,11 +19,20 @@ describe("Graph definition", () => {
     const description = graph.describe();
     expect(description).toEqual({
       id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(z.strictObject({ v: z.number().optional() }), { io: "input" }),
-      interruptions: [{ id: "approve", version: 1, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
+      interruptions: [{ id: "approve", version: 1, payloadJsonSchema: null, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
     expect(description.inputJsonSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
     expect(description.interruptions[0]!.responseJsonSchema).toMatchObject({ type: "boolean" });
     expect(Object.isFrozen(description.inputJsonSchema)).toBe(true);
+  });
+
+  it("describe carries each interruption's payloadJsonSchema", () => {
+    const payloadSchema = z.object({ amount: z.number(), note: z.string().default("") });
+    const withPayload = defineNodeInterruption({ id: "pay", version: 1, payloadSchema, responseSchema: z.boolean(), resolve: () => ({}) });
+    const { interruptions } = new Graph({ id: "g", state: shape() }).interruption(withPayload).describe();
+    expect(interruptions).toEqual([{ id: "pay", version: 1, payloadJsonSchema: z.toJSONSchema(payloadSchema, { io: "input" }), responseJsonSchema: withPayload.responseJsonSchema }]);
+    expect(withPayload.payloadJsonSchema).toMatchObject({ type: "object", required: ["amount"] });
+    expect(approval.payloadJsonSchema).toBeNull();
   });
 
   it("rejects duplicate node names", () => {
@@ -97,6 +106,40 @@ describe("parseInput", () => {
     const graph = new Graph({ id: "g", state: shape() });
     expect(() => graph.parseInput({ z: 1 })).toThrow(expect.objectContaining({ code: "InvalidData" }));
     expect(graph.parseInput({ v: 2 })).toEqual({ v: 2 });
+  });
+});
+
+describe("node progress", () => {
+  const progressOf = async (graph: Graph<any, any, any, any>) => {
+    const values: unknown[] = [];
+    for await (const event of graph.stream({})) if (event.type === "node.progress") values.push(event.progress);
+    return values;
+  };
+
+  it("is parsed by the node's progressSchema and the event carries the output", async () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", (_s, ctx) => { ctx.progress({ pct: 50 }); }, { progressSchema: z.object({ pct: z.number(), stage: z.string().default("run") }) })
+      .edge("a", END).start("a");
+    expect(await progressOf(graph)).toEqual([{ pct: 50, stage: "run" }]);
+  });
+
+  it("a value that fails the schema is InvalidData with target progress, even if the node catches it", async () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", (_s, ctx) => { try { ctx.progress({ pct: "half" } as never); } catch { /* swallowed */ } return { v: 1 }; }, { progressSchema: z.object({ pct: z.number() }) })
+      .edge("a", END).start("a");
+    await expect(graph.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "progress", node: "a", issues: ["pct: expected number"] } });
+  });
+
+  it("without a progressSchema takes any JSON and rejects anything else", async () => {
+    const json = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress(["x", 1]); }).edge("a", END).start("a");
+    expect(await progressOf(json)).toEqual([["x", 1]]);
+    const bad = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress({ n: 1n } as never); }).edge("a", END).start("a");
+    await expect(bad.run({})).rejects.toMatchObject({ code: "InvalidData", details: { target: "progress", node: "a" } });
+  });
+
+  it("rejects a progressSchema that is not a Zod schema", () => {
+    expect(() => new Graph({ id: "g", state: shape() }).node("a", noop, { progressSchema: {} as never }))
+      .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });
 });
 

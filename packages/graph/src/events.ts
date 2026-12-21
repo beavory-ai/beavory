@@ -22,7 +22,10 @@ export interface GraphInterrupt {
   node: string;
   definitionId: string;
   definitionVersion: number;
+  /** The payloadSchema's output; null without a payloadSchema. */
   payload: JsonValue;
+  /** The JSON Schema the answer must match: the interruption's responseSchema input side. */
+  responseJsonSchema: JsonObject;
 }
 export interface GraphCheckpoint {
   version: typeof CHECKPOINT_VERSION;

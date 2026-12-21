@@ -1,4 +1,5 @@
-import { deepFreeze, TessarError, type JsonObject } from "@tessar/core";
+import { z } from "zod";
+import { DATA_TARGET, deepFreeze, parseData, parsePayload, TessarError, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type RunOptions, type StepEntry } from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
@@ -6,7 +7,9 @@ import { interruptionKey, Suspend } from "./interruption.js";
 import { checkJsonUpdate, checkUpdate, mergeStep } from "./state.js";
 
 export const DEFAULT_MAX_STEPS = 25;
-export const CHECKPOINT_VERSION = 1;
+export const CHECKPOINT_VERSION = 2;
+/** Progress without a progressSchema: any JSON. */
+const ANY_PROGRESS = z.unknown();
 
 /** Progress between supersteps: everything a run needs to continue. */
 export interface Cursor {
@@ -127,12 +130,6 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
   let failure: StepFailure | undefined;
   const tasks = cursor.active.map((node) => {
     let done = false;
-    const ctx: NodeContext = {
-      signal,
-      step: cursor.step,
-      progress: (progress) => { if (!done) push({ type: GRAPH_EVENT.NODE_PROGRESS, step: cursor.step, node, progress }); },
-      suspend: (interruption, payload) => new Suspend(interruption, payload),
-    };
     const fail = (error: unknown, invalid = false) => {
       done = true;
       results.set(node, undefined);
@@ -140,10 +137,27 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
       controller.abort(error);
       wake();
     };
+    /** A value the node passes that fails its schema fails the run with InvalidData, even if the node catches the throw. */
+    const parsed = (parse: () => JsonValue): JsonValue => {
+      try { return parse(); }
+      catch (error) { fail(error, true); throw error; }
+    };
+    const ctx: NodeContext<any> = {
+      signal,
+      step: cursor.step,
+      progress: (value: unknown) => {
+        if (done) return;
+        const progress = parsed(() => parseData(definition.progress.get(node) ?? ANY_PROGRESS, value, DATA_TARGET.PROGRESS, { node }) as JsonValue);
+        push({ type: GRAPH_EVENT.NODE_PROGRESS, step: cursor.step, node, progress });
+      },
+      suspend: (interruption, ...payload: unknown[]) =>
+        new Suspend(interruption, parsed(() => parsePayload(interruption.payloadSchema, payload[0], { node }))),
+    };
     return Promise.resolve()
       .then(() => definition.nodes.get(node)!(snapshot, ctx))
       .then(
         (value) => {
+          if (done) return;
           if (!(value instanceof Suspend))
             try { checkUpdate(value, node); }
             catch (error) { return fail(error, true); }
@@ -224,13 +238,13 @@ function suspension(
     const { definition: registered, payload } = entry.value;
     if (definition.interruptions.get(interruptionKey(registered.id, registered.version)) !== registered)
       failRun(GRAPH_ERROR_CODE.INVALID, `Node ${entry.node} suspended with an unregistered interruption: ${registered.id}`, { node: entry.node });
-    checkJsonUpdate(payload, { node: entry.node });
     interrupts.push({
       id: `${cursor.step}:${entry.node}`,
       node: entry.node,
       definitionId: registered.id,
       definitionVersion: registered.version,
       payload,
+      responseJsonSchema: registered.responseJsonSchema,
     });
   }
   const checkpoint = withoutUndefined({

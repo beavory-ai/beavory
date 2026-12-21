@@ -40,7 +40,7 @@ if (false) {
     return { team: String(ok) + text };
   } });
   // @ts-expect-error a checkpoint's version is the engine's checkpoint version
-  const checkpoint: GraphCheckpoint["version"] = 2;
+  const checkpoint: GraphCheckpoint["version"] = 1;
   void checkpoint;
 }
 

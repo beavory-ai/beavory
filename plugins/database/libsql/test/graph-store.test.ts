@@ -39,7 +39,7 @@ const approval = defineNodeInterruption({
   resolve: (answer) => ({ approved: answer.ok }),
 });
 const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
-  .node("ask", (_state, ctx) => ctx.suspend(approval, {})).edge("ask", END).interruption(approval).start("ask");
+  .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
 
 it("persists runs across reopen", async () => {
   const directory = await mkdtemp(join(tmpdir(), "tessar-graph-"));
@@ -52,7 +52,7 @@ it("persists runs across reopen", async () => {
   first.close();
   const reopened = await createLibsqlGraphStore({ database: createTestDatabase(filename) });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "suspended" });
-  for await (const _event of resumeGraph(reopened, graph, runId, { "0:ask": { ok: true } }));
+  for await (const _event of resumeGraph(reopened, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }]));
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "completed", state: { approved: true } });
 });
 

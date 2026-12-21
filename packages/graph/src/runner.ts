@@ -2,7 +2,7 @@ import { errorInfo, type ErrorInfo, type JsonObject, type JsonValue, type Scope 
 import { withoutUndefined } from "./engine.js";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import { GRAPH_EVENT, type GraphCheckpoint, type GraphEvent, type RunOptions } from "./events.js";
-import type { Graph } from "./graph.js";
+import type { Graph, GraphAnswer } from "./graph.js";
 import { checkJsonUpdate, type StateOf, type StateShape, type UpdateOf } from "./state.js";
 import { GRAPH_RUN_STATUS, type GraphRun, type GraphRunOutcome, type GraphStore } from "./store.js";
 
@@ -27,7 +27,7 @@ type RunnerEvents<R extends StateShape> = AsyncGenerator<GraphRunnerEvent<StateO
 /** Runs a graph and stores its progress after every step. A failed run is stored and reported, not thrown. */
 export async function* runGraph<R extends StateShape>(
   store: GraphStore,
-  graph: Graph<R, any>,
+  graph: Graph<R, any, any, any>,
   input: unknown,
   options: RunGraphOptions = {},
 ): RunnerEvents<R> {
@@ -41,9 +41,9 @@ export async function* runGraph<R extends StateShape>(
 /** Resumes a stored suspended run. Everything is validated before the run is claimed, so a rejected resume changes nothing. */
 export async function* resumeGraph<R extends StateShape>(
   store: GraphStore,
-  graph: Graph<R, any>,
+  graph: Graph<R, any, any, any>,
   runId: string,
-  answers: Record<string, unknown>,
+  answers: readonly GraphAnswer[],
   options: ResumeGraphOptions = {},
 ): RunnerEvents<R> {
   const query = { scope: options.scope };

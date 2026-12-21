@@ -537,6 +537,7 @@ export interface GraphInterrupt {
   definitionId: string;
   definitionVersion: number;
   payload: JsonValue;
+  responseJsonSchema: JsonObject;
 }
 
 export interface GraphRun {

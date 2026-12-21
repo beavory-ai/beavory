@@ -7,7 +7,6 @@ export const GRAPH_ERROR_CODE = {
   JOIN_INCOMPLETE: "GraphJoinIncomplete",
   STEP_LIMIT: "GraphStepLimit",
   NODE_FAILED: "GraphNodeFailed",
-  INVALID_RESUME: "GraphInvalidResume",
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
 } as const;

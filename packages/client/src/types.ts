@@ -111,7 +111,7 @@ export interface GraphInfo {
   nodes: readonly string[];
   mermaid: string;
   inputJsonSchema: JsonObject;
-  interruptions: readonly { id: string; version: number; responseJsonSchema: JsonObject }[];
+  interruptions: readonly { id: string; version: number; payloadJsonSchema: JsonObject | null; responseJsonSchema: JsonObject }[];
   links: { runs: string };
 }
 export interface GraphRunOptions extends RequestOptions { scope?: Scope }

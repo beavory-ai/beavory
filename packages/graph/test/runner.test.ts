@@ -19,7 +19,7 @@ const collect = async <T>(events: AsyncIterable<T>) => {
 const linear = () => new Graph({ id: "linear", state: { log: append(z.string()), note: last(z.string().optional()) } })
   .node("a", () => ({ log: "a" })).node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
 const approvalGraph = () => new Graph({ id: "approval", state: { approved: last(z.boolean().optional()), log: append(z.string()) } })
-  .node("ask", (_s, ctx) => ctx.suspend(approval, { amount: 5 }))
+  .node("ask", (_s, ctx) => ctx.suspend(approval))
   .node("done", (s) => ({ log: s.approved ? "yes" : "no" }))
   .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
 const runIdOf = (events: readonly GraphRunnerEvent<any>[]) => (events[0] as { runId: string }).runId;
@@ -46,7 +46,7 @@ describe("store-backed runner", () => {
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
     const suspended = (await store.get("approval", runId))!;
     expect(suspended).toMatchObject({ status: "suspended", interrupts: [{ id: "0:ask" }] });
-    const events = await collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }));
+    const events = await collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }]));
     // A resumed run keeps the start time of the run it continues.
     expect(events[0]).toEqual({ type: "graph.started", graphId: "approval", runId, startedAt: suspended.createdAt });
     const done = (await store.get("approval", runId))!;
@@ -58,9 +58,9 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
-    await expect(collect(resumeGraph(store, graph, runId, { "0:ask": { ok: "yes" } }))).rejects.toEqual(code("GraphInvalidResume"));
+    await expect(collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: "yes" } }]))).rejects.toMatchObject({ code: "InvalidData", details: { target: "response" } });
     expect((await store.get("approval", runId))!.status).toBe("suspended");
-    await collect(resumeGraph(store, graph, runId, { "0:ask": { ok: false } }));
+    await collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: false } }]));
     expect((await store.get("approval", runId))!.state).toMatchObject({ log: ["no"] });
   });
 
@@ -68,7 +68,7 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
-    const answers = { "0:ask": { ok: true } };
+    const answers = [{ interrupt: { id: "0:ask" }, value: { ok: true } }];
     const results = await Promise.allSettled([
       collect(resumeGraph(store, graph, runId, answers)),
       collect(resumeGraph(store, graph, runId, answers)),
@@ -80,7 +80,7 @@ describe("store-backed runner", () => {
   it("resuming a run that is not suspended conflicts", async () => {
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, linear(), {})));
-    await expect(collect(resumeGraph(store, linear(), runId, {}))).rejects.toEqual(code("GraphRunConflict"));
+    await expect(collect(resumeGraph(store, linear(), runId, []))).rejects.toEqual(code("GraphRunConflict"));
   });
 
   it("node failure finishes failed and yields graph.failed without throwing", async () => {
@@ -112,11 +112,11 @@ describe("store-backed runner", () => {
     const resolve = vi.fn(approval.resolve);
     const interrupt = defineNodeInterruption({ ...approval, resolve });
     const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
-      .node("ask", (_s, ctx) => ctx.suspend(interrupt, {})).edge("ask", END).interruption(interrupt).start("ask");
+      .node("ask", (_s, ctx) => ctx.suspend(interrupt)).edge("ask", END).interruption(interrupt).start("ask");
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
     const reason = new Error("stop");
-    await expect(collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }, { signal: AbortSignal.abort(reason) })))
+    await expect(collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }], { signal: AbortSignal.abort(reason) })))
       .rejects.toBe(reason);
     expect(resolve).not.toHaveBeenCalled();
     expect(await store.get(graph.id, runId)).toMatchObject({ status: "cancelled" });
@@ -158,7 +158,7 @@ describe("store-backed runner", () => {
     for await (const event of runGraph(store, linear(), {})) { if (event.type === "graph.started") { runId = event.runId; break; } }
     expect((await store.get("linear", runId))!.status).toBe("cancelled");
     const suspendedId = runIdOf(await collect(runGraph(store, graph, {})));
-    for await (const event of resumeGraph(store, graph, suspendedId, { "0:ask": { ok: true } })) if (event.type === "graph.started") break;
+    for await (const event of resumeGraph(store, graph, suspendedId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }])) if (event.type === "graph.started") break;
     expect((await store.get("approval", suspendedId))!.status).toBe("cancelled");
   });
 
@@ -197,7 +197,7 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
-    await expect(collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }, { maxSteps: 0 }))).rejects.toEqual(code("GraphInvalid"));
+    await expect(collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }], { maxSteps: 0 }))).rejects.toEqual(code("GraphInvalid"));
     expect(await store.get("approval", runId)).toMatchObject({ status: "suspended", checkpoint: expect.any(Object) });
   });
 
@@ -205,12 +205,12 @@ describe("store-backed runner", () => {
     const resolve = vi.fn(approval.resolve);
     const interrupt = defineNodeInterruption({ ...approval, resolve });
     const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
-      .node("first", () => ({})).node("ask", (_s, ctx) => ctx.suspend(interrupt, {}))
+      .node("first", () => ({})).node("ask", (_s, ctx) => ctx.suspend(interrupt))
       .edge("first", "ask").edge("ask", END).interruption(interrupt).start("first");
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
     const suspended = await store.get(graph.id, runId);
-    const answers = { "1:ask": { ok: true } };
+    const answers = [{ interrupt: { id: "1:ask", definitionId: "approve" as const }, value: { ok: true } }];
     await expect(collect(resumeGraph(store, graph, runId, answers, { maxSteps: 1 }))).rejects.toEqual(code("GraphStepLimit"));
     await expect(graph.resume(suspended!.checkpoint!, answers, { maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
     expect(resolve).not.toHaveBeenCalled();
@@ -221,10 +221,10 @@ describe("store-backed runner", () => {
     let parses = 0;
     const counted = defineNodeInterruption({ ...approval, responseSchema: approval.responseSchema.transform((value) => { parses++; return value; }) });
     const graph = new Graph({ id: "counted", state: { approved: last(z.boolean().optional()) } })
-      .node("ask", (_s, ctx) => ctx.suspend(counted, {})).edge("ask", END).interruption(counted).start("ask");
+      .node("ask", (_s, ctx) => ctx.suspend(counted)).edge("ask", END).interruption(counted).start("ask");
     const store = new MemoryGraphStore();
     const runId = runIdOf(await collect(runGraph(store, graph, {})));
-    await collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }));
+    await collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }]));
     expect(parses).toBe(1);
   });
 
@@ -272,7 +272,7 @@ describe("store-backed runner", () => {
     const store = new MemoryGraphStore();
     const graph = approvalGraph();
     const runId = runIdOf(await collect(runGraph(store, graph, {}, { scope: { userId: "u1" } })));
-    await expect(collect(resumeGraph(store, graph, runId, { "0:ask": { ok: true } }, { scope: { userId: "u2" } })))
+    await expect(collect(resumeGraph(store, graph, runId, [{ interrupt: { id: "0:ask" }, value: { ok: true } }], { scope: { userId: "u2" } })))
       .rejects.toEqual(code("GraphRunNotFound"));
   });
 });

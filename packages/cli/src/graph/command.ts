@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type * as GraphPackage from "@tessar/graph";
-import type { Graph, GraphRun, GraphRunnerEvent, GraphStore } from "@tessar/graph";
+import type { Graph, GraphAnswer, GraphRun, GraphRunnerEvent, GraphStore } from "@tessar/graph";
 import type { Tessar } from "@tessar/server";
 import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
 
@@ -41,11 +41,6 @@ function json(text: string, option: string): unknown {
   try { return JSON.parse(text); }
   catch { return usage(`${option} must be JSON`); }
 }
-function printable(value: unknown): string {
-  try { return JSON.stringify(value) ?? String(value); }
-  catch { return String(value); }
-}
-
 export interface ParsedGraphCommand {
   subcommand: Subcommand;
   positionals: string[];
@@ -92,12 +87,12 @@ export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<Gra
     for await (const event of events) {
       if (event.type === "graph.started") { runId = event.runId; io.print(`run ${runId}`); }
       else if (event.type === "step.start") io.print(`step ${event.step}: ${event.nodes.join(", ")}`);
-      else if (event.type === "node.progress") io.print(`  ${event.node} progress ${printable(event.progress)}`);
+      else if (event.type === "node.progress") io.print(`  ${event.node} progress ${JSON.stringify(event.progress)}`);
       else if (event.type === "node.end") io.print(`  ${event.node} done`);
       else if (event.type === "graph.completed") { io.print("completed"); io.print(JSON.stringify(event.result.state, null, 2)); }
       else if (event.type === "graph.suspended") {
         io.print(`suspended ${runId}`);
-        for (const interrupt of event.result.interrupts) io.print(`  ${interrupt.id}  ${printable(interrupt.payload)}`);
+        for (const interrupt of event.result.interrupts) io.print(`  ${interrupt.id}  ${JSON.stringify(interrupt.payload)}`);
         io.print(`Resume with: tessar graph resume ${graphId} ${runId} --answer '<json>'`);
       } else if (event.type === "graph.failed") {
         io.print(`failed: ${event.error.code}: ${event.error.message}`);
@@ -129,7 +124,8 @@ export async function graphCommand(tessar: Tessar, loadRunner: () => Promise<Gra
     const { graph, store } = registration(graphId!);
     const run = await store.get(graph.id, runId!);
     // A missing run is reported by resumeGraph itself, so the error code and message stay the store's.
-    const answers = run ? resolveAnswers(run.interrupts.map(({ id }) => id), json(values.answer!, "--answer"), values.interrupt) : {};
+    const keyed = run ? resolveAnswers(run.interrupts.map(({ id }) => id), json(values.answer!, "--answer"), values.interrupt) : {};
+    const answers = Object.entries(keyed).map(([id, value]) => ({ interrupt: { id }, value: value as GraphAnswer["value"] }));
     const { resumeGraph } = await loadRunner();
     return follow(resumeGraph(store, graph, runId!, answers, { signal: io.signal })).catch((error: unknown) => notFound(store, error));
   }
@@ -161,7 +157,8 @@ function resolveAnswers(pending: readonly string[], answer: unknown, interrupt: 
   if (pending.length === 1) return { [pending[0]!]: answer };
   if (pending.length > 1 && (!answer || typeof answer !== "object" || Array.isArray(answer) || !pending.some((id) => Object.hasOwn(answer, id))))
     usage(`This run has several interrupts (${pending.join(", ")}): answer them all with one object keyed by interrupt id`);
-  return answer as Record<string, unknown>;
+  // A run with none pending is refused by resumeGraph before it reads the answers.
+  return pending.length ? answer as Record<string, unknown> : {};
 }
 
 function isKeyed(pending: readonly string[], answer: unknown): boolean {

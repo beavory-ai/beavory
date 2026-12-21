@@ -105,7 +105,7 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 
 | Status | Codes |
 | --- | --- |
-| 400 | `InvalidRequest`, `InvalidConfiguration`, `InvalidCursor`, `InvalidData`, `InvalidEvent`, `InvalidMessage`, `InvalidUsage`, `SchemaIncompatible`, `UnknownTool`, `UnsupportedBoundary`, `UnsupportedModelSelection`, `UnsupportedOption`, `GraphInvalid`, `GraphInvalidResume` |
+| 400 | `InvalidRequest`, `InvalidConfiguration`, `InvalidCursor`, `InvalidData`, `InvalidEvent`, `InvalidMessage`, `InvalidUsage`, `SchemaIncompatible`, `UnknownTool`, `UnsupportedBoundary`, `UnsupportedModelSelection`, `UnsupportedOption`, `GraphInvalid` |
 | 401 | `Unauthorized` |
 | 403 | `Forbidden` |
 | 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `GraphNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |

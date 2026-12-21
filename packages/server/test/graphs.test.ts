@@ -62,6 +62,7 @@ describe("graph registration", () => {
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
+  payloadSchema: z.object({ amount: z.number() }),
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
@@ -129,7 +130,9 @@ describe("graph routes", () => {
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
     const bad = await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: "yes" } } });
-    expect(bad).toMatchObject({ status: 400, data: { error: { code: "GraphInvalidResume" } } });
+    expect(bad).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+    expect(await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: { "0:ask": { ok: true }, "9:typo": {} } }))
+      .toMatchObject({ status: 404, data: { error: { code: "InterruptNotFound" } } });
     expect((await call(`/api/graphs/approval/runs/${runId}`)).data.status).toBe("suspended");
     expect((await call(`/api/graphs/approval/runs/${runId}/resume`, "POST", { answers: [] })).status).toBe(400);
     expect((await call(`/api/graphs/approval/runs/missing/resume`, "POST", { answers: {} })).data.error.code).toBe("GraphRunNotFound");
@@ -155,7 +158,7 @@ describe("graph routes", () => {
 
   it("stream sends graph.started first and every event in order", async () => {
     const graph = new Graph({ id: "events", state: { log: append(z.string()) } })
-      .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(undefined as never); return { log: "a" }; })
+      .node("a", (_state, ctx) => { ctx.progress({ note: "hi" }); ctx.progress(null); return { log: "a" }; })
       .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
     const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
     const events = await streamEvents(url + "/api/graphs/events/stream", { input: {} });

@@ -20,8 +20,12 @@ export {
   type GraphOptions,
   type GraphInput,
   type GraphState,
+  type GraphAnswer,
+  type GraphInterruptOf,
+  type GraphInterruptView,
   type NodeContext,
   type NodeFn,
+  type NodeOptions,
 } from "./graph.js";
 export { defineNodeInterruption, Suspend, type NodeInterruption } from "./interruption.js";
 export { DEFAULT_MAX_STEPS, CHECKPOINT_VERSION } from "./engine.js";

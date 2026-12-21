@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
+import { CHECKPOINT_VERSION } from "../engine.js";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
 import type { GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
-const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", definitionId: "approve", definitionVersion: 1, payload: { amount: 5 } };
+const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", definitionId: "approve", definitionVersion: 1, payload: { amount: 5 }, responseJsonSchema: { type: "boolean" } };
 const CHECKPOINT: GraphCheckpoint = {
-  version: 1, graphId: GRAPH, step: 0, state: { v: 1 }, joins: [[]],
+  version: CHECKPOINT_VERSION, graphId: GRAPH, step: 0, state: { v: 1 }, joins: [[]],
   pending: { nodes: ["a", "b"], updates: { b: { v: 2 } }, suspended: [INTERRUPT] },
 };
 const step = (index: number): StepEntry<JsonObject> => ({ index, nodes: ["a"], updates: { a: { v: index } }, state: { v: index } });

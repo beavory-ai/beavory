@@ -81,7 +81,7 @@ declare module "@tessar/client" {
 
 The import is type-only, so nothing from the server, core or zod reaches the client bundle. Every handle is then typed from what the server registers:
 
-- **`getAgent(id)` and `getGraph(id)` take only registered ids.** Any other literal id is a compile error. An id typed only as `string`, such as one from `listAgents()`, gives a handle typed for any registered Agent or graph.
+- **`getAgent(id)` and `getGraph(id)` take only registered ids.** Any other literal id is a compile error. An id typed only as `string`, such as one from `listAgents()`, gives a handle typed for any registered Agent or graph. With several registered Agents, such a handle's `resume` takes only an interrupt narrowed by `definitionId` first, because its answer type depends on the interruption.
 - **`context` takes the `contextSchema` input** of the Agent or graph. It is required for new input, a `followUp()` or a new graph run when the schema has a required key.
 - **Interrupts narrow by `definitionId`.** An outcome's or state's `interrupt` has the `payload` and `response` of its tool or interruption, and a `resume` answer's `value` must match the input of that interruption's `responseSchema`. Graph answers work the same way.
 - **State and outcomes carry the server's types as JSON.** `state.tools` narrows `progress` and `output` by `toolName`, a graph run's input and outcome `state` follow its state schema, and its `interrupts` narrow by `definitionId`. Dates are ISO strings, as they arrive over HTTP.

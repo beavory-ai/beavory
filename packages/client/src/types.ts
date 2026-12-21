@@ -165,9 +165,9 @@ export type GraphInput<G extends GraphTypes = UntypedGraph> =
  * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume names its run in `resume.runId`.
  */
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
-/** A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless given. */
 /** The input parameter for `In`: a resume as given, or run input checked against the graph's input, unknown keys included. */
 export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown } ? In : Serialized<G["input"]>;
+/** A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless given. */
 export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
   ? GraphCallOptions<ContextInput<G>>
   : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;

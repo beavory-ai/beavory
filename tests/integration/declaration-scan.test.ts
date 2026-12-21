@@ -32,6 +32,9 @@ const BANNED = [
   { pattern: /\brunGraph\b/, reason: "the store is a GraphCallOptions field (spec 6.7)" },
   { pattern: /\bGraphResult\b/, reason: "GraphOutcome replaces GraphResult (spec 6.7)" },
   { pattern: /GraphInvalid(Input|Update|Resume)/, reason: "graph data failures are InvalidData (R3)" },
+  { pattern: /\bGraphAnswers\b/, reason: "graph answers are `{ interrupt, value }` records (spec 6.9)" },
+  { pattern: /queue\.info|\bqueue:\s*\{\s*info/, reason: "Session queue is `count()`/`isEmpty()` (spec 6.9)" },
+  { pattern: /\bmodelId:\s*string,\s*options/, reason: "model switch takes `model` and `modelOptions`" },
 ] as const;
 
 /** Each exception names the declaration that owns the hit, so a new hit elsewhere in the file still fails. */

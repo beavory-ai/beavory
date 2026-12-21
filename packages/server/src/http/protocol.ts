@@ -2,7 +2,8 @@ import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope,
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
-import { echo, outputSchemaFromJson } from "./output-schema.js";
+import { outputSchemaFromJson } from "./output-schema.js";
+import { echo } from "./echo.js";
 
 export const HTTP_STATUS = {
   OK: 200,

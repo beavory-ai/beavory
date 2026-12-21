@@ -1,10 +1,9 @@
 import { z } from "zod";
+import { echo } from "./echo.js";
 
 export const MAX_OUTPUT_SCHEMA_BYTES = 65536;
 export const MAX_OUTPUT_SCHEMA_DEPTH = 32;
 export const MAX_OUTPUT_SCHEMA_ENUM_VALUES = 1000;
-/** How much of a client's key, property name or `$ref` an error message repeats. */
-const MAX_ECHOED_CHARS = 64;
 const REF_KEY = "$ref";
 const DEFINITIONS_KEY = "$defs";
 const REF_PREFIX = "#/" + DEFINITIONS_KEY + "/";
@@ -30,7 +29,6 @@ const isScalar = (value: unknown) => value === null || ["string", "number", "boo
 const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
 const isType = (value: unknown) => typeof value === "string" && TYPES.includes(value);
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
-export const echo = (text: string) => text.length > MAX_ECHOED_CHARS ? text.slice(0, MAX_ECHOED_CHARS) + "…" : text;
 const where = (path: string) => path ? "at " + path : "at the root";
 const pointer = (key: string) => "/" + echo(key.replace(/~/g, "~0").replace(/\//g, "~1"));
 // Branches Zod would try one by one keep every failed branch's issues, so only `[schema, { type: "null" }]` is allowed.

@@ -7,15 +7,15 @@ const ABORT_RETRY_LIMIT_MS = 30_000;
 
 /**
  * Sends `abort` until it reaches the call's execution. Until the call's request registers it on the server, the abort
- * route answers 404 with `notYet`: that is retried until the call's response arrives or the limit passes.
+ * route answers an error whose code is in `notYet`: that is retried until the call's response arrives or the limit passes.
  */
-export async function abortWhenReached(abort: () => Promise<void>, notYet: string, responded: () => boolean): Promise<void> {
+export async function abortWhenReached(abort: () => Promise<void>, notYet: readonly string[], responded: () => boolean): Promise<void> {
   const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
   while (true) {
     const late = responded() || Date.now() >= deadline;
     try { return await abort(); }
     catch (error) {
-      if (late || !TessarClientError.isInstance(error) || error.remote?.code !== notYet) throw error;
+      if (late || !TessarClientError.isInstance(error) || !notYet.includes(error.remote?.code as string)) throw error;
       await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
     }
   }

@@ -89,7 +89,8 @@ test("graph handles are local and map to the graph routes", async () => {
   const cases: [() => Promise<unknown>, string, string, unknown?][] = [
     [() => client.listGraphs(), "GET", "/api/graphs"],
     [() => graph.info(), "GET", G],
-    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, options: { scope: { project: "p" } } }],
+    // A new run always sends a runId, so the client knows it without the response header.
+    [() => graph.run({ text: "hi" }, { scope: { project: "p" } }), "POST", G + "/run", { input: { text: "hi" }, options: { scope: { project: "p" }, runId: expect.stringMatching(/^[0-9a-f-]{36}$/) } }],
     [() => graph.runs.list({ status: "suspended", limit: 2 }), "GET", G + "/runs?status=suspended&limit=2"],
     [() => run.info(), "GET", R],
     [() => run.steps({ limit: 2, cursor: "next" }), "GET", R + "/steps?limit=2&cursor=next"],
@@ -291,6 +292,15 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   expect(resume.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort"]);
   expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { runId: "waiting", answers: [] }, options: {} });
 
+  // A resume's run is stored suspended: until the resume request reaches the runtime, its abort answers 409; that is retried.
+  const early409 = cancellableGraph([refusal(409, "GraphRunConflict")]);
+  const resuming409 = new AbortController();
+  const waited = early409.graph.run({ resume: { runId: "waiting", answers: [] } }, { signal: resuming409.signal });
+  resuming409.abort("stop");
+  expect(await waited).toMatchObject({ status: "cancelled" });
+  expect(early409.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort", "/api/graphs/g/runs/waiting/abort"]);
+
+  // A new run's 409 is a refusal: another run has its id.
   const refused = cancellableGraph([refusal(409, "GraphRunConflict")]);
   const control2 = new AbortController();
   const call = refused.graph.run({}, { signal: control2.signal });

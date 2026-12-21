@@ -28,8 +28,8 @@ export interface StateStreamControl {
 }
 export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
 export interface GraphEventStreamControl {
-  /** Used when the response names no run id, such as a run whose id the caller set. */
-  runId?: string;
+  /** The run id the call sent; used when the response names none, as when a browser's CORS setup hides the header. */
+  runId: string;
   /** Called once when the stream closes. */
   closed?(): void;
 }
@@ -53,13 +53,11 @@ function idHeader(response: Response, name: string): string | null {
 }
 
 /** Every SSE event of a graph stream is a graph event named by its own `type`; the run's id comes from a header. */
-export async function graphEventStream(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl = {}): Promise<GraphEventStream & { readonly runId: string }> {
+export async function graphEventStream(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl): Promise<GraphEventStream & { readonly runId: string }> {
   const body = await sseBody(response);
-  let runId: string | null;
-  try {
-    runId = idHeader(response, HEADER.RUN_ID) ?? control.runId ?? null;
-    if (runId === null) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Missing " + HEADER.RUN_ID + " header");
-  } catch (error) { await body.cancel(); throw error; }
+  let runId: string;
+  try { runId = idHeader(response, HEADER.RUN_ID) ?? control.runId; }
+  catch (error) { await body.cancel(); throw error; }
   return new GraphReader(body.getReader(), signal, runId, control.closed);
 }
 function parseGraphEvent(event: string, data: string): GraphStreamEvent {

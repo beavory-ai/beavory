@@ -205,7 +205,7 @@ test("graph event streams yield every event in order and name their run from the
   expect(events).toEqual(graphEvents);
   const [url, init] = fetcher.mock.calls[0]!;
   expect(String(url)).toBe("http://test/api/graphs/g/stream");
-  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" }, options: {} });
+  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" }, options: { runId: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
   fetcher.mockResolvedValue(graphResponse(graphFrames(graphEvents)));
   const resumed = [];
   const interrupt = { id: "0:a", node: "a", definitionId: "d", definitionVersion: 1, payload: null, responseJsonSchema: {} };
@@ -215,12 +215,14 @@ test("graph event streams yield every event in order and name their run from the
   expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: true }] }, options: {} });
 });
 
-test("a graph stream without its run id header is rejected and its body cancelled", async () => {
-  const response = graphResponse(graphFrames(graphEvents), null);
-  const cancel = vi.spyOn(response.body!, "cancel");
-  await expect(clientFor(response).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
+test("a graph stream without its run id header names the run the call sent; a malformed header is rejected", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), null));
+  const stream = await new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").stream({});
+  expect(stream.runId).toBe(JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.runId);
+  const malformed = graphResponse(graphFrames(graphEvents), "%E0%A4%A");
+  const cancel = vi.spyOn(malformed.body!, "cancel");
+  await expect(clientFor(malformed).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
   expect(cancel).toHaveBeenCalled();
-  await expect(clientFor(graphResponse(graphFrames(graphEvents), "%E0%A4%A")).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
 });
 
 test("a graph event with a mismatched or unknown type, or an outcome of the wrong status, is rejected", async () => {

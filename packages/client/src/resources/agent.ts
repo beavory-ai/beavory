@@ -8,7 +8,7 @@ import type { Scope } from "../wire.js";
 import type { AgentInfo, ToolInfo, AgentInput, Input, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** What the abort route answers until the call's request reaches core and registers the execution. */
-const STREAM_NOT_FOUND = "StreamNotFound";
+const NOT_REGISTERED = ["StreamNotFound"] as const;
 
 export class AgentClient {
   private readonly path: readonly string[];
@@ -63,7 +63,7 @@ export class AgentClient {
     // shortcut: a `{ resume }` through generate without the interrupt's streamId has no stream id before its response; pass the whole interrupt record.
     if (streamId === undefined) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "No stream id to abort");
     // Core waits for an admission, but the call's request may not have reached it yet.
-    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), STREAM_NOT_FOUND, responded);
+    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), NOT_REGISTERED, responded);
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {

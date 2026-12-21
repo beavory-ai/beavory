@@ -390,6 +390,55 @@ test("a graph runs, suspends and resumes through run and stream with options, an
   expect(await review.runs.get(slow.runId).info()).toMatchObject({ status: "cancelled" });
 });
 
+test("a graph call's signal cancels the run even when it aborts before the server reached the request", async () => {
+  const approval = defineNodeInterruption({ id: "approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => ({ approved: answer.ok }) });
+  const untilAborted = (signal: AbortSignal) => new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+  const graph = new Graph({ id: "held", state: { approved: lastValue(z.boolean().optional()), wait: lastValue(z.boolean().optional()) } })
+    .node("ask", (state, ctx) => state.wait ? untilAborted(ctx.signal) : ctx.suspend(approval))
+    .node("done", (_state, ctx) => untilAborted(ctx.signal))
+    .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
+  // A slow authentication holds the next run request before the server parses it; its abort requests pass at once.
+  let held: { arrived: () => void; release: Promise<void> } | undefined;
+  const auth = { provider: { async authenticate(request: Request) {
+    const hold = new URL(request.url).pathname.endsWith("/run") ? held : undefined;
+    held = undefined;
+    if (hold) { hold.arrived(); await hold.release; }
+    return { id: "user" };
+  } } };
+  const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }], server: { auth } }); server = host.server;
+  const client = new TessarClient({ baseURL: host.url }).getGraph("held");
+  const hold = () => {
+    const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    held = { arrived: arrived.resolve, release: release.promise };
+    return { arrived: arrived.promise, release: release.resolve };
+  };
+  const retried = async () => { await new Promise((resolve) => setTimeout(resolve, 200)); };
+
+  // A resume: its run is stored suspended, so the abort answers 409 until the request reaches the runtime.
+  const waiting = await client.run({});
+  const resumeHold = hold();
+  const control = new AbortController();
+  const resumed = client.run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
+  await resumeHold.arrived;
+  control.abort("not needed");
+  await retried();
+  resumeHold.release();
+  expect(await resumed).toMatchObject({ runId: waiting.runId, status: "cancelled", error: { code: "Cancelled" } });
+  expect(await client.runs.get(waiting.runId).info()).toMatchObject({ status: "cancelled" });
+
+  // A new run: it is not stored yet, so the abort answers 404 until it is.
+  const runHold = hold();
+  const stopping = new AbortController();
+  const started = client.run({ wait: true }, { signal: stopping.signal });
+  await runHold.arrived;
+  stopping.abort("stop");
+  await retried();
+  runHold.release();
+  const cancelled = await started;
+  expect(cancelled).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  expect(await client.runs.get(cancelled.runId).info()).toMatchObject({ status: "cancelled" });
+});
+
 test("generate resolves a run that fails with a Tessar error as failed data", async () => {
   // The provider failure case is in the first test; both resolve as failed outcomes.
   const model = { ref: { providerId: "test", modelId: "fixture" }, validate() { }, async *stream() { throw new TessarError("InvalidUsage", "bad usage"); } } as unknown as ModelAdapter;

@@ -14,7 +14,10 @@ const metadata: ScaffoldMetadata = {
   hooks: { "ready": "notification", "context.prepare": "transformation", "turn.before": "decision" },
 };
 const TEMPLATES = fileURLToPath(new URL("../templates/", import.meta.url));
-/** APIs removed or renamed in wave 2 (spec section 8 and the declaration scan); no template may emit them. */
+/**
+ * APIs removed or renamed in wave 2 (spec section 8 and the declaration scan); no template may emit them.
+ * Hand-kept: add an entry with every breaking (`!:`) rename or removal of a public API.
+ */
 const REMOVED_APIS = [
   { pattern: /\bcreateTool\b/, reason: "renamed defineTool" },
   { pattern: /\blistTool\(/, reason: "renamed listTools" },

@@ -221,6 +221,7 @@ The template echoes its input. Write a `description` that tells the model when t
 ```ts
 import { Controller, type Agent, type Plugin } from "@tessar/core";
 
+// A accepts any Agent, like Controller itself, and keeps that Agent's types.
 export function createMainController<A extends Agent<any, any, any>>(options: { agent: A; plugins?: readonly Plugin[] }) {
   return new Controller({ id: "main", ...options });
 }
@@ -229,6 +230,7 @@ export function createMainController<A extends Agent<any, any, any>>(options: { 
 ```ts
 import type { Agent, Controller, SessionOptions } from "@tessar/core";
 
+// A keeps the Agent's types on the Session that createSession returns.
 export function createChatSession<A extends Agent<any, any, any>>(controller: Controller<A>, options: SessionOptions = {}) {
   return controller.createSession(options);
 }

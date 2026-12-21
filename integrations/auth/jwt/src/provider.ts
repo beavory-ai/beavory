@@ -23,8 +23,9 @@ export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implem
   private readonly key: Uint8Array;
   private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
   private readonly claimsSchema?: z.ZodType<object>;
-  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape.
-  constructor(options: JwtAuthOptions<C> & { claimsSchema: C } | JwtAuthOptions) {
+  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape;
+  // the last member accepts the public options type from a generic caller.
+  constructor(options: JwtAuthOptions<C> & { claimsSchema: C } | JwtAuthOptions | JwtAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;

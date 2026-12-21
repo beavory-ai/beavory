@@ -28,8 +28,9 @@ export class ClerkAuth<C extends z.ZodType<object> | undefined = undefined> impl
   private readonly authorizedParties?: readonly string[];
   private readonly keys: ReturnType<typeof createRemoteJWKSet>;
   private readonly claimsSchema?: z.ZodType<object>;
-  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape.
-  constructor(options: ClerkAuthOptions<C> & { claimsSchema: C } | ClerkAuthOptions) {
+  // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape;
+  // the last member accepts the public options type from a generic caller.
+  constructor(options: ClerkAuthOptions<C> & { claimsSchema: C } | ClerkAuthOptions | ClerkAuthOptions<C>) {
     if (Object.keys(options ?? {}).some(key => !OPTION_KEYS.includes(key)))
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     let issuer: URL;

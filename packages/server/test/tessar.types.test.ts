@@ -2,9 +2,9 @@ import { expectTypeOf, test } from "vitest";
 import { z } from "zod";
 import { Agent, Controller, defineTool, type InterruptOf, type ModelRef } from "@tessar/core";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
-import { ClerkAuth, type ClerkUser } from "@tessar/auth-clerk";
-import { GoogleAuth, type GoogleUser } from "@tessar/auth-google";
-import { JwtAuth, type JwtUser } from "@tessar/auth-jwt";
+import { ClerkAuth, type ClerkAuthOptions, type ClerkUser } from "@tessar/auth-clerk";
+import { GoogleAuth, type GoogleAuthOptions, type GoogleUser } from "@tessar/auth-google";
+import { JwtAuth, type JwtAuthOptions, type JwtUser } from "@tessar/auth-jwt";
 import { END, Graph, MemoryGraphStore, defineNodeInterruption, last, type GraphInterruptView } from "@tessar/graph";
 import { Tessar, type AuthProvider, type ServerGraph, type ServerGraphStore } from "../src/index.js";
 
@@ -138,6 +138,15 @@ test("infers the user from a token provider's claimsSchema, or its base claims w
     expectTypeOf(new ClerkAuth({ issuer: "https://clerk.example.com", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | ClerkUser | null>();
     expectTypeOf(new GoogleAuth({ clientId: "c", claimsSchema: maybe }).authenticate).returns.resolves.toEqualTypeOf<Claims | GoogleUser | null>();
     expectTypeOf(new JwtAuth({ secret: "s", claimsSchema: undefined }).authenticate).returns.resolves.toEqualTypeOf<JwtUser | null>();
+    // A generic wrapper over the public options type passes its schema type through.
+    type Schema = z.ZodType<object> | undefined;
+    const jwt = <C extends Schema = undefined>(options: JwtAuthOptions<C>) => new JwtAuth(options);
+    const clerk = <C extends Schema = undefined>(options: ClerkAuthOptions<C>) => new ClerkAuth(options);
+    const google = <C extends Schema = undefined>(options: GoogleAuthOptions<C>) => new GoogleAuth(options);
+    expectTypeOf(jwt({ secret: "s", claimsSchema })).toEqualTypeOf<JwtAuth<typeof claimsSchema>>();
+    expectTypeOf(clerk({ issuer: "https://clerk.example.com", claimsSchema })).toEqualTypeOf<ClerkAuth<typeof claimsSchema>>();
+    expectTypeOf(google({ clientId: "c", claimsSchema })).toEqualTypeOf<GoogleAuth<typeof claimsSchema>>();
+    expectTypeOf(jwt({ secret: "s" })).toEqualTypeOf<JwtAuth>();
     new Tessar({
       agents: [agent], server: {
         auth: {

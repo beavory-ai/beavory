@@ -11,6 +11,9 @@ import {
   errorFromInfo,
   input,
   stream as events,
+  TessarError,
+  type Plugin,
+  type Session,
   type Stream,
   type Tool,
 } from "../src/index.js";
@@ -117,6 +120,57 @@ it("an abort from outside a hook resolves while a run that failed before its fra
     gate.resolve();
     await expect(failed).rejects.toMatchObject({ code: "RegistrationConflict" });
   } finally { gate.resolve(); await controller.dispose(); }
+});
+
+/** A Controller whose stream.error handler, once armed, awaits `session.abort()` of the Session it was given. */
+async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = []) {
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "a" }]) });
+  const state: { session?: Session; aborted?: string } = {};
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [...plugins, {
+    id: "session-abort",
+    setup(plugin) {
+      for (const tool of tools) plugin.tools.register(tool);
+      plugin.hook(events.error, async () => {
+        if (!state.session) return;
+        state.aborted = "pending";
+        await state.session.abort().then(() => { state.aborted = "resolved"; }, (error) => { state.aborted = "rejected " + error.code; });
+      });
+    },
+  }] });
+  await controller.initialize();
+  const session = await controller.createSession();
+  await session.thread.create();
+  state.session = session;
+  return { controller, session, state };
+}
+
+it("a stream.error handler awaiting session.abort does not block a Session input that failed before entering execute", async () => {
+  const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
+  const { controller, session, state } = await failingSessionAdmission([strict as unknown as Tool]);
+  try {
+    // The plugin tool's context check fails in admit(), before execute().
+    await session.followUp("work");
+    await vi.waitFor(() => expect(state.aborted).toBe("resolved"), { timeout: 2000 });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), { timeout: 2000 });
+  } finally { await controller.dispose(); }
+});
+
+it("a stream.error handler awaiting session.abort does not block a Session input that failed before its frame", async () => {
+  const backend = createMemoryBackend();
+  const acquire = backend.ownership.acquire.bind(backend.ownership);
+  let refuse = false;
+  // The Thread lease is refused inside execute(), before any frame exists.
+  backend.ownership.acquire = async (...args) => {
+    if (refuse) throw new TessarError("LeaseConflict", "Thread lease is held elsewhere");
+    return acquire(...args);
+  };
+  const { controller, session, state } = await failingSessionAdmission([], [{ id: "refused-lease", setup(plugin) { plugin.storage.register(backend); } }]);
+  try {
+    refuse = true;
+    await session.followUp("work");
+    await vi.waitFor(() => expect(state.aborted).toBe("resolved"), { timeout: 2000 });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true), { timeout: 2000 });
+  } finally { await controller.dispose(); }
 });
 
 async function collect(stream: Stream) {

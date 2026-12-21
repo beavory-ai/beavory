@@ -1008,8 +1008,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;
+      // Without a stream, admit() has not returned: only a stream.error hook of its synchronously failed admission gets here, and nothing is left to wait for.
       if (foreground.stream) await this.agent.abortSessionStream(foreground.stream, reason);
-      else await foreground.done;
       return;
     }
     const thread = await this.target(),

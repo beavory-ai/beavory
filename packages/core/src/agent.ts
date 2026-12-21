@@ -355,6 +355,8 @@ export class Agent<
   private readonly outcomes = new WeakMap<Stream, Promise<StreamOutcome>>();
   /** The cancel a suspended handle issued, so abort can wait for it. */
   private readonly cancellations = new WeakMap<Stream, Promise<void>>();
+  /** Settled when an execution fails before admission, before its stream.error hooks, which a handler may abort it from. */
+  private readonly admissionFailures = new WeakMap<Stream, Promise<void>>();
   private readonly active = new Map<string, ExecutionFrame>();
   private readonly reservedStreamIds = new Set<string>();
   /** Controller handles whose stream is waiting suspended; each can still cancel it. */
@@ -706,8 +708,10 @@ export class Agent<
           this.continuations.delete(threadId);
       };
     }
-    // A failed continuation lets a waiting cancel through before its stream.error hooks run.
-    if (settle) sink.admissionFailed = settle;
+    // A failed admission lets a waiting cancel or Session abort through before its stream.error hooks run.
+    const admissionFailed = Promise.withResolvers<void>();
+    this.admissionFailures.set(sink.stream, admissionFailed.promise);
+    sink.admissionFailed = () => { settle?.(); admissionFailed.resolve(); };
     const notifyAdmitted = sink.admitted;
     sink.admitted = () => {
       admittedExecution = true;
@@ -748,7 +752,7 @@ export class Agent<
       } catch (error) {
         // execute() already delivered its failure as `stream.error`.
         if (failure !== undefined && error === failure) throw error;
-        if (!entered) settle?.();
+        if (!entered) sink.admissionFailed();
         environment.report(errorInfo(error));
         const context = {
           controllerId: environment.id,
@@ -881,7 +885,7 @@ export class Agent<
     // The cancel is committed once the outcome settles, and for a stream that ended suspended once its held cancel does.
     // A handler of this execution's awaited hooks cannot wait for the end it delays (shortcut: any running hook skips the wait, so an abort from another caller then resolves once accepted).
     if (frame?.hooksRunning) return;
-    await this.outcomes.get(stream)?.catch(() => undefined);
+    await Promise.race([this.outcomes.get(stream)?.catch(() => undefined), this.admissionFailures.get(stream)]);
     await this.cancellations.get(stream);
   }
   /** @internal */ async cancel(

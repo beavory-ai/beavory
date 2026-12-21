@@ -189,7 +189,7 @@ The request body the client sends is plain JSON, so any HTTP client can do the s
 }
 ```
 
-- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
+- **The output is JSON, not typed.** The client cannot type a schema it only receives at run time, so `output` stays `JsonValue | null`. Check it yourself, or in TypeScript keep a Zod schema (without `.regex()`, see the rules below) and send `z.toJSONSchema(schema)` as `outputJsonSchema`, then parse `output` with the same schema.
 - **Pass it again to continue.** A `resume` or `recover` of an execution that started with `outputJsonSchema` needs the same schema again, as in [Resume and recover with the same schema](#resume-and-recover-with-the-same-schema); without it, or with another one, the call answers 409 `ResumeIncompatible`.
 - **Only `description` reaches the model.** Zod keeps a schema's checks and its `description`s; other annotations such as `title` and `examples` are not sent to the provider.
 
@@ -198,9 +198,10 @@ The server checks the schema before anything runs. Each of these answers 400 `In
 | Rule | Limit |
 | --- | --- |
 | The value is a JSON Schema object | an array, a string, `null` or a boolean schema (`true`) is rejected |
-| Serialized size | at most 65536 bytes of UTF-8 JSON |
-| Nesting | at most 32 levels of JSON objects and arrays, counting the root |
+| Serialized size | at most 65536 bytes of UTF-8 JSON, counted with every `$ref` replaced by its target, so a small schema whose `$ref`s fan out is measured at its full size |
+| Nesting | at most 32 levels of JSON objects and arrays, counting the root and one level for each `$ref` followed |
 | `$ref` | only `#/$defs/<name>` or `#/definitions/<name>` of the root schema; the server never fetches a URL |
+| No `pattern` | `pattern` and `patternProperties` are rejected wherever a schema can appear, because a client-supplied regular expression checked against a long answer could stall the server; `format` is allowed. In-process `outputSchema` may use `.regex()` |
 | No cycles | a `$ref` that leads back to itself, directly or through others, is rejected, so a recursive schema such as a tree cannot be sent |
 | Keywords Zod can convert | `if`/`then`/`else`, `not` (other than `{ "not": {} }`), `unevaluatedProperties`, `unevaluatedItems`, `dependentSchemas`, `dependentRequired` and unknown `type` values are rejected |
 

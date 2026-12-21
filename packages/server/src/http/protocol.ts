@@ -195,7 +195,9 @@ export function callOptions(options: unknown, allowed: readonly string[]): Recor
   wireModel((options as Record<string, unknown>).model, true);
   validateFields(options as Record<string, unknown>);
   const { outputJsonSchema, ...call } = options as Record<string, any>;
-  return outputJsonSchema === undefined ? call : { ...call, outputSchema: outputSchemaFromJson(outputJsonSchema) };
+  if (outputJsonSchema === undefined) return call;
+  try { return { ...call, outputSchema: outputSchemaFromJson(outputJsonSchema) }; }
+  catch (error) { return bad("options.outputJsonSchema " + (error as Error).message); }
 }
 /** The body field `name` must have exactly these fields; their types are checked by `validateFields`. */
 export function continuationTarget(value: unknown, name: string, fields: readonly string[]): Record<string, any> {

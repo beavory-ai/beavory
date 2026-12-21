@@ -322,6 +322,33 @@ test("aborting a generate resume's signal cancels the execution on the interrupt
   expect(await session.thread.get(outcome.threadId).getStream(outcome.streamId)).toMatchObject({ status: "cancelled", reason: "no longer needed" });
 });
 
+test("a resume whose abort reaches the server before its request rejects with the signal's reason, standalone and under a Controller", async () => {
+  const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
+  const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
+  for (const controlled of [false, true]) {
+    const agent = new Agent({ id: "ask", model: new ScriptedProvider([call, call]), tools: { ask } });
+    const host = await start(controlled ? { controllers: [new Controller({ id: "resuming", agent })] } : { agents: [agent] }); server = host.server;
+    // The abort cancels the suspended stream first; the resume request then fails (404 standalone, 409 under a Controller).
+    let aborted!: () => void;
+    const client = new TessarClient({ baseURL: host.url, fetch: async (url, init) => {
+      if (String(init?.body).includes('"resume"')) await new Promise<void>(done => { aborted = done; });
+      const response = await fetch(url, init);
+      if (String(url).endsWith("/abort")) aborted();
+      return response;
+    } });
+    const handle = client.getAgent("ask");
+    for (const method of ["generate", "stream"] as const) {
+      const outcome = await handle.generate("ask");
+      expect(outcome.status).toBe("suspended");
+      const control = new AbortController();
+      const resumed = handle[method]({ resume: { interrupt: outcome.interrupt!, value: "yes" } }, { signal: control.signal });
+      control.abort("no longer needed");
+      await expect(resumed).rejects.toBe("no longer needed");
+    }
+    await server.shutdown(); server = undefined;
+  }
+});
+
 test("a graph run is aborted from the client on the standalone host, and its node observes the abort", async () => {
   const store = new MemoryGraphStore();
   let observed: unknown;

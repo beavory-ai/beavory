@@ -24,6 +24,7 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
     let responded = false;
     const call = new CallSignal(signal, () => this.abortExecution(streamId, signal!.reason, execution.scope, () => responded));
     try { return await this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal: call.request, body }); }
+    catch (error) { responded = true; throw await call.failure(error); }
     finally { responded = true; call.detach(); }
   }
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
@@ -47,9 +48,10 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
       named.resolve(stream.id ?? undefined);
       return stream;
     } catch (error) {
+      responded = true;
       named.resolve(undefined);
       call.detach();
-      throw error;
+      throw await call.failure(error);
     }
   }
   sendSignal(input: SignalInput, options?: RequestOptions): Promise<void> {

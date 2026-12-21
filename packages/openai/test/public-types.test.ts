@@ -7,8 +7,8 @@ import {
   type ModelChunk,
   type ModelRequest,
 } from "@tessar/core";
-import { OpenAIChat, OpenAIEmbedding, type OpenAIChatOptions, type OpenAIEmbeddingOptions, type OpenAIModelOptions } from "../src/index.js";
-import type { EmbeddingModel, Content, Chunk } from "@tessar/rag";
+import { OpenAIChat, OpenAIEmbedding, OpenAIReranker, type OpenAIChatOptions, type OpenAIEmbeddingOptions, type OpenAIModelOptions } from "../src/index.js";
+import type { EmbeddingModel, Content, Chunk, Reranker } from "@tessar/rag";
 
 if (false) {
   const configuration: OpenAIEmbeddingOptions = {
@@ -17,6 +17,11 @@ if (false) {
     timeout: 30000, maxRetries: 2,
   };
   const model: EmbeddingModel = new OpenAIEmbedding(configuration);
+  const reranker: Reranker = new OpenAIReranker({ endpoint: "https://rerank.test", apiKey: "test", model: "fixture" });
+  const { signal } = new AbortController();
+  model.embedDocuments(["one"], { signal });
+  model.embedQuery("query", { signal });
+  reranker.rerank("query", ["one"], { topK: 1, signal });
   const documents: Promise<number[][]> = model.embedDocuments(["one", "two"] as const);
   const query: Promise<number[]> = model.embedQuery("query");
   const contents: Content[] = [{ text: "page content", format: "text", metadata: {} }];

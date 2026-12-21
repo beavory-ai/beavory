@@ -111,3 +111,20 @@ it("cancels unread HTTP error bodies without masking the status error", async ()
   await expect(reranker.rerank("q", ["one"])).rejects.toMatchObject({ code: "RerankFailed", details: { status: 429 } });
   expect(cancelled).toBe(1);
 });
+
+it("rejects with an aborted signal's reason, before or during the request", async () => {
+  const reason = new Error("user cancelled");
+  const { reranker, fetch } = fixture();
+  await expect(reranker.rerank("q", ["one"], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  await expect(reranker.rerank("q", [], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  expect(fetch).not.toHaveBeenCalled();
+  const controller = new AbortController();
+  const pending = new sdk.OpenAIReranker({
+    endpoint: "https://rerank.test", apiKey: "test", model: "fixture",
+    fetch: async (_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+  }).rerank("q", ["one"], { signal: controller.signal });
+  controller.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+});

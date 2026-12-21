@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { MongoServerError, type Db, type Collection, type Document, type ClientSession } from "mongodb";
-import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/core";
+import { canonicalJson, immutable, TessarError, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
@@ -131,15 +131,18 @@ export class MongoDBVectorStore implements VectorStore {
     return row ? record(row) : null;
   }
 
-  async list(options: VectorListOptions = {}): Promise<VectorRecord[]> {
-    this.#assertOpen(); object(options, "list options"); keys(options, ["filter", "limit", "offset"]);
-    const limit = options.limit === undefined ? 100 : options.limit, offset = options.offset === undefined ? 0 : options.offset;
+  async list(options: VectorListOptions = {}): Promise<Page<VectorRecord>> {
+    this.#assertOpen(); object(options, "list options"); keys(options, ["filter", "limit", "cursor"]);
+    const limit = options.limit === undefined ? 100 : options.limit;
+    // shortcut: the cursor is a decimal offset; Task 2 replaces it with a keyset cursor and the 50/200 page limits.
+    const offset = options.cursor === undefined ? 0 : Number(options.cursor);
     if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
-      || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
-      invalid("Require integer limit 1..1000 and nonnegative safe integer offset");
+      || (options.cursor !== undefined && (typeof options.cursor !== "string" || !/^\d+$/.test(options.cursor)))
+      || !Number.isSafeInteger(offset))
+      invalid("Require integer limit 1..1000 and a cursor from a previous page");
     const filter = options.filter === undefined ? {} : { filterTokens: { $all: predicate(options.filter) } };
     await this.#init();
-    return (await this.#data.find(filter).sort({ sequence: 1 }).skip(offset).limit(limit).toArray()).map(record);
+    return page((await this.#data.find(filter).sort({ sequence: 1 }).skip(offset).limit(limit).toArray()).map(record), limit, offset);
   }
 
   async delete(selector: VectorDelete): Promise<number> {
@@ -306,6 +309,9 @@ export class MongoDBVectorStore implements VectorStore {
 function identity(ref: Readonly<ModelRef>): ModelRef {
   return { providerId: ref.providerId, modelId: ref.modelId, ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }) };
 }
+const page = (items: VectorRecord[], limit: number, offset: number): Page<VectorRecord> =>
+  ({ items, nextCursor: items.length === limit ? String(offset + limit) : null });
+
 function record(row: Row): VectorRecord {
   return { id: row._id, createdAt: row.createdAt, content: JSON.parse(row.content) as Content | Chunk, vector: row.vector };
 }

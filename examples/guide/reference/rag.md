@@ -1,11 +1,11 @@
 ---
 title: RAG
-description: DocumentReader, DocumentSplitter, the EmbeddingModel and VectorStore contracts, the built-in vector stores, the reranker and RAG errors.
+description: DocumentReader, DocumentSplitter, the EmbeddingModel, VectorStore and Reranker contracts, the built-in vector stores, the reranker and RAG errors.
 ---
 
 # RAG
 
-`@tessar/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines two contracts that other packages implement: `EmbeddingModel` turns text into vectors, and `VectorStore` saves chunks with their vectors and searches them. Tessar provides `OpenAIEmbedding` in `@tessar/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API or database, implement the contract yourself.
+`@tessar/rag` reads sources into text (`DocumentReader`) and splits text into chunks (`DocumentSplitter`). It also defines three contracts that other packages implement: `EmbeddingModel` turns text into vectors, `VectorStore` saves chunks with their vectors and searches them, and `Reranker` reorders candidates. Tessar provides `OpenAIEmbedding` and `OpenAIReranker` in `@tessar/openai` and vector stores for libSQL, PostgreSQL and MongoDB. For another embedding API, database or reranker, implement the contract yourself.
 
 None of it needs an Agent, Controller or Session, and nothing is sent to a model automatically. The [RAG guide](../docs/rag.md) shows the full pipeline.
 
@@ -38,7 +38,7 @@ try {
 
 ```ts
 new DocumentReader()
-load(input: ReadInput, options?: ReadOptions): ReadTask
+load<Metadata extends JsonObject = JsonObject>(input: ReadInput, options?: ReadOptions<Metadata>): ReadTask<Metadata>
 ```
 
 `load()` validates the input, starts the read and returns a task at once. Invalid input throws synchronously.
@@ -57,10 +57,10 @@ load(input: ReadInput, options?: ReadOptions): ReadTask
 
 | `ReadOptions` field | Type | Description |
 | --- | --- | --- |
-| `metadata` | `JsonObject` | Copied onto every result. Default `{}`. |
+| `metadata` | `JsonObject` | Copied onto every result. Default `{}`. Its type is inferred as the task's `Metadata`. |
 | `maxBytes` | `number` | Positive integer. A larger source rejects with `SourceTooLarge`. Without it, URL responses are capped at 100 MiB and other sources are not capped. It does not cap the extracted text. |
 
-`ReadTask` has `id`, `result(): Promise<Content[]>` (the same promise on every call) and `cancel(reason?)`, which rejects the pending result with `Cancelled`. Cancelling after completion does nothing.
+`ReadTask<Metadata>` has `id`, `result(): Promise<Content<Metadata>[]>` (the same promise on every call) and `cancel(reason?)`, which rejects the pending result with `Cancelled`. Cancelling after completion does nothing.
 
 ### Formats
 
@@ -80,11 +80,11 @@ Text is decoded as UTF-8; invalid bytes reject. A PDF without a text layer rejec
 ### Content
 
 ```ts
-interface Content {
+interface Content<Metadata extends JsonObject = JsonObject> {
   text: string;
   format: "text" | "markdown";
   source?: { uri?: string; page?: number };
-  metadata: JsonObject;
+  metadata: Metadata;
 }
 ```
 
@@ -108,7 +108,7 @@ chunk(input: Content | readonly Content[]): Chunk[]
 | `tokenizer` | `{ count(text): number }` | | Required for `tokens`. Use the tokenizer of the model the chunks go to. |
 
 ```ts
-interface Chunk extends Content {
+interface Chunk<Metadata extends JsonObject = JsonObject> extends Content<Metadata> {
   position: { contentIndex: number; start: number; end: number };
 }
 ```
@@ -120,27 +120,31 @@ interface Chunk extends Content {
 ```ts
 interface EmbeddingModel {
   readonly ref: Readonly<ModelRef>;
-  embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]>;
-  embedQuery(input: string): Promise<number[]>;
+  embedDocuments(input: readonly (string | { text: string })[], options?: { signal?: AbortSignal }): Promise<number[][]>;
+  embedQuery(input: string, options?: { signal?: AbortSignal }): Promise<number[]>;
 }
 ```
 
-Implement this interface to use another embedding API; no base class is needed. `embedDocuments` returns one vector per input, in order; `Content` and `Chunk` objects are accepted for their `text`. `embedQuery` returns one vector. `ref` identifies the model; vector stores save it per collection.
+Implement this interface to use another embedding API; no base class is needed. `embedDocuments` returns one vector per input, in order; `Content` and `Chunk` objects are accepted for their `text`. `embedQuery` returns one vector. An aborted `signal` rejects the call with the signal's reason. `ref` identifies the model; vector stores save it per collection.
 
-`OpenAIEmbedding` from `@tessar/openai` implements it for the OpenAI embeddings protocol. See its [README](../../../packages/openai/README.md#embeddings) for batching and request options.
+`OpenAIEmbedding` from `@tessar/openai` implements it for the OpenAI embeddings protocol. It passes `signal` to every request and starts no further batch after an abort. See its [README](../../../packages/openai/README.md#embeddings) for batching and request options.
 
 ## VectorStore
 
-Implement this interface to store vectors in another database. The built-in stores implement it.
+```ts
+interface VectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
+```
+
+Implement this interface to store vectors in another database. The built-in stores implement it. `Metadata` is the metadata type of stored records and results; `MetadataInput` is what `insert` accepts. They differ only when a store transforms metadata on write. Both default to `JsonObject`.
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `insert(contents)` | `Promise<string[]>` | Embeds and saves `Content` or `Chunk` objects in one atomic step. Returns the new IDs. Inserting the same content again adds new records. An empty list makes no model call. |
+| `insert(contents)` | `Promise<string[]>` | Embeds and saves `Content<MetadataInput>` or `Chunk<MetadataInput>` objects in one atomic step. Returns the new IDs. Inserting the same content again adds new records. An empty list makes no model call. |
 | `info()` | `Promise<VectorCollectionInfo>` | `{ collection, model, dimensions }`. `dimensions` is `null` until the first insert. |
-| `get(id)` | `Promise<VectorRecord \| null>` | One record: `{ id, createdAt, content, vector }`. |
-| `list(options?)` | `Promise<VectorRecord[]>` | Records matching `filter`, paged with `limit` and `offset`. |
-| `search(query, options?)` | `Promise<SearchResult[]>` | Embeds `query` and returns the nearest records. |
-| `searchText(query, options?)` | `Promise<SearchResult[]>` | Keyword search. Makes no model call. |
+| `get(id)` | `Promise<VectorRecord<Metadata> \| null>` | One record: `{ id, createdAt, content, vector }`. |
+| `list(options?)` | `Promise<Page<VectorRecord<Metadata>>>` | One page of records matching `filter`, oldest first. |
+| `search(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Embeds `query` and returns the nearest records. |
+| `searchText(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Keyword search. Makes no model call. |
 | `delete(selector)` | `Promise<number>` | Deletes by `{ ids }` or by `{ filter }`. Returns the count. |
 | `close()` | `Promise<void>` | Closes the store. It never closes the database connection you passed in. |
 
@@ -152,7 +156,9 @@ Implement this interface to store vectors in another database. The built-in stor
 
 `SearchResult` has `id`, `createdAt`, `content` and `score`. From `search()` the score is the cosine similarity (1 minus the cosine distance), where higher is closer; it is not a percentage. `TextSearchOptions` has `topK` (default 5) and `filter`; from `searchText()` the `score` is a BM25 relevance, on another scale than cosine scores. Combining the two lists is up to you.
 
-`VectorFilter` is `{ source?: { uri?, page? }; metadata?: Record<string, string | number | boolean | null> }`. Every condition must match exactly; metadata conditions apply to top-level keys.
+`VectorListOptions` has `filter`, `cursor` and `limit` (the most records per page). `list()` returns a `Page` (exported by `@tessar/core`): `{ items, nextCursor }`. Pass `nextCursor` as `cursor` to get the next page; it is `null` on the last page. A cursor is opaque: use it only with the store and filter that returned it.
+
+`VectorFilter<Metadata>` is `{ source?: { uri?, page? }; metadata? }`. On an untyped store, `metadata` takes any top-level key with a `string`, `number`, `boolean` or `null` value. On a store with a metadata type, it takes only the keys of that type whose values are such scalars, with their value types; arrays, objects and unknown keys are type errors. Every condition must match exactly.
 
 A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
 
@@ -166,6 +172,24 @@ A collection saves the `ref` of its embedding model. Opening it with another mod
 
 Each needs `@tessar/rag` installed. Tessar never installs database extensions. See the [libSQL](../../../plugins/database/libsql/README.md#independent-vector-storage), [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
+## Reranker
+
+```ts
+type RerankDocument = string | { text: string } | { content: { text: string } };
+
+interface Reranker {
+  rerank<T extends RerankDocument>(
+    query: string,
+    documents: readonly T[],
+    options?: { topK?: number; scoreThreshold?: number; signal?: AbortSignal },
+  ): Promise<RerankResult<T>[]>;
+}
+
+interface RerankResult<T> { document: T; score: number }
+```
+
+Implement this interface to use another reranking API; no base class is needed. Return the original candidates as `document`, best first, at most `topK` of them, without those below `scoreThreshold`. An aborted `signal` rejects with its reason. The [RAG guide](../docs/rag.md#write-your-own-reranker) shows an implementation.
+
 ## OpenAIReranker
 
 ```ts
@@ -175,7 +199,7 @@ new OpenAIReranker(options: { endpoint: string; apiKey: string; model: string; f
 rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; scoreThreshold?: number; signal?: AbortSignal }): Promise<{ document: T; score: number }[]>
 ```
 
-Sends `{ model, query, documents, top_n }` to `endpoint` and returns the best candidates, each with the provider's `score`. Candidates can be strings, `{ text }` objects or search results (`{ content: { text } }`). `topK` defaults to 5. See the [README](../../../packages/openai/README.md#rerank-candidates).
+Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` and returns the best candidates, each with the provider's `score`. Candidates can be strings, `{ text }` objects or search results (`{ content: { text } }`). `topK` defaults to 5. An aborted `signal` rejects with its reason. See the [README](../../../packages/openai/README.md#rerank-candidates).
 
 ## Errors
 

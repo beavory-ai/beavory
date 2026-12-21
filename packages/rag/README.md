@@ -215,10 +215,12 @@ async function prepareVectors(
 ```ts
 interface EmbeddingModel {
   readonly ref: Readonly<ModelRef>; // providerId, modelId, optional connectionId
-  embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]>;
-  embedQuery(input: string): Promise<number[]>;
+  embedDocuments(input: readonly (string | { text: string })[], options?: { signal?: AbortSignal }): Promise<number[][]>;
+  embedQuery(input: string, options?: { signal?: AbortSignal }): Promise<number[]>;
 }
 ```
+
+An aborted `signal` rejects the call with the signal's reason.
 
 Document inputs accept strings or objects with text, including Content[] and
 Chunk[]; lists may mix strings and text objects. The implementation extracts text
@@ -233,14 +235,16 @@ Adapters have a defined provider/model scope. Native task parameters,
 instructions and optional overrides belong to the adapter's configuration.
 The interface does not infer settings from model names or claim automatic support
 for every model. This contract alone makes no network calls, changes no input
-text and adds no batching, retry or cancellation behavior. For the OpenAI
+text and adds no batching or retry behavior. For the OpenAI
 embeddings protocol, install `@tessar/openai` and supply its `OpenAIEmbedding`
 class. Connection and native request options are documented in that package.
 
 ## Vector storage contract
 
 The `VectorStore`, `VectorCollectionInfo`, `VectorRecord`, `VectorFilter`,
-`VectorListOptions` and `VectorDelete` exports are TypeScript contracts. There is
+`VectorListOptions` and `VectorDelete` exports are TypeScript contracts, generic
+over the metadata type (`VectorStore<Metadata, MetadataInput>`, default
+`JsonObject`). Metadata filters accept only the scalar keys of that type. There is
 no vector store runtime class in this package. `@tessar/libsql/vector` implements them as
 `LibsqlVectorStore`, independently of agent state or a Controller. Install
 `@tessar/libsql` and `libsql@0.5.29`; the application owns the native database:
@@ -254,8 +258,8 @@ try {
   const store = new LibsqlVectorStore({ database, embedding: model });
   try {
     await store.insert(chunks);
-    const records = await store.list({ filter: { metadata: { project: "handbook" } } });
-    console.log(records); // { id, createdAt, content, vector }[]
+    const page = await store.list({ filter: { metadata: { project: "handbook" } } });
+    console.log(page.items, page.nextCursor); // { id, createdAt, content, vector }[], string | null
   } finally {
     await store.close();
   }
@@ -268,7 +272,8 @@ No manual mapping, caller IDs or caller timestamps are needed. Content/Chunk
 objects retain their data and are embedded by the configured model. IDs/dates
 are stored persistently, so list/get can rediscover them without retaining the
 insert result. `get(id)` returns a record or null; `delete({ids})` or
-`delete({filter})` returns the deleted count. List is paginated by limit/offset;
+`delete({filter})` returns the deleted count. List returns one page: pass its
+`nextCursor` as `cursor` for the next page, until `nextCursor` is null;
 filters inspect stored source/scalar metadata, not text or embedding similarity.
 See [libSQL storage](../../plugins/database/libsql/README.md#independent-vector-storage) for exact
 parameters, filter/transaction rules and errors. The implementation automatically
@@ -293,7 +298,7 @@ inclusive minimum cosine similarity (-1..1), omitted for no threshold. Optional
 topK. libSQL uses its native approximate float32 cosine index without filters;
 with filters it scores matching rows exactly, which can be slower for large sets.
 The store embeds the question, validates dimensions and does not inject context.
-Use the independent OpenAIReranker below to rerank candidates; hybrid fusion remains
+Use the `Reranker` contract (implemented by `OpenAIReranker` below) to rerank candidates; hybrid fusion remains
 application code.
 
 Pass an EmbeddingModel with a readonly `ref` into the store once. Model identity

@@ -68,7 +68,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     const ids = await store.insert(contents);
     expect(new Set(ids).size).toBe(2);
     for (const id of ids) expect(id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
-    const records = await store.list();
+    const records = (await store.list()).items;
     expect(records.map(row => row.id)).toEqual(ids);
     expect(records.map(row => row.content)).toEqual(contents);
     expect(records.map(row => row.vector)).toEqual(vectors);
@@ -80,25 +80,25 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     expect(await database.command({ ping: 1 })).toMatchObject({ ok: 1 });
     await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
     const reopened = connect();
-    expect(await reopened.list()).toEqual(records);
+    expect((await reopened.list()).items).toEqual(records);
     expect((await reopened.info()).dimensions).toBe(2);
     expect(await reopened.delete({ ids })).toBe(2);
     expect((await reopened.info()).dimensions).toBe(2);
-    expect(await connect("other").list()).toEqual([]);
-    expect(await connect("default", embedding, "other").list()).toEqual([]);
+    expect((await connect("other").list()).items).toEqual([]);
+    expect((await connect("default", embedding, "other").list()).items).toEqual([]);
   });
 
   it("matches typed scalar filters, null rather than missing, arbitrary keys and source fields", async () => {
     const { store } = await fixture();
     const first = { ...content("number", { value: 1, enabled: true, nullable: null, "x.$key": false }), source: { uri: "urn:test", page: 1 } };
     const ids = await store.insert([first, content("string", { value: "1", enabled: "true", "x.$key": "false" }), content("missing")]);
-    expect((await store.list({ filter: { source: first.source, metadata: { value: 1, enabled: true, nullable: null, "x.$key": false } } })).map(row => row.id)).toEqual([ids[0]]);
-    expect((await store.list({ filter: { metadata: { value: "1" } } })).map(row => row.id)).toEqual([ids[1]]);
-    expect((await store.list({ filter: { metadata: { nullable: null } } })).map(row => row.id)).toEqual([ids[0]]);
-    expect((await store.list({ offset: 1, limit: 1 })).map(row => row.id)).toEqual([ids[1]]);
+    expect((await store.list({ filter: { source: first.source, metadata: { value: 1, enabled: true, nullable: null, "x.$key": false } } })).items.map(row => row.id)).toEqual([ids[0]]);
+    expect((await store.list({ filter: { metadata: { value: "1" } } })).items.map(row => row.id)).toEqual([ids[1]]);
+    expect((await store.list({ filter: { metadata: { nullable: null } } })).items.map(row => row.id)).toEqual([ids[0]]);
+    expect((await store.list({ cursor: "1", limit: 1 })).items.map(row => row.id)).toEqual([ids[1]]);
     expect(await store.delete({ ids: [ids[0]!, ids[0]!, randomUUID()] })).toBe(1);
     expect(await store.delete({ filter: { metadata: { value: "1" } } })).toBe(1);
-    expect((await store.list()).map(row => row.id)).toEqual([ids[2]]);
+    expect((await store.list()).items.map(row => row.id)).toEqual([ids[2]]);
   });
 
   it("runs native text OR searches with filters and no query embedding or mongot", async () => {
@@ -126,10 +126,10 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     await expect(store.insert([content("failed")])).rejects.toBe(failure);
     vi.mocked(embedding.embedDocuments).mockResolvedValueOnce([[1, 0], [1, 0, 0]]);
     await expect(store.insert([content("one"), content("two")])).rejects.toMatchObject({ code: "InvalidData" });
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect((await store.info()).dimensions).toBeNull();
     await store.insert([content("works")]);
-    expect(await store.list()).toHaveLength(1);
+    expect((await store.list()).items).toHaveLength(1);
   });
 
   it("rolls back a native batch write failure and keeps the borrowed client usable", async () => {
@@ -140,21 +140,21 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     expect(name).toBeDefined();
     await database.command({ collMod: name!, validator: { forbidden: { $exists: true } }, validationLevel: "strict" });
     await expect(store.insert([content("one"), content("two")])).rejects.toMatchObject({ code: 121 });
-    expect((await store.list()).map(row => row.id)).toEqual([id]);
+    expect((await store.list()).items.map(row => row.id)).toEqual([id]);
     expect((await store.info()).dimensions).toBe(2);
     await database.command({ collMod: name!, validator: {} });
     await store.insert([content("works")]);
-    expect(await store.list()).toHaveLength(2);
+    expect((await store.list()).items).toHaveLength(2);
   });
 
   it("serializes same-model first inserts and rejects conflicting model identities", async () => {
     const { store, connect } = await fixture();
     const peer = connect();
     const results = await Promise.all([store.insert([content("first")]), peer.insert([content("second")])]);
-    expect((await store.list()).map(row => row.id).sort()).toEqual(results.flat().sort());
+    expect((await store.list()).items.map(row => row.id).sort()).toEqual(results.flat().sort());
     await expect(connect("default", model([[1, 0]], "different")).info()).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(connect("default", model([[1, 0, 0]])).insert([content("bad")])).rejects.toMatchObject({ code: "InvalidData" });
-    expect(await store.list()).toHaveLength(2);
+    expect((await store.list()).items).toHaveLength(2);
   });
 
   it("allows exactly one dimension winner during conflicting first inserts", async () => {
@@ -163,7 +163,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     const results = await Promise.allSettled([store.insert([content("two")]), peer.insert([content("three")])]);
     expect(results.filter(row => row.status === "fulfilled")).toHaveLength(1);
     expect(results.find(row => row.status === "rejected")).toMatchObject({ reason: { code: "InvalidData" } });
-    const records = await store.list();
+    const records = (await store.list()).items;
     expect(records).toHaveLength(1);
     expect((await store.info()).dimensions).toBe(records[0]!.vector.length);
   });
@@ -175,7 +175,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     expect(results.filter(row => row.status === "fulfilled")).toHaveLength(1);
     expect(results.find(row => row.status === "rejected")).toMatchObject({ reason: { code: "InvalidConfiguration" } });
     const winner = results[0]!.status === "fulfilled" ? store : peer;
-    expect(await winner.list()).toHaveLength(1);
+    expect((await winner.list()).items).toHaveLength(1);
     expect((await winner.info()).dimensions).toBe(2);
   });
 });

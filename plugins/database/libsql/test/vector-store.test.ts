@@ -28,7 +28,7 @@ it("accepts reader/splitter output directly and rediscovers IDs and UTC dates af
   const store = open({ filename });
   const before = Date.now();
   const ids = await insertVectors(store, { contents: chunks, vectors: [[1, 2], [3, 4]] });
-  const records = await store.list();
+  const records = (await store.list()).items;
   expect(new Set(ids).size).toBe(2);
   expect(records.map(record => record.id)).toEqual(ids);
   expect(records.map(record => record.content)).toEqual(chunks);
@@ -41,7 +41,7 @@ it("accepts reader/splitter output directly and rediscovers IDs and UTC dates af
   }
   await store.close();
   const reopened = open({ filename });
-  expect(await reopened.list()).toEqual(records);
+  expect((await reopened.list()).items).toEqual(records);
   expect(await reopened.get(records[0]!.id)).toEqual(records[0]);
   expect(await reopened.delete({ ids: [records[0]!.id] })).toBe(1);
   expect(await reopened.get(records[0]!.id)).toBeNull();
@@ -56,8 +56,8 @@ it("isolates collections and files, and refuses to change existing dimensions", 
   const [id] = await insertVectors(a, { contents: [content("kept")], vectors: [[1, 2]] });
   expect(await b.get(id!)).toBeNull();
   expect(await b.delete({ ids: [id!] })).toBe(0);
-  expect(await b.list()).toEqual([]);
-  expect(await separate.list()).toEqual([]);
+  expect((await b.list()).items).toEqual([]);
+  expect((await separate.list()).items).toEqual([]);
   const mismatched = open({ filename, collection: "a'; DROP TABLE nope;--", dimensions: 3 });
   await expect(mismatched.insert([content("wrong dimensions")])).rejects.toThrow(TessarRagError);
   expect((await a.get(id!))?.content.text).toBe("kept");
@@ -69,7 +69,7 @@ it("rejects text filters for list/delete without removing records", async () => 
   const filter = { text: "keep", metadata: { project: "handbook" } };
   await expect(store.list({ filter } as never)).rejects.toMatchObject({ code: "InvalidData" });
   await expect(store.delete({ filter } as never)).rejects.toMatchObject({ code: "InvalidData" });
-  expect(await store.list()).toHaveLength(1);
+  expect((await store.list()).items).toHaveLength(1);
 });
 
 it("filters saved source/metadata, pages in insertion order and deletes without retained IDs", async () => {
@@ -82,14 +82,14 @@ it("filters saved source/metadata, pages in insertion order and deletes without 
     ],
     vectors: [[1, 2], [2, 3], [3, 4]],
   });
-  expect((await store.list({ filter: { source: { page: 4 } } })).map(r => r.content.text)).toEqual(["other guide"]);
-  expect((await store.list({ filter: { metadata: { active: true, n: 1, absent: null } } })).length).toBe(1);
-  expect((await store.list({ filter: { metadata: { n: "1" } } })).length).toBe(1);
-  expect(await store.list({ filter: { metadata: { missing: null } } })).toEqual([]);
-  expect((await store.list({ limit: 1, offset: 1 }))[0]?.content.text).toBe("other guide");
-  expect(await store.list({ offset: 100 })).toEqual([]);
+  expect((await store.list({ filter: { source: { page: 4 } } })).items.map(r => r.content.text)).toEqual(["other guide"]);
+  expect((await store.list({ filter: { metadata: { active: true, n: 1, absent: null } } })).items.length).toBe(1);
+  expect((await store.list({ filter: { metadata: { n: "1" } } })).items.length).toBe(1);
+  expect((await store.list({ filter: { metadata: { missing: null } } })).items).toEqual([]);
+  expect((await store.list({ limit: 1, cursor: "1" })).items[0]?.content.text).toBe("other guide");
+  expect((await store.list({ cursor: "100" })).items).toEqual([]);
   expect(await store.delete({ filter: { source: { uri: "file:///manual.pdf" }, metadata: { kind: "manual" } } })).toBe(2);
-  expect((await store.list()).map(r => r.content.text)).toEqual(["last"]);
+  expect((await store.list()).items.map(r => r.content.text)).toEqual(["last"]);
   expect(await store.delete({ filter: { source: { uri: "' OR 1=1 --" } } })).toBe(0);
 });
 
@@ -101,7 +101,7 @@ it("preserves JSON types and literal metadata keys in filter predicates", async 
       { ...content("b"), metadata: { 'a".$': 0, x: false } },
     ], vectors: [[1, 2], [3, 4]]
   });
-  expect((await store.list({ filter: { metadata: { 'a".$': false, x: 0 } } })).map(r => r.content.text)).toEqual(["a"]);
+  expect((await store.list({ filter: { metadata: { 'a".$': false, x: 0 } } })).items.map(r => r.content.text)).toEqual(["a"]);
 });
 
 it.each([
@@ -113,7 +113,7 @@ it.each([
   const store = open();
   await insertVectors(store, { contents: [content("keep")], vectors: [[1, 2]] });
   await expect(store.delete(selector as never)).rejects.toBeInstanceOf(TessarRagError);
-  expect((await store.list()).length).toBe(1);
+  expect((await store.list()).items.length).toBe(1);
 });
 
 it.each([
@@ -127,7 +127,7 @@ it.each([
 ])("rejects invalid inserts before writing: %j", async input => {
   const store = open();
   await expect(insertVectors(store, input as never)).rejects.toBeInstanceOf(TessarRagError);
-  expect(await store.list()).toEqual([]);
+  expect((await store.list()).items).toEqual([]);
 });
 
 it("rolls back a late SQLite insert failure and retains the native error", async () => {
@@ -142,7 +142,7 @@ it("rolls back a late SQLite insert failure and retains the native error", async
       .catch((error: unknown) => error);
     expect(error).toMatchObject({ code: "SQLITE_CONSTRAINT_TRIGGER", message: "late write failure" });
     expect(TessarRagError.isInstance(error)).toBe(false);
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect(await store.searchText("first reject")).toEqual([]);
     expect(await insertVectors(store, { contents: [content("after")], vectors: [[1, 2]] })).toHaveLength(1);
   } finally { db.close(); }
@@ -152,7 +152,7 @@ it("validates configuration, pagination and closed handles", async () => {
   for (const configuration of [{ embedding: null }, { embedding: {} }, { collection: " " }, { database: null }, { unexpected: true }])
     expect(() => open(configuration)).toThrow(TessarRagError);
   const store = open();
-  for (const query of [{ limit: 0 }, { limit: 1001 }, { limit: null }, { limit: "1" }, { offset: -1 }, { offset: 0.5 }, { offset: null }, { order: "desc" }])
+  for (const query of [{ limit: 0 }, { limit: 1001 }, { limit: null }, { limit: "1" }, { offset: 1 }, { cursor: "-1" }, { cursor: "0.5" }, { cursor: null }, { cursor: 1 }, { order: "desc" }])
     await expect(store.list(query as never)).rejects.toBeInstanceOf(TessarRagError);
   expect(await insertVectors(store, { contents: [], vectors: [] })).toEqual([]);
   await store.close();

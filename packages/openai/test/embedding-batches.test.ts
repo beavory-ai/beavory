@@ -107,3 +107,57 @@ it.each([0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1, null])("rejects
   for (const key of ["batchSize", "concurrency"])
     expect(() => new OpenAIEmbedding({ apiKey: "test", model: "fixture", [key]: value } as never)).toThrow();
 });
+
+it("rejects with the signal's reason and sends no batch after an abort", async () => {
+  let requests = 0;
+  const controller = new AbortController();
+  const reason = new Error("user cancelled");
+  const embedding = new OpenAIEmbedding({
+    apiKey: "test", model: "fixture", batchSize: 1, maxRetries: 0,
+    fetch: async (_url, init) => {
+      requests++;
+      controller.abort(reason);
+      return response(JSON.parse(String(init?.body)).input);
+    },
+  });
+  await expect(embedding.embedDocuments(["0", "1", "2"], { signal: controller.signal })).rejects.toBe(reason);
+  expect(requests).toBe(1);
+});
+
+it("passes the signal to every request and rejects an in-flight request with the signal's reason", async () => {
+  const signals: AbortSignal[] = [];
+  const controller = new AbortController();
+  const reason = new Error("user cancelled");
+  const embedding = new OpenAIEmbedding({
+    apiKey: "test", model: "fixture", batchSize: 1, concurrency: 2, maxRetries: 0,
+    fetch: async (_url, init) => new Promise((_resolve, reject) => {
+      signals.push(init!.signal!);
+      init!.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+  });
+  const pending = embedding.embedDocuments(["0", "1", "2"], { signal: controller.signal });
+  await expect.poll(() => signals.length).toBe(2);
+  controller.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+  expect(signals.every(signal => signal.aborted)).toBe(true);
+  expect(signals).toHaveLength(2);
+});
+
+it("rejects embedQuery and embedDocuments with an already aborted signal's reason before any request", async () => {
+  let requests = 0;
+  const reason = new Error("stop");
+  const embedding = new OpenAIEmbedding({
+    apiKey: "test", model: "fixture", fetch: async (_url, init) => { requests++; return response(JSON.parse(String(init?.body)).input); },
+  });
+  const signal = AbortSignal.abort(reason);
+  await expect(embedding.embedQuery("0", { signal })).rejects.toBe(reason);
+  await expect(embedding.embedDocuments(["0"], { signal })).rejects.toBe(reason);
+  await expect(embedding.embedDocuments([], { signal })).rejects.toBe(reason);
+  expect(requests).toBe(0);
+});
+
+it("rejects invalid embedding call options", async () => {
+  const embedding = new OpenAIEmbedding({ apiKey: "test", model: "fixture", fetch: async () => response(["0"]) });
+  await expect(embedding.embedQuery("0", null as never)).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(embedding.embedDocuments(["0"], { signal: "stop" } as never)).rejects.toMatchObject({ code: "InvalidData" });
+});

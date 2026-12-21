@@ -1,5 +1,15 @@
 import type { Chunk, Content } from "../ingestion/types.js";
-import type { ModelRef } from "@tessar/core";
+import type { JsonObject, ModelRef, Page } from "@tessar/core";
+
+type MetadataScalar = string | number | boolean | null;
+
+/** Keys of `M` whose values are JSON scalars: string, number, boolean or null. */
+export type ScalarKeys<M> = { [K in keyof M]-?: Exclude<M[K], undefined> extends MetadataScalar ? K : never }[keyof M];
+
+/** Exact-match metadata conditions: any scalar key on an untyped store, the scalar keys of `M` on a typed one. */
+export type MetadataFilter<M> = string extends keyof M
+  ? Readonly<Record<string, MetadataScalar>>
+  : Readonly<Partial<Pick<M, ScalarKeys<M>>>>;
 
 export interface VectorCollectionInfo {
   collection: string;
@@ -7,58 +17,64 @@ export interface VectorCollectionInfo {
   dimensions: number | null;
 }
 
-export interface VectorRecord {
+export interface VectorRecord<Metadata extends JsonObject = JsonObject> {
   id: string;
   createdAt: string;
-  content: Content | Chunk;
+  content: Content<Metadata> | Chunk<Metadata>;
   vector: number[];
 }
 
-export interface VectorSearchOptions {
+export interface VectorSearchOptions<Metadata extends JsonObject = JsonObject> {
   /** Maximum candidates to return; defaults to 5. */
   topK?: number;
   /** Inclusive minimum cosine similarity, between -1 and 1; omitted means no threshold. */
   scoreThreshold?: number;
-  filter?: VectorFilter;
+  filter?: VectorFilter<Metadata>;
 }
 
 /** One match. `score` is cosine similarity (1 - cosine distance, larger is nearer) from `search`, BM25 relevance (larger is better, not on the cosine scale) from `searchText`, and the backend's native score from `searchNative`. */
-export interface SearchResult {
+export interface SearchResult<Metadata extends JsonObject = JsonObject> {
   id: string;
   createdAt: string;
-  content: Content | Chunk;
+  content: Content<Metadata> | Chunk<Metadata>;
   score: number;
 }
 
-export interface TextSearchOptions {
+export interface TextSearchOptions<Metadata extends JsonObject = JsonObject> {
   /** Maximum matches to return; defaults to 5. */
   topK?: number;
-  filter?: VectorFilter;
+  filter?: VectorFilter<Metadata>;
 }
 
-export interface VectorFilter {
+export interface VectorFilter<Metadata extends JsonObject = JsonObject> {
   source?: { uri?: string; page?: number };
-  /** Exact matches on top-level metadata keys; all conditions must match. */
-  metadata?: Readonly<Record<string, string | number | boolean | null>>;
+  /** Exact matches on top-level scalar metadata keys; all conditions must match. */
+  metadata?: MetadataFilter<Metadata>;
 }
 
-export interface VectorListOptions {
-  filter?: VectorFilter;
+export interface VectorListOptions<Metadata extends JsonObject = JsonObject> {
+  filter?: VectorFilter<Metadata>;
+  /** Opaque `nextCursor` from the previous page; omitted starts at the first record. */
+  cursor?: string;
+  /** Most records per page. */
   limit?: number;
-  offset?: number;
 }
 
-export type VectorDelete =
+export type VectorDelete<Metadata extends JsonObject = JsonObject> =
   | { ids: readonly string[]; filter?: never }
-  | { filter: VectorFilter; ids?: never };
+  | { filter: VectorFilter<Metadata>; ids?: never };
 
-export interface VectorStore {
-  insert(contents: readonly (Content | Chunk)[]): Promise<string[]>;
+/**
+ * Saves contents with their vectors and searches them. `Metadata` is the stored (read) metadata type,
+ * `MetadataInput` the type `insert` accepts; they differ when a store transforms metadata on write.
+ */
+export interface VectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
+  insert(contents: readonly Content<MetadataInput>[]): Promise<string[]>;
   info(): Promise<VectorCollectionInfo>;
-  get(id: string): Promise<VectorRecord | null>;
-  list(options?: VectorListOptions): Promise<VectorRecord[]>;
-  search(query: string, options?: VectorSearchOptions): Promise<SearchResult[]>;
-  searchText(query: string, options?: TextSearchOptions): Promise<SearchResult[]>;
-  delete(selector: VectorDelete): Promise<number>;
+  get(id: string): Promise<VectorRecord<Metadata> | null>;
+  list(options?: VectorListOptions<Metadata>): Promise<Page<VectorRecord<Metadata>>>;
+  search(query: string, options?: VectorSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>;
+  searchText(query: string, options?: TextSearchOptions<Metadata>): Promise<SearchResult<Metadata>[]>;
+  delete(selector: VectorDelete<Metadata>): Promise<number>;
   close(): Promise<void>;
 }

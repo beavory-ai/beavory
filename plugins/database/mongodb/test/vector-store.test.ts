@@ -75,7 +75,7 @@ describe("MongoDBVectorStore", () => {
     const ids = await f.store.insert([f.content, { ...f.content, text: "second" }]);
     expect(ids).toHaveLength(2);
     expect(await f.store.get(ids[0]!)).toMatchObject({ id: ids[0], content: f.content, vector: [1, 0] });
-    expect((await f.store.list()).map(r => r.id)).toEqual(ids);
+    expect((await f.store.list()).items.map(r => r.id)).toEqual(ids);
     expect(await f.store.info()).toMatchObject({ dimensions: 2 });
     expect(f.data().rows[0].filterTokens).toContain('["metadata","a.$b",null]');
     expect(f.data().rows[0].filterTokens).not.toContain('["metadata","nested",{"a":1}]');
@@ -91,7 +91,7 @@ describe("MongoDBVectorStore", () => {
     const error = new MongoServerError({ message: "duplicate", code: 11000 }); f.data().insertMany.mockRejectedValueOnce(error);
     await expect(f.store.insert([f.content])).rejects.toBe(error);
     expect(await f.store.info()).toMatchObject({ dimensions: null });
-    expect(await f.store.list()).toEqual([]);
+    expect((await f.store.list()).items).toEqual([]);
     expect(f.session.endSession).toHaveBeenCalledOnce();
     await f.store.insert([f.content]);
     expect(f.data().rows[0].sequence).toBe(1);
@@ -110,9 +110,9 @@ describe("MongoDBVectorStore", () => {
 
   it("uses typed AND tokens for list and delete without interpreting arbitrary keys", async () => {
     const f = fixture(); const ids = await f.store.insert([f.content, { ...f.content, metadata: {} }]);
-    expect((await f.store.list({ filter: { metadata: { "a.$b": null }, source: { page: 1 } } })).map(r => r.id)).toEqual([ids[0]]);
+    expect((await f.store.list({ filter: { metadata: { "a.$b": null }, source: { page: 1 } } })).items.map(r => r.id)).toEqual([ids[0]]);
     expect(await f.store.delete({ filter: { metadata: { "a.$b": null } } })).toBe(1);
-    expect((await f.store.list()).map(r => r.id)).toEqual([ids[1]]);
+    expect((await f.store.list()).items.map(r => r.id)).toEqual([ids[1]]);
   });
 
   it("checks vector index readiness each call, filters before exact topK and approximates unfiltered search", async () => {
@@ -197,7 +197,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); await f.store.insert([f.content]);
     f.embedding.embedDocuments.mockResolvedValueOnce([[1, 0, 0]]);
     await expect(f.store.insert([f.content])).rejects.toMatchObject({ code: "InvalidData" });
-    expect((await f.store.list())).toHaveLength(1);
+    expect((await f.store.list()).items).toHaveLength(1);
     expect(f.data().insertMany).toHaveBeenCalledWith(expect.any(Array), { session: f.session, ordered: true });
     expect(f.session.withTransaction).toHaveBeenCalledWith(expect.any(Function), {
       readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary",
@@ -209,7 +209,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); await f.store.insert([f.content]);
     const namespaced = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, namespace: "other" });
     const other = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, collection: "other" });
-    expect(await namespaced.list()).toEqual([]); expect(await other.list()).toEqual([]);
+    expect((await namespaced.list()).items).toEqual([]); expect((await other.list()).items).toEqual([]);
     expect([...f.collections.keys()]).toContain("other_tessar_vector_collections");
     const mismatch = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: { ...f.embedding, ref: { providerId: "test", modelId: "v2" } } });
     await expect(mismatch.info()).rejects.toMatchObject({ code: "InvalidConfiguration" });

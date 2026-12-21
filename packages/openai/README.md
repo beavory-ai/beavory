@@ -251,9 +251,10 @@ changed weights or routing behind an unchanged endpoint/model name.
 | `user` | Optional native request user identifier |
 | `encoding_format` | Optional `float` or `base64`; both return numeric arrays from Tessar |
 
-`embedDocuments(input: readonly (string | { text: string })[])` returns `Promise<number[][]>` in input
-order, using response indices. `embedQuery(input: string)` returns
-`Promise<number[]>`. Pass raw strings, Content[] or Chunk[] directly; objects
+`embedDocuments(input: readonly (string | { text: string })[], options?)` returns `Promise<number[][]>` in input
+order, using response indices. `embedQuery(input: string, options?)` returns
+`Promise<number[]>`. Pass `{ signal }` to cancel: it goes to every request, an
+aborted signal starts no further batch, and the call rejects with the signal's reason. Pass raw strings, Content[] or Chunk[] directly; objects
 contribute only their text. Metadata, source, page numbers and position are not
 sent to the model. Text/newlines are preserved and extracted text is snapshotted
 when the call starts. Each input item remains one embedding unit, with no
@@ -370,7 +371,9 @@ score: providerRerankScore }[]`, sorted descending; original retrieval scores
 remain inside the candidate. `topK` defaults to 5, capped at candidate count;
 optional `scoreThreshold` uses the provider's native scale. Empty input skips
 HTTP. Pass `signal` in the method options to cancel the request and response
-read, for example `{ signal: context.signal }` inside a Tessar tool.
+read, for example `{ signal: context.signal }` inside a Tessar tool; an aborted
+signal rejects with its reason. `OpenAIReranker` implements the `Reranker`
+interface from `@tessar/rag`.
 Constructor requires a complete endpoint, API key and model; optional
 `fetch` supplies the transport. The endpoint must accept
 `{ model, query, documents: string[], top_n }` and return

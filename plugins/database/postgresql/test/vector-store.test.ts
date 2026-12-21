@@ -114,7 +114,7 @@ it("keeps native search and storage usable when pg_search is absent", async () =
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
   await expect(store.searchText("manual")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(await store.searchNative("manual")).toEqual([]);
-  expect(await store.list()).toEqual([]);
+  expect((await store.list()).items).toEqual([]);
   expect(await store.info()).toMatchObject({ dimensions: null });
   expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
   expect(f.embedding.embedQuery).not.toHaveBeenCalled();

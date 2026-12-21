@@ -96,10 +96,10 @@ RAG has two halves. Ingestion runs when documents change; retrieval runs for eve
 | Split text into chunks | `DocumentSplitter` | `@tessar/rag` |
 | Turn text into vectors | An `EmbeddingModel`, such as `OpenAIEmbedding` | `@tessar/openai`, or your own |
 | Save chunks with their vectors, search them | A `VectorStore`: `LibsqlVectorStore`, `PostgresqlVectorStore` or `MongoDBVectorStore` | `@tessar/libsql/vector`, `@tessar/postgresql/vector`, `@tessar/mongodb/vector` |
-| Reorder candidates with a stronger model | `OpenAIReranker` | `@tessar/openai` |
+| Reorder candidates with a stronger model | A `Reranker`, such as `OpenAIReranker` | `@tessar/openai`, or your own |
 | Give passages to the model | A tool or a `context.prepare` hook | `@tessar/core` |
 
-`EmbeddingModel` and `VectorStore` are interfaces exported by `@tessar/rag`. Write your code against them, and you can switch databases or embedding providers without changing it.
+`EmbeddingModel`, `VectorStore` and `Reranker` are interfaces exported by `@tessar/rag`. Write your code against them, and you can switch databases, embedding providers or rerankers without changing it. Tessar provides `OpenAIEmbedding` and `OpenAIReranker` for OpenAI-compatible endpoints and a vector store for each of libSQL, PostgreSQL and MongoDB. For anything else, implement the interface yourself: see [Use your own embedding model](#use-your-own-embedding-model) and [Write your own reranker](#write-your-own-reranker).
 
 ## Read documents
 
@@ -135,7 +135,7 @@ const upload = await reader
 - **Sources.** Give exactly one of `path`, `url`, `text` or `data`. A path gets its format from the file extension, a URL from its `Content-Type` (or its extension when the type is missing or `application/octet-stream`). Byte input needs a `mimeType`, and inline text defaults to `text/plain`.
 - **Formats.** It reads plain text, Markdown, HTML, JSON, CSV, PDF, DOCX and XLSX. HTML and CSV come back as Markdown (`format: "markdown"`). A PDF gives one item per page and an XLSX one per sheet. Another type rejects with `UnsupportedFormat`.
 - **No OCR.** A PDF with no text layer, such as a scan, rejects with `ExtractionUnavailable`.
-- **Metadata** you pass in the second argument is copied onto every item, and from there onto every chunk. Put what you will filter searches by here: a project, a language, a document ID.
+- **Metadata** you pass in the second argument is copied onto every item, and from there onto every chunk. Put what you will filter searches by here: a project, a language, a document ID. Its type is inferred from the value: with `{ metadata: { product: "router" } }`, `result()` returns `Content<{ product: string }>[]`, so `manual[0].metadata.product` is a `string`.
 - **Size.** Pass `{ maxBytes }` to reject larger sources with `SourceTooLarge`. Without it, URL responses are capped at 100 MiB and other sources are not capped.
 - **Cancel.** Keep the task and call `task.cancel()`; its `result()` rejects with `Cancelled`.
 - **HTTP errors.** A URL that answers with an error status rejects with `SourceReadFailed`, with the status in `details`. File system and network errors are thrown unchanged.
@@ -224,7 +224,30 @@ export async function replaceDocument(store: VectorStore, documentId: string, ch
 }
 ```
 
-`delete()` takes `{ ids }` or `{ filter }` and returns how many records it removed. The delete and the insert are two operations: a search between them does not find the document. `list({ filter, limit, offset })` pages through records with their vectors, and `get(id)` returns one record or `null`.
+`delete()` takes `{ ids }` or `{ filter }` and returns how many records it removed. The delete and the insert are two operations: a search between them does not find the document. `get(id)` returns one record or `null`.
+
+### List records
+
+`list()` returns one page of records with their vectors, oldest first, as `{ items, nextCursor }`. Pass `nextCursor` back as `cursor` to get the next page; it is `null` on the last page:
+
+```ts
+import type { VectorRecord, VectorStore } from "@tessar/rag";
+
+const PAGE_SIZE = 100;
+
+export async function listProject(store: VectorStore, project: string): Promise<VectorRecord[]> {
+  const records: VectorRecord[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await store.list({ filter: { metadata: { project } }, limit: PAGE_SIZE, cursor });
+    records.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return records;
+}
+```
+
+The cursor is an opaque string: keep it as you got it, and use it only with the store and filter that returned it.
 
 ## Search
 
@@ -402,9 +425,44 @@ const ranked = await reranker.rerank(question, candidates, { topK: KEEP });
 
 - Each result has the original candidate as `document` and the reranker's own `score`. The vector score stays inside `document`.
 - Candidates can be search results, chunks, `{ text }` objects or strings; only the text is sent.
-- `topK` defaults to 5. `scoreThreshold` drops results below a score on the provider's scale. Pass `signal` to cancel the request.
+- `topK` defaults to 5. `scoreThreshold` drops results below a score on the provider's scale. Pass `signal` to cancel the request; an aborted signal rejects with its reason.
 - The endpoint must accept `{ model, query, documents, top_n }` and answer `{ results: [{ index, relevance_score }] }`, as Cohere and OpenRouter do. An error status rejects with `RerankFailed`.
 
+### Write your own reranker
+
+`OpenAIReranker` implements the `Reranker` interface from `@tessar/rag`. To use a reranker with another protocol, such as a local cross-encoder, implement the interface. No base class is needed:
+
+```ts
+import type { RerankDocument, RerankOptions, RerankResult, Reranker } from "@tessar/rag";
+
+const RERANK_URL = "http://localhost:8080/rerank";
+const DEFAULT_TOP_K = 5;
+
+const textOf = (document: RerankDocument) =>
+  typeof document === "string" ? document : "text" in document ? document.text : document.content.text;
+
+export class LocalReranker implements Reranker {
+  async rerank<T extends RerankDocument>(query: string, documents: readonly T[], options: RerankOptions = {}): Promise<RerankResult<T>[]> {
+    const { topK = DEFAULT_TOP_K, scoreThreshold, signal } = options;
+    const response = await fetch(RERANK_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ query, texts: documents.map(textOf) }),
+      signal,
+    });
+    if (!response.ok) throw new Error(`Rerank request failed: HTTP ${response.status}`);
+    const scores = (await response.json()) as number[];
+    return documents
+      .map((document, index) => ({ document, score: scores[index]! }))
+      .filter((result) => scoreThreshold === undefined || result.score >= scoreThreshold)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+  }
+}
+```
+
+- Return the original candidates as `document`, best first, at most `topK` of them.
+- Pass `signal` to your requests, so a cancelled run stops the call.
 ## Use another database
 
 All three stores implement `VectorStore`, so the rest of your code does not change. Each takes a connection you own.
@@ -453,19 +511,23 @@ const EMBED_URL = "http://localhost:8080/embed";
 export class LocalEmbedding implements EmbeddingModel {
   readonly ref = { providerId: "local", modelId: "bge-small-en-v1.5" };
 
-  async embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]> {
+  async embedDocuments(
+    input: readonly (string | { text: string })[],
+    options: { signal?: AbortSignal } = {},
+  ): Promise<number[][]> {
     const texts = input.map((item) => (typeof item === "string" ? item : item.text));
     const response = await fetch(EMBED_URL, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ inputs: texts }),
+      signal: options.signal,
     });
     if (!response.ok) throw new Error(`Embedding request failed: HTTP ${response.status}`);
     return (await response.json()) as number[][];
   }
 
-  async embedQuery(input: string): Promise<number[]> {
-    const [vector] = await this.embedDocuments([input]);
+  async embedQuery(input: string, options: { signal?: AbortSignal } = {}): Promise<number[]> {
+    const [vector] = await this.embedDocuments([input], options);
     return vector!;
   }
 }
@@ -474,6 +536,7 @@ export class LocalEmbedding implements EmbeddingModel {
 - `embedDocuments()` returns one vector per input, in the same order. Every vector must have the same length and contain finite numbers that are not all zero; the store rejects anything else before it writes.
 - `ref` is how a collection recognizes the model. Change `modelId` whenever the model changes, so a collection built with the old model rejects the new one instead of mixing vectors.
 - Batching, retries and timeouts are yours. The store calls `embedDocuments()` once per `insert()`, so split very large inserts yourself if your API limits a request.
+- Pass the `signal` option to your requests. A caller that aborts it expects the call to reject with the signal's reason. `OpenAIEmbedding` does this, and also starts no further batch after an abort.
 
 `OpenAIEmbedding` implements the same interface for any endpoint that speaks the OpenAI embeddings protocol, with `dimensions`, `timeout` and `maxRetries` options; see its [README](../../../packages/openai/README.md#embeddings). To store vectors in another database, implement `VectorStore`; see the [RAG reference](../reference/rag.md#vectorstore).
 

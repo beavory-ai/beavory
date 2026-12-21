@@ -69,7 +69,7 @@ const database = new Database(":memory:");
 const vectorStore = new LibsqlVectorStore({ database, embedding });
 try {
   const ids = await vectorStore.insert(chunks);
-  const stored = await vectorStore.list();
+  const stored = (await vectorStore.list()).items;
   assert.deepEqual(stored.map(record => record.content), chunks);
   assert.deepEqual(stored.map(record => record.vector), documentVectors);
   assert.deepEqual(stored.map(record => record.id), ids);
@@ -92,7 +92,7 @@ try {
   assert.ok(textMatches[0]!.score > 0);
   assert.ok(!("vector" in textMatches[0]!));
   assert.equal(await vectorStore.delete({ ids }), ids.length);
-  assert.deepEqual(await vectorStore.list(), []);
+  assert.deepEqual((await vectorStore.list()).items, []);
   assert.deepEqual(await vectorStore.search("question"), []);
   assert.deepEqual(await vectorStore.searchText("Setup Run"), []);
 } finally {

@@ -45,7 +45,7 @@ it("maintains isolated native indexes, committed deletion and reopen across conn
     expect(search(inspect, indexB, [1, 2, 3])).toEqual([idB]);
     await a.close();
     const reopened = createTestStore({ filename, collection: "a';--", dimensions: 2 });
-    try { expect(await reopened.list()).toEqual([]); } finally { await reopened.close(); }
+    try { expect((await reopened.list()).items).toEqual([]); } finally { await reopened.close(); }
     await b.delete({ ids: [idB!] });
     expect(search(inspect, indexB, [1, 2, 3])).toEqual([]);
   } finally { inspect.close(); await a.close(); await b.close(); }
@@ -72,7 +72,7 @@ it("rolls back main records when a native index write fails late", async () => {
       WHEN NEW.record_sequence>2 BEGIN SELECT RAISE(ABORT,'index failure'); END`);
     await expect(insertVectors(store, { contents: [content("one"), content("two")], vectors: [[1, 2], [3, 4]] }))
       .rejects.toThrow("index failure");
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect(search(inspect, index!, [1, 2])).toEqual([]);
     expect(await store.searchText("one two")).toEqual([]);
   } finally { inspect.close(); await store.close(); }

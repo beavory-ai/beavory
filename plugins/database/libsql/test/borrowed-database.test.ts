@@ -17,7 +17,7 @@ it("isolates state and vectors by namespace without owning the application conne
     const av = new LibsqlVectorStore({ database, namespace: "a", embedding, collection: "handbook" });
     const bv = new LibsqlVectorStore({ database, namespace: "b", embedding, collection: "handbook" });
     await av.insert([{ text: "only a", format: "text", metadata: {} }]);
-    expect(await bv.list()).toEqual([]);
+    expect((await bv.list()).items).toEqual([]);
     expect(await av.searchText("only")).toHaveLength(1);
     await av.close();
     await a.close();

@@ -64,7 +64,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     const ids = await store.insert(contents);
     expect(new Set(ids).size).toBe(2);
     for (const id of ids) expect(id).toMatch(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
-    const records = await store.list();
+    const records = (await store.list()).items;
     expect(records.map((record) => record.id)).toEqual(ids);
     expect(records.map((record) => record.content)).toEqual(contents);
     expect(records.map((record) => record.vector)).toEqual(vectors);
@@ -76,7 +76,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect(indexes.rows.some((row) => /USING hnsw.*vector_cosine_ops/i.test(row.indexdef))).toBe(true);
     await store.close();
     const reopened = connect();
-    expect(await reopened.list()).toEqual(records);
+    expect((await reopened.list()).items).toEqual(records);
     expect((await reopened.info()).dimensions).toBe(2);
     expect(await reopened.delete({ ids })).toBe(2);
     expect((await reopened.info()).dimensions).toBe(2);
@@ -88,13 +88,13 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     const { store } = fixture();
     const first = { ...content("number", { value: 1, enabled: true, nullable: null }), source: { uri: "urn:test", page: 1 } };
     const ids = await store.insert([first, content("string", { value: "1" }), content("missing")]);
-    expect((await store.list({ filter: { source: first.source, metadata: { value: 1, enabled: true, nullable: null } } })).map((record) => record.id)).toEqual([ids[0]]);
-    expect((await store.list({ filter: { metadata: { value: "1" } } })).map((record) => record.id)).toEqual([ids[1]]);
-    expect((await store.list({ filter: { metadata: { nullable: null } } })).map((record) => record.id)).toEqual([ids[0]]);
-    expect((await store.list({ offset: 1, limit: 1 })).map((record) => record.id)).toEqual([ids[1]]);
+    expect((await store.list({ filter: { source: first.source, metadata: { value: 1, enabled: true, nullable: null } } })).items.map((record) => record.id)).toEqual([ids[0]]);
+    expect((await store.list({ filter: { metadata: { value: "1" } } })).items.map((record) => record.id)).toEqual([ids[1]]);
+    expect((await store.list({ filter: { metadata: { nullable: null } } })).items.map((record) => record.id)).toEqual([ids[0]]);
+    expect((await store.list({ cursor: "1", limit: 1 })).items.map((record) => record.id)).toEqual([ids[1]]);
     expect(await store.delete({ ids: [ids[0]!, ids[0]!, randomUUID()] })).toBe(1);
     expect(await store.delete({ filter: { metadata: { value: "1" } } })).toBe(1);
-    expect((await store.list()).map((record) => record.id)).toEqual([ids[2]]);
+    expect((await store.list()).items.map((record) => record.id)).toEqual([ids[2]]);
   });
 
   it("ranks cosine scores and applies filters before topK with one query embedding", async () => {
@@ -133,7 +133,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     if (!hasBM25) {
       await expect(store.searchText("alpha")).rejects.toMatchObject({ code: "InvalidConfiguration" });
       expect(await store.searchNative("alpha")).toHaveLength(2);
-      expect(await store.list()).toHaveLength(3);
+      expect((await store.list()).items).toHaveLength(3);
       return;
     }
     const results = await store.searchText("alpha");
@@ -156,19 +156,19 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     await other.insert([content("other")]);
     expect(await other.get(id!)).toBeNull();
     expect(await isolated.get(id!)).toBeNull();
-    expect((await store.list()).map((record) => record.content.text)).toEqual(["private"]);
+    expect((await store.list()).items.map((record) => record.content.text)).toEqual(["private"]);
   });
 
   it("serializes first inserts across handles and rejects conflicting dimensions/model", async () => {
     const { store, connect } = fixture();
     const peer = connect();
     const inserted = await Promise.all([store.insert([content("first")]), peer.insert([content("second")])]);
-    expect((await store.list()).map((record) => record.id).sort()).toEqual(inserted.flat().sort());
+    expect((await store.list()).items.map((record) => record.id).sort()).toEqual(inserted.flat().sort());
     const wrongDimensions = connect("default", model([[1, 0, 0]]));
     await expect(wrongDimensions.insert([content("bad")])).rejects.toMatchObject({ code: "InvalidData" });
     const wrongModel = connect("default", model([[1, 0]], "different"));
     await expect(wrongModel.info()).rejects.toMatchObject({ code: "InvalidConfiguration" });
-    expect(await store.list()).toHaveLength(2);
+    expect((await store.list()).items).toHaveLength(2);
   });
 
   it("leaves no writes on provider failure or invalid vector batches", async () => {
@@ -179,10 +179,10 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     await expect(store.insert([content("failed")])).rejects.toBe(failure);
     vi.mocked(embedding.embedDocuments).mockResolvedValueOnce([[1, 0], [1, 0, 0]]);
     await expect(store.insert([content("one"), content("two")])).rejects.toMatchObject({ code: "InvalidData" });
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect((await store.info()).dimensions).toBeNull();
     await store.insert([content("works")]);
-    expect(await store.list()).toHaveLength(1);
+    expect((await store.list()).items).toHaveLength(1);
   });
 
   it("allows only one dimension winner during conflicting first inserts", async () => {
@@ -196,7 +196,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect(results.find((result) => result.status === "rejected")).toMatchObject({
       reason: { code: "InvalidData" },
     });
-    const records = await store.list();
+    const records = (await store.list()).items;
     expect(records).toHaveLength(1);
     expect((await store.info()).dimensions).toBe(records[0]!.vector.length);
   });
@@ -205,7 +205,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     const { store, pool } = fixture(model([Array.from({ length: 2001 }, () => 1)]));
     await expect(store.insert([content("too wide")])).rejects.toThrow(/2000|dimensions/i);
     expect((await store.info()).dimensions).toBeNull();
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect(await pool.query("SELECT 1 AS alive")).toMatchObject({ rows: [{ alive: 1 }] });
   });
 });

@@ -2,7 +2,7 @@ import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/core";
+import { canonicalJson, immutable, TessarError, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
@@ -104,19 +104,22 @@ export class PostgresqlVectorStore implements VectorStore {
     });
   }
 
-  async list(options: VectorListOptions = {}): Promise<VectorRecord[]> {
+  async list(options: VectorListOptions = {}): Promise<Page<VectorRecord>> {
     this.#assertOpen();
     object(options, "list options");
-    keys(options, ["filter", "limit", "offset"]);
-    const limit = options.limit === undefined ? 100 : options.limit, offset = options.offset === undefined ? 0 : options.offset;
+    keys(options, ["filter", "limit", "cursor"]);
+    const limit = options.limit === undefined ? 100 : options.limit;
+    // shortcut: the cursor is a decimal offset; Task 2 replaces it with a keyset cursor and the 50/200 page limits.
+    const offset = options.cursor === undefined ? 0 : Number(options.cursor);
     if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
-      || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
-      invalid("Require integer limit 1..1000 and nonnegative safe integer offset");
+      || (options.cursor !== undefined && (typeof options.cursor !== "string" || !/^\d+$/.test(options.cursor)))
+      || !Number.isSafeInteger(offset))
+      invalid("Require integer limit 1..1000 and a cursor from a previous page");
     const where = options.filter === undefined ? { sql: "true", values: [] } : predicate(options.filter);
     await this.#init();
-    return this.#transaction(async client => (await client.query(`SELECT id,created_at,content,vector FROM ${this.#table}
+    return page(await this.#transaction(async client => (await client.query(`SELECT id,created_at,content,vector FROM ${this.#table}
       WHERE ${where.sql} ORDER BY sequence LIMIT $${where.values.length + 1} OFFSET $${where.values.length + 2}`,
-      [...where.values, limit, offset])).rows.map(record));
+      [...where.values, limit, offset])).rows.map(record)), limit, offset);
   }
 
   async search(query: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
@@ -267,6 +270,9 @@ function quote(value: string): string { return '"' + value.replaceAll('"', '""')
 function identity(ref: Readonly<ModelRef>): ModelRef {
   return { providerId: ref.providerId, modelId: ref.modelId, ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }) };
 }
+const page = (items: VectorRecord[], limit: number, offset: number): Page<VectorRecord> =>
+  ({ items, nextCursor: items.length === limit ? String(offset + limit) : null });
+
 function record(row: Record<string, unknown>): VectorRecord {
   return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content | Chunk, vector: row.vector as number[] };
 }

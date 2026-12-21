@@ -1,5 +1,6 @@
 import type Database from "libsql";
 import { expect, it } from "vitest";
+import type { Page } from "@tessar/core";
 import { LibsqlVectorStore, type LibsqlVectorStoreOptions } from "@tessar/libsql/vector";
 import * as storage from "../src/index.js";
 import type { Chunk, Content, EmbeddingModel, TextSearchOptions, VectorCollectionInfo, VectorRecord, VectorSearchOptions, SearchResult, VectorStore } from "@tessar/rag";
@@ -20,7 +21,7 @@ it("exposes independent vector storage with generated identity and dates", () =>
     // @ts-expect-error dimensions are inferred, not configured on the store
     new LibsqlVectorStore({ ...config, dimensions: 2 });
     const record: Promise<VectorRecord | null> = store.get("id");
-    const list: Promise<VectorRecord[]> = store.list({ limit: 10, offset: 0, filter: { source: { page: 3 } } });
+    const list: Promise<Page<VectorRecord>> = store.list({ limit: 10, cursor: "next", filter: { source: { page: 3 } } });
     const options: VectorSearchOptions = { topK: 5, scoreThreshold: 0.7, filter: { metadata: { project: "handbook" } } };
     const results: Promise<SearchResult[]> = store.search("question", options);
     store.search("question");

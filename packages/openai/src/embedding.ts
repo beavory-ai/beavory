@@ -19,6 +19,7 @@ export type OpenAIEmbeddingOptions = ClientOptions & Omit<EmbeddingCreateParams,
   concurrency?: number;
 };
 type RequestBody = Omit<EmbeddingCreateParams, "input">;
+type CallOptions = { signal?: AbortSignal };
 
 export class OpenAIEmbedding {
   readonly ref: Readonly<ModelRef>;
@@ -65,8 +66,9 @@ export class OpenAIEmbedding {
     });
   }
 
-  async embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]> {
+  async embedDocuments(input: readonly (string | { text: string })[], options: CallOptions = {}): Promise<number[][]> {
     if (!Array.isArray(input)) fail(ERROR_CODE.INVALID_DATA, "Embedding documents must be an array");
+    const signal = callSignal(options);
     const texts = Array.from(input, document => {
       const text = typeof document === "string" ? document
         : document && typeof document === "object" ? document.text : undefined;
@@ -74,9 +76,10 @@ export class OpenAIEmbedding {
         fail(ERROR_CODE.INVALID_DATA, "Embedding documents must be strings or objects with string text");
       return text;
     });
+    signal?.throwIfAborted();
     if (!texts.length) return [];
     const batchSize = this.#batchSize ?? texts.length;
-    if (texts.length <= batchSize) return this.#embed(texts, this.#documentOptions);
+    if (texts.length <= batchSize) return this.#embed(texts, this.#documentOptions, signal);
     const vectors: number[][] = new Array(texts.length);
     let next = 0;
     let dimensions: number | undefined;
@@ -86,7 +89,7 @@ export class OpenAIEmbedding {
         const start = next;
         next += batchSize;
         try {
-          const batch = await this.#embed(texts.slice(start, start + batchSize), this.#documentOptions);
+          const batch = await this.#embed(texts.slice(start, start + batchSize), this.#documentOptions, signal);
           if (dimensions !== undefined && batch[0]!.length !== dimensions)
             invalidResponse("Inconsistent embedding dimensions across batches");
           dimensions = batch[0]!.length;
@@ -101,13 +104,22 @@ export class OpenAIEmbedding {
     return vectors;
   }
 
-  async embedQuery(input: string): Promise<number[]> {
+  async embedQuery(input: string, options: CallOptions = {}): Promise<number[]> {
     if (typeof input !== "string") fail(ERROR_CODE.INVALID_DATA, "Embedding query must be a string");
-    return (await this.#embed(input, this.#queryOptions))[0]!;
+    return (await this.#embed(input, this.#queryOptions, callSignal(options)))[0]!;
   }
 
-  async #embed(input: string | string[], options: JsonObject): Promise<number[][]> {
-    const response = await this.#client.embeddings.create({ ...this.#body, ...options, input });
+  async #embed(input: string | string[], options: JsonObject, signal: AbortSignal | undefined): Promise<number[][]> {
+    // Checked before each request, so a batched call starts no batch after an abort.
+    signal?.throwIfAborted();
+    let response;
+    try {
+      response = await this.#client.embeddings.create({ ...this.#body, ...options, input }, { signal });
+    } catch (error) {
+      // The SDK reports an abort as its own error; callers get the signal's reason.
+      signal?.throwIfAborted();
+      throw error;
+    }
     const count = typeof input === "string" ? 1 : input.length;
     if (!response || !Array.isArray(response.data) || response.data.length !== count)
       invalidResponse("Expected one embedding per input");
@@ -125,6 +137,14 @@ export class OpenAIEmbedding {
     }
     return vectors as number[][];
   }
+}
+
+function callSignal(options: CallOptions): AbortSignal | undefined {
+  if (!options || typeof options !== "object" || Array.isArray(options))
+    fail(ERROR_CODE.INVALID_DATA, "Embedding call options must be an object");
+  if (options.signal !== undefined && !(options.signal instanceof AbortSignal))
+    fail(ERROR_CODE.INVALID_DATA, "signal must be an AbortSignal");
+  return options.signal;
 }
 
 function methodOptions(value: JsonObject | undefined): JsonObject {

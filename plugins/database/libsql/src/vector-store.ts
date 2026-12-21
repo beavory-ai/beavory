@@ -1,7 +1,7 @@
 import { openDatabase, type Database, type LibsqlStorageOptions } from "./database.js";
 import { transaction } from "./transaction.js";
 import { createHash } from "node:crypto";
-import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/core";
+import { canonicalJson, immutable, TessarError, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError,
   type VectorDelete, type VectorCollectionInfo, type VectorListOptions, type VectorRecord, type VectorStore,
@@ -125,19 +125,21 @@ export class LibsqlVectorStore implements VectorStore {
     return row ? record(row as Record<string, unknown>) : null;
   }
 
-  async list(options: VectorListOptions = {}): Promise<VectorRecord[]> {
+  async list(options: VectorListOptions = {}): Promise<Page<VectorRecord>> {
     this.#assertOpen();
     object(options, "list options");
-    keys(options, ["filter", "limit", "offset"]);
+    keys(options, ["filter", "limit", "cursor"]);
     const limit = options.limit === undefined ? 100 : options.limit;
-    const offset = options.offset === undefined ? 0 : options.offset;
+    // shortcut: the cursor is a decimal offset; Task 2 replaces it with a keyset cursor and the 50/200 page limits.
+    const offset = options.cursor === undefined ? 0 : Number(options.cursor);
     if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
-      || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
-      invalid("Require integer limit 1..1000 and nonnegative safe integer offset");
+      || (options.cursor !== undefined && (typeof options.cursor !== "string" || !/^\d+$/.test(options.cursor)))
+      || !Number.isSafeInteger(offset))
+      invalid("Require integer limit 1..1000 and a cursor from a previous page");
     const where = options.filter === undefined ? { sql: "1", values: [] } : predicate(options.filter);
-    return this.#db.prepare(`SELECT id,created_at,content,vector FROM ${this.#db.prefix}tessar_vectors
+    return page(this.#db.prepare(`SELECT id,created_at,content,vector FROM ${this.#db.prefix}tessar_vectors
       WHERE collection=? AND ${where.sql} ORDER BY sequence LIMIT ? OFFSET ?`)
-      .all(this.#collection, ...where.values, limit, offset).map(row => record(row as Record<string, unknown>));
+      .all(this.#collection, ...where.values, limit, offset).map(row => record(row as Record<string, unknown>)), limit, offset);
   }
 
   async search(input: string, options: VectorSearchOptions = {}): Promise<SearchResult[]> {
@@ -282,6 +284,9 @@ function modelIdentity(ref: Readonly<ModelRef>): ModelRef {
     ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }),
   };
 }
+
+const page = (items: VectorRecord[], limit: number, offset: number): Page<VectorRecord> =>
+  ({ items, nextCursor: items.length === limit ? String(offset + limit) : null });
 
 function record(row: Record<string, unknown>): VectorRecord {
   return {

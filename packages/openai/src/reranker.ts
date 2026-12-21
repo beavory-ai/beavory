@@ -68,14 +68,17 @@ export class OpenAIReranker {
         throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
       return text;
     });
+    signal?.throwIfAborted();
     if (!documents.length) return [];
     const limit = Math.min(topK, documents.length);
+    // A custom fetch may reject an abort with its own error; callers get the signal's reason.
+    const aborted = (error: unknown): never => { signal?.throwIfAborted(); throw error; };
     const response = await this.#fetch(this.#endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + this.#apiKey },
       body: JSON.stringify({ model: this.#model, query, documents: texts, top_n: limit }),
       signal,
-    });
+    }).catch(aborted);
     if (!response.ok) {
       if (response.body && !response.body.locked)
         await response.body.cancel().catch(() => { });
@@ -87,7 +90,7 @@ export class OpenAIReranker {
     try { body = await response.json(); }
     catch (error) {
       if (error instanceof SyntaxError) invalidResponse();
-      throw error;
+      aborted(error);
     }
     const results = body && typeof body === "object" && "results" in body ? body.results : undefined;
     if (!Array.isArray(results) || results.length > limit) invalidResponse();

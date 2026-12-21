@@ -138,6 +138,18 @@ describe("graph routes", () => {
     expect((await call(`/api/graphs/approval/runs/missing/resume`, "POST", { answers: {} })).data.error.code).toBe("GraphRunNotFound");
   });
 
+  it("run and stream input cannot resume a run, so resumes stay on the run's own route", async () => {
+    const { call, url } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    const input = { resume: { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] } };
+    expect(await call("/api/graphs/approval/run", "POST", { input })).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
+    const streamed = await fetch(url + "/api/graphs/approval/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input }) });
+    expect(streamed.status).toBe(400);
+    expect(await streamed.json()).toMatchObject({ error: { code: "InvalidRequest" } });
+    expect((await call(`/api/graphs/approval/runs/${runId}`)).data.status).toBe("suspended");
+    expect((await call("/api/graphs/approval/runs")).data.items).toHaveLength(1);
+  });
+
   it("invalid input is 400 and creates no run", async () => {
     const graph = new Graph({ id: "typed", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).edge("a", END).start("a");
     const { call } = await serve([{ graph, store: new MemoryGraphStore() }]);

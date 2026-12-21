@@ -14,6 +14,7 @@ const GRAPH_PATH = GRAPHS_PATH + "/:graphId";
 const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
+const RESUME_KEY = "resume";
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
 const OUTCOME_STATUS = { FAILED: "failed", CANCELLED: "cancelled" } as const;
@@ -52,6 +53,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   const runBody = async (c: EndpointRequest) => {
     const value = await body(c, ["input", "scope", "runId", "maxSteps"], false);
     if (value.input === undefined) bad(HTTP_ERROR_MESSAGE.INPUT_REQUIRED);
+    // Graph.stream reads `{ resume }` as a resume; over HTTP a resume goes through the run's own route, which authorization sees.
+    if (value.input && typeof value.input === "object" && Object.hasOwn(value.input, RESUME_KEY)) bad(`input cannot have a ${RESUME_KEY} key; resume a run through ${RUNS_SEGMENT}/:runId/resume`);
     const { runId } = value;
     if (runId !== undefined && (typeof runId !== "string" || !runId.trim() || isDotSegment(runId))) bad("runId must be an addressable URL segment");
     return { input: value.input as unknown, options: { scope: scopeOf(c, value.scope), runId: runId as string | undefined, maxSteps: value.maxSteps as number | undefined } };

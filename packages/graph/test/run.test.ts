@@ -76,10 +76,12 @@ describe("run and stream parity", () => {
   });
 
   it("cancelled", async () => {
-    const graph = () => new Graph({ id: "slow", state: { v: last(z.number().optional()) } }).node("a", waitForAbort()).edge("a", END).start("a");
-    const reason = new Error("stop");
-    const outcome = await graph().run({}, { ...same(), signal: AbortSignal.abort(reason) });
-    expect(outcome).toEqual(await lastOutcome(graph().stream({}, { ...same(), signal: AbortSignal.abort(reason) })));
+    // The node aborts its run's signal once it has started.
+    const graph = (controller: AbortController) => new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
+      .node("a", waitForAbort(() => controller.abort(new Error("stop")))).edge("a", END).start("a");
+    const [one, two] = [new AbortController(), new AbortController()];
+    const outcome = await graph(one).run({}, { ...same(), signal: one.signal });
+    expect(outcome).toEqual(await lastOutcome(graph(two).stream({}, { ...same(), signal: two.signal })));
     expect(outcome).toMatchObject({ status: "cancelled", error: { message: "stop" }, endedAt: expect.any(String) });
   });
 
@@ -144,17 +146,26 @@ describe("resume", () => {
     await expect(approvalGraph().run({ resume: { runId: scoped, answers: [yes] } }, { store, scope: { userId: "u2" } })).rejects.toEqual(code("GraphRunNotFound"));
   });
 
-  it("an already-aborted resume is stored cancelled without resolving the interruption", async () => {
+  it("an already-aborted resume rejects with Cancelled, resolves nothing and leaves the run suspended", async () => {
     const resolve = vi.fn(approval.resolve);
     const interruption = defineNodeInterruption({ ...approval, resolve });
     const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
       .node("ask", (_s, ctx) => ctx.suspend(interruption)).edge("ask", END).interruption(interruption).start("ask");
     const store = new MemoryGraphStore();
     const { runId } = await graph.run({}, { store });
-    const outcome = await graph.run({ resume: { runId, answers: [yes] } }, { store, signal: AbortSignal.abort(new Error("stop")) });
-    expect(outcome).toMatchObject({ status: "cancelled", error: { message: "stop" } });
+    const before = await store.get(graph.id, runId);
+    const signal = AbortSignal.abort(new Error("stop"));
+    await expect(graph.run({ resume: { runId, answers: [yes] } }, { store, signal })).rejects.toEqual(code("Cancelled"));
+    expect(() => graph.stream({ resume: { runId, answers: [yes] } }, { store, signal })).toThrow(code("Cancelled"));
     expect(resolve).not.toHaveBeenCalled();
-    expect(await store.get(graph.id, runId)).toMatchObject({ status: "cancelled" });
+    expect(await store.get(graph.id, runId)).toEqual(before);
+  });
+
+  it("an already-aborted checkpoint resume rejects with Cancelled", async () => {
+    const graph = approvalGraph();
+    const first = await graph.run({});
+    if (first.status !== "suspended" || !first.checkpoint) throw new Error("expected a suspended run");
+    await expect(graph.run({ resume: { checkpoint: first.checkpoint, answers: [yes] } }, { signal: AbortSignal.abort() })).rejects.toEqual(code("Cancelled"));
   });
 
   it("answers are parsed once per resume", async () => {
@@ -206,6 +217,21 @@ describe("call options", () => {
 
   it("no state field can be named resume", () => {
     expect(() => new Graph({ id: "g", state: { resume: last(z.string()) } })).toThrow(code("GraphInvalid"));
+  });
+
+  it("an already-aborted signal rejects with Cancelled before graph.started and creates no run", async () => {
+    const store = new MemoryGraphStore();
+    const node = vi.fn(() => ({}));
+    const graph = new Graph({ id: "linear", state: {} }).node("a", node).edge("a", END).start("a");
+    await expect(graph.run({}, { store, signal: AbortSignal.abort() })).rejects.toEqual(code("Cancelled"));
+    expect(() => graph.stream({}, { signal: AbortSignal.abort() })).toThrow(code("Cancelled"));
+    // A signal that aborts after stream() returns but before iteration starts is still before the run.
+    const controller = new AbortController();
+    const events = graph.stream({}, { store, signal: controller.signal });
+    controller.abort();
+    await expect(events.next()).rejects.toEqual(code("Cancelled"));
+    expect((await store.list({ graphId: "linear" })).items).toEqual([]);
+    expect(node).not.toHaveBeenCalled();
   });
 
   it("an invalid graph, maxSteps or input creates no run", async () => {

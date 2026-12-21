@@ -1,5 +1,5 @@
 import { systemClock, type JsonObject, type JsonValue } from "@tessar/core";
-import { outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
+import { checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
 import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
 import { checkJsonUpdate } from "./state.js";
@@ -19,6 +19,7 @@ export async function* storedRun(
   start: Start,
   options: Pick<GraphCallOptions, "signal" | "maxSteps">,
 ): AsyncGenerator<Event, void> {
+  checkNotAborted(options.signal);
   const run = await store.create(create);
   yield* persist(store, run, outcomes(definition, start, options, { runId: run.runId, startedAt: run.createdAt }));
 }

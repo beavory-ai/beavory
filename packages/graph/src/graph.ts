@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
-import { CHECKPOINT_VERSION, checkMaxSteps, checkStepLimit, outcomes, unstored, type Resumed, type Start } from "./engine.js";
+import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, checkStepLimit, outcomes, unstored, type Resumed, type Start } from "./engine.js";
 import {
   GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
 } from "./events.js";
@@ -243,6 +243,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     const { store } = options;
     if (!store && (options.runId !== undefined || options.scope !== undefined))
       fail(INVALID_CONFIGURATION, "runId and scope name a stored run; pass a store with them");
+    checkNotAborted(options.signal);
     const resume = resumeTargetOf(input);
     if (!resume) {
       const { input: parsed, state } = startState(this.#reducers, input);
@@ -270,6 +271,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     if (run.status !== GRAPH_RUN_STATUS.SUSPENDED || !run.checkpoint)
       graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not suspended`);
     const start = this.#resumeStart(definition, run.checkpoint, answers, options);
+    checkNotAborted(options.signal);
     const claimed = await store.claim(this.id, runId, run.version, query);
     const resumed = { pending: run.checkpoint.pending, context: start.cursor.context };
     yield* persist(store, claimed, outcomes(definition, start, options, { runId, startedAt: claimed.createdAt }), resumed);

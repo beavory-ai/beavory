@@ -9,6 +9,8 @@ import type { AgentInfo, ToolInfo, AgentInput, Input, ExecutionOptions, Executio
 /** What the abort route answers until the call's request reaches core and registers the execution. */
 const STREAM_NOT_FOUND = "StreamNotFound";
 const ABORT_RETRY_DELAY_MS = 50;
+/** After this long without reaching the execution, the call gives up and closes its request. */
+const ABORT_RETRY_LIMIT_MS = 30_000;
 
 export class AgentClient {
   private readonly path: readonly string[];
@@ -62,11 +64,12 @@ export class AgentClient {
   private async abortExecution(streamId: string | undefined, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
     // shortcut: a `{ resume }` through generate without the interrupt's streamId has no stream id before its response; pass the whole interrupt record.
     if (streamId === undefined) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "No stream id to abort");
+    const deadline = Date.now() + ABORT_RETRY_LIMIT_MS;
     while (true) {
-      const late = responded();
+      const late = responded() || Date.now() >= deadline;
       try { return await this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }); }
       catch (error) {
-        // Core waits for an admission, but the call's request may not have reached it yet: retry that 404 until the response arrives.
+        // Core waits for an admission, but the call's request may not have reached it yet: retry that 404 until the response arrives or the limit passes.
         if (late || !TessarClientError.isInstance(error) || error.remote?.code !== STREAM_NOT_FOUND) throw error;
         await new Promise(resolve => setTimeout(resolve, ABORT_RETRY_DELAY_MS));
       }

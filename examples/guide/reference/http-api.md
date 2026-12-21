@@ -19,7 +19,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | POST | `/api/agents/:agentId/generate` | 200 | Body `{ input, options? }`, `{ resume, options? }` or `{ recover, options? }`. Returns the outcome. |
 | POST | `/api/agents/:agentId/stream` | 200 SSE | Same bodies as `generate`. Headers `tessar-stream-id` and `tessar-thread-id` name the execution before the first event. |
 | POST | `/api/agents/:agentId/signals` | 204 | Body `{ content, streamId?, threadId?, scope?, persist?, tagName?, attributes?, metadata? }`. |
-| POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. A run that is registered but not admitted yet is cancelled once admitted; 404 `StreamNotFound` until its request reaches the runtime. |
+| POST | `/api/agents/:agentId/streams/:streamId/abort` | 204 | Body `{ reason?, scope? }`. `scope` filters the stream like `signals`. A run that is registered but not admitted yet is cancelled once admitted; 404 `StreamNotFound` until its request reaches the runtime. If that run then fails admission, the abort answers 204 and the run's own request answers the error. |
 
 `generate` and `stream` take exactly one of `input` (text, a message or messages), `resume` or `recover`, the same three inputs as `agent.generate()`:
 

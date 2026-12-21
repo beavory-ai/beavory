@@ -124,6 +124,14 @@ export function bindSignals(
   if (frame.admitted) box.resolve();
 }
 
+/** Settles an abort waiting for this admission before the failed run's stream.error hooks, which a handler may await it from. */
+export function failAdmission(agent: Agent<any, any, any>, id: string): void {
+  const box = mailboxes.get(agent)?.get(id);
+  if (box && !box.admitted) box.reject(endedBeforeSignals());
+}
+
+const endedBeforeSignals = () => new TessarError("InvalidTransition", "Execution ended before accepting signal input");
+
 export function releaseSignals(
   agent: Agent<any, any, any>,
   id: string,
@@ -136,13 +144,7 @@ export function releaseSignals(
   if (outcome?.status === "suspended")
     return;
   box.accepting = false;
-  box.reject(
-    error ??
-    new TessarError(
-      "InvalidTransition",
-      "Execution ended before accepting signal input",
-    ),
-  );
+  box.reject(error ?? endedBeforeSignals());
   mailboxes.get(agent)!.delete(id);
 }
 

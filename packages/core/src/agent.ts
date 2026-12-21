@@ -81,6 +81,7 @@ import { InputCapacity } from "./helpers/input-capacity.js";
 import {
   reserveSignals,
   releaseSignals,
+  failAdmission,
   findSignalTarget,
   retainedSignals,
   deliverSignal,
@@ -761,6 +762,7 @@ export class Agent<
           endedAt: null,
         };
         if (!entered) {
+          if (sink.stream.id) failAdmission(this, sink.stream.id);
           await environment.hooks
             .dispatch(streamHooks.error, payload, context, registry)
             .catch((cause) => environment.report(errorInfo(cause), context));

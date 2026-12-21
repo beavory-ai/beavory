@@ -12,6 +12,7 @@ import {
   input,
   stream as events,
   type Stream,
+  type Tool,
 } from "../src/index.js";
 import { ScriptedProvider } from "../src/testing/scripted-provider.js";
 import { standaloneFor } from "../src/engine/continuation.js";
@@ -65,6 +66,57 @@ it("an abort before admission from input.prepare does not block the hook and lan
     expect(early).toBe("accepted");
     expect(result).toMatchObject({ status: "cancelled", reason: "from the hook" });
   } finally { await controller.dispose(); }
+});
+
+/** A Controller whose stream.error handler, once armed, runs `onError` for the failed stream. */
+async function failingAdmission(onError: (streamId: string, agent: Agent) => Promise<void>, tools: Tool[] = []) {
+  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "a" }, { text: "b" }]) });
+  const state = { armed: false };
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+    id: "on-error",
+    setup(plugin) {
+      for (const tool of tools) plugin.tools.register(tool);
+      plugin.hook(events.error, async event => { if (state.armed) await onError(event.streamId!, agent); });
+    },
+  }] });
+  await controller.initialize();
+  return { agent, controller, state };
+}
+
+it("a stream.error handler awaiting abort of its own stream does not block a run that failed before its frame", async () => {
+  const { agent, controller, state } = await failingAdmission(async (streamId, agent) => { await agent.abort(streamId).catch(() => undefined); });
+  try {
+    await agent.generate("one", { id: "reused" });
+    state.armed = true;
+    // The stored stream id fails registration inside execute(), before any frame exists.
+    await expect(Promise.race([agent.generate("two", { id: "reused" }), delay(2000).then(() => "hung")]))
+      .rejects.toMatchObject({ code: "RegistrationConflict" });
+  } finally { await controller.dispose(); }
+});
+
+it("a stream.error handler awaiting abort does not block a run that failed before entering execute", async () => {
+  const strict = defineTool({ name: "strict", description: "Needs context", inputSchema: z.object({}), responseSchema: z.string(), contextSchema: z.object({ n: z.number() }), execute: () => "ok" });
+  const { agent, controller, state } = await failingAdmission(async (streamId, agent) => { await agent.abort(streamId).catch(() => undefined); }, [strict as unknown as Tool]);
+  try {
+    state.armed = true;
+    // The plugin tool's context check fails in admit(), before execute().
+    await expect(Promise.race([agent.generate("work", { id: "unchecked" }), delay(2000).then(() => "hung")]))
+      .rejects.toMatchObject({ code: "InvalidData" });
+  } finally { await controller.dispose(); }
+});
+
+it("an abort from outside a hook resolves while a run that failed before its frame is still in its stream.error hooks", async () => {
+  const gate = Promise.withResolvers<void>();
+  const { agent, controller, state } = await failingAdmission(() => gate.promise);
+  try {
+    await agent.generate("one", { id: "reused" });
+    state.armed = true;
+    const failed = agent.generate("two", { id: "reused" });
+    const aborting = agent.abort("reused");
+    expect(await Promise.race([aborting.then(() => "resolved"), delay(250, "pending")])).toBe("resolved");
+    gate.resolve();
+    await expect(failed).rejects.toMatchObject({ code: "RegistrationConflict" });
+  } finally { gate.resolve(); await controller.dispose(); }
 });
 
 async function collect(stream: Stream) {

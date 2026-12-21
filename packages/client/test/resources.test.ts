@@ -201,6 +201,22 @@ test("aborting a call's signal aborts the execution with the call's stream id an
   expect(early.fetcher).not.toHaveBeenCalled();
 });
 
+test("the client stops retrying a 404 abort after 30 seconds and then closes the request", async () => {
+  vi.useFakeTimers();
+  try {
+    const { order, agent } = cancellable(Array.from({ length: 1000 }, () => refusal(404, "StreamNotFound")));
+    const control = new AbortController();
+    const call = agent.generate("hi", { signal: control.signal });
+    const settled = expect(call).rejects.toBe("stop");
+    control.abort("stop");
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(order).not.toContain("closed /api/agents/a/generate");
+    await vi.advanceTimersByTimeAsync(1_100);
+    await settled;
+    expect(order.at(-1)).toBe("closed /api/agents/a/generate");
+  } finally { vi.useRealTimers(); }
+});
+
 test("when no abort can be sent or the server refuses it, the call closes its request and rejects with the reason", async () => {
   // Without the interrupt's streamId, generate has no stream id before its response.
   const unnamed = cancellable();

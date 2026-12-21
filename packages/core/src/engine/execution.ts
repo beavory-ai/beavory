@@ -42,6 +42,7 @@ import {
   detachSignals,
   attachSignals,
   signalMessages,
+  failAdmission,
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
 import { structuredOutputMode } from "./output.js";
@@ -277,7 +278,10 @@ export async function execute(
   } catch (error) {
     if (error instanceof Suspension) return;
     // Settled before stream.error hooks: a handler awaiting abort must not wait for this failed admission.
-    if (!frame?.admitted) sink.admissionFailed();
+    if (!frame?.admitted) {
+      sink.admissionFailed();
+      if (sink.stream.id) failAdmission(execution.agent, sink.stream.id);
+    }
     if (frame?.ownershipError)
       error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);

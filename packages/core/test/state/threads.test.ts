@@ -38,3 +38,12 @@ it("rethrows a commit error unchanged when no Thread has the id", async () => {
   expect(await backend.threads.get("fresh")).toBeNull();
   await backend.close();
 });
+
+it("says the id is taken or being created when another owner holds the lease of an unused id", async () => {
+  const backend = createMemoryBackend();
+  await backend.ownership.acquire({ threadId: "ghost", ownerToken: "other", ttlMs: 60000 });
+  const error = await new ThreadService(backend).create({ id: "ghost" }).catch((e: unknown) => e);
+  expect(error).toMatchObject({ code: "RegistrationConflict", message: "Thread ID is taken or being created: ghost", cause: { code: "OwnerActive" } });
+  expect(await backend.threads.get("ghost", { includeDeleted: true })).toBeNull();
+  await backend.close();
+});

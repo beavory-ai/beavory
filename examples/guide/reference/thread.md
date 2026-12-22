@@ -7,7 +7,7 @@ description: A Thread handle reads one conversation's history, checkpoints, snap
 
 A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor. A Session of a typed Agent returns an `AgentThread<typeof agent>`, whose interrupts and tool executions read as the Agent's typed views (`InterruptOf`, `ToolExecutionOf`); see [Types from your Agent](agent.md#types-from-your-agent).
 
-Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Creating or forking a Thread with an ID that already exists throws `RegistrationConflict`, and so does a create that races another create of the same ID while that one holds the Thread's lease; if that other create then fails, no Thread has the ID and you can retry. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
+Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Creating or forking a Thread with an ID that already exists throws `RegistrationConflict`, and so does a create that races another create of the same ID while that one holds the Thread's lease; if that other create then fails, no Thread has the ID and you can retry once its lease is released, or after the lease expires (30 seconds) if that create crashed. The error message then reads `Thread ID is taken or being created`. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
 
 ## Usage example
 

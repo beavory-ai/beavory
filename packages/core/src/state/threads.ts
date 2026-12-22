@@ -61,7 +61,11 @@ export class ThreadService {
         ((leasing && error.code === OWNER_ACTIVE) ||
           (await this.backend.threads.get(id, { includeDeleted: true })))
       )
-        throw new TessarError(REGISTRATION_CONFLICT, "Thread ID already exists: " + id, { cause: error });
+        throw new TessarError(
+          REGISTRATION_CONFLICT,
+          (leasing ? "Thread ID is taken or being created: " : "Thread ID already exists: ") + id,
+          { cause: error },
+        );
       throw error;
     };
     const lease = await this.backend.ownership

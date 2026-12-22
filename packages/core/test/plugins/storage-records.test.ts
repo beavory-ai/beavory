@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { Agent, Controller, defineRecord, ready, type PluginContext } from "../../src/index.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 
 const audit = defineRecord({ namespace: "audit", schema: z.unknown() });
 
@@ -9,7 +9,7 @@ it("exposes the selected record backend to plugins after readiness without an ex
   let storage!: PluginContext["storage"];
   const controller = new Controller({
     id: "records-controller",
-    agent: new Agent({ id: "records-agent", model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: "records-agent", model: new MockModel([]) }),
     plugins: [{
       id: "records-consumer",
       async setup(tessar) {

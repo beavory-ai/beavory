@@ -6,7 +6,7 @@ import { MessageCodec } from "../../src/messages/codec.js";
 import type { PluginStateDefinition } from "../../src/state/plugin-state.js";
 import type { TessarError } from "../../src/errors.js";
 
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 const counterSchema = z.object({ count: z.number() });
 
 it("lets a plugin's hooks use only the state definitions that plugin registered", async () => {

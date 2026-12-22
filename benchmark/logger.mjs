@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 
 const WARMUPS = 2;
 const SAMPLES = 7;
@@ -34,7 +34,7 @@ async function sample(name, { LoggerPlugin, FileTransport }) {
   let rows, elapsedMs, disposeMs;
   try {
     if (name === "agent") {
-      const model = new ScriptedProvider(Array.from({ length: AGENT_TASKS }, () => ({ text: "Fixed answer" })));
+      const model = new MockModel(Array.from({ length: AGENT_TASKS }, () => ({ text: "Fixed answer" })));
       const agent = new Agent({ id: "bench-agent", model });
       const controller = new Controller({
         id: "bench-controller", agent,

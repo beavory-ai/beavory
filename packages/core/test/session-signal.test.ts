@@ -14,10 +14,10 @@ import {
   type PluginContext,
   type StreamEvent,
 } from "../src/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 
 it("checks scoped idle Thread signals before starting a follow-up", async () => {
-  const model = new ScriptedProvider([{ text: "allowed" }]);
+  const model = new MockModel([{ text: "allowed" }]);
   const agent = new Agent({ id: "scoped-thread-signal", model });
   const controller = new Controller({ id: "scoped-thread-signal", agent });
   await controller.initialize();
@@ -34,7 +34,7 @@ it("checks scoped idle Thread signals before starting a follow-up", async () => 
 });
 
 it("receives a closing Thread's next message without making its hook wait", async () => {
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "first" },
     { text: "second" },
   ]);
@@ -92,7 +92,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
     inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("question"),
   });
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     {
       response: {
         message: MessageCodec.encode(
@@ -183,7 +183,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
 });
 
 it("starts an idle selected thread through its Session subscription and model options", async () => {
-  const provider = new ScriptedProvider([{ text: "done" }]);
+  const provider = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "session-signal-idle", model: provider });
   const controller = new Controller({ id: "session-signal-idle", agent });
   await controller.initialize();
@@ -227,7 +227,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
       return context.suspend("question");
     },
   });
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     {
       response: {
         message: MessageCodec.encode(
@@ -306,7 +306,7 @@ it("accepts signals while suspended without resuming and delivers after the wait
 it("rejects ambiguous idle Session ownership and releases disposed handles", async () => {
   const agent = new Agent({
     id: "signal-ambiguous",
-    model: new ScriptedProvider([{ text: "done" }]),
+    model: new MockModel([{ text: "done" }]),
   });
   const controller = new Controller({ id: "signal-ambiguous", agent });
   await controller.initialize();
@@ -331,7 +331,7 @@ it("rejects ambiguous idle Session ownership and releases disposed handles", asy
 it("rejects stale Session handles, unselected Threads and cross-scope selection", async () => {
   const agent = new Agent({
     id: "signal-stale",
-    model: new ScriptedProvider([]),
+    model: new MockModel([]),
   });
   const controller = new Controller({ id: "signal-stale", agent });
   await controller.initialize();
@@ -355,7 +355,7 @@ it("rejects stale Session handles, unselected Threads and cross-scope selection"
 });
 
 it("never checkpoints transient initial input in stream.before decision cursors", async () => {
-  const provider = new ScriptedProvider([{ text: "done" }]);
+  const provider = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "signal-transient-policy", model: provider });
   const controller = new Controller({
     id: "signal-transient-policy",
@@ -395,7 +395,7 @@ it("never checkpoints transient initial input in stream.before decision cursors"
 });
 
 it("finishes handled transient initial input without calling the provider", async () => {
-  const provider = new ScriptedProvider([]);
+  const provider = new MockModel([]);
   const agent = new Agent({ id: "signal-transient-handled", model: provider });
   const controller = new Controller({
     id: "signal-transient-handled",
@@ -448,7 +448,7 @@ it("finishes handled transient initial input without calling the provider", asyn
 });
 
 it("retains transient stream.before input only in memory when resuming later handlers", async () => {
-  const provider = new ScriptedProvider([{ text: "done" }]);
+  const provider = new MockModel([{ text: "done" }]);
   // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
   const agent: Agent = new Agent({ id: "signal-transient-before", model: provider });
   const approval = defineInterruption({
@@ -536,8 +536,8 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
     } },
   ];
   const gate = Promise.withResolvers<void>();
-  const first = new ScriptedProvider([{ gate: gate.promise, text: "second" }, { text: "third" }]);
-  const second = new ScriptedProvider([{ text: "done elsewhere" }]);
+  const first = new MockModel([{ gate: gate.promise, text: "second" }, { text: "third" }]);
+  const second = new MockModel([{ text: "done elsewhere" }]);
   const agent = new Agent({ id: "signal-stale", model: first });
   // Simulate another process: the same Agent ID is reserved once per process.
   (agent as unknown as { releaseId(): void }).releaseId();

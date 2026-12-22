@@ -13,15 +13,15 @@ import {
   type StreamOutcome,
 } from "../src/index.js";
 import { normalizeUsage } from "../src/trace/usage.js";
-import { ScriptedProvider, type ModelScript } from "@tessar/core/testing";
+import { MockModel, type MockModelScript } from "@tessar/core/testing";
 import { fixture } from "./test-fixture.js";
 import { AgentHarness } from "../src/testing/harness.js";
 
-const RATE_LIMITED: ModelScript = {
+const RATE_LIMITED: MockModelScript = {
   chunks: [{ type: "usage", usage: normalizeUsage({ inputTokens: 3 }) }],
   error: Object.assign(new Error("429 Provider returned error"), { status: 429 }),
 };
-const ANSWER: ModelScript = { text: "answer", usage: { inputTokens: 4 } };
+const ANSWER: MockModelScript = { text: "answer", usage: { inputTokens: 4 } };
 
 function ended(session: import("../src/session.js").Session) {
   return new Promise<{ type: string; payload: any }>((resolve) => {
@@ -63,7 +63,7 @@ it("retries a failed Session execution from its stored position with recover", a
 
 it("retries a failed Controller-bound Agent execution with recover", async () => {
   // A model instance, unlike the Session test's registered provider.
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([RATE_LIMITED, ANSWER]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([RATE_LIMITED, ANSWER]) });
   const controller = new Controller({ id: randomUUID(), agent });
   try {
     await controller.initialize();
@@ -80,7 +80,7 @@ it("retries a failed Controller-bound Agent execution with recover", async () =>
 
 it("retries a failure on a later turn without running its earlier tool again", async () => {
   let runs = 0;
-  const call: ModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
+  const call: MockModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
   ])) } };
   const { controller, provider } = await fixture([call, RATE_LIMITED, ANSWER], [{
@@ -145,7 +145,7 @@ it("still refuses to recover a completed or cancelled execution", async () => {
 });
 
 it("clears the failure's end when a retry ends at a tool whose outcome is unknown", async () => {
-  const call: ModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
+  const call: MockModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "charge", toolCallId: "call", arguments: {} },
   ])) } };
   const h = await AgentHarness.create({ modelScripts: [call], plugins: [{

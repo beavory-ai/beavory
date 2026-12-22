@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { Agent, AssistantMessage, Controller, MessageCodec, TessarError, defineTool, type AgentInput } from "@tessar/core";
-import { ScriptedProvider, type ModelScript } from "@tessar/core/testing";
+import { MockModel, type MockModelScript } from "@tessar/core/testing";
 import { TessarClient, type StateEvent, type StateStream } from "@tessar/client";
 import { z } from "zod";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
@@ -62,8 +62,8 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Which?" }) });
   // A plugin-class failure is not reported back to the model: it fails the execution.
   const boom = defineTool({ name: "boom", description: "Fails", inputSchema: z.object({}), execute: () => { throw new TessarError("PluginError", "tool exploded"); } });
-  const call = (toolName: string, toolCallId = "call"): ModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
-  const hold: ModelScript = { text: "never", gate: new Promise<void>(() => { }) };
+  const call = (toolName: string, toolCallId = "call"): MockModelScript => ({ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName, toolCallId, arguments: {} }])) } });
+  const hold: MockModelScript = { text: "never", gate: new Promise<void>(() => { }) };
   const tools = { ask, boom };
   let agents = 0;
 
@@ -73,8 +73,8 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
    * Runs `scenario` three times, each against its own Agent with `script`: in core, through the client's
    * `generate` (`/generate`) and through the client's `stream` (`/stream`), and returns every step's outcome.
    */
-  async function across(script: ModelScript[], scenario: (run: Run, modelCalls: () => number) => Promise<Outcome[]>) {
-    const coreModel = new ScriptedProvider(script), servedModel = new ScriptedProvider([...script, ...script]);
+  async function across(script: MockModelScript[], scenario: (run: Run, modelCalls: () => number) => Promise<Outcome[]>) {
+    const coreModel = new MockModel(script), servedModel = new MockModel([...script, ...script]);
     const core = new Agent({ id: `parity-core-${++agents}`, model: coreModel, tools });
     const served = new Agent({ id: `parity-served-${agents}`, model: servedModel, tools });
     const coreCalls = () => coreModel.calls.length, servedCalls = () => servedModel.calls.length;
@@ -138,8 +138,8 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
   test("the client returns the routes' values, with the same relationships between their ids", async () => {
     const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({}), execute: () => "echoed" });
     // Generated tool call ids, fresh for each side, so they compare by label: a tool result must name its own call.
-    const side = (): ModelScript[] => [call("echo", crypto.randomUUID()), call("ask", crypto.randomUUID()), { text: '{"n":5}' }];
-    const served = new Agent({ id: `parity-served-${++agents}`, model: new ScriptedProvider([...side(), ...side()]), tools: { ask, echo } });
+    const side = (): MockModelScript[] => [call("echo", crypto.randomUUID()), call("ask", crypto.randomUUID()), { text: '{"n":5}' }];
+    const served = new Agent({ id: `parity-served-${++agents}`, model: new MockModel([...side(), ...side()]), tools: { ask, echo } });
     const host = await start({ agents: [served] }); server = host.server;
     const post = async (body: object) => (await fetch(`${host.url}/api/agents/${served.id}/generate`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, options: { outputJsonSchema } }),
@@ -266,7 +266,7 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
 
 test("a Session follow-up with outputSchema ends with the same output in its state and its stream record", async () => {
   const outputSchema = z.object({ answer: z.string() });
-  const agent = new Agent({ id: "parity-session", model: new ScriptedProvider([{ text: '{"answer":"yes"}' }]) });
+  const agent = new Agent({ id: "parity-session", model: new MockModel([{ text: '{"answer":"yes"}' }]) });
   const host = await start({ controllers: [new Controller({ id: "parity-session", agent })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent(agent.id).sessions.create();
   const thread = await session.thread.create();

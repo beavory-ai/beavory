@@ -3,13 +3,13 @@ import { start } from "./helpers.js";
 import { Tessar } from "../src/index.js";
 import { Agent, Controller, createMemoryBackend, defineRecord, defineTool, type PluginContext } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Graph, MemoryGraphStore, last } from "@tessar/graph";
 let server: { shutdown(): Promise<void> };
 afterEach(async () => { await server?.shutdown(); });
 
 test("HTTP creation and registration reject dot-segment resource IDs", async () => {
-  const agent = new Agent({ id: "assistant", model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: "assistant", model: new MockModel([]) });
   const controller = new Controller({ id: "controller", agent });
   const host = await start({ controllers: [controller] }); server = host.server;
   const create = vi.spyOn(controller, "createSession").mockRejectedValue(new Error("Unexpected Session creation"));
@@ -19,7 +19,7 @@ test("HTTP creation and registration reject dot-segment resource IDs", async () 
   }
   expect(create).not.toHaveBeenCalled();
   const invalid = expect.objectContaining({ code: "InvalidConfiguration" });
-  const invalidAgent = new Agent({ id: ".", model: new ScriptedProvider([]) });
+  const invalidAgent = new Agent({ id: ".", model: new MockModel([]) });
   const invalidController = new Controller({ id: "invalid", agent: invalidAgent });
   try {
     expect(() => new Tessar({ agents: [invalidAgent] })).toThrow(invalid);
@@ -64,7 +64,7 @@ test("Session and Thread routes retain SDK shapes and selection across HTTP requ
 
 test("records append/get/list through registered definitions; unregistered namespaces answer 404", async () => {
   const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string(), pinned: z.boolean().default(false) }) });
-  const agent = new Agent({ id: "notes-agent", model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: "notes-agent", model: new MockModel([]) });
   const host = await start({ controllers: [new Controller({ id: "notes-controller", agent, records: [notes] })] }); server = host.server;
   const { request } = host;
   const path = `/api/agents/${agent.id}/records/notes`;
@@ -87,7 +87,7 @@ test("records stay served after a defining plugin detaches; drifted stored rows 
   const notes = defineRecord({ namespace: "notes", schema: z.object({ text: z.string() }) });
   const backend = createMemoryBackend();
   const definer = (id: string) => ({ id, setup(tessar: PluginContext) { tessar.storage.records.define(notes); } });
-  const agent = new Agent({ id: "drift-agent", model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: "drift-agent", model: new MockModel([]) });
   const controller = new Controller({ id: "drift-controller", agent, plugins: [
     { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }, definer("first"), definer("second"),
   ] });
@@ -146,7 +146,7 @@ test("history accepts the public atCheckpointId selector and rejects invented qu
 });
 
 test("invalidated and explicitly closed Session subscriptions end, and reconnect restores current state", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   const host = await start({ agents: [], controllers: [controller] }); server = host.server;
   const c = `/api/agents/${controller.agent.id}`;
   const { data: session } = await host.request(c + "/sessions", "POST", {});
@@ -194,15 +194,15 @@ test("POST, PUT and PATCH routes reject unknown query parameters with 400 before
 });
 
 test("Agent descriptors carry contextJsonSchema and tool descriptors every schema the tool declares", async () => {
-  const typed = new Agent({ id: "typed-context", model: new ScriptedProvider([]), contextSchema: z.object({ tenant: z.string() }) });
-  const plain = new Agent({ id: "plain-context", model: new ScriptedProvider([]) });
+  const typed = new Agent({ id: "typed-context", model: new MockModel([]), contextSchema: z.object({ tenant: z.string() }) });
+  const plain = new Agent({ id: "plain-context", model: new MockModel([]) });
   const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({ q: z.string() }), outputSchema: z.object({ a: z.string() }),
     contextSchema: z.object({ tenant: z.string() }), progressSchema: z.object({ step: z.number() }),
     payloadSchema: z.object({ question: z.string() }), responseSchema: z.boolean(),
     execute: (_input, context) => context.suspend({ question: "?" }), resume: answer => ({ a: String(answer) }),
   });
-  const tooled = new Agent({ id: "tooled", model: new ScriptedProvider([]), contextSchema: z.object({ tenant: z.string() }), tools: { ask } });
+  const tooled = new Agent({ id: "tooled", model: new MockModel([]), contextSchema: z.object({ tenant: z.string() }), tools: { ask } });
   const host = await start({ agents: [typed, plain, tooled] }); server = host.server;
   expect((await host.request("/api/agents/typed-context")).data.contextJsonSchema)
     .toMatchObject({ type: "object", properties: { tenant: { type: "string" } }, required: ["tenant"] });

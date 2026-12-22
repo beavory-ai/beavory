@@ -231,7 +231,7 @@ const model = new OpenAIChat({
 - **Other providers with an OpenAI-compatible API**, such as gateways or local servers, use `api: "chat-completions"` with their `baseURL`. Provider options such as `max_output_tokens` or `reasoning` go in the constructor; Tessar adds none of its own. See the [OpenAI integration](../integrations/openai.md).
 - **A different model for one call**, such as a cheaper one for short questions, is an option of `generate()` and `stream()`; see [Change the model for one call](executions.md#change-the-model-for-one-call).
 - **Model references.** In a [Controller](controller.md), `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }`, resolved by a provider plugin. A standalone Agent needs an instance; a reference without a Controller fails with `MissingProvider`.
-- **Tests.** `ScriptedProvider` from `@tessar/core/testing` replays responses you write, so tests need no API key; see [Reference: Testing](../reference/testing.md).
+- **Tests.** Pass a `MockModel` from `@tessar/core/testing` as your Agent's model; it plays the text and tool calls you script, so tests need no API key; see [Reference: Testing](../reference/testing.md).
 
 Choose a model that is good at tool calling. A model that writes poor tool arguments wastes turns on validation errors.
 

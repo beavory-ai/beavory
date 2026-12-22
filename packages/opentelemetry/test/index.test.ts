@@ -135,7 +135,7 @@ it("uses record lifetimes for Agent, model and tool spans despite delayed public
 
 it("parents post-Turn auxiliary work to the Agent without reopening an ended Turn", async () => {
   const start = captured.spans.length;
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const h = await AgentHarness.create({
     modelScripts: [{ text: "answer" }, { text: "auxiliary" }], plugins: [createTracing(), {
       id: "after-turn", setup(tessar) {
@@ -225,7 +225,7 @@ it("uses publication time for a cached tool notification without a fresh start",
 
 it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclusive token buckets", async () => {
   const start = captured.spans.length;
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const helper = defineTool({
     name: "helper",
     description: "Helper",

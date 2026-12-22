@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "vitest";
 import { Agent, Controller, defineRecord, defineTool, AssistantMessage, MessageCodec, TessarError, type ModelAdapter } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { TessarClient, TessarClientError, type StateEvent, type StateStream } from "@tessar/client";
 import { z } from "zod";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last as lastValue } from "@tessar/graph";
@@ -26,7 +26,7 @@ async function completed(stream: StateStream): Promise<StateEvent> {
 }
 
 test("client supports direct Agents without inventing Controllers and preserves execution errors as data", async () => {
-  const model = new ScriptedProvider([{ text: "generated" }, { text: "streamed" }, { error: new Error("provider failed") }, { error: new Error("provider failed") }]);
+  const model = new MockModel([{ text: "generated" }, { text: "streamed" }, { error: new Error("provider failed") }, { error: new Error("provider failed") }]);
   const agent = new Agent({ id: "direct", model });
   const host = await start({ agents: [agent] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
@@ -44,7 +44,7 @@ test("client supports direct Agents without inventing Controllers and preserves 
 });
 
 test("client asks for structured output with a zod schema, as core does", async () => {
-  const model = new ScriptedProvider([{ text: '{"n":3}' }, { text: '{"n":4}' }]);
+  const model = new MockModel([{ text: '{"n":3}' }, { text: '{"n":4}' }]);
   const host = await start({ agents: [new Agent({ id: "structured", model })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("structured");
   const outputSchema = z.object({ n: z.number() });
@@ -64,7 +64,7 @@ test("common zod output shapes pass the server's limits and come back parsed", a
     title: "t", count: 2, score: 0.5, done: true, tags: ["a"], link: "https://example.com/a", note: null, level: "high", kind: "bug",
     code: null, size: 2, maybe: null, owner: { name: "Ann", team: { id: 1 } }, unit: "g",
   };
-  const model = new ScriptedProvider([{ text: JSON.stringify(answer) }]);
+  const model = new MockModel([{ text: JSON.stringify(answer) }]);
   const host = await start({ agents: [new Agent({ id: "shapes", model })] }); server = host.server;
   const result = await new TessarClient({ baseURL: host.url }).getAgent("shapes").generate("go", { outputSchema });
   expect(result).toMatchObject({ status: "completed", output: answer });
@@ -74,7 +74,7 @@ test("common zod output shapes pass the server's limits and come back parsed", a
 test("zod string formats pass and come back parsed by the full schema", async () => {
   const outputSchema = z.object({ email: z.email(), id: z.uuid(), at: z.iso.datetime() });
   const answer = { email: "ann@example.com", id: "4c5c1d0e-2b4f-4a8e-9a3c-0f6f4e1b2c3d", at: "2026-12-21T10:00:00Z" };
-  const model = new ScriptedProvider([{ text: JSON.stringify(answer) }, { text: JSON.stringify({ ...answer, email: "not an email" }) }, { text: JSON.stringify({ ...answer, email: "still not" }) }]);
+  const model = new MockModel([{ text: JSON.stringify(answer) }, { text: JSON.stringify({ ...answer, email: "not an email" }) }, { text: JSON.stringify({ ...answer, email: "still not" }) }]);
   const host = await start({ agents: [new Agent({ id: "formats", model })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("formats");
   expect(await agent.generate("go", { outputSchema })).toMatchObject({ status: "completed", output: answer });
@@ -88,7 +88,7 @@ test.each([
   ["a union of objects", z.object({ a: z.union([z.object({ b: z.string() }), z.object({ c: z.number() })]) }), '"anyOf"'],
   ["a record", z.object({ a: z.record(z.string(), z.number()) }), '"propertyNames"'],
 ])("a zod schema with %s is refused with a 400 naming the keyword, before any model call", async (_, outputSchema, keyword) => {
-  const model = new ScriptedProvider([]);
+  const model = new MockModel([]);
   const host = await start({ agents: [new Agent({ id: "refused", model })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("refused");
   for (const call of [() => agent.generate("go", { outputSchema }), () => agent.stream("go", { outputSchema })])
@@ -97,7 +97,7 @@ test.each([
 });
 
 test("client receives a complete large answer without a false slow-consumer failure", async () => {
-  const agent = new Agent({ id: "large-answer", model: new ScriptedProvider([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]) });
+  const agent = new Agent({ id: "large-answer", model: new MockModel([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]) });
   const host = await start({ agents: [agent] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
   const result = await last(await client.getAgent(agent.id).stream("question"));
@@ -121,9 +121,9 @@ test("prefixed server enforces headers on JSON and SSE", async () => {
 });
 
 test("eager state subscription, multiple turns, history/model/records and fresh client restoration", async () => {
-  const model = new ScriptedProvider([{ text: "first" }, { text: "second" }]);
+  const model = new MockModel([{ text: "first" }, { text: "second" }]);
   const owned = new Agent({ id: "owned", model });
-  const direct = new Agent({ id: "independent", model: new ScriptedProvider([]) });
+  const direct = new Agent({ id: "independent", model: new MockModel([]) });
   const notes = defineRecord({ namespace: "notes", schema: z.object({ saved: z.boolean() }) });
   const host = await start({ agents: [direct], controllers: [new Controller({ id: "main", agent: owned, records: [notes] })] }); server = host.server;
   const client = new TessarClient({ baseURL: host.url });
@@ -171,7 +171,7 @@ test("eager state subscription, multiple turns, history/model/records and fresh 
 });
 
 test("client retries a failed Session execution with recover over HTTP", async () => {
-  const model = new ScriptedProvider([{ error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) }, { text: "answer" }]);
+  const model = new MockModel([{ error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) }, { text: "answer" }]);
   const host = await start({ controllers: [new Controller({ id: "retry", agent: new Agent({ id: "retrying", model }) })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent("retrying").sessions.create();
   const thread = await session.thread.create();
@@ -189,7 +189,7 @@ test("client retries a failed Session execution with recover over HTTP", async (
 test("disconnect and cancellation before iteration do not abort execution; viewers and selections stay independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
-  const model = new ScriptedProvider([{ text: "finished despite disconnect", gate }]);
+  const model = new MockModel([{ text: "finished despite disconnect", gate }]);
   const agent = new Agent({ id: "worker", model });
   const host = await start({ controllers: [new Controller({ id: "main", agent })] }); server = host.server;
   const sessions = new TessarClient({ baseURL: host.url }).getAgent("worker").sessions;
@@ -214,7 +214,7 @@ test("disconnect and cancellation before iteration do not abort execution; viewe
 test("independent Agent resumes through generate and stream with core's resume input", async () => {
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
-  const model = new ScriptedProvider([call, { text: "resumed" }, call, { text: "resumed again" }]);
+  const model = new MockModel([call, { text: "resumed" }, call, { text: "resumed again" }]);
   const host = await start({ agents: [new Agent({ id: "ask", model, tools: { ask } })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
   const suspended = await last(await agent.stream("ask"));
@@ -233,7 +233,7 @@ test("independent Agent resumes through generate and stream with core's resume i
 
 test("client recovers a failed Agent execution through generate and stream", async () => {
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
-  const model = new ScriptedProvider([failure, { text: "answer" }, failure, { text: "streamed answer" }]);
+  const model = new MockModel([failure, { text: "answer" }, failure, { text: "streamed answer" }]);
   const host = await start({ controllers: [new Controller({ id: "recovering", agent: new Agent({ id: "recoverable", model }) })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("recoverable");
   const failed = await agent.generate("Hello");
@@ -251,7 +251,7 @@ test("client recovers a failed Agent execution through generate and stream", asy
 test("Session follow-up, resume and recover send call options and signals reach the selected Thread over HTTP", async () => {
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
-  const model = new ScriptedProvider([call, { text: "resumed" }, { text: "noted" }]);
+  const model = new MockModel([call, { text: "resumed" }, { text: "noted" }]);
   const host = await start({ controllers: [new Controller({ id: "options", agent: new Agent({ id: "options-agent", model, tools: { ask } }) })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent("options-agent").sessions.create();
   await session.thread.create();
@@ -271,7 +271,7 @@ test("Session follow-up, resume and recover send call options and signals reach 
 });
 
 test("a Session call's signal discards its queued input or cancels its running execution and keeps the rest of the queue, as in core", async () => {
-  const model = new ScriptedProvider([{ gate: new Promise<void>(() => { }), text: "never" }, { text: "C done" }]);
+  const model = new MockModel([{ gate: new Promise<void>(() => { }), text: "never" }, { text: "C done" }]);
   const host = await start({ controllers: [new Controller({ id: "signals", agent: new Agent({ id: "signalled", model }) })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent("signalled").sessions.create();
   const thread = await session.thread.create();
@@ -289,7 +289,7 @@ test("a Session call's signal discards its queued input or cancels its running e
 });
 
 test("explicit Session abort is separate from disconnect", async () => {
-  const model = new ScriptedProvider([{ gate: new Promise<void>(() => { }), text: "never" }]);
+  const model = new MockModel([{ gate: new Promise<void>(() => { }), text: "never" }]);
   const host = await start({ controllers: [new Controller({ id: "main", agent: new Agent({ id: "worker", model }) })] }); server = host.server;
   const session = await new TessarClient({ baseURL: host.url }).getAgent("worker").sessions.create();
   await session.thread.create();
@@ -306,7 +306,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
-  const model = new ScriptedProvider([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
+  const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
   const host = await start({ controllers: [new Controller({ id: "cancelling", agent: new Agent({ id: "cancel", model }) })] }); server = host.server;
   const generated: string[] = [];
   const client = new TessarClient({ baseURL: host.url, fetch: async (url, init) => {
@@ -370,7 +370,7 @@ test("aborting a call's signal cancels the server execution and the call ends wi
 test("aborting a generate resume's signal cancels the execution on the interrupt's stream", async () => {
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
-  const model = new ScriptedProvider([call, { text: "never", gate: new Promise<void>(() => { }) }]);
+  const model = new MockModel([call, { text: "never", gate: new Promise<void>(() => { }) }]);
   const host = await start({ controllers: [new Controller({ id: "resuming", agent: new Agent({ id: "ask", model, tools: { ask } }) })] }); server = host.server;
   const agent = new TessarClient({ baseURL: host.url }).getAgent("ask");
   const outcome = await agent.generate("ask");
@@ -388,7 +388,7 @@ test("a resume whose abort reaches the server before its request rejects with th
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const call = { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } };
   for (const controlled of [false, true]) {
-    const agent = new Agent({ id: "ask", model: new ScriptedProvider([call, call]), tools: { ask } });
+    const agent = new Agent({ id: "ask", model: new MockModel([call, call]), tools: { ask } });
     const host = await start(controlled ? { controllers: [new Controller({ id: "resuming", agent })] } : { agents: [agent] }); server = host.server;
     // The abort cancels the suspended stream first; the resume request then fails (404 standalone, 409 under a Controller).
     let aborted!: () => void;

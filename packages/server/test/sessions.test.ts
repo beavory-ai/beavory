@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, Session, stream, type ExecutionReceipt, type PluginContext } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
 import { start } from "./helpers.js";
@@ -10,7 +10,7 @@ let runtime: RuntimeRegistry;
 let server: { shutdown(): Promise<void> } | undefined;
 afterEach(async () => { await runtime?.dispose(); await server?.shutdown(); server = undefined; });
 test("coalesces restoration and keeps one live Session until explicit close", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   runtime = new RuntimeRegistry({ controllers: [controller] });
   await controller.initialize();
   const original = await controller.createSession();
@@ -28,7 +28,7 @@ test("coalesces restoration and keeps one live Session until explicit close", as
 });
 
 test("PUT model takes { model, modelOptions } and rejects the old { modelId, options } body", async () => {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {});
   const path = `/api/agents/${agent.id}/sessions/${session.id}/model`;
@@ -41,7 +41,7 @@ test("PUT model takes { model, modelOptions } and rejects the old { modelId, opt
 
 test("abort with a streamId cancels only that Session call, as its signal does in core: a queued input is discarded, a running one cancelled", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "C" }]);
+  const model = new MockModel([{ text: "A", gate: gate.promise }, { text: "C" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   // A slow stream.cancel hook delays the cancelled outcome, so an answer before it is stored would show.
   const slowCancel = { id: "slow-cancel", setup(tessar: PluginContext) { tessar.hook(stream.cancel, () => new Promise<void>(done => setTimeout(done, 200))); } };
@@ -71,7 +71,7 @@ test("abort with a streamId cancels only that Session call, as its signal does i
 
 test("the Session call registry detaches its observer and forgets its calls once the last call ends", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "B" }]);
+  const model = new MockModel([{ text: "A", gate: gate.promise }, { text: "B" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   let active = 0;
@@ -109,7 +109,7 @@ async function abortWithin(url: string, body: unknown): Promise<number | "no ans
 test("a streamId abort answers for a call whose admission failed synchronously", async () => {
   let allow = true;
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  const model = new MockModel([{ text: "A", gate: gate.promise }, { text: "unused" }]);
   // Context is parsed again at admission: this refine passes at follow-up and fails there.
   const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
   const agent = new Agent({ id: crypto.randomUUID(), model, contextSchema });
@@ -130,7 +130,7 @@ test("a streamId abort answers for a call whose admission failed synchronously",
 });
 
 test("a call that ends before its receipt is registered is not kept: its streamId abort answers 404", async () => {
-  const model = new ScriptedProvider([{ text: "fast" }]);
+  const model = new MockModel([{ text: "fast" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   const followUp = Session.prototype.followUp;

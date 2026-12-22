@@ -7,7 +7,7 @@ import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 import type { ToolSearch } from "../src/search.js";
 
 const unwrapped = (done: unknown) => done instanceof ToolSuspension ? done : (done as { message: ToolMessage }).message;
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 const any = z.looseObject({});
 
 function callRunCode(code: string, id: string) {

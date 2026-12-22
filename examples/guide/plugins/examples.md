@@ -18,9 +18,9 @@ The repository ships three small plugins in [`examples/plugins/`](../../plugins/
 Copy the files into your project, then pass instances to the Controller of your Agent. This example guards an email tool; the scripted model tries to send one, so it runs without an API key:
 
 ```ts
-import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
+import { Agent, Controller } from "@tessar/core";
 import { defineTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "./environment-context.js";
 import { ToolApprovalPlugin } from "./tool-approval.js";
@@ -32,15 +32,8 @@ const sendEmail = defineTool({
   execute: () => ({ sent: true }),
 });
 
-const model = new ScriptedProvider([
-  {
-    response: {
-      message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", toolName: "send_email", arguments: { to: "ana@example.com", body: "Hi!" } },
-      ])),
-      finishReason: "tool_calls",
-    },
-  },
+const model = new MockModel([
+  { toolCalls: [{ name: "send_email", input: { to: "ana@example.com", body: "Hi!" } }] },
   { text: "I did not send the email." },
 ]);
 

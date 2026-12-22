@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, createMemoryBackend, defineRecord, TessarError, type Plugin } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { start } from "./helpers.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
@@ -15,7 +15,7 @@ async function request(user: string, path: string, method = "GET", body?: unknow
   return { status: response.status, data: response.status === 204 ? undefined : await response.json() };
 }
 async function setup(plugins: readonly Plugin[] = []) {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "one" }, { text: "two" }]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "one" }, { text: "two" }]) });
   const notes = defineRecord({ namespace: "notes", schema: z.object({ secret: z.boolean().optional() }) });
   const controller = new Controller({ id: crypto.randomUUID(), agent, plugins, records: [notes] });
   host = await start({ controllers: [controller], server: { auth } });

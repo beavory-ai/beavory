@@ -115,8 +115,8 @@ export class MockModel implements ModelAdapter {
   private readonly scripts: readonly MockModelScript[];
   constructor(scripts: readonly MockModelScript[]) {
     if (!Array.isArray(scripts)) invalid("scripts must be an array");
-    scripts.forEach(checkScript);
-    this.scripts = scripts;
+    this.scripts = [...scripts];
+    this.scripts.forEach(checkScript);
   }
   withModel(modelId: string): ModelAdapter {
     return {
@@ -138,20 +138,18 @@ export class MockModel implements ModelAdapter {
     this.calls.push(immutable(request));
     const script = this.scripts[index];
     if (!script) throw new TessarError(ERROR_CODE.PROVIDER_ERROR, "No scripted response");
-    if (script.gate)
-      await Promise.race([
-        script.gate,
-        new Promise<never>((_, reject) => {
-          if (context.signal.aborted)
-            reject(new TessarError(ERROR_CODE.CANCELLED, "Cancelled"));
-          else
-            context.signal.addEventListener(
-              "abort",
-              () => reject(new TessarError(ERROR_CODE.CANCELLED, "Cancelled")),
-              { once: true },
-            );
-        }),
-      ]);
+    if (script.gate && !context.signal.aborted) {
+      let onAbort = (): void => {};
+      const aborted = new Promise<never>((_, reject) => {
+        onAbort = () => reject(new TessarError(ERROR_CODE.CANCELLED, "Cancelled"));
+      });
+      context.signal.addEventListener("abort", onAbort, { once: true });
+      try {
+        await Promise.race([script.gate, aborted]);
+      } finally {
+        context.signal.removeEventListener("abort", onAbort);
+      }
+    }
     if (context.signal.aborted) throw new TessarError(ERROR_CODE.CANCELLED, "Cancelled");
     if (script.chunks) for (const chunk of script.chunks) yield chunk;
     if (script.error) throw script.error;

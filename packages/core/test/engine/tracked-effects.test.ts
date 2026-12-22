@@ -8,7 +8,7 @@ import { defineTool } from "../../src/tools/tool.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 import { TessarError } from "../../src/errors.js";
 import { Agent } from "../../src/agent.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 const call = (toolCallId = "c") => ({
   response: {
     message: MessageCodec.encode(
@@ -19,7 +19,7 @@ const call = (toolCallId = "c") => ({
     usage: undefined,
   },
 });
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 it("tracks auxiliary model attempts under their originating tool", async () => {
   const harness = await AgentHarness.create({
     modelScripts: [
@@ -270,7 +270,7 @@ it("lets plugins compose independent agents without a core child-execution proto
     toolHasExecutions = false;
   const worker = new Agent({
     id: "independent-worker",
-    model: new ScriptedProvider([
+    model: new MockModel([
       { text: "worker result", usage: { inputTokens: 20, outputTokens: 0 } },
     ]),
   });

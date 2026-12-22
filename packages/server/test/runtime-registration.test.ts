@@ -2,13 +2,13 @@ import { afterEach, expect, test } from "vitest";
 import { Hono } from "hono";
 import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import { TessarServer } from "../src/framework/hono.js";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
-const agent = () => new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "answer" }]) });
+const agent = () => new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "answer" }]) });
 
 test("multiple independent Agents run without registering or creating Controllers", async () => {
   const researcher = agent(), coder = agent();
@@ -87,7 +87,7 @@ test("independent Agent HTTP streaming retains suspension and resume without a C
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),
   });
-  const model = new ScriptedProvider([{
+  const model = new MockModel([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
         { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },

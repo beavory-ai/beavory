@@ -138,7 +138,7 @@ A sandbox moves through three steps:
 ```ts
 import { Agent, Controller } from "@tessar/core";
 import { defineTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { DockerSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
@@ -152,7 +152,7 @@ const listEvents = defineTool({
 });
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
-const agent = new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "Ready." }]) });
+const agent = new Agent({ id: "assistant", model: new MockModel([{ text: "Ready." }]) });
 const controller = new Controller({
   id: "my-app",
   agent,

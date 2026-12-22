@@ -35,6 +35,7 @@ const BANNED = [
   { pattern: /\bGraphAnswers\b/, reason: "graph answers are `{ interrupt, value }` records (spec 6.9)" },
   { pattern: /queue\.info|\bqueue:\s*\{\s*info/, reason: "Session queue is `count()`/`isEmpty()` (spec 6.9)" },
   { pattern: /\bmodelId:\s*string,\s*options/, reason: "model switch takes `model` and `modelOptions`" },
+  { pattern: /\bScriptedProvider\b|\bModelScript\b|\btextDeltas\b/, reason: "renamed MockModel / MockModelScript; text takes an array" },
 ] as const;
 
 /** Each exception names the declaration that owns the hit, so a new hit elsewhere in the file still fails. */

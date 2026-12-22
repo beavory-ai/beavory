@@ -1,14 +1,14 @@
 import { expect, it } from "vitest";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 it("captures immutable normalized requests and forwards structured responses", async () => {
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "answer", usage: { inputTokens: 2, outputTokens: 1 } },
   ]);
   const request = {
-    model: { providerId: "scripted", modelId: "test" },
+    model: { providerId: "mock", modelId: "test" },
     instructions: normalizeInstruction("rules"),
     messages: [MessageCodec.encode(new HumanMessage("ask"))],
     tools: [],

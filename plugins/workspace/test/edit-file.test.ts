@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness, ScriptedProvider } from "@tessar/core/testing";
+import { AgentHarness, MockModel } from "@tessar/core/testing";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile } from "../src/index.js";
@@ -118,7 +118,7 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   const agent = new Agent({
     id: "standalone-files",
     tools: { edit_file: createEditFile({ root }), apply_patch: createApplyPatch({ root }) },
-    model: new ScriptedProvider([
+    model: new MockModel([
       call("edit_file", { path, edits: [{ oldText: "original", newText: "edited" }] }),
       call("apply_patch", { patch: "*** Begin Patch\n*** Update File: order.ts\n@@\n-edited\n+patched\n*** End Patch" }),
       { text: "done" },

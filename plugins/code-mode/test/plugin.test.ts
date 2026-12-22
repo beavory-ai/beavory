@@ -9,7 +9,7 @@ import { CodeModePlugin } from "../src/index.js";
 import { createCallEffect } from "../src/journal.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 const any = z.looseObject({});
 
 const double = defineTool({

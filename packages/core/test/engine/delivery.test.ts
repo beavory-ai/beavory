@@ -152,7 +152,7 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
@@ -216,7 +216,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("ask"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         },
         {
           kind: "observer",

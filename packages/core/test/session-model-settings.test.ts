@@ -5,10 +5,10 @@ import {
   type ModelAdapter,
   type JsonObject,
 } from "../src/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 
 it("persists current model options before separate option/model notifications and maps effort through the adapter", async () => {
-  const scripted = new ScriptedProvider([{ text: "answer" }]);
+  const scripted = new MockModel([{ text: "answer" }]);
   const connection = (modelId: string): ModelAdapter => ({
     ...scripted.withModel(modelId),
     options: { temperature: 0.2 },
@@ -18,7 +18,7 @@ it("persists current model options before separate option/model notifications an
   });
   const agent = new Agent({
     id: crypto.randomUUID(),
-    model: { providerId: "scripted", modelId: "test" },
+    model: { providerId: "mock", modelId: "test" },
   });
   const controller = new Controller({
     id: crypto.randomUUID(),
@@ -27,7 +27,7 @@ it("persists current model options before separate option/model notifications an
       {
         id: "models",
         setup(tessar) {
-          tessar.models.register({ id: "scripted", create: connection });
+          tessar.models.register({ id: "mock", create: connection });
         },
       },
     ],
@@ -43,7 +43,7 @@ it("persists current model options before separate option/model notifications an
       }
     });
     expect(session.model.info()).toMatchObject({
-      id: "scripted/test",
+      id: "mock/test",
       name: "test",
       options: { temperature: 0.2 },
     });
@@ -70,15 +70,15 @@ it("persists current model options before separate option/model notifications an
 });
 
 it("authorizes a model switch before creating the target model handle", async () => {
-  const scripted = new ScriptedProvider([{ text: "answer" }]);
-  const agent = new Agent({ id: crypto.randomUUID(), model: { providerId: "scripted", modelId: "test" } });
+  const scripted = new MockModel([{ text: "answer" }]);
+  const agent = new Agent({ id: crypto.randomUUID(), model: { providerId: "mock", modelId: "test" } });
   const controller = new Controller({
     id: crypto.randomUUID(),
     agent,
     plugins: [{
       id: "models",
       setup(tessar) {
-        tessar.models.register({ id: "scripted", create: (modelId) => scripted.withModel(modelId) });
+        tessar.models.register({ id: "mock", create: (modelId) => scripted.withModel(modelId) });
         tessar.hook("session.model.before-change", () => ({ decision: "deny" as const }));
       },
     }],

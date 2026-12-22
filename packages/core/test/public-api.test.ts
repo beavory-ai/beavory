@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import * as core from "../src/index.js";
 import * as tools from "../src/tools/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 
 // @ts-expect-error Runtime orchestration is not part of the application SDK.
 import type { ExecutionFrame, PluginHost } from "../src/index.js";
@@ -29,7 +29,7 @@ it("provides Agent Controller and Session directly from the core package", () =>
 });
 
 it("reads Agent defaults without initialization or changing them during execution", async () => {
-  const model = new ScriptedProvider([{ text: "answer" }]);
+  const model = new MockModel([{ text: "answer" }]);
   const tool = core.defineTool({
     name: "lookup",
     description: "Look up a record",
@@ -57,7 +57,7 @@ it("reads Agent defaults without initialization or changing them during executio
     });
     expect(Object.isFrozen(agent.getLimits())).toBe(true);
     expect(model.calls).toHaveLength(0);
-    const concrete: ScriptedProvider = agent.getModel();
+    const concrete: MockModel = agent.getModel();
     expect(concrete).toBe(model);
     if (false) {
       // @ts-expect-error Agent configuration is read through methods.

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@tessar/graph";
 import { Tessar, type ServerGraph } from "@tessar/server";
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { graphCommand, parseGraphCommand, type GraphIO } from "../src/graph/command.js";
 import { projectSpecifier } from "../src/development/project.js";
 
@@ -45,7 +45,7 @@ describe("tessar graph", () => {
     const { command, lines } = setup([linear(), approvalGraph()]);
     expect(await command("list")).toBe(0);
     expect(lines).toEqual(["linear  a", "approval  ask, done"]);
-    const agentsOnly = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })] });
+    const agentsOnly = new Tessar({ agents: [new Agent({ id: "assistant", model: new MockModel([]) })] });
     const empty: string[] = [];
     await graphCommand(agentsOnly, runner, ["list"], { print: (line) => { empty.push(line); }, readFile: (path) => readFile(path, "utf8"), writeFile });
     expect(empty).toEqual(["No graphs registered."]);

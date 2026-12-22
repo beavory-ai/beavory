@@ -22,9 +22,9 @@ npm install @tessar/code-mode
 Save this as `code-mode.ts`. The scripted model writes the script a real model would write, so it runs without an API key:
 
 ```ts
-import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
+import { Agent, Controller } from "@tessar/core";
 import { defineTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { z } from "zod";
 
@@ -48,15 +48,8 @@ const script = `
 const events = await calendar.listEvents({ date: "2026-12-18" });
 return events.map(event => event.start + " " + event.title);
 `;
-const model = new ScriptedProvider([
-  {
-    response: {
-      message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", toolName: "codemode", arguments: { code: script } },
-      ])),
-      finishReason: "tool_calls",
-    },
-  },
+const model = new MockModel([
+  { toolCalls: [{ name: "codemode", input: { code: script } }] },
   { text: "You have Standup at 09:00 and Review at 15:00." },
 ]);
 

@@ -40,7 +40,7 @@ Then load the directory from your host. Save this as `host.ts` next to `.tessar/
 import { resolve } from "node:path";
 import { Agent, Controller } from "@tessar/core";
 import { PluginManager } from "@tessar/core/plugin";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 
 const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
 let controller: Controller | undefined;
@@ -49,7 +49,7 @@ try {
   const plugins = await manager.load();
   console.log(plugins.map(plugin => plugin.id)); // [ "greeting" ]
 
-  const agent = new Agent({ id: "host", model: new ScriptedProvider([{ text: "Hi!" }]) });
+  const agent = new Agent({ id: "host", model: new MockModel([{ text: "Hi!" }]) });
   controller = new Controller({ id: "host", agent, plugins });
   await controller.initialize();
 } finally {

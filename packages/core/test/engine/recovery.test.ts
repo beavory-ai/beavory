@@ -9,7 +9,7 @@ import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
 import { Agent, Controller, defineInterruption } from "../../src/index.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
   const backend = createMemoryBackend();
@@ -113,7 +113,7 @@ it("reuses a committed model response instead of issuing it again after attachme
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await expect(harness.collect(stream)).rejects.toMatchObject({
       code: "StorageUnavailable",
@@ -191,7 +191,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await expect(harness.collect(stream)).rejects.toThrow();
     await harness.collect(
@@ -278,7 +278,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
       status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
@@ -361,7 +361,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
       status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
@@ -431,7 +431,7 @@ it("a recover whose model.recover suspends ends suspended, without a stream.erro
   });
   try {
     const thread = await harness.createThread();
-    const first = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "scripted", modelId: "test" } });
+    const first = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "mock", modelId: "test" } });
     await expect(harness.collect(first)).rejects.toThrow();
     recovering = true;
     const events = await withinOneSecond(harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: first.id! })));
@@ -445,13 +445,13 @@ it("a recover whose model.recover suspends ends suspended, without a stream.erro
 it("a Session recover whose model.recover suspends resolves, and its state reads suspended like storage", async () => {
   const backend = crashingModelCall();
   let recovering = false;
-  const provider = new ScriptedProvider([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+  const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
   const controller = new Controller({
     id: "session-recover-suspend",
-    agent: new Agent({ id: "session-recover-suspend", model: { providerId: "scripted", modelId: "test" } }),
+    agent: new Agent({ id: "session-recover-suspend", model: { providerId: "mock", modelId: "test" } }),
     plugins: [
       { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-      { id: "provider", setup(tessar) { tessar.models.register({ id: "scripted", create: (id) => provider.withModel(id) }); } },
+      { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
       {
         id: "ask-before-retry",
         setup(tessar) {
@@ -488,14 +488,14 @@ it.each(["an Agent call", "a closed Session"] as const)(
   async (origin) => {
     const backend = crashingModelCall();
     let recovering = false;
-    const provider = new ScriptedProvider([{ error: new TessarError("ProviderError", "failed") }, { text: "unused" }]);
-    const agent = new Agent({ id: "abort-recover-suspend", model: { providerId: "scripted", modelId: "test" } });
+    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "unused" }]);
+    const agent = new Agent({ id: "abort-recover-suspend", model: { providerId: "mock", modelId: "test" } });
     const controller = new Controller({
       id: "abort-recover-suspend",
       agent,
       plugins: [
         { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-        { id: "provider", setup(tessar) { tessar.models.register({ id: "scripted", create: (id) => provider.withModel(id) }); } },
+        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
           setup(tessar) {
@@ -537,9 +537,9 @@ it.each(["Agent", "Session"] as const)(
     const backend = crashingModelCall();
     let recovering = false, streamId = "";
     let sent: Promise<string> | undefined;
-    const provider = new ScriptedProvider([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
     // Untyped, like the fixture's: the test's interruption is not in InterruptionMap.
-    const agent: Agent = new Agent({ id: "recover-suspend-signal", model: { providerId: "scripted", modelId: "test" } });
+    const agent: Agent = new Agent({ id: "recover-suspend-signal", model: { providerId: "mock", modelId: "test" } });
     let session: Awaited<ReturnType<Controller["createSession"]>> | undefined;
     // Sends as soon as the suspended stream takes signals: on each microtask until one is accepted.
     const sendWhenOpen = async () => {
@@ -557,7 +557,7 @@ it.each(["Agent", "Session"] as const)(
       agent,
       plugins: [
         { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
-        { id: "provider", setup(tessar) { tessar.models.register({ id: "scripted", create: (id) => provider.withModel(id) }); } },
+        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
         {
           id: "ask-before-retry",
           setup(tessar) {

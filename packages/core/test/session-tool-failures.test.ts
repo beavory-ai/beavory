@@ -10,9 +10,9 @@ import {
   type Plugin,
   type Tool,
 } from "../src/index.js";
-import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
+import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 
-const call = (toolCallId: string): ModelScript => ({
+const call = (toolCallId: string): MockModelScript => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([{ type: "tool-call", toolCallId, toolName: "work", arguments: {} }]),
@@ -20,8 +20,8 @@ const call = (toolCallId: string): ModelScript => ({
   },
 });
 
-async function start(scripts: ModelScript[], tool: Tool, plugins: readonly Plugin[] = []) {
-  const model = new ScriptedProvider(scripts);
+async function start(scripts: MockModelScript[], tool: Tool, plugins: readonly Plugin[] = []) {
+  const model = new MockModel(scripts);
   const agent = new Agent({ id: "agent", model, tools: { work: tool } });
   const controller = new Controller({ id: "runtime", agent, plugins });
   await controller.initialize();
@@ -47,7 +47,7 @@ async function start(scripts: ModelScript[], tool: Tool, plugins: readonly Plugi
   return { model, controller, session, followUp, activeStreamId };
 }
 
-const toolMessages = (model: ScriptedProvider) =>
+const toolMessages = (model: MockModel) =>
   model.calls.flatMap((request) =>
     request.messages.filter((message) => message.role === "tool").map((message) => JSON.stringify(message)),
   );

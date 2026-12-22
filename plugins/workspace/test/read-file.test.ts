@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Agent, AssistantMessage, MessageCodec, type ToolMessage } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createReadFile } from "../src/index.js";
@@ -26,7 +26,7 @@ afterEach(async () => {
 
 it("reads a line range through a standalone Agent and preserves UTF-8 and CRLF", async () => {
   await writeFile(join(root, "orders.ts"), "first\r\n\u0111\u00e3 tr\u1ea3 \u{1f642}\r\nlast");
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     { response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "read", toolName: "look", arguments: { path: "orders.ts", startLine: 2, limit: 1 } },
     ])) } },

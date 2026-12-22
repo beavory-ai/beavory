@@ -4,7 +4,7 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { TessarServer } from "../src/framework/hono.js";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { GraphRegistration, TessarOptions } from "../src/index.js";
 
@@ -13,7 +13,7 @@ export async function start<User extends object = any>(
 ) {
   const tessar = new Tessar({
     ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {
-      controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "Hello" }]) }) })],
+      controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "Hello" }]) }) })],
     } : {}),
     ...options
   });

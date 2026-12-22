@@ -64,7 +64,7 @@ it.each(["stop", "throw"] as const)(
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("write"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         });
       await harness.collect(stream);
       const records = await harness.records(stream.id!);
@@ -108,7 +108,7 @@ it.each(["failed", "cancelled"] as const)(
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("ask"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         });
       const events = [];
       for await (const event of stream) {
@@ -154,7 +154,7 @@ it("keeps checkpoint observers free of mutable execution services", async () => 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       }),
     );
     expect(observed).toBeDefined();
@@ -211,7 +211,7 @@ it("runs model tools model with committed trace and one terminal event", async (
       kind: "input",
       threadId: thread.id,
       input: [MessageCodec.encode(new HumanMessage("ask"))],
-      model: { providerId: "scripted", modelId: "test" },
+      model: { providerId: "mock", modelId: "test" },
     });
     const events = await harness.collect(stream),
       records = await harness.records(stream.id!);
@@ -253,7 +253,7 @@ it("handles input in a plugin without a model attempt", async () => {
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("/help"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(stream);
     expect((await harness.records(stream.id!)).attempts).toHaveLength(0);
@@ -315,7 +315,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream);
     expect(calls).toBe(1);
@@ -347,7 +347,7 @@ it("keeps completed outcomes and usage when an end observer fails", async () => 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(stream);
     expect((await harness.records(stream.id!)).stream).toMatchObject({

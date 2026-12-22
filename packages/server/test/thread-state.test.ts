@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
@@ -10,7 +10,7 @@ let runtimes: RuntimeRegistry;
 afterEach(async () => { await runtimes?.dispose(); });
 
 test("Thread updates visit only Sessions indexed on that Thread", async () => {
-  const controller = new Controller({ id: "test", agent: new Agent({ id: "test", model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: "test", agent: new Agent({ id: "test", model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   await controller.initialize();
   const viewer = await controller.createSession(), unrelated = await controller.createSession(), idleViewer = await controller.createSession();
@@ -41,7 +41,7 @@ test("Thread updates visit only Sessions indexed on that Thread", async () => {
 test("public hooks share admitted Thread state while Session selections and queues remain independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
-  const model = new ScriptedProvider([{ text: "shared answer", gate }, { text: "second answer" }]);
+  const model = new MockModel([{ text: "shared answer", gate }, { text: "second answer" }]);
   const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   const hub = new ThreadStateHub();
@@ -81,7 +81,7 @@ test("public hooks share admitted Thread state while Session selections and queu
 test("a failed follow-up admission reads as failed, like the Session's own state, over the Thread's shared messages", async () => {
   let allow = true;
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "first answer", gate: gate.promise }, { text: "unused" }]);
+  const model = new MockModel([{ text: "first answer", gate: gate.promise }, { text: "unused" }]);
   // Context is parsed again at admission: this refine passes at follow-up and fails there.
   const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
   const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model, contextSchema }) });
@@ -107,7 +107,7 @@ test("a failed follow-up admission reads as failed, like the Session's own state
 });
 
 test("deletion invalidates the other Session view without choosing another Thread", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   const hub = new ThreadStateHub();
   await controller.initialize();
@@ -125,7 +125,7 @@ test("deletion invalidates the other Session view without choosing another Threa
 });
 
 test("old execution frames cannot overwrite the currently admitted Thread", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] }); await controller.initialize();
   const session = await controller.createSession(); const selected = await session.thread.create();
   const hub = new ThreadStateHub(); hub.attach(controller.id, session);
@@ -146,7 +146,7 @@ test("shared Thread viewers receive reasoning and transient tool progress withou
     name: "work", description: "work", inputSchema: z.object({}),
     async execute(_, context) { effects++; context.progress({ done: 1 }); await gate; return "tool result"; }
   });
-  const model = new ScriptedProvider([{
+  const model = new MockModel([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
         { type: "reasoning", text: "thinking" }, { type: "tool-call", toolName: "work", toolCallId: "call", arguments: {} },

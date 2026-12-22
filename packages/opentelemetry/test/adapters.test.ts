@@ -10,7 +10,7 @@ import {
   buildInstruction,
   defineTool,
 } from "@tessar/core";
-import { AgentHarness, ScriptedProvider } from "@tessar/core/testing";
+import { AgentHarness, MockModel } from "@tessar/core/testing";
 import {
   OpenTelemetryPlugin,
   OTLPAdapter,
@@ -107,15 +107,8 @@ it("exports one shared trace through all three adapters without mixing their map
           },
         },
         {
+          reasoning: "The tool reported sunny weather.",
           text: "It is sunny",
-          response: {
-            message: MessageCodec.encode(
-              new AssistantMessage([
-                { type: "reasoning", text: "The tool reported sunny weather." },
-                { type: "text", text: "It is sunny" },
-              ]),
-            ),
-          },
           usage: {
             inputTokens: 100,
             outputTokens: 20,
@@ -295,7 +288,7 @@ it("exports one shared trace through all three adapters without mixing their map
     ).toBe(true);
     const lmGeneration = laminar.find(span => span.spanId === generation.spanId)!;
     expect(read(lmGeneration.attributes, "lmnr.span.type")).toBe("LLM");
-    expect(read(lmGeneration.attributes, "gen_ai.system")).toBe("scripted");
+    expect(read(lmGeneration.attributes, "gen_ai.system")).toBe("mock");
     expect(read(lmGeneration.attributes, "llm.usage.total_tokens")).toBe(120);
     expect(read(lmGeneration.attributes, "gen_ai.usage.reasoning_tokens")).toBe(5);
     const lmInput = JSON.parse(String(read(lmGeneration.attributes, "lmnr.span.input")));
@@ -373,7 +366,7 @@ it.each([false, true])("closes exporters created before a setup failure with rea
       throw Error("adapter setup failed");
     }
   }
-  const agent = new Agent({ id: "adapter-setup-agent", model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: "adapter-setup-agent", model: new MockModel([]) });
   const controller = new Controller({
     id: "adapter-setup-controller", agent,
     plugins: [new OpenTelemetryPlugin({

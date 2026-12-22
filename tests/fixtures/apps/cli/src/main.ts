@@ -13,7 +13,7 @@ import {
   type Plugin,
   type PluginContext,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { OpenAIPlugin } from "@tessar/openai";
@@ -76,7 +76,7 @@ try {
       resolve: (approved) =>
         approved ? ToolDecision.allow() : ToolDecision.deny("Declined"),
     });
-    const scripted = new ScriptedProvider(
+    const scripted = new MockModel(
       approval && !interruptId
         ? [
           {
@@ -130,7 +130,7 @@ try {
         readonly id = "demo.model";
         setup(tessar: PluginContext): void {
           tessar.models.register({
-            id: "scripted",
+            id: "mock",
             create: () => scripted,
           });
         }
@@ -141,7 +141,7 @@ try {
       id: "cli",
       model: live
         ? { providerId: "openai", modelId: process.env.OPENAI_MODEL! }
-        : { providerId: "scripted", modelId: "test" },
+        : { providerId: "mock", modelId: "test" },
     });
     controller = new Controller({
       id: "cli-runtime",

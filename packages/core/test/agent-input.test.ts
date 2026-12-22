@@ -16,7 +16,7 @@ import {
   type Stream,
   type StreamEvent,
 } from "../src/index.js";
-import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
+import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 
 const ask = defineTool({ payloadSchema: z.json(),
   name: "ask",
@@ -34,7 +34,7 @@ const write = defineTool({
     throw new TessarError("StorageUnavailable", "lost external acknowledgement");
   },
 });
-function call(name: string, toolCallId = "call"): ModelScript {
+function call(name: string, toolCallId = "call"): MockModelScript {
   return {
     response: {
       message: MessageCodec.encode(
@@ -43,8 +43,8 @@ function call(name: string, toolCallId = "call"): ModelScript {
     },
   };
 }
-function agentWith(scripts: ModelScript[] = [call("ask"), { text: "done" }]) {
-  const model = new ScriptedProvider(scripts);
+function agentWith(scripts: MockModelScript[] = [call("ask"), { text: "done" }]) {
+  const model = new MockModel(scripts);
   // These tests read untyped events (StreamEvent), so they resume through the untyped Agent.
   const agent: Agent = new Agent({ id: randomUUID(), model, tools: { ask, write } });
   return { model, agent };
@@ -67,7 +67,7 @@ function end(list: readonly StreamEvent[]) {
   if (last?.type !== events.end) throw new Error("No stream.end");
   return last.payload;
 }
-function toolText(model: ScriptedProvider) {
+function toolText(model: MockModel) {
   return model.calls.at(-1)!.messages.find((message) => message.role === "tool")!.content;
 }
 
@@ -265,7 +265,7 @@ it("rejects a standalone continuation model without an executable instance", asy
     expect(() =>
       agent.stream(
         { resume: { interrupt: first.interrupt!, value: "chosen" } },
-        { model: { providerId: "scripted", connectionId: "other", modelId: "x" } },
+        { model: { providerId: "mock", connectionId: "other", modelId: "x" } },
       ),
     ).toThrow(expect.objectContaining({ code: "MissingProvider" }));
   } finally {
@@ -311,7 +311,7 @@ function blockingTool() {
 
 it("abort resolves after the cancelled stream is committed", async () => {
   const blocker = blockingTool();
-  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const model = new MockModel([call("block"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
   const controller = await controlled(agent);
   try {
@@ -330,7 +330,7 @@ it("abort resolves after the cancelled stream is committed", async () => {
 
 it("abort resolves after a standalone stream delivered its cancelled end", async () => {
   const blocker = blockingTool();
-  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const model = new MockModel([call("block"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
   try {
     const stream = agent.stream("go");
@@ -350,7 +350,7 @@ it("abort resolves after a standalone stream delivered its cancelled end", async
 
 it("abort racing completion resolves with whatever committed", async () => {
   const blocker = blockingTool();
-  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const model = new MockModel([call("block"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
   const controller = await controlled(agent);
   try {
@@ -381,7 +381,7 @@ it("abort called by a tool of the same stream still commits the cancellation", a
       return "late";
     },
   });
-  const model = new ScriptedProvider([call("self"), { text: "done" }]);
+  const model = new MockModel([call("self"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { self } });
   controller = await controlled(agent);
   try {
@@ -396,7 +396,7 @@ it("abort called by a tool of the same stream still commits the cancellation", a
 
 it("abort called from a hook of the same stream does not wait for itself", async () => {
   const blocker = blockingTool();
-  const model = new ScriptedProvider([call("block"), { text: "done" }]);
+  const model = new MockModel([call("block"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { block: blocker.tool } });
   let aborted: Promise<void> | undefined;
   const controller = await controlled(agent, [{
@@ -422,7 +422,7 @@ it("abort called from a hook of the same stream does not wait for itself", async
 });
 
 it("a stream.error handler awaiting abort does not wait for itself", async () => {
-  const model = new ScriptedProvider([{ text: "done" }]);
+  const model = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model });
   let settled = false;
   const controller = await controlled(agent, [{
@@ -462,7 +462,7 @@ it("abort during a slow tool.progress handler resolves after the commit", async 
       return release.promise;
     },
   });
-  const model = new ScriptedProvider([call("progress"), { text: "done" }]);
+  const model = new MockModel([call("progress"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { progress } });
   const controller = await controlled(agent, [{
     id: "slow-progress",
@@ -486,7 +486,7 @@ it("abort during a slow tool.progress handler resolves after the commit", async 
 });
 
 it("abort that races a suspension resolves after the cancellation is committed", async () => {
-  const model = new ScriptedProvider([call("ask"), { text: "done" }]);
+  const model = new MockModel([call("ask"), { text: "done" }]);
   const agent = new Agent({ id: randomUUID(), model, tools: { ask } });
   const controller = await controlled(agent);
   try {

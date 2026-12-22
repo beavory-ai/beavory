@@ -1,13 +1,13 @@
 import { expect, it } from "vitest";
 import { Agent, Controller, HumanMessage } from "../src/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 it("accepts explicit session, thread and fork IDs and rejects collisions", async () => {
   const agent = new Agent({
     id: "identity-agent",
-    model: new ScriptedProvider([]),
+    model: new MockModel([]),
   });
   const controller = new Controller({ id: "identity-controller", agent });
   await controller.initialize();
@@ -55,7 +55,7 @@ it("accepts explicit session, thread and fork IDs and rejects collisions", async
 it("exposes Stream.id immediately and preserves existing result and event fields", async () => {
   const agent = new Agent({
     id: "run-identity-agent",
-    model: new ScriptedProvider([
+    model: new MockModel([
       { text: "first" },
       { text: "second" },
       { text: "auto" },
@@ -86,7 +86,7 @@ it("exposes Stream.id immediately and preserves existing result and event fields
 
 it("rejects concurrent and stored run ID collisions before calling the model", async () => {
   let release!: () => void;
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     {
       text: "done",
       gate: new Promise<void>((resolve) => {

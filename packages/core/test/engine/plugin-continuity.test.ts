@@ -127,7 +127,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
@@ -216,7 +216,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const completion = harness.collect(stream);
     await entered;
@@ -241,7 +241,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         kind: "input",
         threadId: other.id,
         input: [MessageCodec.encode(new HumanMessage("blocked"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(blocked);
     expect(policyCalls).toBe(1);
@@ -278,7 +278,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload

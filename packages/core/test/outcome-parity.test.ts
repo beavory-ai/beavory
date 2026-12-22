@@ -21,7 +21,7 @@ import {
   type Stream,
   type StreamEvent,
 } from "../src/index.js";
-import { ScriptedProvider, type ModelScript } from "../src/testing/scripted-provider.js";
+import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 import { AgentHarness } from "../src/testing/harness.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
@@ -69,7 +69,7 @@ const write = defineTool({
     throw new TessarError("StorageUnavailable", "lost external acknowledgement");
   },
 });
-function call(name: string, usage?: ModelScript["usage"]): ModelScript {
+function call(name: string, usage?: MockModelScript["usage"]): MockModelScript {
   return {
     response: {
       message: MessageCodec.encode(
@@ -80,7 +80,7 @@ function call(name: string, usage?: ModelScript["usage"]): ModelScript {
   };
 }
 /** An adapter that reports usage only on its response, never as a `usage` chunk. */
-function responseUsageOnly(responses: ModelScript[]): ModelAdapter {
+function responseUsageOnly(responses: MockModelScript[]): ModelAdapter {
   let index = 0;
   return {
     ref: { providerId: "response-usage", modelId: "test" },
@@ -91,7 +91,7 @@ function responseUsageOnly(responses: ModelScript[]): ModelAdapter {
     },
   };
 }
-function text(value: string): ModelScript["response"] {
+function text(value: string): MockModelScript["response"] {
   return { message: MessageCodec.encode(new AssistantMessage(value)) };
 }
 const retryPlugin: Plugin = {
@@ -111,11 +111,11 @@ type Mode = "standalone" | "controller";
 type Outcome = "completed" | "stopped" | "suspended";
 async function start(
   mode: Mode,
-  scripts: ModelScript[],
+  scripts: MockModelScript[],
   options: Partial<AgentOptions<ModelSelection>> = {},
   plugins: Plugin[] = [],
 ) {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider(scripts), tools: { ask, echo, write }, ...options });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel(scripts), tools: { ask, echo, write }, ...options });
   if (mode === "standalone") return { agent, dispose: () => agent.shutdown() };
   const controller = new Controller({ id: randomUUID(), agent, plugins });
   await controller.initialize();
@@ -508,7 +508,7 @@ it("the stored stream record carries the interrupted outcome's status, reason an
 it("an interrupted outcome is reported as a diagnostic and its usage equals the record's directUsage", async () => {
   const agent = new Agent({
     id: randomUUID(),
-    model: new ScriptedProvider([call("write", { inputTokens: 3, outputTokens: 2 })]),
+    model: new MockModel([call("write", { inputTokens: 3, outputTokens: 2 })]),
     tools: { write },
   });
   const controller = new Controller({ id: randomUUID(), agent });
@@ -569,13 +569,13 @@ describe("Session state fields equal generate for the same script", () => {
     failed: () => [{ error: new Error("provider failed") }],
     interrupted: () => [call("write")],
     cancelled: () => [call("block"), { text: "unused" }],
-  } satisfies Record<string, () => ModelScript[]>;
+  } satisfies Record<string, () => MockModelScript[]>;
 
   it.each(Object.keys(scripts) as (keyof typeof scripts)[])("for a %s outcome", async (outcome) => {
     const generating = block(), following = block();
     const agentFor = (blocker: ReturnType<typeof block>) => new Agent({
       id: randomUUID(),
-      model: new ScriptedProvider(scripts[outcome]()),
+      model: new MockModel(scripts[outcome]()),
       tools: { ask, echo, write, block: blocker.tool },
     });
     const first = agentFor(generating), second = agentFor(following);

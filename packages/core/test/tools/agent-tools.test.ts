@@ -135,7 +135,7 @@ async function start(harness: AgentHarness) {
     kind: "input",
     threadId: thread.id,
     input: [MessageCodec.encode(new HumanMessage("work"))],
-    model: { providerId: "scripted", modelId: "test" },
+    model: { providerId: "mock", modelId: "test" },
   });
   const collected = harness.collect(stream);
   // Attach immediately so an assertion failure never leaves an unhandled rejection.
@@ -484,7 +484,7 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
 it("attributes concurrent auxiliary calls to their own tool execution", async () => {
   const gate = deferred();
   let ready = 0;
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const work = defineTool({
     name: "work",
     description: "Work",
@@ -584,7 +584,7 @@ it("keeps denied, invalid and missing results isolated to their own calls", asyn
 });
 
 it("keeps concurrent auxiliary requests inside the model-attempt budget", async () => {
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const gate = deferred();
   let ready = 0;
   const work = defineTool({
@@ -683,7 +683,7 @@ it("rejects a result ID already used by a different message", async () => {
       input: [
         MessageCodec.encode(new HumanMessage("ask", { id: "input-message" })),
       ],
-      model: { providerId: "scripted", modelId: "test" },
+      model: { providerId: "mock", modelId: "test" },
     });
     await harness.collect(stream);
     expect((await harness.records(stream.id!)).stream).toMatchObject({
@@ -733,7 +733,7 @@ it.each([1, 2])(
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
         signal: cancellation.signal,
       });
       await harness.collect(stream);
@@ -801,7 +801,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
   });
   try {
     const thread = await harness.createThread();
-    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "scripted", modelId: "test" } });
+    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "mock", modelId: "test" } });
     await harness.collect(stream);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(emitError).toBeInstanceOf(Error);
@@ -824,7 +824,7 @@ it("publishes tool.progress with the tool's call id and name", async () => {
   });
   try {
     const thread = await harness.createThread();
-    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "scripted", modelId: "test" } });
+    const stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: { providerId: "mock", modelId: "test" } });
     const events = await harness.collect(stream);
     const progress = events.find((event) => event.type === "tool.progress")!;
     const start = events.find((event) => event.type === "tool.start")!;

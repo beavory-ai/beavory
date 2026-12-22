@@ -53,7 +53,7 @@ it("logs provider errors with execution identity and persists their source", asy
       payload: {
         error: {
           source: "provider",
-          providerId: "scripted",
+          providerId: "mock",
           code: "rate_limit_exceeded",
           details: { status: 429 },
         },

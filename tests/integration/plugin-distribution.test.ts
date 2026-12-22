@@ -187,15 +187,15 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
       join(fixture, "main.mjs"),
       `#!/usr/bin/env node
    import {Agent,Controller,HumanMessage} from '@tessar/core';
-   import {ScriptedProvider} from '@tessar/core/testing';
+   import {MockModel} from '@tessar/core/testing';
    import {PluginManager} from '@tessar/core/plugin';
    import {resolve} from 'node:path';
    const manager=new PluginManager({directory:resolve('.tessar'),hostUrl:import.meta.url});let controller;
    try{if(process.argv[2]==='plugins'){console.log(JSON.stringify(await manager.discover()));}
-   else{const provider=new ScriptedProvider([{text:'fixture answer'}]);
-    const agent=new Agent({id:'packed',model:{providerId:'scripted',modelId:'test'}});
+   else{const provider=new MockModel([{text:'fixture answer'}]);
+    const agent=new Agent({id:'packed',model:{providerId:'mock',modelId:'test'}});
     const userPlugins=await manager.load();
-    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
+    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
     console.log(JSON.stringify({status:result.status,output:result.messages.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
    }}finally{try{await controller?.dispose();}finally{manager.dispose();}}
   `,
@@ -252,9 +252,9 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
     await writeFile(
       join(pluginDir, "answer.mts"),
       `import { Agent, input as inputHooks, type Plugin, type PluginContext } from '@tessar/core';
-   import { ScriptedProvider } from '@tessar/core/testing';
+   import { MockModel } from '@tessar/core/testing';
    class AnswerPlugin implements Plugin {readonly id='installed-local';setup(tessar:PluginContext){
-    const worker=new Agent({id:'external-worker',model:new ScriptedProvider([{text:'external plugin answer'}])});
+    const worker=new Agent({id:'external-worker',model:new MockModel([{text:'external plugin answer'}])});
     tessar.agent.register(worker);
     tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).messages}}));}}
    export default new AnswerPlugin();`,
@@ -379,16 +379,16 @@ it("loads the independently packed logger using the host SDK without installing 
         `
    import assert from 'node:assert/strict';
    import { Agent, Controller, HumanMessage, stream as streamHooks } from '@tessar/core';
-   import {ScriptedProvider} from '@tessar/core/testing';
+   import {MockModel} from '@tessar/core/testing';
    import {PluginManager} from '@tessar/core/plugin';
    const manager=new PluginManager({directory:process.argv[1],hostUrl:import.meta.url});
    const original=console.error,logs=[];let controller;
    console.error=line=>{logs.push(JSON.parse(line));};
    try{
     const [logger]=await manager.load();assert.equal(logger.id,'logger');
-    const provider=new ScriptedProvider([{text:'logger works'}]);
-    const agent=new Agent({id:'logger-host',model:{providerId:'scripted',modelId:'test'}});
-    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}}]});await controller.initialize();
+    const provider=new MockModel([{text:'logger works'}]);
+    const agent=new Agent({id:'logger-host',model:{providerId:'mock',modelId:'test'}});
+    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}}]});await controller.initialize();
     const result=await agent.generate(new HumanMessage('hello'));
     assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'logger works');
     assert.ok(logs.some(entry=>entry.type===streamHooks.end&&entry.agentId==='logger-host'&&entry.controllerId==='logger-controller'));

@@ -10,7 +10,7 @@ import {
   checkpoint,
   stream,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { z } from "zod";
 
@@ -30,7 +30,7 @@ const ask = defineTool({ payloadSchema: z.json(),
   },
 });
 const starting = command === "start" || command === "crash-wait";
-const model = new ScriptedProvider(
+const model = new MockModel(
   starting
     ? [
       {

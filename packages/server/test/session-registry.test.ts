@@ -1,12 +1,12 @@
 import { expect, test, vi } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { SessionRegistry } from "../src/runtime/session-registry.js";
 
 test.each(["bob", "alice"])("concurrent cold Session access checks each caller's scope (%s first)", async first => {
   const controller = new Controller({
-    id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
   });
   await controller.initialize();
   const session = await controller.createSession({ scope: { userId: "alice" } });

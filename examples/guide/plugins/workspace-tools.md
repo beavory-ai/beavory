@@ -23,23 +23,16 @@ Save this as `workspace.ts`. A scripted model makes the calls a real model would
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, AssistantMessage, Controller, MessageCodec, type JsonObject } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller, type JsonObject } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
 import { WorkspacePlugin } from "@tessar/workspace";
 
 // A fresh project directory for the agent to work in.
 const root = mkdtempSync(join(tmpdir(), "workspace-demo-"));
 
 // The scripted model makes the calls a real model would make.
-const call = (name: string, args: JsonObject) => ({
-  response: {
-    message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: `call-${name}`, toolName: name, arguments: args },
-    ])),
-    finishReason: "tool_calls" as const,
-  },
-});
-const model = new ScriptedProvider([
+const call = (name: string, input: JsonObject) => ({ toolCalls: [{ name, input }] });
+const model = new MockModel([
   call("apply_patch", {
     patch: [
       "*** Begin Patch",

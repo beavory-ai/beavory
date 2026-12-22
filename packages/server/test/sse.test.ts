@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, createMemoryBackend } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { start } from "./helpers.js";
 import type { Tessar } from "../src/index.js";
 import { EventEnvelope, stateChanged, type RuntimeState } from "@tessar/core";
@@ -29,7 +29,7 @@ test("slow writes retain only the newest pending snapshot", async () => {
 test("disconnect does not cancel or duplicate an Agent execution", async () => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const model = new ScriptedProvider([{ text: "finished after disconnect", gate }]);
+  const model = new MockModel([{ text: "finished after disconnect", gate }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   const response = await fetch(host.url + `/api/agents/${agent.id}/stream`, {
@@ -47,7 +47,7 @@ test("disconnect does not cancel or duplicate an Agent execution", async () => {
 });
 
 test("Agent stream returns state envelopes and completes with one model call", async () => {
-  const model = new ScriptedProvider([{ text: "answer" }]);
+  const model = new MockModel([{ text: "answer" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ agents: [agent] }); server = host.server;
   const response = await fetch(host.url + `/api/agents/${agent.id}/stream`, {
@@ -63,7 +63,7 @@ test("Agent stream returns state envelopes and completes with one model call", a
 });
 
 test("Agent SSE delivers large snapshots without failing a fast viewer or the stored execution", async () => {
-  const model = new ScriptedProvider([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]);
+  const model = new MockModel([{ text: "x".repeat(4 * 1024 * 1024 + 1024) }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   const response = await fetch(host.url + `/api/agents/${agent.id}/stream`, {
@@ -99,7 +99,7 @@ test("Session SSE initial snapshot and reconnect do not submit input", async () 
 
 test("provider failure details are safe in state GET, execution records and SSE", async () => {
   const failure = Object.assign(new Error("sentinel secret credential"), { code: "NotFoundError", status: 404 });
-  const model = new ScriptedProvider([{ error: failure }, { error: failure }]);
+  const model = new MockModel([{ error: failure }, { error: failure }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
   const streamed = await fetch(host.url + `/api/agents/${agent.id}/stream`, {
@@ -193,7 +193,7 @@ test.each([
   ["standalone Fastify host", (tessar: Tessar) => tessar.listen(0, "127.0.0.1")],
 ] as const)("%s sends the stream and thread ids as headers before the first event", async (_host, boot) => {
   const failure = { error: Object.assign(new Error("429 Provider returned error"), { status: 429 }) };
-  const model = new ScriptedProvider([{ text: "one" }, failure, { text: "recovered" }]);
+  const model = new MockModel([{ text: "one" }, failure, { text: "recovered" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }, boot); server = host.server;
   const post = (body: unknown) => fetch(host.url + `/api/agents/${agent.id}/stream`, {
@@ -234,7 +234,7 @@ test("a new input's stream sends its ids as headers before admission", async () 
   const acquire = backend.ownership.acquire.bind(backend.ownership);
   let gate: PromiseWithResolvers<void> | undefined;
   backend.ownership.acquire = async (...args) => { await gate?.promise; return acquire(...args); };
-  const model = new ScriptedProvider([{ text: "one" }, { text: "two" }]);
+  const model = new MockModel([{ text: "one" }, { text: "two" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const controller = new Controller({ id: agent.id, agent, plugins: [{ id: "held-lease", setup(tessar) { tessar.storage.register(backend); } }] });
   const host = await start({ controllers: [controller] }); server = host.server;

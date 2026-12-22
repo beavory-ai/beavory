@@ -98,6 +98,23 @@ it("defaults finishReason by tool calls", async () => {
   expect(reasons).toEqual(["tool_calls", "stop", "length"]);
 });
 
+it("answers tool calls with a frozen copy of the script input", async () => {
+  const input = { a: 1 };
+  const model = new MockModel([{ toolCalls: [{ name: "x", input }] }]);
+  let args: unknown;
+  for await (const chunk of model.stream(
+    { model: model.ref, instructions: { sections: [] }, messages: [], tools: [] },
+    { signal: new AbortController().signal },
+  ))
+    if (chunk.type === "response") {
+      const part = chunk.response.message.content[0]!;
+      if (part.type === "tool-call") args = part.arguments;
+    }
+  expect(args).toEqual(input);
+  expect(args).not.toBe(input);
+  expect(Object.isFrozen(args)).toBe(true);
+});
+
 it("text: [] answers an empty text without deltas", async () => {
   const agent = new Agent({ id: "mock-empty-text", model: new MockModel([{ text: [] }]) });
   try {

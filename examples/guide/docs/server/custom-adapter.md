@@ -165,7 +165,7 @@ Check the bridge with the cases that break adapters most:
 | Closing a Session's state stream during a turn | The turn goes on; `GET .../sessions/:sessionId/state` later shows it `completed` |
 | Any request after `server.shutdown()` | 503 `Disposed` |
 
-[`@tessar/client`](../client.md) is a convenient driver for these checks, and `ScriptedProvider` from `@tessar/core/testing` gives the Agents fixed answers without a model provider.
+[`@tessar/client`](../client.md) is a convenient driver for these checks, and `MockModel` from `@tessar/core/testing` gives the Agents fixed answers without a model provider.
 
 ## Related
 

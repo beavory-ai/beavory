@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
 import { MAX_OUTPUT_SCHEMA_BYTES, checkConverted, outputSchemaFromJson } from "../src/http/output-schema.js";
@@ -10,8 +10,8 @@ afterEach(async () => { vi.restoreAllMocks(); await host?.server.shutdown(); hos
 
 const schema = { type: "object", properties: { n: { type: "number" } }, required: ["n"], additionalProperties: false };
 function frames(text: string) { return text.split("\n").filter(line => line.startsWith("data: ")).map(line => JSON.parse(line.slice(6))); }
-async function agentHost(script: ConstructorParameters<typeof ScriptedProvider>[0]) {
-  const model = new ScriptedProvider(script);
+async function agentHost(script: ConstructorParameters<typeof MockModel>[0]) {
+  const model = new MockModel(script);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   host = await start({ agents: [agent] });
   return { model, path: `/api/agents/${agent.id}` };
@@ -29,7 +29,7 @@ test("generate parses the output a JSON Schema describes", async () => {
 });
 
 test("stream ends with the parsed output in the last state", async () => {
-  const { path } = await agentHost([{ textDeltas: ['{"n":', "3}"] }]);
+  const { path } = await agentHost([{ text: ['{"n":', "3}"] }]);
   const response = await post(path + "/stream", { input: "count", options: { outputJsonSchema: schema } });
   expect(response.status).toBe(200);
   expect(frames(await response.text()).at(-1)!.payload.state).toMatchObject({ status: "completed", output: { n: 3 } });

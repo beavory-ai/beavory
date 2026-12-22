@@ -7,20 +7,20 @@ import {
   defineTool,
   normalizeUsage,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 
 // Exercise built public contracts without harness admission or internal imports.
 const worker = new Agent({
   id: "public-worker",
-  model: new ScriptedProvider([
+  model: new MockModel([
     { text: "worker answer", usage: { inputTokens: 20, outputTokens: 1 } },
     { text: "stream answer" },
   ]),
 });
 const parent = new Agent({
   id: "public-parent",
-  model: new ScriptedProvider([
+  model: new MockModel([
     {
       response: {
         message: MessageCodec.encode(new AssistantMessage([

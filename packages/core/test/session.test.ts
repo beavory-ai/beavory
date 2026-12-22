@@ -20,15 +20,15 @@ import {
   createMemoryBackend,
 } from "../src/index.js";
 import { Agent, Controller } from "../src/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 import { fixture } from "./test-fixture.js";
-import type { ModelScript } from "@tessar/core/testing";
+import type { MockModelScript } from "@tessar/core/testing";
 
 const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
 function pick(value: object, keys: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(keys.map((key) => [key, (value as Record<string, unknown>)[key]]));
 }
-function toolCall(name: string): ModelScript {
+function toolCall(name: string): MockModelScript {
   return { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: name, toolCallId: "call", arguments: {} }])) } };
 }
 /** A tool that waits until released, ignoring its signal like a slow external call. */
@@ -270,7 +270,7 @@ it("routes events per Session and drains accepted input FIFO after closing the p
     });
     const first = a.followUp(new HumanMessage("first"));
     await first;
-    await a.model.switch("scripted/second");
+    await a.model.switch("mock/second");
     const second = await a.followUp(new HumanMessage("second"));
     expect(second.threadId).toBe(a.thread.getId());
     await expect(a.thread.create()).rejects.toMatchObject({
@@ -1044,7 +1044,7 @@ it("runs a followUp sent from the listener of a failed stream.end instead of dis
 it("a queued follow-up whose admission throws synchronously reports stream.error like any failed admission and the Session goes idle", async () => {
   let allow = true;
   const gate = Promise.withResolvers<void>();
-  const provider = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  const provider = new MockModel([{ text: "A", gate: gate.promise }, { text: "unused" }]);
   // Context is parsed again at admission: a refine that reads changing state passes at followUp and fails there.
   const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
   const controller = new Controller({ id: "sync-admission", agent: new Agent({ id: "sync-admission", model: provider, contextSchema }) });
@@ -1072,7 +1072,7 @@ it("a queued follow-up whose admission throws synchronously reports stream.error
 it("a follow-up aborted by the Session before admission, whose admission then throws synchronously, is reported once, as cancelled", async () => {
   let allow = true;
   const gate = Promise.withResolvers<void>();
-  const provider = new ScriptedProvider([{ text: "A", gate: gate.promise }, { text: "unused" }]);
+  const provider = new MockModel([{ text: "A", gate: gate.promise }, { text: "unused" }]);
   const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
   const controller = new Controller({ id: "sync-admission-abort", agent: new Agent({ id: "sync-admission-abort", model: provider, contextSchema }) });
   await controller.initialize();

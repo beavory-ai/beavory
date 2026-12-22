@@ -12,7 +12,7 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { getThread } from "../../src/state/thread-operations.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { InputDecision, context as contextHooks, input as inputHooks, stream as streamHooks, turn as turnHooks, type StreamOutcome } from "../../src/events/type.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 import type { Plugin } from "../../src/plugins/context.js";
 import { outputRepairMessage, parseFinalOutput } from "../../src/engine/output.js";
 
@@ -97,7 +97,7 @@ it("fails with InvalidData and a bounded issue list when an inner array has too 
 
 it("stores the parsed output on completion", async () => {
   const deltas = ['{"answer":', '"hi"}'];
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: deltas }, { textDeltas: deltas }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: deltas }, { text: deltas }] });
   const expected = { answer: "hi", n: 1 };
   try {
     let last: RuntimeState | undefined;
@@ -313,7 +313,7 @@ async function outputsOf(stream: AsyncIterable<{ type: string; payload: unknown 
 }
 
 it("streams increasing partial output", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":"h', "el", 'lo","n":', "2}"] }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":"h', "el", 'lo","n":', "2}"] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema }));
     expect(started).toMatchObject({ structuredOutput: "object" });
@@ -327,14 +327,10 @@ it("streams increasing partial output", async () => {
 });
 
 it("resets partial output at each primary model.start", async () => {
-  const first = new AssistantMessage([
-    { type: "text", text: '{"answer":"first"}' },
-    { type: "tool-call", toolName: "noop", toolCallId: "call-0", arguments: {} },
-  ]);
   const h = await AgentHarness.create({
     tools: { noop },
     modelScripts: [
-      { textDeltas: ['{"answer":"first"}'], response: { message: MessageCodec.encode(first) } },
+      { text: ['{"answer":"first"}'], toolCalls: [{ name: "noop", input: {} }] },
       { text: '{"answer":"ok"}' },
     ],
   });
@@ -354,8 +350,8 @@ it("resets partial output at each primary model.start", async () => {
 });
 
 it("keeps partial output null for text that is not a JSON value", async () => {
-  for (const textDeltas of [["Sure! ", '{"a"'], ["```json\n", '{"answer":"hi"}', "\n```"]]) {
-    const h = await AgentHarness.create({ modelScripts: [{ textDeltas }] });
+  for (const text of [["Sure! ", '{"a"'], ["```json\n", '{"answer":"hi"}', "\n```"]]) {
+    const h = await AgentHarness.create({ modelScripts: [{ text }] });
     try {
       const { outputs, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema, limits: { outputRetries: 0 } }));
       expect(outputs.every((value) => value.output === null)).toBe(true);
@@ -369,7 +365,7 @@ it("keeps partial output null for text that is not a JSON value", async () => {
 });
 
 it("leaves output null without outputSchema", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":', '"hi"}'] }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":', '"hi"}'] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi"));
     expect(started).toMatchObject({ structuredOutput: null });
@@ -439,7 +435,7 @@ it("rejects recover of an execution that failed on its output", async () => {
 });
 
 it("does not read an outputSchema given to the Agent", async () => {
-  const provider = new ScriptedProvider([{ text: '{"answer":"hi"}' }]);
+  const provider = new MockModel([{ text: '{"answer":"hi"}' }]);
   // @ts-expect-error structured output is asked per call
   const agent = new Agent({ id: "agent-output", model: provider, outputSchema: schema });
   const controller = new Controller({
@@ -499,7 +495,7 @@ it("asks for output on Session calls and their continuations", async () => {
 
 it("wraps a non-object output schema as { value } and unwraps the answer and the partial state", async () => {
   const list = z.array(z.object({ n: z.number() }));
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"value":[{"n":1},', '{"n":2}]}'] }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"value":[{"n":1},', '{"n":2}]}'] }] });
   try {
     const states: unknown[] = [];
     let end: StreamOutcome | undefined;
@@ -576,7 +572,7 @@ it("fingerprints the wrap, not only the sent schema", async () => {
 });
 
 it("keeps state.output null until the wrapper has a value", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"val', 'ue":["x"]}'] }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"val', 'ue":["x"]}'] }] });
   try {
     const states: unknown[] = [];
     for await (const event of h.agent.stream("hi", { outputSchema: z.array(z.string()) }))
@@ -679,8 +675,8 @@ it("recovers after a crash past the repair message and keeps the used retry", as
 });
 
 it("validates outputRetries as a non-negative integer", async () => {
-  expect(new Agent({ id: "retries-zero", model: new ScriptedProvider([]).ref, limits: { outputRetries: 0 } }).getLimits().outputRetries).toBe(0);
-  expect(() => new Agent({ id: "retries-negative", model: new ScriptedProvider([]).ref, limits: { outputRetries: -1 } }))
+  expect(new Agent({ id: "retries-zero", model: new MockModel([]).ref, limits: { outputRetries: 0 } }).getLimits().outputRetries).toBe(0);
+  expect(() => new Agent({ id: "retries-negative", model: new MockModel([]).ref, limits: { outputRetries: -1 } }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   const h = await AgentHarness.create();
   try {
@@ -711,7 +707,7 @@ it("sums usage across the answer and its repair turn", async () => {
 });
 
 it("resets partial output at the repair turn's model.start", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ textDeltas: ['{"answer":', '1}'] }, { text: '{"answer":"ok"}' }] });
+  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":', '1}'] }, { text: '{"answer":"ok"}' }] });
   try {
     let starts = 0;
     let beforeRepair: unknown;

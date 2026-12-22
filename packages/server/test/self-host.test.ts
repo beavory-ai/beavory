@@ -3,13 +3,13 @@ import { Agent, Controller } from "@tessar/core";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { connect } from "node:http2";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { Tessar } from "../src/index.js";
 const startSelfHost = (tessar: Tessar) => tessar.listen(0);
 
 test("listen() takes the listening address, serves the runtime and runs once", async () => {
-  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })] });
+  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new MockModel([]) })] });
   await expect(tessar.listen(-1)).rejects.toThrow("Invalid listening address");
   await expect(tessar.listen(0, " ")).rejects.toThrow("Invalid listening address");
   const [host, again] = await Promise.allSettled([tessar.listen(0), tessar.listen(0)]);
@@ -26,7 +26,7 @@ test("a failed listen() keeps the runtime, so listen() can run again", async () 
   const busy = createServer();
   await new Promise<void>(resolve => busy.listen(0, "127.0.0.1", resolve));
   const { port } = busy.address() as AddressInfo;
-  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "still here" }]) })] });
+  const tessar = new Tessar({ agents: [new Agent({ id: "assistant", model: new MockModel([{ text: "still here" }]) })] });
   try {
     await expect(tessar.listen(port)).rejects.toMatchObject({ code: "EADDRINUSE" });
     const host = await tessar.listen(0);
@@ -41,7 +41,7 @@ test("a failed listen() keeps the runtime, so listen() can run again", async () 
 
 test("serves Fastify plugins and Tessar routes in the configured prefix", async () => {
   const tessar = new Tessar({
-    agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
+    agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
     server: {
       prefix: "/t", fastifyOptions: { genReqId: () => "host-request" },
       configure(app) {
@@ -80,7 +80,7 @@ test("preserves request bytes for auth and the established JSON/body error contr
   const payload = '{ "input": "' + "a".repeat(1024 * 1024) + '" }';
   const bodies: string[] = [];
   const host = await startSelfHost(new Tessar({
-    agents: [new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "done" }]) })],
+    agents: [new Agent({ id: "assistant", model: new MockModel([{ text: "done" }]) })],
     server: { auth: {
       provider: { async authenticate(request) {
         if (!request.headers.has("x-user")) return null;
@@ -125,7 +125,7 @@ test("preserves request bytes for auth and the established JSON/body error contr
 
 test("disconnect detaches a viewer, while shutdown closes an open SSE connection", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "done", gate: gate.promise }]);
+  const model = new MockModel([{ text: "done", gate: gate.promise }]);
   const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model }) });
   const host = await startSelfHost(new Tessar({ controllers: [controller], server: { configure(app) {
       app.addHook("onSend", async (request, reply, payload) => {
@@ -167,7 +167,7 @@ test("auth sees a disconnect after the POST body has arrived", async () => {
   const began = Promise.withResolvers<AbortSignal>();
   const release = Promise.withResolvers<void>();
   const host = await startSelfHost(new Tessar({
-    agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
+    agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
     server: { auth: { provider: { async authenticate(request) {
       await request.text();
       began.resolve(request.signal);
@@ -188,7 +188,7 @@ test("auth sees a disconnect after the POST body has arrived", async () => {
 
 test("passes HTTP/2 constructor options to Fastify", async () => {
   const host = await startSelfHost(new Tessar({
-    agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
+    agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
     server: { fastifyOptions: { http2: true } },
   }));
   const client = connect(host.url);
@@ -203,7 +203,7 @@ test("passes HTTP/2 constructor options to Fastify", async () => {
 test("routes registered Tessar IDs longer than Fastify's default parameter limit", async () => {
   const id = "assistant-" + "a".repeat(110);
   const host = await startSelfHost(new Tessar({
-    agents: [new Agent({ id, model: new ScriptedProvider([]) })],
+    agents: [new Agent({ id, model: new MockModel([]) })],
   }));
   try {
     const response = await fetch(host.url + "/api/agents/" + id);

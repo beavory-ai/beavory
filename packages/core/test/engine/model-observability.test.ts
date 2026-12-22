@@ -12,7 +12,7 @@ it.each(["primary", "auxiliary"] as const)("records %s cancellation when an adap
   const h = await AgentHarness.create({ plugins: [{ id: "cancel-silent", setup(tessar) {
     tessar.hook("model.start", event => { if (event.payload.purpose === purpose) active.abort("cancel"); });
     tessar.hook("turn.decision", async (_event, ctx) => {
-      for await (const _ of ctx.models.stream({ model: { providerId: "scripted", modelId: "test" }, instructions: buildInstruction([]), messages: [], tools: [] })) {}
+      for await (const _ of ctx.models.stream({ model: { providerId: "mock", modelId: "test" }, instructions: buildInstruction([]), messages: [], tools: [] })) {}
     });
   } }] });
   h.provider.stream = async function* (_request, context) {
@@ -33,7 +33,7 @@ it.each(["primary", "auxiliary"] as const)("records %s model cancellation consis
   const h = await AgentHarness.create({ modelScripts: [{ text: "primary" }, { text: "helper" }], plugins: [{ id: "abort", setup(tessar) {
     tessar.hook("model.start", event => { if (event.payload.purpose === purpose) stream.abort("cancel"); });
     tessar.hook("turn.decision", async (_event, ctx) => {
-      const model = { providerId: "scripted", modelId: "test" };
+      const model = { providerId: "mock", modelId: "test" };
       for await (const _chunk of ctx.models.stream({ model, instructions: buildInstruction([]), messages: [], tools: [] })) {}
     });
   } }] });
@@ -47,7 +47,7 @@ it.each(["primary", "auxiliary"] as const)("records %s model cancellation consis
 });
 
 it("correlates primary and concurrent auxiliary lifecycle events with their exact inputs and parent tools", async () => {
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const helper = defineTool({
     name: "helper", description: "Run an auxiliary model", inputSchema: z.object({ task: z.string() }),
     execute: async ({ task }, context) => {
@@ -95,7 +95,7 @@ it("correlates primary and concurrent auxiliary lifecycle events with their exac
 
 it("reports auxiliary errors without turning a caught helper failure into a conversation error", async () => {
   const events: StreamEvent[] = [];
-  const model = { providerId: "scripted", modelId: "test" };
+  const model = { providerId: "mock", modelId: "test" };
   const harness = await AgentHarness.create({
     modelScripts: [{ text: "public answer" }, { error: Error("helper failed") }],
     plugins: [{ id: "helper", setup(tessar) {

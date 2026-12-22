@@ -964,7 +964,7 @@ test("goes back to research until the notes are ready", () => {
 });
 ```
 
-To run the whole graph without a model, replace the shared model with a `ScriptedProvider` from `@tessar/core/testing`. Its responses play in order, one per model call:
+To run the whole graph without a model, replace the shared model with a `MockModel` from `@tessar/core/testing`. Its responses play in order, one per model call:
 
 ```ts
 // test/report.test.ts
@@ -972,9 +972,9 @@ import { expect, test, vi } from "vitest";
 import { report } from "../src/graph.js";
 
 vi.mock("../src/model.js", async () => {
-  const { ScriptedProvider } = await import("@tessar/core/testing");
+  const { MockModel } = await import("@tessar/core/testing");
   return {
-    model: new ScriptedProvider([
+    model: new MockModel([
       { text: "Fact one." },
       { text: "NEED MORE" },
       { text: "Fact two." },
@@ -992,7 +992,7 @@ test("researches twice, then asks for approval", async () => {
 });
 ```
 
-See [Testing](../reference/testing.md) for `ScriptedProvider`, including scripted tool calls and errors.
+See [Testing](../reference/testing.md) for `MockModel`, including scripted tool calls and errors.
 
 ## Choosing the right pattern
 

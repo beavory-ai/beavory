@@ -20,7 +20,7 @@ it("assembles the complete canonical history and ordered instruction sources", a
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("next"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       }),
     );
     expect(harness.provider.calls[0]!.messages).toHaveLength(61);

@@ -21,7 +21,7 @@ const COMPOSITIONS = [
 /** Fails to compile when a generated factory erases the Agent's id, context or tools types. */
 const TYPED_FACTORIES_PROBE = `
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { createSampleAgent } from "./agents/sample.js";
 import { createSampleController } from "./controllers/sample.js";
@@ -29,9 +29,9 @@ import { createSampleSession } from "./sessions/sample.js";
 import { sampleTool } from "./tools/sample.js";
 
 export async function probe() {
-  const id: "sample" = createSampleAgent(new ScriptedProvider([])).id;
+  const id: "sample" = createSampleAgent(new MockModel([])).id;
   const agent = new Agent({
-    id: "typed", model: new ScriptedProvider([]), tools: { sample: sampleTool },
+    id: "typed", model: new MockModel([]), tools: { sample: sampleTool },
     contextSchema: z.object({ userId: z.string() }),
   });
   const session = await createSampleSession(createSampleController({ agent }));
@@ -102,13 +102,13 @@ it("compiles every generated template and hook against the public SDK and runs g
 
     await writeFile(join(project, "smoke.mjs"), `
 import assert from "node:assert/strict";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { createSampleAgent } from "./dist/agents/sample.js";
 import { createSampleController } from "./dist/controllers/sample.js";
 import { createSampleSession } from "./dist/sessions/sample.js";
 import { sampleGraph } from "./dist/graphs/sample.js";
 assert.equal((await sampleGraph.run({})).status, "completed");
-const agent = createSampleAgent(new ScriptedProvider([{ text: "generated answer" }]));
+const agent = createSampleAgent(new MockModel([{ text: "generated answer" }]));
 const controller = createSampleController({ agent });
 try {
   await controller.initialize();

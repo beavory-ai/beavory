@@ -21,10 +21,10 @@ Save this as `logger.ts`:
 
 ```ts
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { LoggerPlugin } from "@tessar/logger";
 
-const agent = new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "Hello!" }]) });
+const agent = new Agent({ id: "assistant", model: new MockModel([{ text: "Hello!" }]) });
 const controller = new Controller({ id: "my-app", agent, plugins: [new LoggerPlugin()] });
 
 try {
@@ -46,7 +46,7 @@ An entry is the event itself plus a `level`: its `type`, its `payload`, a `times
 
 Await `controller.dispose()` before your process exits. It waits for writes still in progress and closes the transports; a process that exits first can lose the last entries.
 
-Replace `ScriptedProvider` with your real model; the logger does not depend on it.
+Replace `MockModel` with your real model; the logger does not depend on it.
 
 ## When to use the logger
 

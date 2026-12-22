@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { OpenTelemetryPlugin, LangfuseAdapter } from "@tessar/opentelemetry";
 
 const batches: unknown[] = [];
@@ -36,7 +36,7 @@ try {
   const agent = new Agent({
     id: "consumer",
     instructions: "A visible system prompt.",
-    model: new ScriptedProvider([
+    model: new MockModel([
       {
         text: "built trace answer",
         usage: { inputTokens: 3, outputTokens: 2 },

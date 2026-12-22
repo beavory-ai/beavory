@@ -11,7 +11,7 @@ import {
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
 import { EventEnvelope } from "../src/events/definition.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 import { fixture } from "./test-fixture.js";
 import { z } from "zod";
 
@@ -23,7 +23,7 @@ const text = (state: RuntimeState) =>
   );
 
 it("publishes immutable incremental snapshots from a standalone stream", async () => {
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     {
       chunks: [
         start("answer", "reason", "reasoning"),
@@ -184,7 +184,7 @@ it("projects tool progress and committed output without requiring a Session", as
       return "result";
     },
   });
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     {
       response: {
         message: MessageCodec.encode(
@@ -230,7 +230,7 @@ it("projects tool progress and committed output without requiring a Session", as
 
 it("commits an assistant tool-call part with the same toolName field as the streaming part", async () => {
   const tool = defineTool({ name: "search", description: "Search", inputSchema: z.object({}), execute: async () => "result" });
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     { response: { message: { schemaVersion: 1, id: "call-message", role: "assistant", content: [{ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} }] } as never } },
     { text: "done" },
   ]);
@@ -243,7 +243,7 @@ it("commits an assistant tool-call part with the same toolName field as the stre
 });
 
 it("isolates simultaneous streams and replaces state when selecting another Thread", async () => {
-  const model = new ScriptedProvider([{ text: "A" }, { text: "B" }]);
+  const model = new MockModel([{ text: "A" }, { text: "B" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const executions = [agent.stream("one"), agent.stream("two")];
   const results = await Promise.all(

@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller, AssistantMessage, MessageCodec, Session, TessarError, defineTool } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { start } from "./helpers.js";
 import { describeHttpError } from "../src/http/protocol.js";
@@ -14,8 +14,8 @@ function frames(text: string) { return text.split("\n").filter(line => line.star
 async function post(path: string, body: unknown) {
   return fetch(host!.url + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 }
-async function controlled(script: ConstructorParameters<typeof ScriptedProvider>[0]) {
-  const model = new ScriptedProvider(script);
+async function controlled(script: ConstructorParameters<typeof MockModel>[0]) {
+  const model = new MockModel(script);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
   host = await start({ controllers: [new Controller({ id: crypto.randomUUID(), agent })] });
   return { model, path: `/api/agents/${agent.id}` };
@@ -44,7 +44,7 @@ test.each(["generate", "stream"] as const)("%s recovers a stream with a recover 
 });
 
 test("recover on an Agent without a Controller answers 409 RecoveryUnsupported", async () => {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   host = await start({ agents: [agent] });
   const response = await post(`/api/agents/${agent.id}/generate`, { recover: { threadId: "t", streamId: "s" } });
   expect(response.status).toBe(409);
@@ -97,7 +97,7 @@ test("a continuation stream can be aborted through the abort route", async () =>
 
 test("abort accepts a scope filter like signals", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ gate: gate.promise, text: "later" }]);
+  const model = new MockModel([{ gate: gate.promise, text: "later" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   host = await start({ agents: [agent] });
   const path = `/api/agents/${agent.id}`;
@@ -114,7 +114,7 @@ test("abort accepts a scope filter like signals", async () => {
 
 test("Agent signals accept a scope filter like abort", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ gate: gate.promise, text: "later" }]);
+  const model = new MockModel([{ gate: gate.promise, text: "later" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   host = await start({ agents: [agent] });
   const path = `/api/agents/${agent.id}`;

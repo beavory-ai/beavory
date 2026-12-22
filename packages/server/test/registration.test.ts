@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import * as server from "../src/index.js";
 
 const agents: Agent[] = [];
 afterEach(async () => { for (const agent of agents) await agent.shutdown(); });
 function agent() {
-  const value = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const value = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   agents.push(value);
   return value;
 }
@@ -31,7 +31,7 @@ test("prevents duplicate runtime registration", () => {
 });
 
 test("lists every registered Agent once and looks each up by id, Controllers' included", async () => {
-  const independent = agent(), owned = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const independent = agent(), owned = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   const controller = new Controller({ id: crypto.randomUUID(), agent: owned });
   const tessar = new server.Tessar({ agents: [independent], controllers: [controller] });
   try {

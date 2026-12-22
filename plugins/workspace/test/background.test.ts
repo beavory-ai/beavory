@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@tessar/core";
-import { AgentHarness, type ModelScript } from "@tessar/core/testing";
+import { AgentHarness, type MockModelScript } from "@tessar/core/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SandboxProcess } from "@tessar/sandbox";
 import { BackgroundCommands } from "../src/background.js";
@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 let calls = 0;
-const call = (name: string, args: JsonObject): ModelScript => ({
+const call = (name: string, args: JsonObject): MockModelScript => ({
   response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolCallId: `${name}-${++calls}`, toolName: name, arguments: args },
   ])) },
@@ -42,7 +42,7 @@ const lastMessage = (harness: AgentHarness, index: number): MessageData => harne
 const job = (message: MessageData) => (message.content[0] as unknown as { data: { jobId: string } }).data;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-async function start(scripts: ModelScript[], options: { maxBackgroundJobs?: number } = {}) {
+async function start(scripts: MockModelScript[], options: { maxBackgroundJobs?: number } = {}) {
   const harness = await AgentHarness.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: options } })],
     modelScripts: scripts,

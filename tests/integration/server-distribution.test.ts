@@ -58,13 +58,13 @@ test("server tarball installs independently and public declarations compile", as
     expect(await readFile(join(project, "node_modules/@tessar/server/LICENSE"), "utf8")).toContain("Apache");
     await writeFile(join(project, "usage.ts"), `
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
 import { Tessar, TessarServerAdapter } from "@tessar/server";
 import Fastify from "fastify";
 import { TessarServer as FastifyServer } from "@tessar/server/fastify";
 import type { TessarRequestHandler } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{
+const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new MockModel([])})], server:{
   auth: { provider: new ApiKeyAuth({ key: "packed-key", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
 class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
   protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
@@ -88,9 +88,9 @@ await tessar.shutdown();
     // A developer starts the standalone host from their own code.
     await writeFile(join(project, "serve.mjs"), `
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new ScriptedProvider([]) })],
+const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new MockModel([]) })],
   server: { configure(app) {
     app.register(async plugin => { plugin.get("/health", async () => ({ status: "fastify" })); });
   } },

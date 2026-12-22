@@ -131,7 +131,7 @@ export function storageConformance(
                 ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
                 scope: { userId: "u" }, callId: `${threadId}-call-${index}`,
                 attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
-                providerId: "scripted", modelId: "test", providerRequestId: null,
+                providerId: "mock", modelId: "test", providerRequestId: null,
                 responseMessageId: null, contextRevision: 1, firstOutputAt: null,
                 timeToFirstOutputMs: null, status: index === 0 ? "failed" : "succeeded", finishReason: null, usage: normalizeUsage({}),
               } },

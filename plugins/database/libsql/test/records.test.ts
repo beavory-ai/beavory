@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { Agent, Controller, defineRecord, type PluginContext } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { createLibsqlBackend, LibsqlStoragePlugin } from "../src/index.js";
 
 it("uses the SQLite backend through plugin record access and persists across reopen", async () => {
@@ -17,7 +17,7 @@ it("uses the SQLite backend through plugin record access and persists across reo
   const decisions = defineRecord({ namespace: "decisions", schema: z.object({ answer: z.string() }) });
   const controller = new Controller({
     id: "sqlite-records-controller",
-    agent: new Agent({ id: "sqlite-records-agent", model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: "sqlite-records-agent", model: new MockModel([]) }),
     plugins: [
       { id: "consumer-first", setup(tessar) { storage = tessar.storage; storage.records.define(decisions); } },
       new LibsqlStoragePlugin({ database: createTestDatabase(filename) }),

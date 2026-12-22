@@ -16,7 +16,7 @@ it("publishes interrupted helper parts on early return while keeping auxiliary d
         setup(tessar) {
           tessar.hook("turn.decision", async (_event, ctx) => {
             for await (const chunk of ctx.models.stream({
-              model: { providerId: "scripted", modelId: "test" },
+              model: { providerId: "mock", modelId: "test" },
               instructions: buildInstruction([]),
               messages: [],
               tools: [],

@@ -12,7 +12,7 @@ import {
   normalizeInstruction,
   stream as events,
 } from "../../src/index.js";
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 it.each([false, true])("exposes record timestamps consistently on Stream, Turn, model and tool events; tool failure=%s", async (fails) => {
   const work = defineTool({
     name: "work", description: "Timing", inputSchema: z.object({}),

@@ -19,7 +19,7 @@ await mkdir(join(cwd, "src"));
 await writeFile(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
 await writeFile(join(cwd, "src/index.ts"), `
 import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar${host === "hono" ? ", registerRoute" : ""} } from "@tessar/server";
 import { z } from "zod";
 
@@ -30,7 +30,7 @@ const scripts = Array.from({ length: ${samples + warmups} }, (_, index) => [
   ])), finishReason: "tool_calls" } },
   { text: "benchmark answer" },
 ]).flat();
-const model = new ScriptedProvider(scripts);
+const model = new MockModel(scripts);
 const agent = new Agent({ id: "benchmark", model, tools: {
   work: defineTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
 } });

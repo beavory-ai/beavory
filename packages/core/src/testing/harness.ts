@@ -13,14 +13,14 @@ import { createMemoryBackend } from "../state/memory-backend.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import { ThreadService, type CreateThreadOptions } from "../state/threads.js";
 import type { StreamLimits } from "../state/schema.js";
-import { ScriptedProvider, type ModelScript } from "./scripted-provider.js";
+import { MockModel, type MockModelScript } from "./mock-model.js";
 
 import { errorFromInfo } from "../errors.js";
 export class AgentHarness {
   private constructor(
     readonly agent: Agent,
     readonly controller: Controller,
-    readonly provider: ScriptedProvider,
+    readonly provider: MockModel,
     readonly backend: StorageBackend,
   ) {}
   /** @internal */ get registry() {
@@ -31,7 +31,7 @@ export class AgentHarness {
   }
   static async create(
     options: {
-      modelScripts?: readonly ModelScript[];
+      modelScripts?: readonly MockModelScript[];
       plugins?: readonly Plugin[];
       backend?: StorageBackend;
       instructions?: string;
@@ -42,7 +42,7 @@ export class AgentHarness {
     } = {},
   ): Promise<AgentHarness> {
     const backend = options.backend ?? createMemoryBackend(),
-      provider = new ScriptedProvider(options.modelScripts ?? []);
+      provider = new MockModel(options.modelScripts ?? []);
     const agent = new Agent({
       id: "test-agent",
       model: provider.ref,
@@ -63,10 +63,10 @@ export class AgentHarness {
           },
         },
         {
-          id: "scripted",
+          id: "mock",
           setup(tessar) {
             tessar.models.register({
-              id: "scripted",
+              id: "mock",
               create: (modelId) => provider.withModel(modelId),
             });
           },

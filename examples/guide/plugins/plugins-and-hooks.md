@@ -16,11 +16,11 @@ This plugin adds the refund policy to the model's instructions and refuses refun
 ```ts
 // support-policy.ts
 import {
-  Agent, AssistantMessage, Controller, MessageCodec, buildInstruction, context, tool, ToolDecision,
+  Agent, Controller, buildInstruction, context, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@tessar/core";
 import { defineTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 
 const MAX_REFUND = 100;
@@ -55,15 +55,8 @@ const issueRefund = defineTool({
 });
 
 // The scripted model asks for a $250 refund, then answers.
-const model = new ScriptedProvider([
-  {
-    response: {
-      message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", toolName: "issue_refund", arguments: { orderId: "42", amount: 250 } },
-      ])),
-      finishReason: "tool_calls",
-    },
-  },
+const model = new MockModel([
+  { toolCalls: [{ name: "issue_refund", input: { orderId: "42", amount: 250 } }] },
   { text: "I can't refund $250 myself. I've asked a manager to look at order 42." },
 ]);
 
@@ -108,7 +101,7 @@ Here is what happened:
 3. The model asked for `issue_refund` with `amount: 250`. The `tool.before` hook returned a denial, so the tool never ran. The reason became the tool result, which is the last message of the second model request.
 4. The run went on: the model read the denial and answered the customer. `result.status` is `"completed"`.
 
-To use a real model, replace `ScriptedProvider` with a provider such as `OpenAIChat` from the [quick start](../docs/quick-start.md). The plugin does not change.
+To use a real model, replace `MockModel` with a provider such as `OpenAIChat` from the [quick start](../docs/quick-start.md). The plugin does not change.
 
 ## When to use a plugin
 
@@ -630,7 +623,7 @@ await controller.plugins.attach(readOnly);
 
 ## Test a plugin
 
-`ScriptedProvider` and `AgentHarness` from `@tessar/core/testing` run a Controller with a scripted model, as the quickstart does, so you can assert what the model received (`model.calls`) and what the run returned. See [Reference: Testing](../reference/testing.md).
+Pass a `MockModel` from `@tessar/core/testing` as your Agent's model, as the example above does; `AgentHarness` from the same entry point builds a Controller around it. Both run without an API key, so you can assert what the model received (`model.calls`) and what the run returned. See [Reference: Testing](../reference/testing.md).
 
 ## Related
 

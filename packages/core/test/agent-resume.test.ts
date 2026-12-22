@@ -17,14 +17,14 @@ import {
   type Stream,
   type Tool,
 } from "../src/index.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 import { standaloneFor } from "../src/engine/continuation.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
 it("an abort issued before admission cancels the execution once it is admitted, with or without a Controller", async () => {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
   const controller = new Controller({ id: randomUUID(), agent });
-  const standalone = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const standalone = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
   try {
     await controller.initialize();
     for (const target of [agent, standalone]) {
@@ -37,7 +37,7 @@ it("an abort issued before admission cancels the execution once it is admitted, 
 });
 
 it("an abort before an admission that fails resolves without error", async () => {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{
     id: "refuse",
     setup(plugin) { plugin.hook(input.prepare, async () => { throw new Error("refused"); }); },
@@ -52,7 +52,7 @@ it("an abort before an admission that fails resolves without error", async () =>
 });
 
 it("an abort before admission from input.prepare does not block the hook and lands once admitted", async () => {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "done" }]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
   let early: unknown;
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{
     id: "early-abort",
@@ -73,7 +73,7 @@ it("an abort before admission from input.prepare does not block the hook and lan
 
 /** A Controller whose stream.error handler, once armed, runs `onError` for the failed stream. */
 async function failingAdmission(onError: (streamId: string, agent: Agent) => Promise<void>, tools: Tool[] = []) {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "a" }, { text: "b" }]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "a" }, { text: "b" }]) });
   const state = { armed: false };
   const controller = new Controller({ id: randomUUID(), agent, plugins: [{
     id: "on-error",
@@ -124,7 +124,7 @@ it("an abort from outside a hook resolves while a run that failed before its fra
 
 /** A Controller whose stream.error handler, once armed, awaits `session.abort()` of the Session it was given. */
 async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = []) {
-  const agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([{ text: "a" }]) });
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "a" }]) });
   const state: { session?: Session; aborted?: string } = {};
   const controller = new Controller({ id: randomUUID(), agent, plugins: [...plugins, {
     id: "session-abort",
@@ -193,7 +193,7 @@ function fixture() {
       return context.suspend({ question: "Choose" });
     },
   });
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     {
       response: {
         message: MessageCodec.encode(
@@ -364,7 +364,7 @@ it("isolates simultaneous standalone questions and releases retained runtimes on
       ),
     },
   });
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     question(),
     question(),
     { text: "done" },
@@ -537,7 +537,7 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     async execute() { running.resolve(); return toolReturn.promise; },
     recovery: { idempotencyKey: (_, { id }) => id, async reconcile() { return { status: "unknown" }; } },
   });
-  const model = new ScriptedProvider([{ response: { message: MessageCodec.encode(new AssistantMessage([
+  const model = new MockModel([{ response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
   ])) } }]);
   const agent: Agent = new Agent({ id: randomUUID(), model, tools: { write } });
@@ -790,7 +790,7 @@ it.each(["handle", "signal"] as const)(
     const askCall = (id: string) => ({ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolName: "ask", toolCallId: id, arguments: {} },
     ])) } });
-    const agent: Agent = new Agent({ id: randomUUID(), model: new ScriptedProvider([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
+    const agent: Agent = new Agent({ id: randomUUID(), model: new MockModel([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
     const controller = new Controller({ id: randomUUID(), agent });
     try {
       await controller.initialize();

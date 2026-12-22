@@ -12,7 +12,7 @@ import {
   defineTool,
   type PluginContext,
 } from "../../src/index.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 
 const audit = defineRecord({
   namespace: "audit",
@@ -25,7 +25,7 @@ const invalidRecord = (details: Record<string, unknown>) => ({
 const controllerWith = (options: Partial<ConstructorParameters<typeof Controller>[0]> = {}) =>
   new Controller({
     id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     ...options,
   });
 
@@ -180,8 +180,8 @@ it("does not make a record definition a continuation requirement", async () => {
     execute: (_input, context) => context.suspend("Choose"),
   });
   // Untyped, so the stored interrupt resumes on the second Agent.
-  const agentFor = (scripts: ConstructorParameters<typeof ScriptedProvider>[0]): Agent =>
-    new Agent({ id: "agent", tools: { ask }, model: new ScriptedProvider(scripts) });
+  const agentFor = (scripts: ConstructorParameters<typeof MockModel>[0]): Agent =>
+    new Agent({ id: "agent", tools: { ask }, model: new MockModel(scripts) });
   const firstAgent = agentFor([{ response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },
   ])) } }]);

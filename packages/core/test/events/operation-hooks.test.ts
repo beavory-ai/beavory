@@ -161,10 +161,10 @@ it("rejects concurrent controls and close while an asynchronous selection policy
   try {
     const session = await controller.createSession();
     const first = await session.thread.create();
-    const selecting = session.model.switch("scripted/second");
+    const selecting = session.model.switch("mock/second");
     await reached;
-    expect(session.model.get()).toBe("scripted/test");
-    await expect(session.model.switch("scripted/test")).rejects.toMatchObject({
+    expect(session.model.get()).toBe("mock/test");
+    await expect(session.model.switch("mock/test")).rejects.toMatchObject({
       code: "SessionBusy",
     });
     await expect(session.thread.create()).rejects.toMatchObject({
@@ -440,13 +440,13 @@ it("awaits model policy, keeps selection on denial and exposes the correct Sessi
   try {
     const session = await controller.createSession();
     expectedSession = session;
-    await expect(session.model.switch("scripted/second")).rejects.toMatchObject(
+    await expect(session.model.switch("mock/second")).rejects.toMatchObject(
       { code: "OperationDenied" },
     );
-    expect(session.model.get()).toBe("scripted/test");
+    expect(session.model.get()).toBe("mock/test");
     expect(seen).toEqual([]);
     deny = false;
-    await session.model.switch("scripted/second");
+    await session.model.switch("mock/second");
     expect(session.model.name()).toBe("second");
     expect(seen).toEqual(["second"]);
   } finally {
@@ -469,7 +469,7 @@ it("keeps thread selection on denied switch and rejects reentrant control withou
             async (event, context) => {
               expect(event.payload.previousThreadId).toBe(firstId);
               await expect(
-                context.session.model.switch("scripted/test"),
+                context.session.model.switch("mock/test"),
               ).rejects.toMatchObject({ code: "SessionBusy" });
               return deny ? { decision: "deny" } : { decision: "allow" };
             },

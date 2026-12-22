@@ -15,7 +15,7 @@ import {
   stream,
   type Session,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 
 function next(
@@ -50,7 +50,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
     },
   });
   async function open(resumed: boolean) {
-    const provider = new ScriptedProvider(
+    const provider = new MockModel(
       resumed
         ? [{ text: "done" }, { text: "next" }]
         : [

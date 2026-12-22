@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { performance } from "node:perf_hooks";
 import { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 
 const HISTORY_MESSAGES = 100;
 const HISTORY_TEXT_SIZE = 1024;
@@ -16,7 +16,7 @@ const PORT_METHODS = {
 function createController(plugins = []) {
   return new Controller({
     id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins,
   });
 }

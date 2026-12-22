@@ -2,7 +2,7 @@ import { afterEach, expect, expectTypeOf, test, vi } from "vitest";
 import { SignJWT } from "jose";
 import { z } from "zod";
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar, TessarServerAdapter, type TessarRequestHandler } from "@tessar/server";
 import { JwtAuth } from "../src/index.js";
 
@@ -26,7 +26,7 @@ test("claims that fail claimsSchema answer a plain 401 and a transformed user re
   const seen: unknown[] = [];
   const scoped: unknown[] = [];
   const tessar = new Tessar({
-    agents: [new Agent({ id: "assistant", model: new ScriptedProvider([]) })],
+    agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
     server: {
       auth: {
         provider: new JwtAuth({ secret: SECRET, claimsSchema }),

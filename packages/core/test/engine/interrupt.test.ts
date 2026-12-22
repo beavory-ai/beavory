@@ -43,7 +43,7 @@ it("keeps an interrupt pending when a JavaScript resolver returns a decision for
   } }] });
   try {
     const thread = await h.createThread();
-    const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "scripted", modelId: "test" } });
+    const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "mock", modelId: "test" } });
     const paused = (await h.collect(first)).find(event => event.type === "stream.suspended")!;
     await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt!.id, value: true }))).rejects.toMatchObject({ code: "InvalidData" });
     expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt!.id))!.status).toBe("pending");
@@ -113,7 +113,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("write"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(first),
       pending = events.find((e) => e.type === streamHooks.suspended)!;
@@ -144,7 +144,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
       threadId: thread.id,
       interruptId,
       value: { approved: true },
-      model: { providerId: "scripted", modelId: "alternate" },
+      model: { providerId: "mock", modelId: "alternate" },
     });
     const duplicate = harness.admit({
       kind: "resume",
@@ -228,7 +228,7 @@ it.each([
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       request = events.find((e) => e.type === streamHooks.suspended)!.payload
@@ -278,7 +278,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const interrupt = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
@@ -320,7 +320,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const interruptId = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
@@ -372,7 +372,7 @@ it("stores decision interrupts with kind decision", async () => {
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("write"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         }),
       ),
       pending = events.find((e) => e.type === streamHooks.suspended)!,

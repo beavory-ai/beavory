@@ -2,7 +2,7 @@ import { z } from "zod";
 import { afterEach, expect, test } from "vitest";
 import { readFile } from "node:fs/promises";
 import { Agent, Controller, TessarError, createMemoryBackend, defineInterruption, ToolDecision, stream, stateChanged, type EventEnvelope } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
 import { start } from "./helpers.js";
@@ -18,7 +18,7 @@ test.each([false, true])("direct Agent resume updates shared Session state (dela
     responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
   // The approval interruption has no InterruptionMap entry: resume through the untyped Agent.
-  const agent: Agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "direct answer" }]) });
+  const agent: Agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "direct answer" }]) });
   controller = new Controller({
     id: crypto.randomUUID(), agent,
     plugins: [{
@@ -59,7 +59,7 @@ test("delayed snapshots from before resume cannot replace the resumed Session st
     responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
   controller = new Controller({
-    id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "done" }]) }),
+    id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]) }),
     plugins: [{
       id: "delayed-observer", setup(context) {
         context.interruptions.register(approval);
@@ -98,7 +98,7 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
     id: "approve", version: 1,
     responseSchema: z.boolean(), resolve: () => ToolDecision.allow()
   });
-  const model = new ScriptedProvider([{ text: "resumed answer" }]);
+  const model = new MockModel([{ text: "resumed answer" }]);
   controller = new Controller({
     id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model }),
     plugins: [{
@@ -148,7 +148,7 @@ test("storage failure releases an execution view after its last Session closes",
     if (broken) throw new TessarError("StorageUnavailable", "simulated storage fault", { source: "storage" });
     return publish(request);
   };
-  const provider = new ScriptedProvider([{ text: "answer" }]);
+  const provider = new MockModel([{ text: "answer" }]);
   const generate = provider.stream.bind(provider);
   provider.stream = (...args) => { broken = true; return generate(...args); };
   controller = new Controller({
@@ -174,7 +174,7 @@ test("binding a raw admission preserves a competing Session error raised after t
   const admitted = Promise.withResolvers<void>();
   const lifecycle = Promise.withResolvers<void>();
   const modelGate = Promise.withResolvers<void>();
-  const provider = new ScriptedProvider([{ text: "answer", gate: modelGate.promise }]);
+  const provider = new MockModel([{ text: "answer", gate: modelGate.promise }]);
   controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: provider }) });
   const hub = new ThreadStateHub();
   await controller.initialize();
@@ -208,13 +208,13 @@ test("the README streaming example propagates a failed stream.end outcome", asyn
   const body = snippet.replace(/^import .*;\r?\n/m, "");
   const run = new Function("agent", "text", "stream", `return (async () => { ${body} })();`);
   const core = await import("@tessar/core");
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ error: new Error("provider failed") }]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ error: new Error("provider failed") }]) });
   try { await expect(run(agent, core.text, core.stream)).rejects.toThrow("provider failed"); }
   finally { await agent.shutdown(); }
 });
 
 test("switching a viewed Session to another Thread releases the finished Thread's view", async () => {
-  controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "done" }]) }) });
+  controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]) }) });
   const hub = new ThreadStateHub();
   await controller.initialize();
   await controller.plugins.attach(new ObserverPlugin(() => { }, hub));

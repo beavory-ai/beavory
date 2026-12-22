@@ -43,7 +43,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | --- | --- |
 | `@tessar/core` | Agent, Controller, Session, Thread, messages, instructions, tools, hooks, hợp đồng model/state/storage và các hàm nền tảng |
 | `@tessar/core/tool` | Tool, createTool, ToolSuspension và các type tool; cùng implementation với root |
-| `@tessar/core/testing` | ScriptedProvider, AgentHarness, ModelScript |
+| `@tessar/core/testing` | MockModel, AgentHarness, MockModelScript, MockToolCall |
 | `@tessar/core/testing/storage-conformance` | initialBatch, storageConformance |
 | `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
 | `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
@@ -71,7 +71,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
 | Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
-| Foundation / testing | Error constructors, ScriptedProvider, AgentHarness factory | JSON/scope/paging/usage helpers, harness và conformance methods | Type contracts, metrics, fixture data |
+| Foundation / testing | Error constructors, MockModel, AgentHarness factory | JSON/scope/paging/usage helpers, harness và conformance methods | Type contracts, metrics, fixture data |
 
 Đây là đối chiếu toàn bộ entrypoint, constructors, methods, thuộc tính dữ liệu/namespace, callback và type public; không chỉ một nhóm getter. Chữ ký cụ thể của từng nhóm nằm bên dưới.
 
@@ -752,10 +752,10 @@ Scope hiện là `Readonly<Record<string, string | number | boolean>>`. Number p
 
 Các API này ở subpath testing public; không phải API điều khiển runtime sản phẩm.
 
-### ScriptedProvider
+### MockModel
 
-`new ScriptedProvider(scripts: readonly ModelScript[])`.
-`ModelScript = { text?: string; response?: ModelResponse; usage?: Partial<TokenCounts>; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`.
+`new MockModel(scripts: readonly MockModelScript[])`; throw `InvalidConfiguration` khi script sai dạng.
+`MockModelScript = { text?: string | readonly string[]; reasoning?: string | readonly string[]; toolCalls?: readonly MockToolCall[]; finishReason?: string; usage?: Partial<TokenCounts>; response?: ModelResponse; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`; `MockToolCall = { name: string; input: JsonObject }`. `response` không đi cùng `text`, `reasoning`, `toolCalls`, `finishReason`.
 
 Thuộc tính `.ref: ModelRef`, `.calls: ModelRequest[]`. Methods `.withModel(modelId: string): ModelAdapter`, `.validate(request: ModelRequest): void`, `.stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>`.
 
@@ -763,7 +763,7 @@ Thuộc tính `.ref: ModelRef`, `.calls: ModelRequest[]`. Methods `.withModel(mo
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
-| `AgentHarness.create(options?)` | `{ modelScripts?: readonly ModelScript[]; plugins?: readonly Plugin[]; backend?: StorageBackend; instructions?: string; limits?: Partial<StreamLimits>; tools?: AgentTools }` | `Promise<AgentHarness>` |
+| `AgentHarness.create(options?)` | `{ modelScripts?: readonly MockModelScript[]; plugins?: readonly Plugin[]; backend?: StorageBackend; instructions?: string; limits?: Partial<StreamLimits>; tools?: AgentTools }` | `Promise<AgentHarness>` |
 | `.agent`, `.controller`, `.provider`, `.backend` | — | Đối tượng được tạo cho test |
 | `.createThread(options?)` | `CreateThreadOptions`: title?, scope?, instructions?, messages?, metadata? | `Promise<ThreadInfo>`; đây là fixture helper, không phải Session.thread.create |
 | `.admit(request, target?)` | Test request và test delivery target ở dưới | `Stream` |
@@ -1146,10 +1146,10 @@ export declare class MongoDBStoragePlugin implements Plugin {
 ### Testing
 
 ```ts
-export declare class ScriptedProvider implements ModelAdapter {
+export declare class MockModel implements ModelAdapter {
     readonly ref: ModelRef;
     readonly calls: ModelRequest[];
-    constructor(scripts: readonly ModelScript[]);
+    constructor(scripts: readonly MockModelScript[]);
     withModel(modelId: string): ModelAdapter;
     validate(request: ModelRequest): void;
     stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>;
@@ -1162,10 +1162,10 @@ export declare class ScriptedProvider implements ModelAdapter {
 export declare class AgentHarness {
     readonly agent: Agent;
     readonly controller: Controller;
-    readonly provider: ScriptedProvider;
+    readonly provider: MockModel;
     readonly backend: StorageBackend;
     static create(options?: {
-        modelScripts?: readonly ModelScript[];
+        modelScripts?: readonly MockModelScript[];
         plugins?: readonly Plugin[];
         backend?: StorageBackend;
         instructions?: string;
@@ -3111,15 +3111,22 @@ export interface MongoDBStorageOptions {
 }
 ```
 
-### Scripted model test options
+### Mock model test options
 
-Nguồn: [packages/core/src/testing/scripted-provider.ts](packages/core/src/testing/scripted-provider.ts).
+Nguồn: [packages/core/src/testing/mock-model.ts](packages/core/src/testing/mock-model.ts).
 
 ```ts
-export interface ModelScript {
-    text?: string;
-    response?: ModelResponse;
+export interface MockToolCall {
+    name: string;
+    input: JsonObject;
+}
+export interface MockModelScript {
+    text?: string | readonly string[];
+    reasoning?: string | readonly string[];
+    toolCalls?: readonly MockToolCall[];
+    finishReason?: string;
     usage?: Partial<TokenCounts>;
+    response?: ModelResponse;
     chunks?: readonly ModelChunk[];
     error?: Error;
     gate?: Promise<void>;

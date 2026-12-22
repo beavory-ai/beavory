@@ -6,7 +6,7 @@ import { createAdaptorServer } from "@hono/node-server";
 import { once } from "node:events";
 import { createServer, type Server } from "node:http";
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import { TessarServer as HonoServer } from "../src/framework/hono.js";
 import { TessarServer as ExpressServer } from "../src/framework/express.js";
@@ -45,7 +45,7 @@ const hosts: Record<string, (tessar: Tessar) => Promise<string>> = {
 };
 
 test.each(Object.keys(hosts))("%s answers 415 to non-JSON writes before authentication", async name => {
-  const model = new ScriptedProvider([{ text: "a" }, { text: "b" }, { text: "c" }]);
+  const model = new MockModel([{ text: "a" }, { text: "b" }, { text: "c" }]);
   let authenticated = 0;
   const tessar = new Tessar({
     agents: [new Agent({ id: "assistant", model })],

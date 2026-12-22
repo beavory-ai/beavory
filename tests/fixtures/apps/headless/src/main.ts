@@ -6,9 +6,9 @@ import {
   type Plugin,
   type PluginContext,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 
-const provider = new ScriptedProvider([
+const provider = new MockModel([
   { text: "fixture answer" },
   { text: "stream answer" },
   { text: "session answer" },
@@ -17,7 +17,7 @@ class FixturePlugin implements Plugin {
   readonly id = "fixture";
   setup(tessar: PluginContext): void {
     tessar.models.register({
-      id: "scripted",
+      id: "mock",
       create: () => provider,
     });
   }
@@ -25,7 +25,7 @@ class FixturePlugin implements Plugin {
 
 const agent = new Agent({
   id: "headless",
-  model: { providerId: "scripted", modelId: "test" },
+  model: { providerId: "mock", modelId: "test" },
 });
 const controller = new Controller({
   id: "headless-runtime",

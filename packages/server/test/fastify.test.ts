@@ -1,14 +1,14 @@
 import fastify from "fastify";
 import { expect, test } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { TessarServer } from "../src/framework/fastify.js";
 import { Tessar } from "../src/index.js";
 
 test("mounts native routes under the app's prefix and preserves host ownership", async () => {
   const app = fastify({ bodyLimit: 128 });
-  const model = new ScriptedProvider([{ text: "done" }]);
+  const model = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "assistant", model });
   const tessar = new Tessar({ agents: [agent], server: {
     fastifyOptions: { bodyLimit: 1024 },
@@ -44,7 +44,7 @@ test("mounts native routes under the app's prefix and preserves host ownership",
 
 test("application shutdown closes mounted Tessar SSE without disposing the runtime", async () => {
   const app = fastify();
-  const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model: new MockModel([]) }) });
   const tessar = new Tessar({ controllers: [controller] });
   const server = new TessarServer({ app, tessar, prefix: "/tessar" });
   await server.init();
@@ -68,7 +68,7 @@ test("routes IDs longer than the app's Fastify parameter limit, and leaves unkno
   const id = "assistant-" + "a".repeat(110);
   const app = fastify();
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
-  const tessar = new Tessar({ agents: [new Agent({ id, model: new ScriptedProvider([{ text: "long" }]) })] });
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new MockModel([{ text: "long" }]) })] });
   const server = new TessarServer({ app, tessar, prefix: "/tessar" });
   await server.init();
   try {
@@ -89,7 +89,7 @@ test("leaves unknown /api paths to the app even when its Fastify parameter limit
   const id = "assistant-" + "a".repeat(110);
   const app = fastify();
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
-  const tessar = new Tessar({ agents: [new Agent({ id, model: new ScriptedProvider([{ text: "long" }]) })] });
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new MockModel([{ text: "long" }]) })] });
   const server = new TessarServer({ app, tessar });
   await server.init();
   const upload = { method: "POST" as const, url: "/api/business/upload", headers: { "content-type": "text/plain" }, payload: "x" };

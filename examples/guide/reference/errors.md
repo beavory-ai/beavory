@@ -78,7 +78,7 @@ class PermissionFailure extends TessarError {
 | `details` | `Record<string, unknown>`, optional |
 | `providerId`, `modelId`, `pluginId`, `eventId`, `toolName`, `backendId` | optional origin fields |
 
-`retryable` is the error's own value: a `TessarError`'s `retryable`, or an own boolean `retryable` property on another error. Without one, it is `true` when the error has a numeric HTTP `status` of 408, 429 or 500 and above, as OpenAI SDK errors do, and `false` otherwise. Over HTTP the server sends it unchanged, and `@tessar/client` keeps it.
+`retryable` is the error's own value: a `TessarError`'s `retryable`, or an own boolean `retryable` property on another error. Without one, it is `true` when the error has a numeric HTTP `status` of 408, 429 or 500 and above, as OpenAI SDK errors do, and `false` otherwise. Tessar's own HTTP provider errors (`TypeSafeAPIError`, `RerankFailed` and RAG `SourceReadFailed`) set `retryable` from their status by the same rule. Over HTTP the server sends it unchanged, and `@tessar/client` keeps it.
 
 An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the original exception while its in-process reference exists; serialized data cannot recreate a provider's class. `stack` and `cause` are not serialized. Storage cannot keep U+0000 or a lone UTF-16 surrogate, so `errorInfo` replaces them with U+FFFD in `name`, `code`, `message` and the strings of `details`: an error whose message holds them still ends its execution, and a tool's error still reaches the model.
 

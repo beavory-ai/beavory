@@ -64,6 +64,18 @@ test("a server outcome error keeps retryable: true on the client outcome and in 
   expect((error as TessarClientError).toJSON().retryable).toBe(true);
 });
 
+test("an HTTP error without a Tessar error body is retryable for 408, 429 and 5xx", async () => {
+  for (const [status, retryable] of [[503, true], [429, true], [400, false]] as const) {
+    const transport = new Transport({ baseURL: "http://test", fetch: async () => new Response("<html>proxy</html>", { status }) });
+    const error = await transport.request("GET", ["agents"]).catch(e => e);
+    expect(error).toMatchObject({ code: "HttpError", status, remote: undefined });
+    expect((error as TessarClientError).toJSON().retryable).toBe(retryable);
+  }
+  // The server's value wins over the status.
+  const remote = { source: "tessar", name: "TessarError", code: "Busy", message: "busy", retryable: false };
+  const transport = new Transport({ baseURL: "http://test", fetch: async () => Response.json({ error: remote }, { status: 503 }) });
+  expect(((await transport.request("GET", ["agents"]).catch(e => e)) as TessarClientError).toJSON().retryable).toBe(false);
+});
 test("handles non-JSON errors and invalid successful JSON without leaking response bodies", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response("secret upstream", { status: 502 })).mockResolvedValueOnce(new Response("broken"));
   const transport = new Transport({ baseURL: "http://test", fetch: fetcher });

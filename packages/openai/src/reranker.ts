@@ -4,6 +4,9 @@ const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
   INVALID_DATA: "InvalidData",
 } as const;
+// HTTP statuses a later attempt may pass, as core's errorInfo reports them: timeout, rate limit and server errors.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
 
 export interface OpenAIRerankerOptions {
   endpoint: string;
@@ -86,6 +89,7 @@ export class OpenAIReranker {
         await response.body.cancel().catch(() => { });
       throw new TessarError("RerankFailed", "Rerank request failed with HTTP " + response.status, {
         source: "provider", details: { status: response.status },
+        retryable: RETRYABLE_STATUS.includes(response.status) || response.status >= SERVER_ERROR_STATUS,
       });
     }
     let body: unknown;

@@ -135,3 +135,10 @@ it("rejects malformed call options with InvalidConfiguration before calling the 
     await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "TessarError", code: "InvalidConfiguration" });
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("reports a rerank HTTP failure as retryable for 408, 429 and 5xx only", async () => {
+  const options = { endpoint: "https://rerank.test", apiKey: "test", model: "fixture" };
+  for (const [status, retryable] of [[503, true], [429, true], [400, false]] as const)
+    await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response("failed", { status }) }).rerank("q", ["one"]))
+      .rejects.toMatchObject({ code: "RerankFailed", details: { status }, retryable });
+});

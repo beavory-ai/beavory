@@ -194,3 +194,11 @@ it("caps URL bodies at 100 MiB when maxBytes is omitted", async () => {
   });
   await expect(new DocumentReader().load({ source: { url } }).result()).rejects.toMatchObject({ code: "SourceTooLarge" });
 }, 30_000);
+
+it("reports a source HTTP failure as retryable for 408, 429 and 5xx only", async () => {
+  const url = await server((req, res) => { res.writeHead(Number(req.url!.slice(1))).end("failed"); });
+  const reader = new DocumentReader();
+  for (const [status, retryable] of [[503, true], [429, true], [400, false]] as const)
+    await expect(reader.load({ source: { url: url + "/" + status } }).result())
+      .rejects.toMatchObject({ code: "SourceReadFailed", details: { status }, retryable });
+});

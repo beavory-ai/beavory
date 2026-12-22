@@ -74,9 +74,7 @@ export async function sendRequest(
       options.signal?.throwIfAborted();
       if (TypeSafeResponseError.isInstance(error)) throw error;
       const retryable = TypeSafeAPIError.isInstance(error)
-        ? error.status === 408 ||
-          error.status === 429 ||
-          (error.status >= 500 && error.status <= 599)
+        ? error.retryable
         : timeout.aborted || error instanceof TypeError;
       if (!retryable || attempt >= options.maxRetries) throw error;
       try {

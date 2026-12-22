@@ -381,7 +381,7 @@ Constructor requires a complete endpoint, API key and model; optional
 No protocol inference, retries, hybrid fusion or context injection is performed.
 Validation uses TessarError, as in the embedding adapter.
 Native transport errors propagate; HTTP errors use `RerankFailed` with
-status details; malformed results use `InvalidData`/source `provider`.
+status details (`retryable` for 408, 429 and 5xx); malformed results use `InvalidData`/source `provider`.
 Malformed call options (not an object, or a `signal` that is not an
 `AbortSignal`) reject with `InvalidConfiguration` on both `rerank` and the
 embedding methods, and so do a `topK` that is not a positive integer and a

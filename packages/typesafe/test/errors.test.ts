@@ -18,3 +18,11 @@ it("inherits the shared guard and preserves concrete fields and provider source"
   });
   expect(malformed.toJSON()).toMatchObject({ source: "provider", code: "TypeSafeResponseError", details: { body: "raw body" } });
 });
+
+it("reports an HTTP failure as retryable for 408, 429 and 5xx, like core's errorInfo rule", () => {
+  for (const [status, retryable] of [[503, true], [500, true], [429, true], [408, true], [400, false], [404, false]] as const) {
+    const error = new TypeSafeAPIError(status, null, null);
+    expect(error.retryable).toBe(retryable);
+    expect(errorInfo(error).retryable).toBe(retryable);
+  }
+});

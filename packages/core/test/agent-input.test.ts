@@ -258,6 +258,22 @@ it("keeps limits given on a recover of a waiting execution", async () => {
   }
 });
 
+it("a recover of a waiting execution without overrides commits no checkpoint", async () => {
+  const { agent } = agentWith();
+  const controller = await controlled(agent);
+  try {
+    const first = await agent.generate("ask");
+    const revision = (await controller.queries.requireThread(first.threadId)).revision;
+    for (const options of [undefined, { limits: {} }, { limits: { maxTurns: undefined } }]) {
+      const recovered = await agent.generate({ recover: { threadId: first.threadId, streamId: first.streamId } }, options);
+      expect(recovered.status).toBe("suspended");
+    }
+    expect((await controller.queries.requireThread(first.threadId)).revision).toBe(revision);
+  } finally {
+    await controller.dispose();
+  }
+});
+
 it("rejects a standalone continuation model without an executable instance", async () => {
   const { agent } = agentWith();
   try {

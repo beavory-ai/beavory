@@ -184,7 +184,8 @@ because that limit applies to each attempt. Caller cancellation also stops
 backoff. Other 4xx, malformed successful responses, validation and storage errors
 are not retried.
 
-`TypeSafeAPIError` exposes `status`, parsed/raw `body` and nullable `requestId`.
+`TypeSafeAPIError` exposes `status`, parsed/raw `body` and nullable `requestId`;
+its `retryable` is `true` for 408, 429 and 5xx, the statuses the client retries.
 `TypeSafeResponseError` preserves the raw invalid response body. Network/timeout,
 caller abort reasons and storage errors retain their original exceptions;
 configuration errors use `TessarError`. Unknown provider behavior is not converted

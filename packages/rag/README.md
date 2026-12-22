@@ -435,7 +435,7 @@ filesystem, network and parser exceptions retain their original classes;
 reader-owned cancellation uses the Tessar cancellation error. Failures are not
 returned as empty content or error items.
 Non-success HTTP responses reject with `SourceReadFailed`, with the HTTP status
-and response URL in the error's `details`.
+and response URL in the error's `details`; `retryable` is `true` for 408, 429 and 5xx.
 
 ## Rerank candidates
 

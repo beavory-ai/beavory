@@ -33,8 +33,9 @@ test("Google accepts tokens for any of several client ids", async () => {
   expect(await auth.authenticate(request(await token(undefined, "ios")))).toMatchObject({ sub: "google-alice" });
   expect(await auth.authenticate(request(await token(undefined, "android")))).toBeNull();
 });
-test("Google rejects a clientId that is not a nonempty string or nonempty array of them", () => {
-  for (const clientId of [[], [""], [1 as never], "", " "])
+test("Google rejects a clientId that is not a nonempty trimmed string or nonempty array of them", () => {
+  // A padded client ID can never match a token's audience.
+  for (const clientId of [[], [""], [1 as never], "", " ", " client ", ["client", "other "]])
     expect(() => new GoogleAuth({ clientId })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 test("Google rejects unknown option keys so a misspelled option fails at construction", () => {

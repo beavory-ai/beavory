@@ -15,8 +15,11 @@ test("API key verifies Bearer credentials and returns the configured identity", 
   for (const header of [undefined, "Basic " + KEY, "Bearer wrong", "Bearer " + KEY + " extra"])
     expect(await auth.authenticate(new Request("http://test", { headers: header ? { authorization: header } : {} }))).toBeNull();
 });
-test("API key rejects empty configuration without revealing credentials", () => {
-  expect(() => new ApiKeyAuth({ key: "", identity: { id: "service" } })).toThrow();
+test("API key rejects an empty or padded key without revealing it", () => {
+  // A padded key can never match the single token of a Bearer header.
+  for (const key of ["", " " + "k".repeat(32) + " ", "k".repeat(32) + "\n"])
+    expect(() => new ApiKeyAuth({ key, identity: { id: "service" } }))
+      .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.not.stringContaining("kkkk") }));
 });
 
 test("API key requires at least 32 UTF-8 bytes without echoing the key", async () => {

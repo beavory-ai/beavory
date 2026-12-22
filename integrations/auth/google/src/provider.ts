@@ -12,7 +12,8 @@ const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 const JWT_ALGORITHM = "RS256";
 const REQUIRED_CLAIMS = ["exp", "iat", "sub"];
 const OPTION_KEYS = ["clientId", "fetch", "claimsSchema"];
-const isNonemptyString = (value: unknown) => typeof value === "string" && value.trim() !== "";
+// A padded value can never match a claim, so only trimmed strings are accepted.
+const isNonemptyString = (value: unknown) => typeof value === "string" && value !== "" && value.trim() === value;
 // Copied before the check: jwtVerify takes a mutable array, and the caller's array may change later.
 const copyRestriction = (value: unknown): unknown => Array.isArray(value) ? [...value] : value;
 const isRestriction = (value: unknown): value is string | string[] =>
@@ -37,7 +38,7 @@ export class GoogleAuth<C extends z.ZodType<object> | undefined = undefined> imp
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const clientId = copyRestriction(options?.clientId);
     if (!isRestriction(clientId) || options.fetch !== undefined && typeof options.fetch !== "function")
-      throw new TessarServerError(INVALID_CONFIGURATION, "Google clientId (a nonempty string or a nonempty array of them) and an optional fetch function are required");
+      throw new TessarServerError(INVALID_CONFIGURATION, "Google clientId (a nonempty trimmed string or a nonempty array of them) and an optional fetch function are required");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
       throw new TessarServerError(INVALID_CONFIGURATION, "Google claimsSchema must be a Zod schema");
     this.clientId = clientId;

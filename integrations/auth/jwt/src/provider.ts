@@ -10,7 +10,8 @@ const MIN_SECRET_BYTES = 32;
 const REQUIRED_CLAIMS = ["sub", "exp"];
 const OPTION_KEYS = ["secret", "issuer", "audience", "claimsSchema"];
 type Restriction = string | readonly string[];
-const isNonemptyString = (value: unknown) => typeof value === "string" && value.trim() !== "";
+// A padded value can never match a claim, so only trimmed strings are accepted.
+const isNonemptyString = (value: unknown) => typeof value === "string" && value !== "" && value.trim() === value;
 // Copied before the check: jwtVerify takes a mutable array, and the caller's array may change later.
 const copyRestriction = (value: unknown): unknown => Array.isArray(value) ? [...value] : value;
 const isRestriction = (value: unknown): value is string | string[] =>
@@ -39,7 +40,7 @@ export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implem
     const issuer = copyRestriction(options.issuer), audience = copyRestriction(options.audience);
     this.key = new TextEncoder().encode(secret);
     if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && !isRestriction(value)))
-      throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and, when specified, an issuer/audience that is a nonempty string or a nonempty array of them");
+      throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and, when specified, an issuer/audience that is a nonempty trimmed string or a nonempty array of them");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
       throw new TessarServerError(INVALID_CONFIGURATION, "JWT claimsSchema must be a Zod schema");
     this.options = Object.freeze({ issuer: issuer as string | string[] | undefined, audience: audience as string | string[] | undefined });

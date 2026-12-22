@@ -47,8 +47,9 @@ test("JWT accepts several issuers and audiences, passing copies to the verifier"
   expect(await auth.authenticate(request(await signed("c")))).toBeNull();
   expect(await auth.authenticate(request(await signed("a", "third-api")))).toBeNull();
 });
-test("JWT rejects an issuer or audience that is not a nonempty string or nonempty array of them", () => {
-  for (const value of [[], [""], [" "], [1 as never], ["a", undefined as never], "", 1 as never])
+test("JWT rejects an issuer or audience that is not a nonempty trimmed string or nonempty array of them", () => {
+  // A padded value can never match a token's claim.
+  for (const value of [[], [""], [" "], [1 as never], ["a", undefined as never], "", 1 as never, " a ", "a\n", ["a", " b"]])
     for (const option of ["issuer", "audience"])
       expect(() => new JwtAuth({ secret: SECRET, [option]: value })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

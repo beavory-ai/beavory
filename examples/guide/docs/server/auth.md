@@ -96,7 +96,7 @@ Then the route runs. Some details matter when you write a provider or a policy:
 | `@tessar/auth-better-auth` | `new BetterAuth({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
 
 - **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be at least 32 UTF-8 bytes of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`. Generate one with `openssl rand -hex 32`.
-- **Use `JwtAuth`** when your application already issues tokens, or can. `issuer` and `audience` each take a string or an array of strings; a token passes when its claim matches one of them.
+- **Use `JwtAuth`** when your application already issues tokens, or can. `issuer` and `audience` each take a string or an array of strings; a token passes when its claim matches one of them. An empty or padded value, such as `" app "`, can never match, so it throws `InvalidConfiguration`, as does a padded `GoogleAuth` client ID or API key.
 - **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Give `GoogleAuth` an array of client IDs, such as `clientId: [webClientId, iosClientId]`, to accept ID tokens issued to any of your OAuth clients. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
 - **Use `BetterAuth`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
 

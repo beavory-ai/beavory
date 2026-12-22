@@ -10,7 +10,7 @@ import type { ContentPart } from "../messages/parts.js";
 import { AssistantMessage } from "../messages/message.js";
 import { MessageCodec } from "../messages/codec.js";
 import { assertJson, immutable, type JsonObject } from "../helpers/json.js";
-import { normalizeUsage, type TokenCounts } from "../trace/usage.js";
+import { normalizeUsage, tokenMetrics, type TokenCounts } from "../trace/usage.js";
 import { TessarError } from "../errors.js";
 
 const MOCK_PROVIDER_ID = "mock";
@@ -38,6 +38,7 @@ const GENERATED_KEYS = ["text", "reasoning", "toolCalls", "finishReason"] as con
 // Fields of a completed answer, which a call that throws `error` never gives.
 const COMPLETED_KEYS = ["response", "finishReason", "usage"] as const;
 const TOOL_CALL_KEYS: ReadonlySet<string> = new Set(["name", "input"]);
+const TOKEN_METRICS: ReadonlySet<string> = new Set(tokenMetrics);
 
 export interface MockToolCall {
   name: string;
@@ -96,11 +97,16 @@ function checkScript(script: unknown, index: number): void {
   checkText(script.reasoning, "reasoning", at);
   if (script.finishReason !== undefined && typeof script.finishReason !== "string")
     invalid(`${at}.finishReason must be a string`);
-  if (
-    script.usage !== undefined &&
-    !(isObject(script.usage) && Object.values(script.usage).every((count) => Number.isFinite(count)))
-  )
-    invalid(`${at}.usage must be an object of finite numbers`);
+  if (script.usage !== undefined) {
+    const usage = script.usage;
+    // Same rules as the runtime: known token metrics, each null or a nonnegative integer.
+    try {
+      if (!isObject(usage) || Object.keys(usage).some((key) => !TOKEN_METRICS.has(key))) throw new TypeError();
+      normalizeUsage(usage);
+    } catch {
+      invalid(`${at}.usage must hold only ${tokenMetrics.join(", ")}, each null or a nonnegative integer`);
+    }
+  }
   if (script.error !== undefined && !(script.error instanceof Error)) invalid(`${at}.error must be an Error`);
   if (script.gate !== undefined && typeof (script.gate as { then?: unknown } | null)?.then !== "function")
     invalid(`${at}.gate must be a promise`);

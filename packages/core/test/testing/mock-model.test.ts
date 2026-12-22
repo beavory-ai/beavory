@@ -241,6 +241,10 @@ it("withModel copies share calls and the script cursor", async () => {
   }
 });
 
+it("accepts the usage the runtime accepts, including null counts", () => {
+  expect(() => new MockModel([{ usage: { outputTokens: null, inputTokens: 3 } }])).not.toThrow();
+});
+
 it("rejects malformed scripts at construction", () => {
   const bad: unknown[] = [
     [{ toolCalls: [{ name: "x", input: [] as never }] }],
@@ -254,6 +258,9 @@ it("rejects malformed scripts at construction", () => {
     [{ usage: "x" as never }],
     [{ usage: { inputTokens: Number.NaN } }],
     [{ usage: { inputTokens: "1" as never } }],
+    [{ usage: { bogus: 1 } as never }],
+    [{ usage: { inputTokens: 1.5 } }],
+    [{ usage: { inputTokens: -1 } }],
     [{ error: "boom" as never }],
     [{ gate: 5 as never }],
     [{ chunks: 5 as never }],

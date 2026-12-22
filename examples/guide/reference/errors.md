@@ -41,6 +41,8 @@ An execution does not throw its failures: `agent.generate()` resolves with `stat
 
 `recover` rejects with `AlreadyTerminal` for an execution that completed, stopped or was cancelled, and for one that failed because its answer did not match the `outputSchema` (`InvalidData`, `details.target` `"output"`). Any other `"failed"` one can be [retried](../docs/executions.md#retry-a-failed-execution); that rejects with `InvalidTransition` once other work ran on the Thread, and with `ResumeIncompatible` when the failure's last saved step cannot be continued.
 
+`RegistrationConflict` also covers Thread IDs: creating or forking a Thread whose ID exists, or racing another create of the same ID, throws it with the storage error, if any, as `cause`; see [Thread](thread.md).
+
 ## Define your own
 
 ```ts

@@ -115,7 +115,7 @@ Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where re
 | `commitId` | Idempotency key. Staging the same ID again with the same content does nothing; different content throws `CommitConflict`. |
 | `threadId`, `expectedRevision` | The Thread and the revision it must have. `0` creates the Thread. |
 | `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. |
-| `records` | Execution records to add or replace. |
+| `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is staged. |
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
 | `deleteThread` | `true` soft-deletes the Thread. |
 

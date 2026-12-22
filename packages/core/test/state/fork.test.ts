@@ -111,3 +111,13 @@ it("forks by message with a logarithmic number of history reads", async () => {
   expect(reads).toBeLessThan(20);
   await backend.close();
 });
+
+it("rejects a fork whose explicit id names an existing Thread with RegistrationConflict", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend);
+  const source = await threads.create({});
+  const existing = await threads.create({});
+  await expect(new ForkService(backend).fork(source.id, { id: existing.id }))
+    .rejects.toMatchObject({ code: "RegistrationConflict" });
+  await backend.close();
+});

@@ -62,3 +62,13 @@ it("keeps cross-message identity and tool-call validation for frozen inputs", ()
   const unmatched = immutable({ schemaVersion: 1, id: "result", role: "tool", toolCallId: "absent", content: [] });
   expect(() => validateBatch(batch([unmatched as never]))).toThrowError(expect.objectContaining({ code: "InvalidMessage" }));
 });
+
+it("rejects records repeated within a kind and accepts the same id under two kinds", () => {
+  const entry = (kind: "streams" | "turns") => ({ kind, id: "same", threadId: "t1", data: { id: "same" } }) as never;
+  const value = { ...initialBatch(), records: [entry("streams"), entry("streams")] };
+  expect(() => validateBatch(value)).toThrowError(expect.objectContaining({
+    code: "InvalidData",
+    details: { target: "record", issues: ["records.1.id: expected an id unique within its kind"] },
+  }));
+  expect(() => validateBatch({ ...initialBatch(), records: [entry("streams"), entry("turns")] })).not.toThrow();
+});

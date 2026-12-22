@@ -689,6 +689,41 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("creating a Thread id that exists is RegistrationConflict, also when two creates race", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend);
+        await threads.create({ id: "live" });
+        await expect(threads.create({ id: "live" })).rejects.toMatchObject({ code: "RegistrationConflict" });
+        await threads.create({ id: "deleted" });
+        await threads.delete("deleted");
+        await expect(threads.create({ id: "deleted" })).rejects.toMatchObject({ code: "RegistrationConflict" });
+        const results = await Promise.allSettled([
+          new ThreadService(backend).create({ id: "race" }),
+          new ThreadService(backend).create({ id: "race" }),
+        ]);
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "RegistrationConflict" } });
+      } finally { await backend.close(); }
+    });
+    it("rejects duplicate record entries in one batch with InvalidData and stores nothing", async () => {
+      const backend = await factory();
+      try {
+        const threadId = "dup";
+        const stream: RecordEntry = { kind: "streams", id: "dup-stream", threadId, data: {
+          id: "dup-stream", threadId, scope: { userId: "u" },
+          startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
+          triggerMessageId: null, status: "completed", reason: null,
+          outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
+        } };
+        const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
+        await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream, stream] }, lease))
+          .rejects.toMatchObject({ code: "InvalidData", details: { target: "record" } });
+        expect(await backend.threads.get(threadId)).toBeNull();
+        await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream] }, lease))
+          .resolves.toMatchObject({ revision: 1 });
+      } finally { await backend.close(); }
+    });
     it("close is idempotent and every later call rejects Disposed", async () => {
       const backend = await factory();
       await Promise.all([backend.close(), backend.close()]);

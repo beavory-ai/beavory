@@ -1,5 +1,6 @@
 import { fail, errorInfo } from "../errors.js";
 import { assertJson, assertStorableJson, hasUnstorableText } from "../helpers/json.js";
+import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { validateMessage } from "../messages/codec.js";
 import type { MessageData } from "../messages/message.js";
 import type { ThreadInfo } from "./schema.js";
@@ -12,6 +13,7 @@ import type {
 } from "./storage-ports.js";
 
 const INVALID_MESSAGE = "InvalidMessage";
+const DUPLICATE_RECORD_ISSUE = "expected an id unique within its kind";
 
 export function buildThreadInfo(
   batch: CommitBatch,
@@ -115,6 +117,13 @@ export function validateBatch(batch: CommitBatch): void {
       entry.id !== ("id" in entry.data ? entry.data.id : entry.id)
     )
       fail("CommitConflict", "Record membership mismatch");
+  const seen = new Set<string>(), duplicates: string[] = [];
+  batch.records.forEach((entry, index) => {
+    const key = canonicalJson([entry.kind, entry.id]);
+    if (seen.has(key)) duplicates.push(`records.${index}.id: ${DUPLICATE_RECORD_ISSUE}`);
+    seen.add(key);
+  });
+  if (duplicates.length) invalid(DATA_TARGET.RECORD, duplicates);
   // Messages were checked above, with their own error code.
   assertStorableJson({ ...(batch as CommitBatch), checkpoint: { ...cp, state: { ...cp.state, messages: [] } } });
 }

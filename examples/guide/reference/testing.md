@@ -47,7 +47,7 @@ new MockModel(scripts: readonly MockModelScript[])
 
 A `ModelAdapter` whose `ref` is `{ providerId: "mock", modelId: "test" }`. Model call number *n* plays `scripts[n]`. A call with no script left throws `ProviderError`, so the execution ends with a `"failed"` outcome (`error.code` `ProviderError`), which `generate()` resolves with. Use it as your Agent's `model`: `new Agent({ ...config, model: new MockModel([...]) })`. `withModel(modelId)` returns a copy with another model ID that shares `calls` and the position in the scripts.
 
-The constructor checks every entry and throws `InvalidConfiguration` for an unknown key, a `text` or `reasoning` that is not a string or an array of strings, a tool call without a name or whose `input` is not a plain JSON object, and a `response` combined with `text`, `reasoning`, `toolCalls` or `finishReason`.
+The constructor checks every entry and throws `InvalidConfiguration` for an unknown key, a field of the wrong type (for example a `text` that is not a string or an array of strings, or a `usage` count that is not a finite number), a tool call with an unknown key, without a name or whose `input` is not a plain JSON object, a `response` combined with `text`, `reasoning`, `toolCalls` or `finishReason`, and an `error` combined with `response`, `finishReason` or `usage`.
 
 A script entry describes one assistant message: a reasoning part when `reasoning` is given, then a text part when `text` is given (or an empty text when the entry has no `reasoning` and no `toolCalls`), then one tool-call part per `toolCalls` entry. The tool calls run the Agent's real tools, and their results reach the next model call. For structured output, write the JSON answer in `text`.
 
@@ -60,7 +60,7 @@ A script entry describes one assistant message: a reasoning part when `reasoning
 | `usage` | `Partial<TokenCounts>` | Token counts to report. |
 | `response` | `ModelResponse` | Low level: answer with this exact response. Cannot be combined with `text`, `reasoning`, `toolCalls` or `finishReason`. |
 | `chunks` | `readonly ModelChunk[]` | Low level: stream these chunks instead of the generated part events. |
-| `error` | `Error` | Throw this after streaming, to test failures and `model.recover`. |
+| `error` | `Error` | Throw this instead of answering, to test failures and `model.recover`. It is thrown after `chunks`, or after the parts that `reasoning`, `text` and `toolCalls` describe have started and streamed their deltas, without ending them, so you can test a provider that fails mid-answer. Cannot be combined with `response`, `finishReason` or `usage`, which describe a completed answer. |
 | `gate` | `Promise<void>` | Wait for this promise before answering, to test concurrency and abort. Aborting the call while waiting throws `Cancelled`. |
 
 | Property | Type | Description |

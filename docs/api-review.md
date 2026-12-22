@@ -755,7 +755,7 @@ Các API này ở subpath testing public; không phải API điều khiển runt
 ### MockModel
 
 `new MockModel(scripts: readonly MockModelScript[])`; throw `InvalidConfiguration` khi script sai dạng.
-`MockModelScript = { text?: string | readonly string[]; reasoning?: string | readonly string[]; toolCalls?: readonly MockToolCall[]; finishReason?: string; usage?: Partial<TokenCounts>; response?: ModelResponse; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`; `MockToolCall = { name: string; input: JsonObject }`. `response` không đi cùng `text`, `reasoning`, `toolCalls`, `finishReason`.
+`MockModelScript = { text?: string | readonly string[]; reasoning?: string | readonly string[]; toolCalls?: readonly MockToolCall[]; finishReason?: string; usage?: Partial<TokenCounts>; response?: ModelResponse; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`; `MockToolCall = { name: string; input: JsonObject }`. `response` không đi cùng `text`, `reasoning`, `toolCalls`, `finishReason`. `error` không đi cùng `response`, `finishReason`, `usage`; khi có `text`, `reasoning` hoặc `toolCalls`, các part đó stream start và delta (không có end) rồi mới throw `error`.
 
 Thuộc tính `.ref: ModelRef`, `.calls: ModelRequest[]`. Methods `.withModel(modelId: string): ModelAdapter`, `.validate(request: ModelRequest): void`, `.stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>`.
 

@@ -12,6 +12,8 @@ import {
 } from "../../src/index.js";
 import { MockModel, type MockModelScript } from "../../src/testing/index.js";
 
+const REQUEST = { model: { providerId: "mock", modelId: "test" }, instructions: { sections: [] }, messages: [], tools: [] };
+
 const INVALID_CONFIGURATION = expect.objectContaining({ code: "InvalidConfiguration" });
 
 function lastText(messages: readonly { content: readonly { type: string; text?: string }[] }[]): string {
@@ -135,6 +137,45 @@ it("rejects response mixed with generated fields", () => {
   expect(() => new MockModel([{ response }])).not.toThrow();
 });
 
+it("rejects error with fields that describe a completed answer", () => {
+  const error = new Error("boom");
+  const response: ModelResponse = { message: MessageCodec.encode(new AssistantMessage("x")) };
+  expect(() => new MockModel([{ error, response }])).toThrow(INVALID_CONFIGURATION);
+  expect(() => new MockModel([{ error, finishReason: "stop" }])).toThrow(INVALID_CONFIGURATION);
+  expect(() => new MockModel([{ error, usage: { inputTokens: 1 } }])).toThrow(INVALID_CONFIGURATION);
+  expect(() => new MockModel([{ error, text: "x", reasoning: "r", toolCalls: [{ name: "x", input: {} }] }])).not.toThrow();
+});
+
+it("streams the started parts of a partial answer, then throws error", async () => {
+  const boom = new Error("boom");
+  const model = new MockModel([
+    { reasoning: "r", text: ["par", "tial"], toolCalls: [{ name: "x", input: {} }], error: boom },
+    { error: boom },
+  ]);
+  for (const expected of [
+    ["reasoning.start", "reasoning.delta", "text.start", "text.delta", "text.delta", "tool.call.start"],
+    [],
+  ]) {
+    const types: string[] = [];
+    await expect((async () => {
+      for await (const chunk of model.stream(REQUEST, { signal: new AbortController().signal })) types.push(chunk.type);
+    })()).rejects.toBe(boom);
+    expect(types).toEqual(expected);
+  }
+});
+
+it("shows a consumer the partial text before the failure", async () => {
+  const agent = new Agent({ id: "mock-partial-error", model: new MockModel([{ text: ["par", "tial"], error: new Error("boom") }]) });
+  try {
+    const events = await collect(agent, "hi");
+    expect(events.flatMap((event) => (event.type === "text.delta" ? [event.payload.delta] : []))).toEqual(["par", "tial"]);
+    expect(events.find((event) => event.type === "text.end")?.payload).toMatchObject({ status: "interrupted", text: "partial" });
+    expect(outcomeOf(events).status).toBe("failed");
+  } finally {
+    await agent.shutdown();
+  }
+});
+
 it("fails a model call past the last script with ProviderError", async () => {
   const model = new MockModel([{ text: "a" }]);
   const agent = new Agent({ id: "mock-exhausted", model });
@@ -163,8 +204,6 @@ it("cancels a call that waits on a gate when aborted", async () => {
     await agent.shutdown();
   }
 });
-
-const REQUEST = { model: { providerId: "mock", modelId: "test" }, instructions: { sections: [] }, messages: [], tools: [] };
 
 it("removes the gate's abort listener once the gate resolves", async () => {
   const controller = new AbortController();
@@ -211,6 +250,15 @@ it("rejects malformed scripts at construction", () => {
     [{ txt: "x" } as never],
     [{ text: [1] as never }],
     [{ reasoning: 1 as never }],
+    [{ finishReason: 5 as never }],
+    [{ usage: "x" as never }],
+    [{ usage: { inputTokens: Number.NaN } }],
+    [{ usage: { inputTokens: "1" as never } }],
+    [{ error: "boom" as never }],
+    [{ gate: 5 as never }],
+    [{ chunks: 5 as never }],
+    [{ response: 5 as never }],
+    [{ toolCalls: [{ name: "x", input: {}, id: "mine" } as never] }],
     [null],
     "not an array",
   ];

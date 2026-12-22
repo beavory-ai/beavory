@@ -35,6 +35,9 @@ const SCRIPT_KEYS: ReadonlySet<string> = new Set([
   "gate",
 ]);
 const GENERATED_KEYS = ["text", "reasoning", "toolCalls", "finishReason"] as const;
+// Fields of a completed answer, which a call that throws `error` never gives.
+const COMPLETED_KEYS = ["response", "finishReason", "usage"] as const;
+const TOOL_CALL_KEYS: ReadonlySet<string> = new Set(["name", "input"]);
 
 export interface MockToolCall {
   name: string;
@@ -55,7 +58,10 @@ export interface MockModelScript {
   response?: ModelResponse;
   /** Low level: stream these chunks instead of the generated part events. */
   chunks?: readonly ModelChunk[];
-  /** Thrown after streaming. */
+  /**
+   * Thrown after `chunks`, or after the started `reasoning`, `text` and `toolCalls` parts (start and deltas, no end),
+   * to test a provider that fails mid-answer; excludes response, finishReason and usage.
+   */
   error?: Error;
   /** Awaited before answering; aborting the call while waiting throws `Cancelled`. */
   gate?: Promise<void>;
@@ -83,13 +89,30 @@ function checkScript(script: unknown, index: number): void {
   if (script.response !== undefined)
     for (const key of GENERATED_KEYS)
       if (script[key] !== undefined) invalid(`${at} cannot combine response with ${key}`);
+  if (script.error !== undefined)
+    for (const key of COMPLETED_KEYS)
+      if (script[key] !== undefined) invalid(`${at} cannot combine error with ${key}`);
   checkText(script.text, "text", at);
   checkText(script.reasoning, "reasoning", at);
+  if (script.finishReason !== undefined && typeof script.finishReason !== "string")
+    invalid(`${at}.finishReason must be a string`);
+  if (
+    script.usage !== undefined &&
+    !(isObject(script.usage) && Object.values(script.usage).every((count) => Number.isFinite(count)))
+  )
+    invalid(`${at}.usage must be an object of finite numbers`);
+  if (script.error !== undefined && !(script.error instanceof Error)) invalid(`${at}.error must be an Error`);
+  if (script.gate !== undefined && typeof (script.gate as { then?: unknown } | null)?.then !== "function")
+    invalid(`${at}.gate must be a promise`);
+  if (script.chunks !== undefined && !Array.isArray(script.chunks)) invalid(`${at}.chunks must be an array`);
+  if (script.response !== undefined && !isObject(script.response)) invalid(`${at}.response must be an object`);
   if (script.toolCalls === undefined) return;
   if (!Array.isArray(script.toolCalls)) invalid(`${at}.toolCalls must be an array`);
   for (const [position, call] of script.toolCalls.entries()) {
     const callAt = `${at}.toolCalls[${position}]`;
     if (!isObject(call)) invalid(`${callAt} must be an object`);
+    for (const key of Object.keys(call))
+      if (!TOOL_CALL_KEYS.has(key)) invalid(`${callAt} has an unknown key ${key}`);
     if (typeof call.name !== "string" || call.name === "")
       invalid(`${callAt}.name must be a nonempty string`);
     try {
@@ -152,7 +175,8 @@ export class MockModel implements ModelAdapter {
     }
     if (context.signal.aborted) throw new TessarError(ERROR_CODE.CANCELLED, "Cancelled");
     if (script.chunks) for (const chunk of script.chunks) yield chunk;
-    if (script.error) throw script.error;
+    // With `error`, the generated parts stream unfinished and the call throws instead of answering.
+    const partial = script.error !== undefined;
     const usage = normalizeUsage(script.usage ?? {});
     // Deltas streamed per part index; a given `response` streams none.
     const deltas: (readonly string[])[] = [];
@@ -164,7 +188,7 @@ export class MockModel implements ModelAdapter {
         deltas[parts.length] = deltasOf(script.reasoning);
         parts.push({ type: "reasoning", text: joined(script.reasoning) });
       }
-      if (script.text !== undefined || (script.reasoning === undefined && !toolCalls.length)) {
+      if (script.text !== undefined || (!partial && script.reasoning === undefined && !toolCalls.length)) {
         const text = script.text ?? "";
         deltas[parts.length] = deltasOf(text);
         parts.push({ type: "text", text: joined(text) });
@@ -209,6 +233,7 @@ export class MockModel implements ModelAdapter {
         if (part.type !== "tool-call")
           for (const delta of deltas[partIndex] ?? [])
             yield { type: `${part.type}.delta`, ...identity, delta };
+        if (partial) continue;
         yield {
           type: `${kind}.end`,
           ...identity,
@@ -225,6 +250,7 @@ export class MockModel implements ModelAdapter {
             : { text: part.text }),
         } as ModelChunk;
       }
+    if (partial) throw script.error;
     yield { type: "usage", usage: response.usage ?? usage };
     yield { type: "response", response };
   }

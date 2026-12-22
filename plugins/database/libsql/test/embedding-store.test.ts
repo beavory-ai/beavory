@@ -194,6 +194,6 @@ it("does not write after closing while an embedding request is pending", async (
   const pending = store.insert([content]);
   await store.close();
   ready.resolve([[1, 0]]);
-  await expect(pending).rejects.toMatchObject({ code: "InvalidState" });
-  await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
+  await expect(pending).rejects.toMatchObject({ code: "Disposed" });
+  await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
 });

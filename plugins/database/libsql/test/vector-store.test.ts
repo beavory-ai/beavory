@@ -162,7 +162,7 @@ it("validates configuration, pagination and closed handles", async () => {
   expect(await insertVectors(store, { contents: [], vectors: [] })).toEqual([]);
   await store.close();
   await store.close();
-  await expect(store.list()).rejects.toMatchObject({ code: "InvalidState" });
+  await expect(store.list()).rejects.toMatchObject({ code: "Disposed" });
 });
 
 it("preserves caller data independently and coexists with agent state in the same file", async () => {
@@ -309,4 +309,80 @@ it("parses async metadataSchema refinements and transforms, and names target and
     && error.code === "InvalidData" && error.message === "metadata does not match its schema: result: expected object"
     && JSON.stringify(error.details) === JSON.stringify({ target: "metadata", issues: ["result: expected object"], index: 0 }));
   expect((await arrays.list()).items).toEqual([]);
+});
+
+const UNSTORABLE = ["value: expected text without U+0000 or lone surrogates"];
+const contract = () => {
+  const embedding = fixtureEmbedding();
+  const store = new LibsqlVectorStore({ database: createTestDatabase(":memory:"), embedding });
+  onTestFinished(() => store.close());
+  return { embedding, store };
+};
+
+it("rejects a batch whose last content holds U+0000 or an oversized filter value before embedding", async () => {
+  const { embedding, store } = contract();
+  const good = { ...content("good"), metadata: { note: "fine" } };
+  await expect(store.insert([good, { ...good, metadata: { note: "a\u0000b" } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 1 },
+  });
+  await expect(store.insert([good, { ...good, metadata: { note: "x".repeat(40000) } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", index: 1 },
+  });
+  await expect(store.insert([{ ...good, source: { uri: "u".repeat(40000) } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "input", index: 0 },
+  });
+  expect(embedding.embedDocuments).not.toHaveBeenCalled();
+  expect((await store.list()).items).toEqual([]);
+});
+
+it("rejects lone surrogates in text, metadata keys and source, and in queries", async () => {
+  const { embedding, store } = contract();
+  for (const bad of [
+    { ...content("a\uD800b") },
+    { ...content("a"), metadata: { ["k\uDC00"]: 1 } },
+    { ...content("a"), source: { uri: "doc\uD800" } },
+  ])
+    await expect(store.insert([bad])).rejects.toMatchObject({ code: "InvalidData", details: { issues: UNSTORABLE, index: 0 } });
+  expect(embedding.embedDocuments).not.toHaveBeenCalled();
+  await store.insert([content("a")]);
+  for (const query of ["a\u0000", "a\uD800"]) {
+    await expect(store.search(query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
+    await expect(store.searchText(query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
+  }
+  expect(embedding.embedQuery).not.toHaveBeenCalled();
+});
+
+it("checks metadataSchema output for unstorable text", async () => {
+  const embedding = fixtureEmbedding();
+  const store = new LibsqlVectorStore({
+    database: createTestDatabase(":memory:"), embedding, metadataSchema: z.object({ note: z.string().transform(note => note + "\u0000") }),
+  });
+  onTestFinished(() => store.close());
+  await expect(store.insert([{ ...content("a"), metadata: { note: "x" } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 0 },
+  });
+  expect(embedding.embedDocuments).not.toHaveBeenCalled();
+});
+
+it("limits topK to 1000 and vectors to 65536 dimensions", async () => {
+  const { embedding, store } = contract();
+  await expect(store.search("q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(store.searchText("q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  expect(await store.search("q", { topK: 1000 })).toEqual([]);
+  embedding.embedDocuments.mockImplementationOnce(async input => input.map(() => Array.from({ length: 65537 }, () => 1)));
+  await expect(store.insert([content("wide")])).rejects.toMatchObject({ code: "InvalidData" });
+  expect((await store.list()).items).toEqual([]);
+  expect((await store.info()).dimensions).toBeNull();
+});
+
+it("rejects every call with Disposed after close, and close stays idempotent", async () => {
+  const { store } = contract();
+  const [id] = await store.insert([content("a")]);
+  await store.close();
+  await store.close();
+  for (const call of [
+    () => store.insert([content("b")]), () => store.info(), () => store.get(id!), () => store.list(),
+    () => store.search("a"), () => store.searchText("a"), () => store.delete({ ids: [id!] }),
+  ])
+    await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
 });

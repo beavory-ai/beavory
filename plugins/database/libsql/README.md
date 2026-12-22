@@ -124,8 +124,14 @@ the same database; closing either handle leaves the native database open.
 
 Constructor validation/model identity conflicts throw TessarRagError with code
 InvalidConfiguration. Invalid content, vectors, queries or selectors reject with
-InvalidData, including a provider returning incompatible dimensions. Closed-handle
-operations reject with InvalidState; close is idempotent.
+InvalidData, including a provider returning incompatible dimensions or more than
+65536 dimensions, libSQL's maximum. Text, metadata keys and values, source values
+and queries holding U+0000 or a lone surrogate reject with InvalidData before the
+model call, with `details: { target, issues, index }` naming no value. So does a
+source value or top-level scalar metadata value whose filter token,
+`canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes: libSQL could
+store it, but every Tessar vector store keeps MongoDB Search's term limit. After
+`close()` every other method rejects with Disposed; close is idempotent.
 Use `TessarRagError.isInstance(error)` from `@tessar/rag` or the parent TessarError
 guard. Native SQLite/I/O errors retain their identity; transaction failures roll
 back without replacing the original error. No automatic retries.
@@ -172,10 +178,10 @@ for (const result of results) {
 }
 ```
 
-`topK` is optional (default 5) and must be a positive safe integer. Search returns
+`topK` is optional (default 5) and must be a positive safe integer of at most 1000. Search returns
 up to that many `{ id, createdAt, content, score }` items, or [] for an empty
 collection. Content retains source, metadata and chunk position; vectors are not
-returned. The query must be nonblank text. Returned query vectors must match the
+returned. The query must be nonblank text without U+0000 or lone surrogates (InvalidData). Returned query vectors must match the
 saved dimensions, contain finite numbers and have nonzero direction. Empty
 collections return [] without calling the model. Raw vectors are not accepted.
 
@@ -211,8 +217,8 @@ const results = await store.searchText("configuration Tessar", {
 for (const result of results) console.log(result.score, result.content);
 ```
 
-The query is required nonblank plain text without NUL characters. Options are optional; `topK` defaults
-to 5 and must be a positive safe integer. `filter` supports the same nonempty
+The query is required nonblank plain text without U+0000 or lone surrogates. Options are optional; `topK` defaults
+to 5 and must be a positive safe integer of at most 1000. `filter` supports the same nonempty
 source/metadata equality conditions as list/delete (AND), applied before topK.
 There is no `scoreThreshold`: BM25 is not on the cosine similarity scale.
 
@@ -228,6 +234,8 @@ and wildcard characters are treated as input text, not FTS commands. The default
 FTS5 unicode61 tokenizer handles case/punctuation/diacritics inside segments;
 there is no language-specific segmentation, stemming or custom tokenizer option.
 Punctuation-only queries with no searchable tokens return [].
+There is no `searchNative()` on libSQL: FTS5 is its native text search, and
+`searchText` already uses it.
 
 Each collection has its own FTS5 table and BM25 corpus statistics. Filters
 restrict results, not the collection statistics used to compute BM25. The text

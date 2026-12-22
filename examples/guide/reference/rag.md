@@ -147,11 +147,11 @@ Implement this interface to store vectors in another database. The built-in stor
 | `search(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Embeds `query` and returns the nearest records. |
 | `searchText(query, options?)` | `Promise<SearchResult<Metadata>[]>` | Keyword search. Makes no model call. |
 | `delete(selector)` | `Promise<number>` | Deletes by `{ ids }` or by `{ filter }`. Returns the count. |
-| `close()` | `Promise<void>` | Closes the store. It never closes the database connection you passed in. |
+| `close()` | `Promise<void>` | Closes the store. Calling it again does nothing. After it, every other method rejects with `Disposed`. It never closes the database connection you passed in. |
 
 | `VectorSearchOptions` field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `topK` | `number` | `5` | Most results to return. |
+| `topK` | `number` | `5` | Most results to return, from 1 to 1000. |
 | `scoreThreshold` | `number` | none | Lowest cosine similarity to keep, from -1 to 1. |
 | `filter` | `VectorFilter` | | Applied before `topK`. |
 
@@ -164,6 +164,15 @@ Implement this interface to store vectors in another database. The built-in stor
 The built-in stores reject malformed `list`, `search`, `searchText` and `delete` options with `InvalidConfiguration`, and so does `searchNative(query, options?)`, which only the PostgreSQL and MongoDB stores add and which returns `Promise<SearchResult<Metadata>[]>` with the same `topK` and `filter` options as `searchText()`.
 
 A collection saves the `ref` of its embedding model. Opening it with another model rejects, so vectors from different models never mix. The vector length is fixed by the first insert.
+
+Every built-in store applies the same limits, and a store you write should too:
+
+- `topK` is a positive safe integer of at most 1000, default 5. Anything else is `InvalidConfiguration`. `search` returns up to `topK` matching records before `scoreThreshold` is applied.
+- Text, metadata keys and values, source values and query strings must not contain U+0000 or lone surrogates (core's `hasUnstorableText`). `insert` rejects them with `InvalidData` before calling the embedding model, and so do `search`, `searchText` and `searchNative` for the query. `details` holds `target` (`"metadata"` for metadata, `"input"` for text, source and queries), `issues: ["value: expected text without U+0000 or lone surrogates"]` and, on insert, the content's `index`. Values never appear in the error.
+- Each source value and each top-level scalar metadata value is stored as a filter token, `canonicalJson([scope, key, value])` with `scope` `"source"` or `"metadata"`. A token longer than 32766 UTF-8 bytes, MongoDB Search's term limit, is rejected with `InvalidData` before embedding, on every backend.
+- Vectors longer than the backend's native maximum are rejected with `InvalidData` before anything is written: 65536 dimensions on libSQL, 2000 on PostgreSQL (pgvector HNSW) and 8192 on MongoDB (Vector Search).
+- Once `insert` resolves, `get`, `list` and `delete` see the records. `search` and `searchText` can lag on a backend whose search index updates asynchronously (MongoDB).
+- `searchNative` exists only on the PostgreSQL and MongoDB stores.
 
 ### Built-in stores
 

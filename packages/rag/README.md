@@ -311,6 +311,12 @@ Legacy collections without identity are rejected without adoption or migration.
 `embedDocuments`/`embedQuery` remain independently usable; the store has no raw
 vector insert/search overload. No automatic re-embedding or document lifecycle.
 
+The built-in stores share one validation contract: `topK` of at most 1000, no
+U+0000 or lone surrogates in text, metadata, source or queries, filter tokens of
+at most 32766 UTF-8 bytes, a per-backend dimension maximum, and `Disposed` from
+every method after `close()`. See the
+[RAG reference](../../examples/guide/reference/rag.md#vectorstore).
+
 For keyword retrieval over the same saved chunks in libSQL, use its native BM25:
 
 ```ts

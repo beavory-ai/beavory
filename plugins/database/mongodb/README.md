@@ -129,7 +129,8 @@ Supply a native `Db` and embedding model. Namespace omission retains Tessar's
 default naming; collection defaults to `"default"`. Configure TLS, pooling and
 connection lifecycle on the application-owned MongoClient. Tessar never connects
 or closes that client, including after initialization failure; `close()` only
-invalidates the store facade. A replica set or sharded deployment supporting
+invalidates the store facade: it is idempotent, and every other method then
+rejects with `Disposed`. A replica set or sharded deployment supporting
 transactions is required for atomic bulk insertion. Embedding calls run outside
 transactions and transaction sessions are ended on success and failure.
 
@@ -159,20 +160,25 @@ with AND. Scalar types stay distinct, including null versus a missing key. No te
 filter or MongoDB query operators are exposed. Tessar indexes canonical internal
 filter tokens, so new metadata keys require no filter-field configuration or
 index-definition changes. These tokens add storage overhead; values producing a
-token over 32766 bytes reject before embedding rather than silently disappearing
-from the search index. Original metadata is preserved.
+token over 32766 UTF-8 bytes reject with `InvalidData` before embedding rather than
+silently disappearing from the search index. Original metadata is preserved.
+Text, metadata keys and values, source values and queries holding U+0000 or a
+lone surrogate also reject with `InvalidData` before the model call, with
+`details: { target, issues, index }` naming no value. Embedding outputs longer
+than 8192 dimensions, Vector Search's `numDimensions` maximum, reject with
+`InvalidData` before anything is written.
 
 ### Vector and keyword search
 
 All search methods take required nonblank query text and optional `{ topK,
-filter }`; topK defaults to 5 and filters restrict matches before topK. Results
+filter }`; topK defaults to 5, is at most 1000, and filters restrict matches before topK. Results
 contain `id`, `createdAt`, complete `content` and descending `score`, without vectors.
 
 - `search(query, { topK?, scoreThreshold?, filter? }?)` embeds the query and uses
   native `$vectorSearch`. Unfiltered search is approximate (ANN) with
   `numCandidates` = min(10000, 20 × topK); topK is a maximum, not a guarantee of
-  that many results. Filtered search, and topK above 10000, use `exact: true` and
-  rank the matching subset exactly, which can cost more on large collections.
+  that many results. Filtered search uses `exact: true` and
+  ranks the matching subset exactly, which can cost more on large collections.
   MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
   optional scoreThreshold is an inclusive minimum in [-1, 1].
 - `searchText(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an

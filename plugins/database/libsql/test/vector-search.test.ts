@@ -83,7 +83,7 @@ it("rejects malformed search inputs and operations on a closed store", async () 
   }
   await db.close();
   await expect(searchVector(db, [1, 0])).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "InvalidState");
+    TessarRagError.isInstance(error) && error.code === "Disposed");
 });
 
 it("applies inclusive score thresholds, including zero and negative values", async () => {

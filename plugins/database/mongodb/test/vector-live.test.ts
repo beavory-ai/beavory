@@ -85,7 +85,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
     await store.close();
     await store.close();
     expect(await database.command({ ping: 1 })).toMatchObject({ ok: 1 });
-    await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
     const reopened = connect();
     expect((await reopened.list()).items).toEqual(records);
     expect((await reopened.info()).dimensions).toBe(2);

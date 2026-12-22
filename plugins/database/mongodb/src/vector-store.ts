@@ -12,8 +12,10 @@ import { createNativeTextIndex, createSearchIndex, initializeVectorSchema } from
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, top, textTerms,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, queryText, top, textTerms,
 } from "./vector-validation.js";
+
+const DISPOSED = "Disposed";
 
 const VECTOR_INDEX = "tessar_vector";
 const BM25_INDEX = "tessar_bm25";
@@ -101,6 +103,7 @@ implements VectorStore<Metadata, MetadataInput> {
   }
 
   async info(): Promise<VectorCollectionInfo> {
+    this.#assertOpen();
     await this.#init();
     const metadata = await this.#saved();
     return { collection: this.#collection, model: this.#model, dimensions: metadata.dimensions };
@@ -169,7 +172,7 @@ implements VectorStore<Metadata, MetadataInput> {
   }
 
   async search(query: string, options: VectorSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
-    this.#assertOpen(); nonempty(query, "search query");
+    this.#assertOpen(); queryText(query, "search query");
     const { topK, threshold, tokens } = callOptions(() => {
       object(options, "search options"); keys(options, ["topK", "scoreThreshold", "filter"]);
       const topK = top(options.topK), threshold = options.scoreThreshold;
@@ -191,7 +194,7 @@ implements VectorStore<Metadata, MetadataInput> {
     this.#assertOpen(); this.#assertModel();
     if (vector!.length !== dimensions) invalid("Query embedding has different dimensions from the collection");
     // Filtered search ranks the matching subset exactly, like the SQL backends; ANN prefilters can miss matches.
-    const approximate = !tokens.length && topK <= MAX_VECTOR_CANDIDATES;
+    const approximate = !tokens.length;
     const results = await this.#scored([
       {
         $vectorSearch: {
@@ -248,7 +251,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async close(): Promise<void> { this.#closed = true; }
 
-  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", "InvalidState"); }
+  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", DISPOSED); }
   #assertModel(): void {
     if (canonicalJson(identity(this.#embedding.ref)) !== canonicalJson(this.#model))
       invalid("Embedding model identity changed after opening the collection", INVALID_CONFIGURATION);

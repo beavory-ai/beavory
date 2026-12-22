@@ -88,7 +88,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect(await reopened.delete({ ids })).toBe(2);
     expect((await reopened.info()).dimensions).toBe(2);
     expect(await pool.query("SELECT 1 AS alive")).toMatchObject({ rows: [{ alive: 1 }] });
-    await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
   });
 
   it("matches typed JSON scalar filters, source fields and pagination for list/delete", async () => {

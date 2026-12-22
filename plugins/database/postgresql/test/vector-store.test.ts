@@ -88,8 +88,8 @@ it("closes only its facade and rejects further work", async () => {
   const f = fixture();
   const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
   await store.close(); await store.close();
-  await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
-  await expect(store.insert([content])).rejects.toMatchObject({ code: "InvalidState" });
+  await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
+  await expect(store.insert([content])).rejects.toMatchObject({ code: "Disposed" });
   expect(f.end).not.toHaveBeenCalled();
   expect(f.connect).not.toHaveBeenCalled();
 });
@@ -231,4 +231,53 @@ it("parses async metadataSchema refinements and transforms, and names target and
   expect(TessarRagError.isInstance(error)).toBe(true);
   expect(error).toMatchObject({ code: "InvalidData", message: "metadata does not match its schema: result: expected object",
     details: { target: "metadata", issues: ["result: expected object"], index: 0 } });
+});
+
+const UNSTORABLE = ["value: expected text without U+0000 or lone surrogates"];
+const wrote = (f: ReturnType<typeof fixture>) => f.query.mock.calls.some(([sql]) => sql.includes("jsonb_to_recordset"));
+
+it("rejects a batch whose last content holds U+0000 or an oversized filter value before embedding", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  await expect(store.insert([content, { ...content, metadata: { note: "a\u0000b" } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 1 },
+  });
+  await expect(store.insert([content, { ...content, metadata: { note: "x".repeat(40000) } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", index: 1 },
+  });
+  expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+  expect(wrote(f)).toBe(false);
+});
+
+it("rejects lone surrogates in text, metadata keys and source, and in queries", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  for (const bad of [{ ...content, text: "a\uD800b" }, { ...content, metadata: { ["k\uDC00"]: 1 } }, { ...content, source: { uri: "doc\uD800" } }])
+    await expect(store.insert([bad])).rejects.toMatchObject({ code: "InvalidData", details: { issues: UNSTORABLE, index: 0 } });
+  for (const query of ["a\u0000", "a\uD800"])
+    for (const search of [store.search, store.searchText, store.searchNative])
+      await expect(search.call(store, query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
+  expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+  expect(f.embedding.embedQuery).not.toHaveBeenCalled();
+});
+
+it("limits topK to 1000 and vectors to 2000 dimensions", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  for (const search of [store.search, store.searchText, store.searchNative])
+    await expect(search.call(store, "q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  f.embedding.embedDocuments.mockImplementationOnce(async input => input.map(() => Array.from({ length: 2001 }, () => 1)));
+  await expect(store.insert([content])).rejects.toMatchObject({ code: "InvalidData" });
+  expect(wrote(f)).toBe(false);
+});
+
+it("rejects every call with Disposed after close", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  await store.close(); await store.close();
+  for (const call of [
+    () => store.insert([content]), () => store.info(), () => store.get("id"), () => store.list(), () => store.search("a"),
+    () => store.searchText("a"), () => store.searchNative("a"), () => store.delete({ ids: ["id"] }),
+  ])
+    await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
 });

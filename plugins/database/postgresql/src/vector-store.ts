@@ -12,8 +12,10 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, top,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
 } from "./vector-validation.js";
+
+const DISPOSED = "Disposed";
 
 export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
@@ -131,7 +133,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async search(query: string, options: VectorSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
-    nonempty(query, "search query");
+    queryText(query, "search query");
     const { topK, threshold, where } = callOptions(() => {
       object(options, "search options");
       keys(options, ["topK", "scoreThreshold", "filter"]);
@@ -225,7 +227,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async close(): Promise<void> { this.#closed = true; }
 
-  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", "InvalidState"); }
+  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", DISPOSED); }
 
   #assertModel(): void {
     if (canonicalJson(identity(this.#embedding.ref)) !== canonicalJson(this.#model))
@@ -287,8 +289,7 @@ function scored<Metadata extends JsonObject>(row: Record<string, unknown>): Sear
   return { id: row.id as string, createdAt: row.created_at as string, content: row.content as Content<Metadata> | Chunk<Metadata>, score: row.score as number };
 }
 function textOptions(query: string, options: unknown) {
-  nonempty(query, "text query");
-  if (query.includes("\u0000")) invalid("Text query must not contain NUL");
+  queryText(query, "text query");
   return callOptions(() => {
     object(options, "text search options");
     keys(options, ["topK", "filter"]);

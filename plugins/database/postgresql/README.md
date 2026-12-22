@@ -132,7 +132,8 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
 The constructor validates configuration synchronously. The first asynchronous
 operation lazily initializes metadata, tables and indexes; connection or database
 initialization errors reject that operation. `close()` only closes the store
-facade. The borrowed pool stays open, including after initialization failure;
+facade: it is idempotent, and every other method then rejects with `Disposed`.
+The borrowed pool stays open, including after initialization failure;
 borrowed clients are released on success and failure.
 
 `insert` accepts Content/Chunk arrays, calls `embedDocuments` outside the database
@@ -162,8 +163,15 @@ list, search and delete options, including a `limit` outside 1-200, fail with
 and top-level scalar metadata equality, combined with AND; text filters are not
 supported. Filter deletion requires a nonempty filter.
 
+Text, metadata keys and values, source values and queries holding U+0000 or a
+lone surrogate reject with `InvalidData` before the model call, with
+`details: { target, issues, index }` naming no value; PostgreSQL could not store
+them. A source value or top-level scalar metadata value whose filter token,
+`canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes rejects the same
+way: every Tessar vector store keeps MongoDB Search's term limit.
+
 `search(query, options?)` requires nonblank question text. Options are `topK`
-(default 5), `scoreThreshold` (inclusive cosine minimum from -1 to 1) and `filter`.
+(default 5, at most 1000), `scoreThreshold` (inclusive cosine minimum from -1 to 1) and `filter`.
 Results contain `id`, `createdAt`, complete `content` and descending cosine `score`,
 without vectors. Empty collections return [] without an embedding call. Reads,
 listing, deletion and info do not call the model. Insert/search validate output
@@ -172,7 +180,8 @@ dimensions; incompatible output rejects without automatic re-embedding.
 Search uses native pgvector float32 vectors and a per-collection HNSW cosine index
 created with the first successful insert, in the same transaction as dimensions
 and records. Native HNSW `vector` indexes support at most 2000 dimensions; larger
-outputs reject rather than selecting halfvec or reducing dimensions. Original
+outputs reject with `InvalidData` before anything is written, rather than selecting
+halfvec or reducing dimensions. Original
 vectors are retained separately for readback. Unfiltered search is approximate;
 topK is a maximum, not a guarantee of that many results. HNSW's server candidate
 budget (`hnsw.ef_search`, default 40) and dead tuples can reduce result counts.
@@ -215,7 +224,7 @@ const native = await store.searchNative("configuration Tessar", { topK: 5 });
 
 Both methods require nonblank plain query text and treat literal terms as OR
 alternatives, without exposing search operators. Options are optional: `topK`
-defaults to 5 and source/metadata filters use the same AND rules as vector
+defaults to 5, at most 1000, and source/metadata filters use the same AND rules as vector
 search, applied before topK. No matches return []. Results contain `id`,
 `createdAt`, complete `content` and descending `score`, without vectors. BM25
 scores and native `ts_rank` scores are different ranking scales; neither is a

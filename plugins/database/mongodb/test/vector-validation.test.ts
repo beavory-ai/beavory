@@ -27,8 +27,9 @@ describe("MongoDB vector validation", () => {
     expect(predicate({ metadata: { x: value } })).toHaveLength(1);
     expect(() => predicate({ metadata: { x: value + "a" } })).toThrow();
     expect(() => predicate({ metadata: { x: "é".repeat(17000) } })).toThrow();
-    const content = contentsInput([{ text: "", format: "text", metadata: { x: value + "a" } }])[0]!;
-    expect(() => filterTokens(content)).toThrow();
+    expect(filterTokens(contentsInput([{ text: "", format: "text", metadata: { x: value } }])[0]!)).toHaveLength(1);
+    expect(() => contentsInput([{ text: "", format: "text", metadata: { x: value + "a" } }]))
+      .toThrow(expect.objectContaining({ code: "InvalidData", details: expect.objectContaining({ target: "metadata", index: 0 }) }));
   });
 
   it.each([{}, { source: {} }, { metadata: {} }, { source: { page: 0 } }, { metadata: { x: undefined } },

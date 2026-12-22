@@ -13,8 +13,10 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, top,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
 } from "./vector-validation.js";
+
+const DISPOSED = "Disposed";
 
 export interface LibsqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
   extends LibsqlStorageOptions {
@@ -138,7 +140,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async search(input: string, options: VectorSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
-    nonempty(input, "search query");
+    queryText(input, "search query");
     const { topK, threshold, where } = callOptions(() => {
       object(options, "search options");
       keys(options, ["topK", "scoreThreshold", "filter"]);
@@ -178,8 +180,7 @@ implements VectorStore<Metadata, MetadataInput> {
 
   async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
-    nonempty(query, "text query");
-    if (query.includes("\u0000")) invalid("Text query must not contain NUL");
+    queryText(query, "text query");
     const { topK, where } = callOptions(() => {
       object(options, "text search options");
       keys(options, ["topK", "filter"]);
@@ -242,7 +243,7 @@ implements VectorStore<Metadata, MetadataInput> {
   }
 
   #assertOpen(): void {
-    if (this.#closed) invalid("Vector store is closed", "InvalidState");
+    if (this.#closed) invalid("Vector store is closed", DISPOSED);
   }
 
   #dimensions(): number | null {

@@ -107,5 +107,5 @@ it("rejects invalid queries/options and closed handles", async () => {
     await expect(store.searchText("manual", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await store.close();
   await expect(store.searchText("manual")).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "InvalidState");
+    TessarRagError.isInstance(error) && error.code === "Disposed");
 });

@@ -40,6 +40,10 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
+    },
+    "./testing/vector-store-conformance": {
+      "types": "./dist/testing/vector-store-conformance.d.ts",
+      "import": "./dist/testing/vector-store-conformance.js"
     }
   },
   "dependencies": {

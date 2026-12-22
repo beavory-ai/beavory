@@ -463,18 +463,30 @@ const ranked = await new MockReranker().rerank("apple pie", ["blue ocean", "red 
 console.log(ranked[0]); // { document: "red apple pie", score: 1 }
 ```
 
-Check your own `VectorStore` with `vectorStoreConformance`, which needs
-`vitest` (an optional peer dependency). Each test gets a fresh store from your
-factory, which receives the embedding model to use; pass `settle` if search
-sees new records later than `list` does:
+The mocks work with any test runner. Check your own `VectorStore` with
+`vectorStoreConformance` from `@tessar/rag/testing/vector-store-conformance`,
+which needs `vitest` (an optional peer dependency). Each factory call receives
+the embedding model to use and must return a fresh, empty collection isolated
+from every other call's, so give each a distinct collection name. Pass `settle`
+if search sees new records later than `list` does, and `maxDimensions` if the
+store has a largest vector length:
 
 ```ts
+import { randomUUID } from "node:crypto";
 import Database from "libsql";
+import { afterEach } from "vitest";
 import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 
-vectorStoreConformance("libsql vector store", async ({ embedding }) =>
-  new LibsqlVectorStore({ database: new Database(":memory:"), embedding }));
+const databases: Database.Database[] = [];
+afterEach(() => { for (const database of databases.splice(0)) database.close(); });
+
+vectorStoreConformance("libsql vector store", async ({ embedding }) => {
+  const database = new Database(":memory:");
+  databases.push(database);
+  // A distinct collection name per call keeps every test's records and cursors apart.
+  return new LibsqlVectorStore({ database, embedding, collection: randomUUID() });
+}, { maxDimensions: 65536 });
 ```
 
 See [Testing](../../examples/guide/reference/rag.md#testing) in the RAG reference.

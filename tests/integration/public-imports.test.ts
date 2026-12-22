@@ -9,6 +9,25 @@ it("reads, splits and embeds standalone content and cancels HTTP loading through
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe("");
 });
+it("loads the built RAG test doubles without vitest and keeps the conformance suite on its own entry", () => {
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", `
+  import { registerHooks } from 'node:module';
+  import assert from 'node:assert/strict';
+  // Make vitest unresolvable, as for an application on another test runner.
+  registerHooks({ resolve(specifier, context, next) {
+    if (specifier === 'vitest' || specifier.startsWith('vitest/'))
+      throw Object.assign(new Error('Cannot find package vitest'), { code: 'ERR_MODULE_NOT_FOUND' });
+    return next(specifier, context);
+  } });
+  const testing = await import('@tessar/rag/testing');
+  assert.deepEqual(Object.keys(testing).sort(), ['MockEmbedding', 'MockReranker']);
+  assert.equal((await new testing.MockEmbedding().embedQuery('a')).length, 64);
+  await assert.rejects(import('@tessar/rag/testing/vector-store-conformance'), { code: 'ERR_MODULE_NOT_FOUND' });
+  `], { encoding: "utf8" });
+  expect(result.error).toBeUndefined();
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toBe("");
+});
 it("calls TypeSafe through built public exports and persists standalone decisions in SQLite", () => {
   const result = spawnSync(process.execPath, ["tests/fixtures/typesafe-consumer.ts"], { encoding: "utf8" });
   expect(result.error).toBeUndefined();

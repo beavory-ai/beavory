@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import { afterEach, describe } from "vitest";
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
 const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
@@ -27,5 +27,5 @@ describe.skipIf(!connectionString)("PostgreSQL vector store conformance (require
     const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
     pools.push(pool);
     return new PostgresqlVectorStore({ pool, schema, embedding, collection: randomUUID() });
-  });
+  }, { maxDimensions: 2000 });
 });

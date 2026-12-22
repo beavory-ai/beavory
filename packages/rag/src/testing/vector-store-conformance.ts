@@ -6,8 +6,6 @@ import { MockEmbedding } from "./mock-embedding.js";
 
 /** Vector length of the suite's embedding model. */
 const DIMENSIONS = 16;
-/** Above every built-in store's native maximum (libSQL 65536, PostgreSQL 2000, MongoDB 8192). */
-const OVERSIZED_DIMENSIONS = 70000;
 const MAX_TOP_K = 1000;
 const MAX_LIST_LIMIT = 200;
 /** One more byte than MongoDB Search's term limit, which every store keeps for filter tokens. */
@@ -21,6 +19,8 @@ const ERROR_CODE = {
 export interface VectorStoreConformanceOptions {
   /** Waits until searches see every inserted record; for stores whose search index is asynchronous. */
   settle?(store: VectorStore): Promise<void>;
+  /** The store's largest vector length; when given, longer vectors must reject `InvalidData`. Omit it for a store without a maximum. */
+  maxDimensions?: number;
 }
 
 const content = (text: string, metadata: Content["metadata"] = {}): Content => ({ text, format: "text", metadata });
@@ -39,7 +39,8 @@ async function listAll(store: VectorStore): Promise<string[]> {
 
 /**
  * Shared behavior every VectorStore implementation must pass (search, list, delete, limits, unstorable data, close).
- * `factory` returns a new, empty collection for each test that uses `embedding`; each test closes it.
+ * Each `factory` call must return a fresh, empty collection that uses `embedding`, isolated from every other call's:
+ * give each one a distinct collection name (records, cursors and counts must not cross). Each test closes its store.
  * `searchText` and `searchNative` are not covered: their engines differ by backend.
  */
 export function vectorStoreConformance(
@@ -48,8 +49,9 @@ export function vectorStoreConformance(
   options: VectorStoreConformanceOptions = {},
 ): void {
   const settle = async (store: VectorStore) => { await options.settle?.(store); };
-  const withStore = (test: (store: VectorStore, embedding: MockEmbedding) => Promise<void>, embedding = new MockEmbedding({ dimensions: DIMENSIONS })) =>
+  const withStore = (test: (store: VectorStore, embedding: MockEmbedding) => Promise<void>, dimensions = DIMENSIONS) =>
     async () => {
+      const embedding = new MockEmbedding({ dimensions });
       const store = await factory({ embedding });
       try { await test(store, embedding); } finally { await store.close(); }
     };
@@ -159,10 +161,11 @@ export function vectorStoreConformance(
       expect(found.sort()).toEqual([ids[1]!, ids[2]!].sort());
     }));
 
-    it("rejects vectors longer than the store's maximum as InvalidData and stores nothing", withStore(async store => {
+    const { maxDimensions } = options;
+    it.skipIf(maxDimensions === undefined)("rejects vectors longer than maxDimensions as InvalidData and stores nothing", withStore(async store => {
       await expect(store.insert([content("wide")])).rejects.toEqual(code(ERROR_CODE.INVALID_DATA));
       expect((await store.list()).items).toEqual([]);
-    }, new MockEmbedding({ dimensions: OVERSIZED_DIMENSIONS })));
+    }, (maxDimensions ?? 0) + 1));
 
     it("rejects U+0000, lone surrogates and oversized filter values as InvalidData and stores nothing", withStore(async store => {
       for (const bad of [

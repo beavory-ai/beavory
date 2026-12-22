@@ -3,7 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { MongoClient } from "mongodb";
 import { afterEach, describe } from "vitest";
 import type { VectorStore } from "@tessar/rag";
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 import { MongoDBVectorStore } from "../src/vector.js";
 
 // Vector search needs a MongoDB Search deployment (mongot), like the search cases in vector-live.test.ts.
@@ -57,5 +57,5 @@ describe.skipIf(!uri)("MongoDB vector store conformance (requires TESSAR_TEST_MO
     resources.push({ client, databaseName });
     await client.connect();
     return new MongoDBVectorStore({ database: client.db(databaseName), embedding, collection: randomUUID() });
-  }, { settle });
+  }, { settle, maxDimensions: 8192 });
 });

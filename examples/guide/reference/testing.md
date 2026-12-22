@@ -5,7 +5,7 @@ description: Test agents, tools and plugins without a model provider using MockM
 
 # Testing
 
-`@tessar/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. To test Sessions and storage, build your own Controller around the Agent ([below](#test-with-storage-and-sessions)). To test a storage backend, use [`storageConformance`](storage.md#storageconformance). To test RAG code without an embedding API, use `MockEmbedding` and `MockReranker` from [`@tessar/rag/testing`](rag.md#testing), and to test a vector store, [`vectorStoreConformance`](rag.md#vectorstoreconformance).
+`@tessar/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. To test Sessions and storage, build your own Controller around the Agent ([below](#test-with-storage-and-sessions)). To test a storage backend, use [`storageConformance`](storage.md#storageconformance). To test RAG code without an embedding API, use `MockEmbedding` and `MockReranker` from [`@tessar/rag/testing`](rag.md#testing), and to test a vector store, [`vectorStoreConformance`](rag.md#vectorstoreconformance) from `@tessar/rag/testing/vector-store-conformance`.
 
 ## Usage example
 

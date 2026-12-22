@@ -217,7 +217,7 @@ Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` 
 
 ## Testing
 
-`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run, and [`vectorStoreConformance`](#vectorstoreconformance), the suite every `VectorStore` must pass. The suite needs `vitest`, an optional peer dependency.
+`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run, with any test runner. [`vectorStoreConformance`](#vectorstoreconformance), the suite every `VectorStore` must pass, has its own entry, `@tessar/rag/testing/vector-store-conformance`, because it needs `vitest`, an optional peer dependency.
 
 ```ts
 import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
@@ -244,16 +244,16 @@ Implements `Reranker`. A document's score is the share of the query's distinct w
 ### vectorStoreConformance()
 
 ```ts
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 
 vectorStoreConformance(
   name: string,
   factory: (options: { embedding: EmbeddingModel }) => Promise<VectorStore>,
-  options?: { settle?(store: VectorStore): Promise<void> },
+  options?: { settle?(store: VectorStore): Promise<void>; maxDimensions?: number },
 ): void
 ```
 
-Registers a Vitest `describe(name)` block with the contract every `VectorStore` must meet. Each test calls `factory` with a `MockEmbedding` of 16 dimensions, expects a new, empty collection that uses it, and closes the store afterwards. The tests check:
+Registers a Vitest `describe(name)` block with the contract every `VectorStore` must meet. Each test calls `factory` with a `MockEmbedding` of 16 dimensions and closes the store afterwards. Every call must return a fresh, empty collection that uses that model and is isolated from the collections of other calls: give each a distinct collection name, as below, or records and cursors from one test reach another. The tests check:
 
 - `insert` returns one id per content in order; `get` returns the content and its vector, or `null` for an unknown id; `info().model` is the embedding's `ref`.
 - `get`, `list` and `delete` see records as soon as `insert` resolves.
@@ -262,19 +262,28 @@ Registers a Vitest `describe(name)` block with the contract every `VectorStore` 
 - `topK` 0, 1.5 or 1001 and a `scoreThreshold` of 2 reject `InvalidConfiguration`; `scoreThreshold` is inclusive.
 - `list` with `limit: 2` returns every record once, in insertion order; `limit` 0 or 201 rejects `InvalidConfiguration`; a garbled cursor or one from another collection rejects `InvalidData`.
 - `delete` by ids or by filter returns the count, and the records leave `get`, `list` and `search`.
-- Vectors longer than the store's maximum (a 70000-dimension `MockEmbedding`), U+0000, lone surrogates and a filter value over 32766 bytes reject `InvalidData` with nothing stored.
+- U+0000, lone surrogates and a filter token (`canonicalJson([scope, key, value])`) over 32766 UTF-8 bytes reject `InvalidData` with nothing stored.
+- With `maxDimensions`, vectors one longer than it reject `InvalidData` with nothing stored. Without it the case is skipped, for a store that has no maximum.
 - `close()` twice resolves, then every method rejects `Disposed`.
 
-`searchText` and `searchNative` are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once a search sees every inserted record. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores; the MongoDB run passes a `settle` that polls until search returns every listed record.
+`searchText` and `searchNative` are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once a search sees every inserted record. Pass `maxDimensions` when your store has a largest vector length. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
 
 ```ts
 import { randomUUID } from "node:crypto";
 import Database from "libsql";
+import { afterEach } from "vitest";
 import { LibsqlVectorStore } from "@tessar/libsql/vector";
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 
-vectorStoreConformance("libsql vector store", async ({ embedding }) =>
-  new LibsqlVectorStore({ database: new Database(":memory:"), embedding, collection: randomUUID() }));
+const databases: Database.Database[] = [];
+afterEach(() => { for (const database of databases.splice(0)) database.close(); });
+
+vectorStoreConformance("libsql vector store", async ({ embedding }) => {
+  const database = new Database(":memory:");
+  databases.push(database);
+  // A distinct collection name per call keeps every test's records and cursors apart.
+  return new LibsqlVectorStore({ database, embedding, collection: randomUUID() });
+}, { maxDimensions: 65536 });
 ```
 
 ## Errors

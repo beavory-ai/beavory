@@ -534,15 +534,18 @@ Tessar never installs database extensions or services. See the [PostgreSQL](../.
 
 ### Write your own vector store
 
-For another database, implement the `VectorStore` interface from `@tessar/rag`; the [RAG reference](../reference/rag.md#vectorstore) lists its methods and the limits every store applies. Then check it with `vectorStoreConformance` from `@tessar/rag/testing` in a Vitest file. The suite gives your factory an embedding model and expects a new, empty collection each time:
+For another database, implement the `VectorStore` interface from `@tessar/rag`; the [RAG reference](../reference/rag.md#vectorstore) lists its methods and the limits every store applies. Then check it with `vectorStoreConformance` from `@tessar/rag/testing/vector-store-conformance` in a Vitest file. The suite gives your factory an embedding model, and each call must return a fresh, empty collection isolated from the others, here through a distinct collection name:
 
 ```ts
-import { vectorStoreConformance } from "@tessar/rag/testing";
+import { randomUUID } from "node:crypto";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 import { MyVectorStore } from "./my-vector-store.js";
 
-vectorStoreConformance("my vector store", async ({ embedding }) => new MyVectorStore({ embedding }), {
+vectorStoreConformance("my vector store", async ({ embedding }) => new MyVectorStore({ embedding, collection: randomUUID() }), {
   // Only if search sees new records later than list does.
   settle: async (store) => { await (store as MyVectorStore).refresh(); },
+  // Only if the store has a largest vector length.
+  maxDimensions: 4096,
 });
 ```
 

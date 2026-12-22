@@ -60,8 +60,8 @@ input.prepare -> stream.started -> input.received -> stream.before
 
 | Event | Kind | Payload |
 | --- | --- | --- |
-| `thread.prepare` | T | `CreateThreadOptions` |
-| `thread.started` | N | `ThreadInfo` |
+| `thread.prepare` | T | `CreateThreadOptions`; on a fork `{ id?, scope, metadata? }`, and a returned `title`, `instructions` or `messages` is dropped |
+| `thread.started` | N | `ThreadInfo`, of a new Thread or a fork |
 | `thread.before-fork` | D | `{ threadId, options }` |
 | `thread.forked` | N | `{ threadId, forkedThreadId }` |
 | `thread.before-rename` | D | `{ threadId, title }` |

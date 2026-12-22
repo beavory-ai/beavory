@@ -240,7 +240,7 @@ stream.before           allow, stop or suspend the whole execution
 stream.end
 ```
 
-When a model call fails, `model.error` and then `model.recover` run, and `model.recover` may retry. Session and Thread operations have their own gates: `session.model.before-change`, `session.thread.before-switch`, `thread.before-fork`, `thread.before-rename` and `thread.before-delete`. A fork runs `thread.prepare` with `{ id?, scope, metadata? }`, then `thread.started` for the new Thread and `thread.forked`; its `thread.prepare` may set `id` (when none was given) and `metadata`, and any other change fails. Every event, its payload and its context are listed in [Events and hooks](../reference/events-and-hooks.md).
+When a model call fails, `model.error` and then `model.recover` run, and `model.recover` may retry. Session and Thread operations have their own gates: `session.model.before-change`, `session.thread.before-switch`, `thread.before-fork`, `thread.before-rename` and `thread.before-delete`. A fork runs `thread.prepare` with `{ id?, scope, metadata? }`, then `thread.started` for the new Thread and `thread.forked`; its `thread.prepare` may set `id` (when none was given) and `metadata`. The handler cannot tell a fork from a create, so `title`, `instructions` and `messages` it returns are dropped on a fork, which keeps its source's: a plugin that sets a default title at create does not break forks. A changed `scope` fails with `ThreadScopeMismatch`; a changed supplied `id` or any other key fails with `InvalidConfiguration`. Every event, its payload and its context are listed in [Events and hooks](../reference/events-and-hooks.md).
 
 The hooks most plugins need:
 

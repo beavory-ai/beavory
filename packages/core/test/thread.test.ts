@@ -4,6 +4,7 @@ import {
   deleteThread,
   forkThread,
   listThreads,
+  renameThread,
 } from "../src/state/thread-operations.js";
 import { thread as threadHooks } from "../src/index.js";
 import { expect, it } from "vitest";
@@ -111,6 +112,32 @@ it("runs Thread lifecycle hooks and prevents execution from disposed handles", a
     await controller.dispose();
   }
 });
+it("a fork drops the title, instructions and messages a create-time thread.prepare handler sets, and keeps its source's", async () => {
+  const { controller } = await fixture(
+    [],
+    [
+      {
+        id: "defaults",
+        setup(tessar) {
+          tessar.hook(threadHooks.prepare, (e) => ({
+            ...e.payload,
+            title: "prepared",
+            instructions: "prepared",
+            messages: [],
+          }));
+        },
+      },
+    ],
+  );
+  try {
+    const source = await createThread(controller);
+    await renameThread(controller, source.id, "source");
+    const fork = await forkThread(controller, source.id);
+    expect((await fork.snapshot()).state.metadata.title).toBe("source");
+  } finally {
+    await controller.dispose();
+  }
+});
 it("fires thread.prepare, thread.started and thread.forked on a fork, and a prepare handler cannot change scope, a supplied id or add keys", async () => {
   const seen: string[] = [];
   let change: ((payload: object) => object) | undefined;
@@ -141,7 +168,7 @@ it("fires thread.prepare, thread.started and thread.forked on a fork, and a prep
     for (const [changed, code] of [
       [(payload: object) => ({ ...payload, scope: { user: "b" } }), "ThreadScopeMismatch"],
       [(payload: object) => ({ ...payload, id: "other" }), "InvalidConfiguration"],
-      [(payload: object) => ({ ...payload, title: "added" }), "InvalidConfiguration"],
+      [(payload: object) => ({ ...payload, extra: "added" }), "InvalidConfiguration"],
     ] as const) {
       change = changed;
       await expect(forkThread(controller, source.id, { id: "supplied" })).rejects.toMatchObject({ code });

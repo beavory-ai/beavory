@@ -1164,6 +1164,37 @@ it("a Session abort after an admission failure was reported does not report the 
   expect(await asyncAdmissionFailure("error hook")).toEqual({ observed: ["error ThreadNotFound"], hooked: ["error"] });
 });
 
+it("runs thread.prepare before a Session fork exists, and a failed prepare creates no fork and leaves the Session's Thread selected", async () => {
+  const seen: string[] = [];
+  let reject = false;
+  const { controller } = await fixture(undefined, [{
+    id: "fork-prepare",
+    setup(tessar) {
+      tessar.hook(threadHooks.prepare, (event) => {
+        seen.push(threadHooks.prepare);
+        if (reject) throw new Error("refused");
+        return event.payload;
+      });
+    },
+  }]);
+  try {
+    const session = await controller.createSession();
+    const source = await session.thread.create();
+    session.subscribe(threadHooks.started, () => { seen.push(threadHooks.started); });
+    seen.length = 0;
+    const fork = await session.thread.fork();
+    await vi.waitFor(() => expect(seen).toEqual([threadHooks.prepare, threadHooks.started]));
+    expect(session.thread.getId()).toBe(source.id);
+    const before = await controller.queries.listThreads();
+    reject = true;
+    await expect(session.thread.fork()).rejects.toThrow("refused");
+    expect(session.thread.getId()).toBe(source.id);
+    expect(await controller.queries.listThreads()).toEqual(before);
+  } finally {
+    await controller.dispose();
+  }
+});
+
 it("notifies thread.started for the fork before thread.forked when a Session forks", async () => {
   const { controller } = await fixture();
   try {

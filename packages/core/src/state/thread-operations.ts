@@ -14,6 +14,8 @@ import type { SessionHookHandle } from "../plugins/context.js";
 
 // A fork copies the source's messages and instructions, so its preparation may only set these.
 const FORK_PREPARE_KEYS = ["id", "scope", "metadata"];
+/** Keys only a new Thread takes: a fork drops them from `thread.prepare`, so a create-time default does not break forks. */
+const CREATE_ONLY_KEYS = ["title", "instructions", "messages"];
 
 /** Runs `thread.prepare`, which may not change the scope or a supplied id. */
 async function dispatchPrepare(
@@ -211,7 +213,7 @@ export async function forkThread<A extends Agent<any, any, any>>(
     options.id,
     session,
   );
-  if (Object.keys(prepared).some((key) => !FORK_PREPARE_KEYS.includes(key)))
+  if (Object.keys(prepared).some((key) => !FORK_PREPARE_KEYS.includes(key) && !CREATE_ONLY_KEYS.includes(key)))
     fail(
       "InvalidConfiguration",
       "Fork preparation accepts id, scope and metadata only",

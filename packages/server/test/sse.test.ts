@@ -138,17 +138,38 @@ test("openEvents delivers every event in order", async () => {
   expect(blocks.map(block => JSON.parse(block.data!).index)).toEqual(Array.from({ length: 50 }, (_value, index) => index + 1));
 });
 
-test("unserializable events are dropped and the stream continues", async () => {
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => { });
+test("an event that is not JSON ends that viewer's stream without a warning", async () => {
+  const warn = vi.spyOn(console, "warn");
+  const unsubscribe = vi.fn();
   const transport = new SseTransport();
-  const stream = transport.openEvents((push, end) => {
+  // The producer never ends the stream: only the failed write does.
+  const stream = transport.openEvents(push => {
     push({ type: "a" }); push({ type: "b", data: 1n }); push({ type: "c" });
-    end();
-    return () => { };
+    return unsubscribe;
   });
-  expect((await readBlocks(stream)).map(block => block.event)).toEqual(["a", "c"]);
-  expect(warn).toHaveBeenCalledTimes(1);
-  warn.mockRestore();
+  try {
+    expect((await readBlocks(stream)).map(block => block.event)).toEqual(["a"]);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  } finally { warn.mockRestore(); }
+});
+
+test("an idle event stream sends a keep-alive comment every 15 s and drops its timer when the viewer cancels", async () => {
+  vi.useFakeTimers();
+  try {
+    const baseline = vi.getTimerCount();
+    const reader = new SseTransport().openEvents(() => () => { }).getReader();
+    let received: ReadableStreamReadResult<Uint8Array> | undefined;
+    const next = reader.read().then(result => { received = result; return result; });
+    await vi.advanceTimersByTimeAsync(14_999);
+    expect(received).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(new TextDecoder().decode((await next).value)).toBe(": keep-alive\n\n");
+    expect(vi.getTimerCount()).toBe(baseline + 1);
+    await reader.cancel();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(baseline);
+  } finally { vi.useRealTimers(); }
 });
 
 test("openEvents on a closed transport detaches the viewer so the producer drops its events", async () => {

@@ -213,6 +213,18 @@ describe("graph routes", () => {
     expect(events[3]).toMatchObject({ node: "a", progress: null });
   });
 
+  it("a node's non-JSON progress ends the streamed run with an InvalidData graph.end and no warning", async () => {
+    const warn = vi.spyOn(console, "warn");
+    const graph = new Graph({ id: "progress", state: { v: last(z.number().optional()) } })
+      .node("a", (_state, ctx) => { ctx.progress(new Map() as never); return {}; }).edge("a", END).start("a");
+    const { url } = await serve([{ graph, store: new MemoryGraphStore() }]);
+    try {
+      const events = await streamEvents(url + "/api/graphs/progress/stream", { input: {} });
+      expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "failed", error: { code: "InvalidData" } } });
+      expect(warn).not.toHaveBeenCalled();
+    } finally { warn.mockRestore(); }
+  });
+
   it("checkpoints never reach the client", async () => {
     const { call, url } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const run = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;

@@ -148,4 +148,5 @@ The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `gra
 - Request bodies are limited to 16 MiB (413 `PayloadTooLarge`). The standalone host uses `fastifyOptions.bodyLimit` instead when set, and the Fastify adapter uses the app's own `bodyLimit`.
 - IDs of new path-addressed resources must be URL segments other than `.` and `..`. HTTP Agent and graph registration applies the same rule.
 - Errors return `{ "error": ErrorInfo }` with the status from [Errors](errors.md#http-status-mapping).
-- SSE responses use `text/event-stream`.
+- SSE responses use `text/event-stream`. Each event is `event: <type>`, `data: <JSON>` and `id: <n>`. While a stream is open and idle, the server sends a comment line `: keep-alive` every 15 seconds so proxies keep the connection open. Clients must ignore comment lines (lines that start with `:`), as `EventSource` and `@tessar/client` do.
+- An event the server cannot serialize as JSON ends that viewer's stream; other viewers and the run itself continue. Graph progress is checked when a node reports it, so a run whose node passes non-JSON progress ends with a failed `graph.end` (`InvalidData`) instead.

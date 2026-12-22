@@ -20,6 +20,14 @@ test.each(["\n", "\r\n", "\r"])("parses fragmented UTF-8 and %j line endings wit
   expect(events).toEqual([event, event]);
 });
 
+test("ignores the server's keep-alive comments between events", async () => {
+  const keepAlive = ": keep-alive\n\n";
+  const client = clientFor(new Response(bytes(keepAlive + frame + keepAlive + keepAlive + frame + keepAlive), { headers: { "content-type": "text/event-stream" } }));
+  const events = [];
+  for await (const value of await client.getAgent("a").stream("hello")) events.push(value);
+  expect(events).toEqual([event, event]);
+});
+
 test("parses whole frames in one chunk and a CRLF split across chunks, even with an empty chunk between", async () => {
   const crlf = frame.replaceAll("\n", "\r\n");
   const chunks = [crlf + crlf.slice(0, -1), "", "\n" + crlf.slice(0, 7), crlf.slice(7)];

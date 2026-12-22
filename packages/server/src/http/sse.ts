@@ -5,6 +5,9 @@ export type StateEvent = EventEnvelope<{ state: RuntimeState }>;
 export type StateSubscription = (push: (event: StateEvent) => void, end: () => void) => () => void;
 export const SSE_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-cache" } as const;
 const encoder = new TextEncoder();
+// A comment line keeps idle connections open through proxies; SSE clients ignore it.
+const SSE_KEEP_ALIVE_MS = 15_000;
+const KEEP_ALIVE = ": keep-alive\n\n";
 
 export class LatestStateWriter {
   private pending?: StateEvent;
@@ -80,12 +83,8 @@ export class SseTransport {
   openEvents(subscribe: EventSubscription, disconnect?: () => void): ReadableStream<Uint8Array> {
     // No viewer will read a closed transport: detach at once so the producer drops events instead of buffering them.
     if (this.closed) subscribe(() => { }, () => { })();
-    return this.connect(subscribe, disconnect, write => new EventQueueWriter(async event => {
-      let data: string;
-      try { data = JSON.stringify(event); }
-      catch { console.warn("Dropped an SSE event that is not JSON-serializable", event.type); return; }
-      await write(event.type, data);
-    }));
+    // An event that is not JSON throws here, and the writer ends this viewer's stream.
+    return this.connect(subscribe, disconnect, write => new EventQueueWriter(event => write(event.type, JSON.stringify(event))));
   }
   private connect<E>(
     subscribe: (push: (event: E) => void, end: () => void) => () => void,
@@ -109,7 +108,14 @@ export class SseTransport {
     let unsubscribe: (() => void) | undefined;
     try { unsubscribe = subscribe(event => events.push(event), () => events.end()); }
     catch (error) { this.connections.delete(stop); terminate(); throw error; }
+    // A failed write ends the stream through sink.closed, so its rejection is ignored here.
+    // Only an idle connection needs one: a viewer that has not read the last write is not idle.
+    const keepAlive = setInterval(() => {
+      if ((sink.desiredSize ?? 0) > 0) sink.write(encoder.encode(KEEP_ALIVE)).catch(() => { });
+    }, SSE_KEEP_ALIVE_MS);
+    keepAlive.unref?.();
     void events.done.then(async () => {
+      clearInterval(keepAlive);
       this.connections.delete(stop);
       unsubscribe();
       await sink.close().catch(() => { });

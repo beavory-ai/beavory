@@ -7,7 +7,7 @@ import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { commandDirectory, DEFAULT_DENY_READ, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -235,7 +235,7 @@ export class LocalSandbox implements Sandbox {
       invalidConfiguration("LocalSandbox options must be an object");
     const { root, allowedDomains, denyRead, writableCaches = false } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("LocalSandbox needs root, the project directory");
-    this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
+    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     if (typeof writableCaches !== "boolean") invalidConfiguration("sandbox.writableCaches must be a boolean");
     this.#writableCaches = writableCaches;

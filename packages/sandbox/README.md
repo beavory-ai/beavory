@@ -98,8 +98,11 @@ the sandbox.
 - The temporary directory (`$TMPDIR`, else `/tmp`) keeps files between
   commands of the same sandbox until `close()`.
 - No network, except to the hosts in `allowedDomains` through an HTTP proxy
-  (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
-  matches subdomains.
+  (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). Each entry is a host
+  name, matched without case; a leading `*.` (`*.example.com`) matches its
+  subdomains but not the name itself. Anything else (`*`, `*.`, a URL, a
+  label starting or ending with `-`, more than 253 characters) throws
+  `InvalidConfiguration`.
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
   `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
   `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of
@@ -261,8 +264,10 @@ directly; it needs neither the Docker CLI nor an SDK.
 - **Images.** `start()` pulls a missing image. Pulls send no registry
   credentials, so pull private images yourself first.
 - **Limits of `kill()`.** `kill()` ends the command's process group and every
-  process that inherited its marker variable. A process that leaves the group
-  and scrubs or hides its environment survives until `close()`.
+  process that inherited its marker variable, and resolves only once Docker
+  reports the command gone. It tries 3 times, waiting up to 4 seconds each,
+  then rejects with `SandboxEngineFailed`. A process that leaves the group and
+  scrubs or hides its environment survives until `close()`.
 - **Docker restarts.** If Docker stops the container (Docker Desktop
   restarted, say), the next `spawn` starts it once and retries. If that start
   fails, `spawn` rejects with `SandboxEngineFailed`; restart the sandbox. The
@@ -295,7 +300,7 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 | --- | --- |
 | `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root`, and `LocalSandbox.spawn` on Linux for an `env` value containing a NUL byte. |
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
-| `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started. |
+| `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
 | `SandboxClosed` | `start()` or `spawn()` after `close()`. |
 

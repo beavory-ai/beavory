@@ -8,6 +8,13 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { DockerSandbox, type DockerSandboxOptions } from "../src/index.js";
 
 const UNAVAILABLE_DEADLINE_MS = 5_000;
+// kill() tries 3 times, waiting up to 4 seconds each.
+const KILL_CASE_TIMEOUT_MS = 30_000;
+const KILL_ATTEMPTS = 3;
+const SIGKILL_EXIT = 137;
+const NOT_FOUND = 404;
+// Answers an exec attach; the output then ends at once.
+const UPGRADED = "HTTP/1.1 101 UPGRADED\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n";
 let root: string;
 let sandbox: DockerSandbox | undefined;
 
@@ -103,6 +110,66 @@ it("asks for a new sandbox when its stopped container cannot start again", async
     await new Promise<void>((done) => engine.close(() => done()));
   }
 });
+
+/**
+ * Answers just enough of the Engine API to run commands whose output ends at once. `running(execs)` says whether the
+ * first exec still runs, given how many execs were created; once `gone` is set, Docker no longer knows the exec.
+ */
+async function execEngine(running: (execs: number) => boolean) {
+  const socketPath = nowhere();
+  const state = { execs: 0, gone: false };
+  const engine = createServer((incoming, outgoing) => {
+    const url = incoming.url ?? "";
+    incoming.resume().on("end", () => {
+      if (url === "/_ping") return outgoing.end("OK");
+      if (url.startsWith("/containers/json") || url.startsWith("/networks")) return outgoing.end("[]");
+      if (url === "/containers/create") return outgoing.end(JSON.stringify({ Id: "running" }));
+      if (url === "/containers/running/exec") return outgoing.end(JSON.stringify({ Id: `exec-${state.execs++}` }));
+      if (url === "/exec/exec-0/json") {
+        if (state.gone) return outgoing.writeHead(NOT_FOUND).end("{}");
+        const still = running(state.execs);
+        return outgoing.end(JSON.stringify({ Running: still, ExitCode: still ? null : SIGKILL_EXIT }));
+      }
+      outgoing.end("{}");
+    });
+  });
+  engine.on("upgrade", (_incoming, socket) => socket.end(UPGRADED));
+  await new Promise<void>((done) => engine.listen(socketPath, done));
+  const stop = async () => {
+    state.gone = true;
+    await sandbox?.close();
+    sandbox = undefined;
+    engine.closeAllConnections();
+    await new Promise<void>((done) => engine.close(() => done()));
+  };
+  return { socketPath, state, stop };
+}
+
+it("resolves kill() once Docker reports the command gone", async () => {
+  // The command runs until the first kill exec is created.
+  const { socketPath, state, stop } = await execEngine((execs) => execs < 2);
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await child.kill();
+    expect(await child.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
+    expect(state.execs).toBe(2);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
+
+it("rejects kill() with SandboxEngineFailed when the command outlives every attempt", async () => {
+  const { socketPath, state, stop } = await execEngine(() => true);
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await expect(child.kill()).rejects.toMatchObject({ code: "SandboxEngineFailed", details: { attempts: KILL_ATTEMPTS } });
+    expect(state.execs).toBe(1 + KILL_ATTEMPTS);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
 
 it("pins .git and mounts its hooks, config and info read-only", async () => {
   await mkdir(join(root, ".git", "hooks"), { recursive: true });

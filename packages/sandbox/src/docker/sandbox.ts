@@ -5,7 +5,7 @@ import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { commandDirectory, DEFAULT_DENY_READ, gitMetadata, hiddenPaths, stringList } from "../options.js";
+import { commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -88,8 +88,10 @@ i=0; while [ $i -lt ${KILL_TRIES} ]; do
   done
   [ -z "$found" ] && [ $i -gt 0 ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
 done`;
-// kill() resolves after this even if the process outlives the kill exec.
+// Each kill() attempt waits this long for the kill exec and the command's exit.
 const KILL_TIMEOUT_MS = 4_000;
+// kill() rejects once the command outlives this many attempts.
+const KILL_ATTEMPTS = 3;
 const SIGKILL_EXIT = 137;
 
 /** Changes when a path is replaced, which detaches a mask from it. */
@@ -143,7 +145,7 @@ export class DockerSandbox implements Sandbox {
     this.#memoryBytes = positiveInteger(memoryBytes, DEFAULT_MEMORY_BYTES, "memoryBytes");
     this.#pidsLimit = positiveInteger(pidsLimit, DEFAULT_PIDS_LIMIT, "pidsLimit");
     this.#engine = new Engine(nonEmptyString(socketPath, process.platform === "win32" ? WINDOWS_SOCKET : DEFAULT_SOCKET, "socketPath"));
-    this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
+    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     try {
       this.hostRoot = realpathSync(root);
@@ -329,12 +331,15 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       exited,
       // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
-        // The container may already be gone (close()); then the process is too.
-        const killing = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
-          killer.on("error", () => undefined).resume();
-          return new Promise((done) => killer.once("close", done));
-        }, () => undefined);
-        await Promise.race([killing.then(() => exited), sleep(KILL_TIMEOUT_MS, undefined, { ref: false })]);
+        for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt++) {
+          // A kill exec that cannot start means the container is gone (close()), and the process with it.
+          const killed = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
+            killer.on("error", () => undefined).resume();
+            return new Promise<void>((done) => killer.once("close", done)).then(() => exited).then(() => true);
+          }, () => true);
+          if (await Promise.race([killed, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
+        }
+        throw engineFailed("The command's processes outlived kill()", undefined, { attempts: KILL_ATTEMPTS });
       },
     };
     this.#running.add(handle);

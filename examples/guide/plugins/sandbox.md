@@ -122,7 +122,7 @@ Starting a container takes longer than a `LocalSandbox` command, but it happens 
 Some behavior to plan for:
 
 - If Docker stops the container (Docker Desktop restarted, say), the next `spawn()` starts it again once and retries. If that fails, `spawn()` rejects with `SandboxEngineFailed`: close the sandbox and create a new one. With `allowedDomains`, the proxy container is not restarted, so restart the sandbox after Docker restarts.
-- `kill()` ends the command's process group and every process that inherited its marker variable. A process that leaves the group and also scrubs its environment survives until `close()`.
+- `kill()` ends the command's process group and every process that inherited its marker variable, and resolves once Docker reports the command gone. It tries 3 times, waiting up to 4 seconds each; if the command still runs, it rejects with `SandboxEngineFailed`. A process that leaves the group and also scrubs its environment survives until `close()`.
 - Docker stops relaying an exec's output about two seconds after its main process exits, so output that background children write after that may be cut off.
 
 ## Start, use and close a sandbox
@@ -195,7 +195,7 @@ const sandbox = new LocalSandbox({
 });
 ```
 
-Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both.
+Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both. Each entry must be a host name (letters, digits and hyphens in dot-separated labels, at most 253 characters), optionally starting with `*.`. Anything else, such as `*`, `*.` or a URL, makes the constructor throw `InvalidConfiguration`.
 
 - The proxy forwards plain HTTP requests and HTTPS `CONNECT` tunnels. For HTTPS it sees only the host name, not the URL, so allowing a host allows every path on it.
 - A tool that ignores the proxy variables gets no network at all: there is no route out except the proxy. This includes raw TCP, SSH (`git@github.com:...`) and DNS lookups. The proxy resolves names for the command.
@@ -243,7 +243,7 @@ Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
 
 - `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback. `spawn()` also rejects with it, before starting anything, when `cwd` is not a string or leads outside the root.
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
-- `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started. Close the sandbox and create a new one.
+- `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started, or `kill()` could not end the command. Close the sandbox and create a new one.
 - `SandboxRestartRequired`: `DockerSandbox` only, see above.
 - `SandboxClosed`: `start()` or `spawn()` after `close()`.
 

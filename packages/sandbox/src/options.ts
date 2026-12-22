@@ -9,12 +9,26 @@ const ENV_FILE_PREFIX = ".env";
 const GIT_DIRECTORY = ".git";
 // The host's git runs code these name (hooks; core.fsmonitor, core.hooksPath and filters in config; attributes in info).
 const GIT_PROTECTED = ["hooks", "config", "info"];
+const WILDCARD_PREFIX = "*.";
+const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+const MAX_DOMAIN_LENGTH = 253;
 
 export function stringList(value: unknown, name: string): readonly string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim() || item.includes("\0")))
     invalidConfiguration(`sandbox.${name} must be a list of non-empty strings`);
   return value;
+}
+
+/** `stringList`, lowercased, where every entry is a host name, optionally starting with `*.` to match its subdomains. */
+export function domainList(value: unknown, name: string): readonly string[] {
+  return stringList(value, name).map((entry) => {
+    const domain = entry.toLowerCase();
+    const host = domain.startsWith(WILDCARD_PREFIX) ? domain.slice(WILDCARD_PREFIX.length) : domain;
+    if (host.length > MAX_DOMAIN_LENGTH || !host.split(".").every((label) => DOMAIN_LABEL.test(label)))
+      invalidConfiguration(`sandbox.${name} entries must be host names, optionally starting with *.`);
+    return domain;
+  });
 }
 
 /** The absolute directory for `cwd` (relative to root, or absolute inside it); InvalidConfiguration when it is not a string or leaves root. */

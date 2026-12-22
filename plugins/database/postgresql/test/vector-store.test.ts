@@ -281,3 +281,28 @@ it("rejects every call with Disposed after close", async () => {
   ])
     await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
 });
+
+it("raises hnsw.ef_search to topK inside the unfiltered search transaction only", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  await store.insert([content]);
+  const sent = async (options: object) => {
+    f.query.mockClear();
+    await store.search("q", options);
+    return f.query.mock.calls.map(([sql, values]) => ({ sql, values }));
+  };
+  for (const [options, ef] of [[{ topK: 50 }, "50"], [{}, "40"], [{ topK: 1000 }, "1000"]] as const) {
+    const calls = await sent(options);
+    const set = calls.findIndex(call => call.sql.includes("set_config('hnsw.ef_search'"));
+    expect(calls[set]!.values).toEqual([ef]);
+    expect(calls[set]!.sql).toContain(", true)");
+    // Same transaction as the search: a BEGIN before it, then the search, then COMMIT, with no other boundary.
+    const control = (call: { sql: string }) => /^(BEGIN|COMMIT|ROLLBACK)/.test(call.sql);
+    expect(calls.slice(0, set).findLast(control)?.sql).toMatch(/^BEGIN/);
+    const after = calls.slice(set + 1);
+    expect(after.findIndex(call => call.sql.includes("<=>"))).toBeLessThan(after.findIndex(control));
+    expect(after.find(control)?.sql).toBe("COMMIT");
+  }
+  const filtered = await sent({ topK: 50, filter: { metadata: { project: "handbook" } } });
+  expect(filtered.some(call => call.sql.includes("hnsw.ef_search"))).toBe(false);
+});

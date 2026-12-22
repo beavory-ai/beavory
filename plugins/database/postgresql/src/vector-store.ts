@@ -16,6 +16,8 @@ import {
 } from "./vector-validation.js";
 
 const DISPOSED = "Disposed";
+/** pgvector's default `hnsw.ef_search`; its maximum, 1000, equals the largest topK (pgvector src/hnsw.h). */
+const PG_DEFAULT_EF_SEARCH = 40;
 
 export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   pool: Pool;
@@ -155,6 +157,8 @@ implements VectorStore<Metadata, MetadataInput> {
     this.#assertModel();
     if (vector!.length !== dimensions) invalid("Query embedding has different dimensions from the collection");
     return this.#transaction(async client => {
+      // HNSW returns at most ef_search rows; raise it for this transaction only so the index yields topK.
+      if (!where) await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [String(Math.max(topK, PG_DEFAULT_EF_SEARCH))]);
       const distance = `embedding OPERATOR(${this.#vectorSchema}.<=>) $1::${this.#vectorSchema}.vector`;
       // Materialization forces exact ranking of the filtered subset before topK.
       const prefix = where ? `WITH matched AS MATERIALIZED (SELECT * FROM ${this.#table} WHERE ${where.sql})` : "";

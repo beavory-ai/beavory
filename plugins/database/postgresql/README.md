@@ -182,11 +182,13 @@ created with the first successful insert, in the same transaction as dimensions
 and records. Native HNSW `vector` indexes support at most 2000 dimensions; larger
 outputs reject with `InvalidData` before anything is written, rather than selecting
 halfvec or reducing dimensions. Original
-vectors are retained separately for readback. Unfiltered search is approximate;
-topK is a maximum, not a guarantee of that many results. HNSW's server candidate
-budget (`hnsw.ef_search`, default 40) and dead tuples can reduce result counts.
-The developer owns server tuning; Tessar does not change global settings or
-automatically tune the index. See
+vectors are retained separately for readback. Unfiltered search is approximate:
+the index may change which records come back, not how many. HNSW returns at most
+`hnsw.ef_search` rows (default 40), so Tessar raises `hnsw.ef_search` to `topK`
+(never below 40) for that query's transaction only, with
+`set_config(..., true)`; no session or global setting changes. Dead tuples can
+still lower the count until vacuum removes them. Other server and index tuning
+stays with the developer. See
 [pgvector's result-count guidance](https://github.com/pgvector/pgvector#why-are-there-less-results-for-a-query-after-adding-an-hnsw-index).
 Filtered search ranks the matching subset exactly before topK and may cost more
 for broad filters. Scores are similarities, not relevance percentages.

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { JsonObject } from "@tessar/core";
 import { z } from "zod";
 import { TessarRagError, type Content, type EmbeddingModel } from "@tessar/rag";
+import { MockEmbedding } from "@tessar/rag/testing";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
 const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
@@ -89,6 +90,24 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect((await reopened.info()).dimensions).toBe(2);
     expect(await pool.query("SELECT 1 AS alive")).toMatchObject({ rows: [{ alive: 1 }] });
     await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
+  });
+
+  it("returns topK results from unfiltered HNSW search and leaves ef_search at the server default", async () => {
+    const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
+    // One connection, so a session-level change would still show on the next checkout. Without seqscan
+    // the planner must use the HNSW index even for 60 rows, where ef_search caps the result count.
+    const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000, max: 1, options: "-c enable_seqscan=off" });
+    const store = new PostgresqlVectorStore({ pool, schema, embedding: new MockEmbedding() });
+    resources.push({ schema, pool, stores: [store] });
+    await store.insert(Array.from({ length: 60 }, (_, index) => content(`record ${index} about topic ${index % 7}`)));
+    expect(await store.search("record about topic", { topK: 50 })).toHaveLength(50);
+    expect(await store.search("record about topic", { topK: 60 })).toHaveLength(60);
+    const client = await pool.connect();
+    try {
+      expect((await client.query("SHOW hnsw.ef_search")).rows[0]["hnsw.ef_search"]).toBe("40");
+    } finally {
+      client.release();
+    }
   });
 
   it("matches typed JSON scalar filters, source fields and pagination for list/delete", async () => {

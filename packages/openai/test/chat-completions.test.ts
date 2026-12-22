@@ -772,3 +772,36 @@ it("still rejects Chat content that is not text", async () => {
   ])) }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat content must be text" } });
 });
+
+it("rejects a Chat refusal that is not text", async () => {
+  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
+    chunk("bad", { role: "assistant", refusal: 1 }),
+    chunk("bad", {}, "stop"),
+  ])) }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat refusal must be text" } });
+});
+
+it("keeps a tool call whose argument deltas are empty strings", async () => {
+  const bodies: any[] = [];
+  const ping = defineTool({ name: "ping", description: "Ping", inputSchema: z.object({}), execute: () => "pong" });
+  const model = new OpenAIChat({
+    api: "chat-completions",
+    apiKey: "test",
+    model: "fixture",
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(init!.body as string));
+      return bodies.length === 1
+        ? sse([
+            chunk("calls", { role: "assistant", tool_calls: [{ index: 0, id: "call-p", type: "function", function: { name: "ping", arguments: "" } }] }),
+            chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "" } }] }),
+            chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }),
+            chunk("calls", {}, "tool_calls"),
+          ])
+        : completed("done", "answer");
+    },
+  });
+  await expect(new Agent({ id: randomUUID(), model, tools: { ping } }).generate("ping")).resolves.toMatchObject({ status: "completed" });
+  const assistant = bodies[1].messages.find((message: any) => message.role === "assistant");
+  expect(assistant.tool_calls).toEqual([{ id: "call-p", type: "function", function: { name: "ping", arguments: "{}" } }]);
+  expect(bodies[1].messages.filter((message: any) => message.role === "tool")).toEqual([{ role: "tool", tool_call_id: "call-p", content: "pong" }]);
+});

@@ -138,9 +138,13 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
               yield* parts.delta("text", "text-0", delta.content);
             }
           }
-          if (delta.refusal) {
-            refusal += delta.refusal;
-            yield* parts.delta("text", "refusal", delta.refusal);
+          if (delta.refusal != null) {
+            if (typeof delta.refusal !== "string")
+              throw responseError(this.ref, "Chat refusal must be text");
+            if (delta.refusal) {
+              refusal += delta.refusal;
+              yield* parts.delta("text", "refusal", delta.refusal);
+            }
           }
           for (const key of ["reasoning_content", "reasoning"] as const) {
             if (delta[key] === undefined || delta[key] === null) continue;

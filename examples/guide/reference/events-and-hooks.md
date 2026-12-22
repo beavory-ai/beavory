@@ -11,7 +11,7 @@ Event names are strings. Import the grouped constants (`stream`, `turn`, `model`
 
 Kinds: N is a notification, T a transformation, D a decision, B a barrier. A transformation returns a replacement payload of the same type.
 
-Every event has a `type` and a `payload`, plus a `timestamp` and identity fields such as `streamId`, `threadId`, `handleId` and `sequence`. `sequence` orders the events of one handle (`handleId`): it starts at 1 and never goes down, but it can skip numbers, and a resume or recover runs on a new handle that starts at 1 again. Checking `event.type` narrows `payload` in TypeScript. `agent.stream()` and `session.subscribe()` deliver the same events. For how to consume them, see the [Streaming guide](../docs/streaming.md).
+Every event has a `type` and a `payload`, plus a `timestamp` and identity fields such as `streamId`, `threadId`, `handleId` and `sequence`. `sequence` never goes down within one handle (`handleId`), but it is not a count or a unique ID: it can skip numbers, because hook-only events use them too, and it can repeat, because `state.changed` shares the number of the event that caused it. The first event you receive need not be 1, and a resume or recover runs on a new handle whose numbers start again. To order events, use `handleId` and `sequence` together with arrival order. Events of a Session itself, such as `session.*`, have no `handleId` and a separate counter per Session. Checking `event.type` narrows `payload` in TypeScript. `agent.stream()` and `session.subscribe()` deliver the same events. For how to consume them, see the [Streaming guide](../docs/streaming.md).
 
 ## Order of a run
 

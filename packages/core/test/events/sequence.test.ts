@@ -30,6 +30,10 @@ it("orders the events of one handle, and a resume counts again from 1 on a new h
       const sequences = events.map((event) => event.sequence!);
       expect(sequences.every((sequence, index) => index === 0 || sequence >= sequences[index - 1]!)).toBe(true);
       expect(new Set(sequences).size).toBeLessThan(sequences.length);
+      events.forEach((event, index) => {
+        if (event.type === "state.changed") expect(event.sequence).toBe(events[index - 1]!.sequence);
+      });
+      expect(events.some((event) => event.type === "state.changed")).toBe(true);
       expect(new Set(events.map((event) => event.handleId)).size).toBe(1);
     }
     expect(firstEvents[0]!.handleId).not.toBe(resumedEvents[0]!.handleId);

@@ -373,7 +373,7 @@ await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-
 | `AnyEvent` | Union of all event names. |
 | `PayloadOf<N>`, `ResultOf<N>`, `ContextOf<N>` | Payload, result and context type of event `N`. |
 | `EventKind` | `"notification" \| "transformation" \| "decision" \| "barrier"`. |
-| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). `sequence` orders the events of one `handleId`: it starts at 1 and never goes down, but it can skip numbers, and a resume or recover runs on a new handle that starts at 1 again. |
+| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). `sequence` never goes down within one handle (`handleId`), but it is not a count or a unique ID: it can skip numbers, because hook-only events use them too, and it can repeat, because `state.changed` shares the number of the event that caused it. The first event you receive need not be 1, and a resume or recover runs on a new handle whose numbers start again. To order events, use `handleId` and `sequence` together with arrival order. Events of a Session itself, such as `session.*`, have no `handleId` and a separate counter per Session. |
 | `StreamEvent` | Union of the envelopes of all events. `session.subscribe()` receives it. |
 
 ## PluginManager

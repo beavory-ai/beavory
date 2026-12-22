@@ -113,7 +113,8 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
           parts.identify(chunk.id);
         }
         if (chunk.usage) counts = chunk.usage;
-        for (const choice of chunk.choices) {
+        // Some compatible servers send the final usage in a chunk without choices.
+        for (const choice of chunk.choices ?? []) {
           if (choice.index !== 0)
             throw responseError(
               this.ref,
@@ -131,8 +132,11 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
           if (delta.content != null) {
             if (typeof delta.content !== "string")
               throw responseError(this.ref, "Chat content must be text");
-            text += delta.content;
-            yield* parts.delta("text", "text-0", delta.content);
+            // An empty delta would open an empty part.
+            if (delta.content) {
+              text += delta.content;
+              yield* parts.delta("text", "text-0", delta.content);
+            }
           }
           if (delta.refusal) {
             refusal += delta.refusal;
@@ -142,6 +146,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
             if (delta[key] === undefined || delta[key] === null) continue;
             if (typeof delta[key] !== "string")
               throw responseError(this.ref, "Chat reasoning must be text");
+            if (!delta[key]) continue;
             thinking[key] = (thinking[key] ?? "") + delta[key];
             yield* parts.delta("reasoning", key, delta[key]);
           }

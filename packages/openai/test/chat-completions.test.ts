@@ -739,3 +739,36 @@ it("fails a tool call whose identity never completes", async () => {
   ])) }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { code: "ProviderResponse", message: "Missing function identity" } });
 });
+
+it("completes with the usage of a chunk that has no choices, as some compatible servers send", async () => {
+  const model = chatModel(() => sse([
+    chunk("usage", { role: "assistant", content: "ok" }),
+    chunk("usage", {}, "stop"),
+    { id: "usage", object: "chat.completion.chunk", model: "fixture", created: 1, usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } },
+  ]));
+  const result = await new Agent({ id: randomUUID(), model }).generate("go");
+  expect(result).toMatchObject({ status: "completed" });
+  expect(result.usage.metrics.inputTokens.knownTotal).toBe(3);
+  expect(result.usage.metrics.outputTokens.knownTotal).toBe(2);
+});
+
+it("skips empty text and reasoning deltas, so they open no part", async () => {
+  const chunks = await chatChunks(chatModel(() => sse([
+    chunk("empty", { role: "assistant", content: "", reasoning_content: "" }),
+    chunk("empty", { reasoning: "", refusal: "" }),
+    chunk("empty", { content: "hi" }),
+    chunk("empty", { content: "" }, "stop"),
+  ])));
+  expect(chunks.filter((c) => c.type.endsWith(".delta"))).toEqual([expect.objectContaining({ type: "text.delta", delta: "hi" })]);
+  expect(chunks.filter((c) => c.type.endsWith(".start")).map((c) => c.type)).toEqual(["text.start"]);
+  const response = chunks.find((c) => c.type === "response");
+  expect(response?.type === "response" && response.response.message.content).toEqual([{ type: "text", text: "hi" }]);
+});
+
+it("still rejects Chat content that is not text", async () => {
+  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
+    chunk("bad", { role: "assistant", content: 1 }),
+    chunk("bad", {}, "stop"),
+  ])) }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat content must be text" } });
+});

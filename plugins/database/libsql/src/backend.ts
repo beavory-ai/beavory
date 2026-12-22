@@ -199,12 +199,12 @@ export async function createLibsqlBackend(
       },
       list: async (query) =>
         (
-          db.prepare(`SELECT body FROM ${db.prefix}tessar_threads ORDER BY created_at,id`).all() as {
+          db.prepare(`SELECT body FROM ${db.prefix}tessar_threads WHERE deleted=0 ORDER BY created_at,id`).all() as {
             body: string;
           }[]
         )
           .map((r) => immutable(JSON.parse(r.body)) as ThreadInfo)
-          .filter((r) => !r.deleted && matchesScope(r.scope, query?.scope)),
+          .filter((r) => matchesScope(r.scope, query?.scope)),
     },
     checkpoints: {
       page: async (threadId, options) => checkpointPage(db, threadId, options),

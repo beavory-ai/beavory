@@ -64,7 +64,9 @@ export async function* persist(
       try { written = await action(); }
       catch (error) {
         if (!TessarError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) throw error;
-        throw stop(`Run ${runId} was taken over by another writer; this writer stopped`, error);
+        // A conflict can also follow this writer's own write whose answer was lost after it committed; either way the
+        // stored version is no longer this writer's, so it stops.
+        throw stop(`Run ${runId} was changed by another writer, or by a write of this one whose answer was lost; this writer stopped`, error);
       }
       ({ version, leaseExpiresAt } = written);
       watchLease();
@@ -104,6 +106,7 @@ export async function* persist(
       Date.parse(leaseExpiresAt) - LEASE_MARGIN_MS - Date.now());
     deadline.unref?.();
   };
+  // A generator dropped without return() never reaches its finally, so this keeps renewing until the process exits.
   const heartbeat = setInterval(renew, LEASE_RENEW_MS);
   heartbeat.unref?.();
   const stopHeartbeat = () => { clearInterval(heartbeat); clearTimeout(retry); clearTimeout(deadline); };

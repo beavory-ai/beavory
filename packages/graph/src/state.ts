@@ -93,10 +93,15 @@ export function initialState<R extends StateShape>(reducers: R, input: unknown):
 /** The composed schema's output of the run input, which a store keeps, and the starting state built from it. */
 export function startState<R extends StateShape>(reducers: R, input: unknown): { input: Record<string, unknown>; state: StateOf<R> } {
   const parsed = parseData(stateSchemas(reducers).input, definedFields(input), DATA_TARGET.INPUT) as Record<string, unknown>;
+  return { input: parsed, state: stateOf(reducers, parsed) };
+}
+
+/** The starting state of input the composed schema already parsed, such as a stored run's: unset fields take their reducer's initial value. */
+export function stateOf<R extends StateShape>(reducers: R, parsed: Readonly<Record<string, unknown>>): StateOf<R> {
   const state: Record<string, unknown> = {};
   for (const [key, reducer] of Object.entries(reducers))
     state[key] = parsed[key] === undefined ? reducer.initial() : structuredClone(parsed[key]);
-  return { input: parsed, state: state as StateOf<R> };
+  return state as StateOf<R>;
 }
 
 /**

@@ -229,11 +229,13 @@ describe("recover a crashed run", () => {
     do result = await events.next(); while (!result.done && result.value.type !== type);
   };
   const expireLease = () => vi.setSystemTime(Date.now() + GRAPH_RUN_LEASE_MS + 1);
+  /** Fakes the clock and the heartbeat timers, so a dropped (crashed) run's timers end with the test. */
+  const fakeClock = () => vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   const recover = (graph: ReturnType<typeof chain>, store: GraphStore) =>
     graph.run({ recover: { runId: "r1" } }, { store });
 
   it("continues after its last stored step once its lease expired, without rerunning stored nodes", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    fakeClock();
     const counts = { a: 0, b: 0, c: 0 };
     const graph = chain(counts);
     const store = new MemoryGraphStore();
@@ -248,8 +250,59 @@ describe("recover a crashed run", () => {
     expect((await store.steps("chain", "r1")).items.map((step) => step.index)).toEqual([0, 1, 2]);
   });
 
+  it.each([
+    ["changes the type", z.string().transform((text) => text.length), "abcd"],
+    ["is not idempotent", z.string().transform((text) => text + "!"), "hi"],
+  ] as const)("a run that crashed before its first step starts from its stored input once, when a transform %s", async (_case, schema, value) => {
+    fakeClock();
+    const graph = new Graph({ id: "transform", state: { n: last(schema as z.ZodType<unknown, string>), log: append(z.string()) } })
+      .node("a", () => ({ log: "a" })).edge("a", END).start("a");
+    const store = new MemoryGraphStore();
+    const uncrashed = await graph.run({ n: value });
+    await crashAt(graph.stream({ n: value }, { store, runId: "r1" }), "graph.started");
+    expireLease();
+    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "completed", state: uncrashed.state });
+  });
+
+  it("a run that crashed after its last stored step completes without running a node again", async () => {
+    fakeClock();
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts);
+    const store = new MemoryGraphStore();
+    // The last step.end is the last event before graph.end, whose finish never happens.
+    const events = graph.stream({}, { store, runId: "r1" });
+    let ends = 0, result: IteratorResult<{ type: string }, void>;
+    do result = await events.next(); while (!result.done && (result.value.type !== "step.end" || ++ends < 3));
+    expireLease();
+    await expect(recover(graph, store)).resolves.toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+  });
+
+  it("a fan-in whose sources end in different steps is rebuilt from the stored steps", async () => {
+    fakeClock();
+    const counts: Record<string, number> = {};
+    const node = (name: string) => () => { counts[name] = (counts[name] ?? 0) + 1; return { log: name }; };
+    const graph = new Graph({ id: "fan", state: { log: append(z.string()) } })
+      .node("a", node("a")).node("b", node("b")).node("c", node("c")).node("d", node("d")).node("e", node("e"))
+      .edge("a", "c").edge("c", "d").edge(["b", "d"], "e").edge("e", END).start(["a", "b"]);
+    const store = new MemoryGraphStore();
+    // Steps 0 (a, b) and 1 (c) are stored: b already reached the join, d has not.
+    const events = graph.stream({}, { store, runId: "r1" });
+    let ends = 0, result: IteratorResult<{ type: string }, void>;
+    do result = await events.next(); while (!result.done && (result.value.type !== "step.end" || ++ends < 2));
+    expireLease();
+    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "completed" });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1, d: 1, e: 1 });
+  });
+
+  it("a store without renew is refused when the call starts", () => {
+    const { renew: _renew, ...methods } = Object.fromEntries(
+      (["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const).map((name) => [name, async () => undefined]));
+    expect(() => chain().stream({}, { store: methods as never })).toThrow(code("InvalidConfiguration"));
+  });
+
   it("Review Focus 1: two concurrent recovers, one conflicts", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    fakeClock();
     const counts = { a: 0, b: 0, c: 0 };
     const graph = chain(counts);
     const store = new MemoryGraphStore();
@@ -262,6 +315,7 @@ describe("recover a crashed run", () => {
   });
 
   it("Review Focus 2: a live lease, a completed run and a missing run reject and change nothing", async () => {
+    fakeClock();
     const graph = chain();
     const store = new MemoryGraphStore();
     await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
@@ -277,7 +331,7 @@ describe("recover a crashed run", () => {
   });
 
   it("a run that crashed inside a resumed step suspends again at its interrupt", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    fakeClock();
     const counter = { approve: 0, audit: 0 };
     const graph = refundGraph(counter);
     const store = new MemoryGraphStore();
@@ -286,6 +340,8 @@ describe("recover a crashed run", () => {
     expireLease();
     const again = await graph.run({ recover: { runId: "r1" } }, { store });
     expect(again).toMatchObject({ status: "suspended", interrupts: [expect.objectContaining({ id: "1:approve" })] });
+    // The whole resumed step runs again: the suspended node asks again and its sibling reruns.
+    expect(counter).toEqual({ approve: 2, audit: 2 });
     const done = await graph.run({ resume: { runId: "r1", answers: [yes("1:approve")] } }, { store });
     expect(done).toMatchObject({ status: "completed", state: { approved: true, log: ["check", "audit", "refund"] } });
   });
@@ -392,7 +448,7 @@ describe("recover a crashed run", () => {
   });
 
   it("a recovered run fences its old writer: the old engine's next step write conflicts and it writes nothing more", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    fakeClock();
     const started = deferred(), release = deferred();
     const graph = chain(undefined, async () => { started.resolve(); await release.promise; });
     const store = new MemoryGraphStore();

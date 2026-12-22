@@ -8,8 +8,8 @@ import {
 import { interruptionKey, type NodeInterruption, type PayloadArgs, type PayloadOutput, type PayloadSchema, type Suspend } from "./interruption.js";
 import { jsonSchema } from "./json-schema.js";
 import { jsonOf, persist, storedRun } from "./persist.js";
-import { startState, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
-import { GRAPH_RUN_STATUS, type GraphStepRecord, type GraphStore } from "./store.js";
+import { startState, stateOf, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
+import { GRAPH_RUN_STATUS, type GraphStore } from "./store.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */
 export interface GraphDescription {
@@ -270,6 +270,8 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     const definition = this.#validate();
     checkMaxSteps(options);
     const { store } = options;
+    // A store without renew would fail only at its first heartbeat, minutes into the run.
+    if (store && typeof store.renew !== "function") fail(INVALID_CONFIGURATION, "The store option must be a GraphStore with renew");
     if (!store && (options.runId !== undefined || options.scope !== undefined))
       fail(INVALID_CONFIGURATION, "runId and scope name a stored run; pass a store with them");
     checkNotAborted(options.signal);
@@ -322,23 +324,23 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     if (!run) return graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);
     if (run.status !== GRAPH_RUN_STATUS.RUNNING || (run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.now()))
       graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not running with an expired lease`);
-    const steps: GraphStepRecord[] = [];
+    const context = this.#resumeContext(run.context, options.context);
+    // The stored input is already the schema's output, so it is not parsed again.
+    const start: Start = { cursor: {
+      state: stateOf(this.#reducers, (run.input ?? {}) as Record<string, unknown>), context, step: 0,
+      active: [...definition.nodes.keys()].filter((node) => definition.start.includes(node)), joins: definition.joins.map(() => new Set<string>()),
+    } };
+    // Routes are replayed page by page, so only the latest step's state is held; they must be pure, as the engine requires.
     let cursor: string | undefined;
     do {
       const page = await store.steps(this.id, runId, { ...query, cursor });
-      steps.push(...page.items);
+      for (const step of page.items) {
+        start.cursor.state = structuredClone(step.state);
+        start.cursor.active = route(definition, start.cursor, step.nodes, graphError);
+        start.cursor.step = step.index + 1;
+      }
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    const context = this.#resumeContext(run.context, options.context);
-    const start: Start = { cursor: {
-      state: startState(this.#reducers, run.input).state, context, step: 0,
-      active: [...definition.nodes.keys()].filter((node) => definition.start.includes(node)), joins: definition.joins.map(() => new Set<string>()),
-    } };
-    for (const step of steps) {
-      start.cursor.state = structuredClone(step.state);
-      start.cursor.active = route(definition, start.cursor, step.nodes, graphError);
-      start.cursor.step = step.index + 1;
-    }
     checkStepLimit(start.cursor, checkMaxSteps(options));
     checkNotAborted(options.signal);
     const claimed = await store.claim(this.id, runId, run.version, query);

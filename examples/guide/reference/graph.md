@@ -204,20 +204,21 @@ A stored run stays `running` when its process dies mid-run. While a run is `runn
 
 ```ts
 const run = await store.get("order", runId);
-if (run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) < Date.now()) {
+if (run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) <= Date.now()) {
   const outcome = await order.run({ recover: { runId } }, { store });
 }
 ```
 
 | Behavior | Detail |
 | --- | --- |
-| Where it continues | It replays the stored steps' routes to the step after the last stored one and runs that step again. Nodes of stored steps do not run again. |
-| A crashed resume | A run that crashed inside a resumed step runs that step again, so its node suspends again at the same interrupt. |
+| Where it continues | It replays the stored steps' routes to the step after the last stored one and runs that step again. Nodes of stored steps do not run again. The replay calls conditional routes again, so they must be pure, as the engine expects: a route that reads the time or outside state can rebuild a different next step, and one that throws makes every recover fail. The input is the stored one, which the state schema already parsed, so it is not parsed again. |
+| A crashed resume | A run that crashed inside a resumed step runs that whole step again: its node suspends again at the same interrupt, so the answer must be given again, and its other nodes run again. The context passed to the crashed resume is not kept; pass it to the recover or to the next resume. |
 | Context | The stored context, unless the `context` option gives a new one, as on a resume. |
 | What rejects | A run that is not `running`, or whose lease has not expired, rejects with `GraphRunConflict`; a run that does not exist in `scope` with `GraphRunNotFound`. Of two concurrent recovers, one rejects with `GraphRunConflict`. A rejected recover changes nothing. |
 | The old writer | A recover claims the run, so the old writer's next renew or step write conflicts. It aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict`. |
 | Renewals that keep failing | A renew that fails without a conflict, for example while the database is down, is retried every 5 seconds. A writer that still holds no renewed lease 10 seconds before its lease expires stops itself the same way: it aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict` ("lost its lease"), with the last renew error as `cause`. The run stays `running` until a recover after the lease expires. |
 | Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a missing `store`. No state field can be named `recover`. |
+| A dropped stream | A `stream()` you stop reading without finishing the loop or calling `return()` never ends, so its heartbeat keeps the lease until the process exits. Leave a `for await` loop with `break`, or call `return()`. |
 
 A recover compares the stored lease, written from the old writer's clock, with its own clock, so the two machines' clocks must agree within 10 seconds (the margin by which a writer that cannot renew stops early), or the two writers can overlap. A process paused for longer than the lease can be recovered while its node still runs: the node is aborted and fenced at its next write, but what it did until then can happen twice. Make such nodes idempotent.
 
@@ -477,7 +478,7 @@ interface GraphStore {
 | --- | --- |
 | `create` | Stores a new `running` run. `CreateGraphRun` is `{ graphId, runId?, scope?, input, context? }`. Throws `GraphRunConflict` if the graph already has `runId`. |
 | `claim` | Moves a `suspended` run at `version`, or a `running` run whose lease expired, to `running` with a new lease. |
-| `renew` | Extends the lease of a `running` run at `version` and bumps its version. |
+| `renew` | Extends the lease of a `running` run at `version` and bumps its version. Like `step` and `finish`, it takes no `scope`: only the run's writer calls it. |
 | `step` | Stores a step of a `running` run at `version` and sets the run's `state`. Throws `GraphRunConflict` if that step index is stored. |
 | `finish` | Stores the outcome of a `running` run at `version`. An outcome with `context` replaces the run's `context`. |
 | `get` | The run, or `null` if it does not exist or does not match `scope`. |
@@ -551,7 +552,7 @@ Each returns `Promise<GraphStore>` and creates its `tessar_graph_runs` and `tess
 
 To write your own `GraphStore`, read the current run, call one of these and write the result atomically. Each check throws before anything changes.
 
-Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must write only if the stored version is still the one the helper checked: a lock, a transaction or a conditional update on `version`. This is what keeps a recover and the old writer's renew from both winning. The lease travels inside the run, so a store that keeps the run as one document or JSON value needs no new column; a store with a column per field adds one for `leaseExpiresAt`.
+Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must write only if the stored version is still the one the helper checked: a lock, a transaction or a conditional update on `version`. This is what keeps a recover and the old writer's renew from both winning. The lease travels inside the run, so a store that keeps the run as one document or JSON value needs no new column; a store with a column per field adds one for `leaseExpiresAt`. Leases are stamped with the writing process's clock, so processes that share a store must agree on the time to within 10 seconds. The engine retries a renew that fails without a conflict every 5 seconds and stops the writer before its lease expires; a conflict stops it at once.
 
 | Function | Description |
 | --- | --- |
@@ -608,9 +609,9 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 | `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
-- **Output.** `run` and `resume` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed or cancelled run prints `failed:` or `cancelled:` with the error's code and message.
+- **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed or cancelled run prints `failed:` or `cancelled:` with the error's code and message.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
-- **Stores.** `resume` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
+- **Stores.** `resume`, `recover` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
 - **Exit code.** A failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
 - **Cleanup.** After the command, the CLI calls `tessar.shutdown()` and exits, even if a store connection is still open.
 

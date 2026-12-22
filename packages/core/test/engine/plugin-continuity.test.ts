@@ -4,7 +4,7 @@ import {
 } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { ToolDecision, TurnDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { HumanMessage } from "../../src/messages/message.js";
@@ -22,7 +22,7 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
         inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [plugin(false), { id: "policy", setup(tessar) {
       tessar.interruptions.register(approval);
       tessar.hook("tool.before", (_event, context) => context.suspend(approval));
@@ -48,7 +48,7 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
   const old = { name: "old" },
     replacement = { name: "new" },
     seen: string[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "one" }, { text: "two" }],
     plugins: [
       {
@@ -108,7 +108,7 @@ it("keeps suspended state when its required policy plugin is removed", async () 
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "policy",
@@ -163,7 +163,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
     policyCalls = 0;
   const gate = new Promise<void>((resolve) => (release = resolve)),
     entered = new Promise<void>((resolve) => (started = resolve));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       {
         gate,
@@ -268,7 +268,7 @@ it("rejects changed plugin configuration before consuming a pending response", a
       );
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [plugin("original")],
   });

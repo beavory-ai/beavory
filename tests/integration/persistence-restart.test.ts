@@ -25,7 +25,7 @@ import {
   type Plugin,
 } from "@tessar/core";
 import { OpenAIChat } from "@tessar/openai";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { createLibsqlBackend, LibsqlStoragePlugin } from "@tessar/libsql";
 
 function completion(api: string, id: number) {
@@ -252,7 +252,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
     },
   });
   async function open(resumed = false, configurationId = "v1") {
-    return AgentHarness.create({
+    return MockRuntime.create({
       backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
       plugins: [plugin(configurationId)],
       modelScripts: resumed

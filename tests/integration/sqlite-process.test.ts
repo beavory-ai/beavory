@@ -7,7 +7,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { defineTool } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 import { appendFileSync } from "node:fs";
@@ -77,7 +77,7 @@ it.skipIf(!supportsSpawn).each(["crash-model-result", "crash-tool-dispatch"])(
         identity.threadId,
       );
       db.close();
-      const harness = await AgentHarness.create({
+      const harness = await MockRuntime.create({
         backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
         plugins: [
           {

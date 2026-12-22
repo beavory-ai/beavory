@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
@@ -31,14 +31,14 @@ function observer(seen: unknown[], events: string[] = ["turn.start"]): Plugin {
   };
 }
 
-async function suspended(h: AgentHarness) {
+async function suspended(h: MockRuntime) {
   const outcome = await h.agent.generate("hi", { context: { tenantId: "t1" } });
   return { threadId: outcome.threadId, streamId: outcome.streamId, interruptId: outcome.interrupt!.id };
 }
 
 it("rejects invalid context before a Thread exists", async () => {
   const backend = createMemoryBackend();
-  const h = await AgentHarness.create({ backend, contextSchema: schema, modelScripts: [{ text: "x" }] });
+  const h = await MockRuntime.create({ backend, contextSchema: schema, modelScripts: [{ text: "x" }] });
   try {
     await expect(h.agent.generate("hi", { context: { tenantId: 1 } as never })).rejects.toMatchObject({
       code: "InvalidData",
@@ -51,7 +51,7 @@ it("rejects invalid context before a Thread exists", async () => {
 
 it("stores the parsed context and hands it to hooks", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({ contextSchema: schema, modelScripts: [{ text: "x" }], plugins: [observer(seen)] });
+  const h = await MockRuntime.create({ contextSchema: schema, modelScripts: [{ text: "x" }], plugins: [observer(seen)] });
   try {
     await h.agent.generate("hi", { context: { tenantId: "t1" } });
     expect(seen).toEqual([{ tenantId: "t1", plan: "free" }]);
@@ -64,12 +64,12 @@ it("keeps context across suspend and resume in a new Controller", async () => {
   backend.close = async () => {}; // The first Controller's dispose must leave the stored Thread for the second.
   const seen: unknown[] = [];
   // Both Controllers register the same plugins: a continuation only runs the handlers its manifest lists.
-  const first = await AgentHarness.create({
+  const first = await MockRuntime.create({
     backend, contextSchema: schema, tools: { ask }, modelScripts: [askCall], plugins: [observer(seen)],
   });
   const target = await suspended(first).finally(() => first.dispose());
   seen.length = 0;
-  const second = await AgentHarness.create({
+  const second = await MockRuntime.create({
     backend, contextSchema: schema, tools: { ask }, modelScripts: [{ text: "done" }], plugins: [observer(seen)],
   });
   try {
@@ -82,7 +82,7 @@ it("keeps context across suspend and resume in a new Controller", async () => {
 
 it("keeps context on recover", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: schema,
     modelScripts: [{ error: new Error("boom") }, { text: "ok" }],
     plugins: [observer(seen, ["model.start"])],
@@ -98,7 +98,7 @@ it("keeps context on recover", async () => {
 
 it("replaces context on a continuation", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: schema, tools: { ask }, modelScripts: [askCall, { text: "done" }], plugins: [observer(seen)],
   });
   try {
@@ -114,7 +114,7 @@ it("replaces context on a continuation", async () => {
 
 it("leaves stored context untouched when a continuation's context is invalid", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: schema, tools: { ask }, modelScripts: [askCall, { text: "done" }], plugins: [observer(seen)],
   });
   try {
@@ -132,7 +132,7 @@ it("leaves stored context untouched when a continuation's context is invalid", a
 });
 
 it("clears context at finish", async () => {
-  const h = await AgentHarness.create({ contextSchema: schema, modelScripts: [{ text: "x" }] });
+  const h = await MockRuntime.create({ contextSchema: schema, modelScripts: [{ text: "x" }] });
   try {
     const outcome = await h.agent.generate("hi", { context: { tenantId: "t1" } });
     expect((await h.checkpoint(outcome.threadId)).execution).toBeNull();
@@ -141,7 +141,7 @@ it("clears context at finish", async () => {
 
 it("rejects a non-JSON context output", async () => {
   // The input is JSON, so the Agent can describe it; the output is a Date, which an execution cannot store.
-  const h = await AgentHarness.create({ contextSchema: z.object({ at: z.string().transform(value => new Date(value)) }), modelScripts: [{ text: "x" }] });
+  const h = await MockRuntime.create({ contextSchema: z.object({ at: z.string().transform(value => new Date(value)) }), modelScripts: [{ text: "x" }] });
   try {
     await expect(h.agent.generate("hi", { context: { at: "2026-01-01" } })).rejects.toMatchObject({
       code: "InvalidData",
@@ -152,7 +152,7 @@ it("rejects a non-JSON context output", async () => {
 
 it("passes context through Session followUp", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({ contextSchema: schema, modelScripts: [{ text: "x" }], plugins: [observer(seen)] });
+  const h = await MockRuntime.create({ contextSchema: schema, modelScripts: [{ text: "x" }], plugins: [observer(seen)] });
   try {
     const session = await h.controller.createSession();
     await session.thread.create();
@@ -169,7 +169,7 @@ it("passes context through Session followUp", async () => {
 
 it("accepts JSON context without a schema", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({ modelScripts: [{ text: "x" }, { text: "y" }], plugins: [observer(seen)] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "x" }, { text: "y" }], plugins: [observer(seen)] });
   try {
     await h.agent.generate("hi", { context: { a: 1 } });
     await h.agent.generate("hi");
@@ -186,7 +186,7 @@ it("accepts JSON context without a schema", async () => {
 
 it("keeps context for the end hooks of a completed and a cancelled run", async () => {
   const seen: unknown[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: schema, tools: { ask }, modelScripts: [{ text: "x" }, askCall],
     plugins: [observer(seen, ["turn.end", "stream.end"])],
   });

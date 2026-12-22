@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness, MockModel } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile } from "../src/index.js";
@@ -27,7 +28,7 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
   const response = MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolCallId: "edit-order", toolName: "update_file", arguments: { path, edits } },
   ]));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({
       root,
       tools: { apply_patch: false, edit_file: { name: "update_file" }, read_file: false, exec_command: false },

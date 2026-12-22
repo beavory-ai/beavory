@@ -1,4 +1,4 @@
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { AssistantMessage, defineTool, MessageCodec } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -250,7 +250,7 @@ describe.skipIf(!connectionString)(
     it("persists an Agent tool loop and trace records across reopening", async () => {
       const f = await fixture(),
         backend = f.backend;
-      const harness = await AgentHarness.create({
+      const harness = await MockRuntime.create({
         backend,
         tools: {
           lookup: defineTool({

@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { errorFromInfo, errorInfo, TessarError } from "../src/errors.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { guardStorage } from "../src/state/storage-errors.js";
 import { providerCall } from "../src/models/stream.js";
@@ -121,7 +121,7 @@ it("supports frozen custom storage ports", async () => {
 });
 
 it("keeps storage provenance when a registered backend fails during plugin cleanup", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   const original = h.backend.close;
   const error = Error("Storage close failed");
   h.backend.close = async () => { throw error; };
@@ -132,7 +132,7 @@ it("keeps storage provenance when a registered backend fails during plugin clean
 });
 
 it("marks failures from every registered storage port without replacing the exception", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const operations = [
       ["records", "append"], ["records", "get"], ["records", "list"],

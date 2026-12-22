@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
@@ -40,7 +40,7 @@ it("does not count continuation as another tool call and can suspend again from 
       return value === "again" ? context.suspend("second") : value;
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     limits: { maxToolCalls: 1 },
     modelScripts: [calls(["ask"]), { text: "done" }],
@@ -94,7 +94,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
       return context.suspend({ question: "Database?" });
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [calls(["ask"]), { text: "done" }],
   });
@@ -174,7 +174,7 @@ it("continues approval through the tool resume callback without re-executing its
       return "saved";
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { write },
     modelScripts: [calls(["write"]), { text: "done" }],
   });
@@ -228,7 +228,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
       return "worked";
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask, work },
     modelScripts: [calls(["work", "ask", "ask"]), { text: "done" }],
   });
@@ -293,7 +293,7 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
       return "worked";
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     toolConcurrency: 1,
     tools: { ask, later },
     modelScripts: [calls(["ask", "later"]), { text: "done" }],
@@ -344,7 +344,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
       );
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     plugins: [plugin(false)],
     modelScripts: [calls(["ask"]), { text: "done" }],
   });
@@ -418,7 +418,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
           : { status: "unknown" },
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask, write },
     modelScripts: [calls(["ask", "write"]), { text: "done" }],
   });
@@ -470,7 +470,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
     responseSchema: z.string(),
     execute: (_input, context) => context.suspend("Choose"),
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [
       calls(["ask"]),

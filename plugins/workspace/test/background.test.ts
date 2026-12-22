@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@tessar/core";
-import { AgentHarness, type MockModelScript } from "@tessar/core/testing";
+import { type MockModelScript } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SandboxProcess } from "@tessar/sandbox";
 import { BackgroundCommands } from "../src/background.js";
@@ -38,12 +39,12 @@ const call = (name: string, args: JsonObject): MockModelScript => ({
 });
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;
 const background = (script: string) => ({ command: node(script), reason: "Run in the background", background: true });
-const lastMessage = (harness: AgentHarness, index: number): MessageData => harness.provider.calls[index]!.messages.at(-1)!;
+const lastMessage = (harness: MockRuntime, index: number): MessageData => harness.provider.calls[index]!.messages.at(-1)!;
 const job = (message: MessageData) => (message.content[0] as unknown as { data: { jobId: string } }).data;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
 async function start(scripts: MockModelScript[], options: { maxBackgroundJobs?: number } = {}) {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: options } })],
     modelScripts: scripts,
   });
@@ -176,7 +177,7 @@ it("limits background commands per Session", async () => {
 });
 
 it("rejects a background command outside a Session", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } })],
     modelScripts: [call("exec_command", background("console.log('ran')")), { text: "done" }],
   });

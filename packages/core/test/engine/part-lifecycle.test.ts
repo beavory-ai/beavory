@@ -1,11 +1,11 @@
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { buildInstruction } from "../../src/instructions/instruction.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { start, delta } from "../part-fixture.js";
 
 it("publishes interrupted helper parts on early return while keeping auxiliary drafts out of UI", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [
       { text: "public" },
       { chunks: [start("helper"), delta("helper", "private")] },
@@ -55,7 +55,7 @@ it("publishes interrupted helper parts on early return while keeping auxiliary d
   }
 });
 it("marks failed primary drafts before model.error and keeps UI status out of checkpoints", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [
       {
         chunks: [start("failed"), delta("failed", "partial")],
@@ -86,7 +86,7 @@ it("marks failed primary drafts before model.error and keeps UI status out of ch
 });
 it("cancels at the shared chunk boundary even when an adapter does not inspect the abort signal", async () => {
   let active: import("../../src/agent.js").Stream;
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }],
     plugins: [
       {
@@ -116,7 +116,7 @@ it("rejects a tool call start without its tool name", async () => {
     { type: "tool.call.start", ...identity, startedAt: time, boundary: "observed", toolCallId: "call-1" },
     { type: "tool.call.end", ...identity, startedAt: time, endedAt: time, boundary: "observed", status: "interrupted", toolCallId: "call-1" },
   ] as unknown as import("../../src/models/contract.js").ModelChunk[];
-  const h = await AgentHarness.create({ modelScripts: [
+  const h = await MockRuntime.create({ modelScripts: [
       { chunks, response: { message: new AssistantMessage("done", { id: "bad" }) } },
     ],
   });

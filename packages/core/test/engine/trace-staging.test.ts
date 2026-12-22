@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { HumanMessage } from "../../src/messages/message.js";
@@ -21,7 +21,7 @@ it("stages changed execution records without replaying historical traces", async
       ids: batch.records.map(record => record.id) });
     return stage(batch);
   };
-  const h = await AgentHarness.create({ backend,
+  const h = await MockRuntime.create({ backend,
     modelScripts: Array.from({ length: 100 }, () => ({ text: "ok", usage: { inputTokens: 2, outputTokens: 1 } })),
   });
   try {

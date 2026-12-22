@@ -22,7 +22,7 @@ import {
   type StreamEvent,
 } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 
 const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
@@ -393,7 +393,7 @@ it("state usage counts a failed, retried attempt like the outcome", async () => 
 });
 
 it("generate rejects when the signal was aborted before admission", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "unused" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "unused" }] });
   try {
     await expect(h.agent.generate("question", { signal: AbortSignal.abort() })).rejects.toMatchObject({
       code: "Cancelled",
@@ -415,7 +415,7 @@ describe("a stream that ends with stream.error after admission", () => {
       if (armed) throw new TessarError("CommitConflict", "another writer committed");
       return stage(batch);
     };
-    const h = await AgentHarness.create({
+    const h = await MockRuntime.create({
       backend,
       tools: { ask },
       modelScripts: [call("ask"), { text: "unused" }],
@@ -476,7 +476,7 @@ describe("a stream that ends with stream.error after admission", () => {
 });
 
 it("delivers stream.error when preparation rejects with undefined", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "unused" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "unused" }] });
   try {
     const thread = await h.createThread();
     const events = await drain(h.agent.admit(

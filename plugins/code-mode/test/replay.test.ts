@@ -1,5 +1,5 @@
 import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { createCallEffect } from "../src/journal.js";
@@ -64,7 +64,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
   const outcomes: Array<{ key: string; stored?: unknown; threw?: true }> = [];
   const progress: JsonValue[] = [];
   const scripts = [codes].flat().map((code, i) => callRunCode(code, `call-${i}`));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [...scripts, { text: "done" }],
     plugins: [{
       id: "code-mode-test",

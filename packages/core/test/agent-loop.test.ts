@@ -8,7 +8,7 @@ import {
 } from "../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../src/messages/message.js";
 import { MessageCodec } from "../src/messages/codec.js";
 import { defineTool } from "../src/tools/tool.js";
@@ -17,7 +17,7 @@ it.each(["stop", "throw"] as const)(
   "enforces BeforeTool %s without executing the tool or continuing the model",
   async (mode) => {
     let executed = 0;
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [
         {
           response: {
@@ -95,7 +95,7 @@ it.each(["failed", "cancelled"] as const)(
   async (status) => {
     let abort!: () => void;
     const gate = new Promise<void>((resolve) => (abort = resolve));
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [
         status === "failed"
           ? { error: Error("provider failed") }
@@ -134,7 +134,7 @@ it.each(["failed", "cancelled"] as const)(
 );
 it("keeps checkpoint observers free of mutable execution services", async () => {
   let observed: Record<string, unknown> | undefined;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [
       {
@@ -177,7 +177,7 @@ it("runs model tools model with committed trace and one terminal event", async (
       return "found";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "tools",
@@ -232,7 +232,7 @@ it("runs model tools model with committed trace and one terminal event", async (
   }
 });
 it("handles input in a plugin without a model attempt", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "commands",
@@ -276,7 +276,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
       return "ok";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     limits: { maxToolCalls: 1 },
     plugins: [
       {
@@ -326,7 +326,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
   }
 });
 it("keeps completed outcomes and usage when an end observer fails", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       { text: "done", usage: { inputTokens: 3, outputTokens: 2 } },
     ],

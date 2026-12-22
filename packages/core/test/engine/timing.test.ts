@@ -1,7 +1,7 @@
 import { start, delta, end } from "../part-fixture.js";
 import { z } from "zod";
 import { expect, it, vi } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import {
   AssistantMessage,
   HumanMessage,
@@ -18,7 +18,7 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
     name: "work", description: "Timing", inputSchema: z.object({}),
     execute: () => { if (fails) throw Error("Tool failed"); return "done"; },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { work }, modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolName: "work", toolCallId: "work", arguments: {} },
     ])) } }, { text: "answer" }],
@@ -48,7 +48,7 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
 });
 
 it("exposes failed primary model timestamps and the final Stream/Turn record times", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ error: Error("Provider unavailable") }] });
+  const h = await MockRuntime.create({ modelScripts: [{ error: Error("Provider unavailable") }] });
   try {
     const stream = h.agent.stream("hello"), events = await h.collect(stream);
     const records = await h.records(stream.id!);
@@ -63,7 +63,7 @@ it("exposes failed primary model timestamps and the final Stream/Turn record tim
 it("measures monotonic attempt duration and first output", async () => {
   let now = 0;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => now);
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   h.provider.stream = async function* () {
     now += 10;
     yield start("answer");
@@ -106,7 +106,7 @@ it.each(["closed", "legacy", "open"] as const)(
       responseSchema: z.unknown(),
       resolve: () => ToolDecision.allow(),
     });
-    const h = await AgentHarness.create({
+    const h = await MockRuntime.create({
       modelScripts: [{ text: "ok" }],
       plugins: [
         {
@@ -185,7 +185,7 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
       return "done";
     },
   });
-  const h = await AgentHarness.create({ tools: { work } });
+  const h = await MockRuntime.create({ tools: { work } });
   h.provider.stream = async function* () {
     call++;
     const message = MessageCodec.encode(

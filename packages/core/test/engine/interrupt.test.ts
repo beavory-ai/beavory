@@ -6,7 +6,7 @@ import {
 } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
@@ -37,7 +37,7 @@ it("keeps an interrupt pending when a JavaScript resolver returns a decision for
     responseSchema: z.unknown(),
     resolve: () => ({ decision: "retry" as const }),
   });
-  const h = await AgentHarness.create({ plugins: [{ id: "invalid", setup(tessar) {
+  const h = await MockRuntime.create({ plugins: [{ id: "invalid", setup(tessar) {
     tessar.interruptions.register(invalid);
     tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
   } }] });
@@ -53,7 +53,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
   let executions = 0,
     before = 0,
     after = 0;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       {
         response: {
@@ -201,7 +201,7 @@ it.each([
     }),
   });
   let asks = 0;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts:
       boundary === modelHooks.recover
         ? [
@@ -255,7 +255,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
     resolve: () => ({ decision: "allow" as const }),
   });
   const ends: unknown[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [
       {
@@ -307,7 +307,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
     responseSchema: Approval.responseSchema,
     resolve: () => ({ decision: "allow" as const }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [{ id: "pause", setup(tessar) {
       tessar.interruptions.register(pause);
@@ -337,7 +337,7 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
   }
 });
 it("stores decision interrupts with kind decision", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       {
         response: {

@@ -1,5 +1,5 @@
 import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { Sandbox } from "@tessar/sandbox";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -30,7 +30,7 @@ function callRunCode(code: string, id = "call-0") {
 }
 
 async function drive(plugin: Plugin, code: string, responses: JsonValue[] = [], options: { contextSchema?: z.ZodType; context?: JsonObject } = {}) {
-  const harness = await AgentHarness.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin], contextSchema: options.contextSchema });
+  const harness = await MockRuntime.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin], contextSchema: options.contextSchema });
   try {
     const thread = await harness.createThread();
     const input = [MessageCodec.encode(new HumanMessage("go"))];
@@ -182,7 +182,7 @@ it("starts the sandbox once in setup", async () => {
 
 it("runs the next script after a child exhausts its heap in the sandbox", async () => {
   const codes = ["const a = []; while (true) a.push(new Array(1e6).fill(1));", "return 1 + 1;"];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [...codes.map((code, n) => callRunCode(code, `call-${n}`)), { text: "done" }],
     plugins: [new CodeModePlugin({ tools: { mail: [double] }, sandbox: hostSandbox() })],
   });

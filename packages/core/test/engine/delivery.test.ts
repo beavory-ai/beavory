@@ -11,7 +11,7 @@ import { expect, it } from "vitest";
 import { createDelivery } from "../../src/engine/delivery.js";
 
 import { randomIds } from "../../src/helpers/json.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
@@ -46,7 +46,7 @@ it("retains a detached plugin until its asynchronous consumer-error hook settles
   let release!: () => void, ended!: () => void, disposed = false;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const done = new Promise<void>((resolve) => { ended = resolve; });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     plugins: [{
       id: "watch", setup(tessar) {
         tessar.hook("stream.error", async () => { await gate; });
@@ -75,7 +75,7 @@ it("publishes consumer overflow to hooks without cancelling its execution", asyn
   const failures: import("../../src/events/definition.js").StreamEvent[] = [];
   let ended!: () => void;
   const done = new Promise<void>((resolve) => { ended = resolve; });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "x".repeat(600) }], plugins: [{
       id: "watch", setup(tessar) {
         tessar.hook("stream.error", (event) => { failures.push(event); });
@@ -133,7 +133,7 @@ it("cancels a suspended execution and its pending interrupt durably", async () =
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "pause",
@@ -172,7 +172,7 @@ it("keeps an abort-ignoring in-flight tool interrupted instead of unlocking the 
   const start = new Promise<void>((resolve) => (started = resolve)),
     done = new Promise<void>((resolve) => (ended = resolve)),
     gate = new Promise<void>((resolve) => (release = resolve));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "tools",

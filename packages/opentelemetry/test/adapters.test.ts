@@ -10,7 +10,8 @@ import {
   buildInstruction,
   defineTool,
 } from "@tessar/core";
-import { AgentHarness, MockModel } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
   OTLPAdapter,
@@ -87,7 +88,7 @@ it("exports one shared trace through all three adapters without mixing their map
       inputSchema: z.object({}),
       execute: () => ({ condition: "sunny" }),
     });
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       instructions: "You are a weather assistant.",
       tools: { weather },
       modelScripts: [

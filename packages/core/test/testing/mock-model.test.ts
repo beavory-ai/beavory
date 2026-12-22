@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   Agent,
@@ -162,6 +162,28 @@ it("cancels a call that waits on a gate when aborted", async () => {
   } finally {
     await agent.shutdown();
   }
+});
+
+const REQUEST = { model: { providerId: "mock", modelId: "test" }, instructions: { sections: [] }, messages: [], tools: [] };
+
+it("removes the gate's abort listener once the gate resolves", async () => {
+  const controller = new AbortController();
+  const add = vi.spyOn(controller.signal, "addEventListener");
+  const remove = vi.spyOn(controller.signal, "removeEventListener");
+  const model = new MockModel([{ text: "a", gate: Promise.resolve() }]);
+  for await (const _chunk of model.stream(REQUEST, { signal: controller.signal }));
+  expect(add).toHaveBeenCalledTimes(1);
+  expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0]![1]);
+});
+
+it("throws Cancelled without waiting when the call is already aborted", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const add = vi.spyOn(controller.signal, "addEventListener");
+  const model = new MockModel([{ text: "never", gate: new Promise<void>(() => {}) }]);
+  const chunks = model.stream(REQUEST, { signal: controller.signal })[Symbol.asyncIterator]();
+  await expect(chunks.next()).rejects.toMatchObject({ code: "Cancelled" });
+  expect(add).not.toHaveBeenCalled();
 });
 
 it("withModel copies share calls and the script cursor", async () => {

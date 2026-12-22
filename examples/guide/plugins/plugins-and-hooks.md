@@ -623,7 +623,7 @@ await controller.plugins.attach(readOnly);
 
 ## Test a plugin
 
-Pass a `MockModel` from `@tessar/core/testing` as your Agent's model, as the example above does; `AgentHarness` from the same entry point builds a Controller around it. Both run without an API key, so you can assert what the model received (`model.calls`) and what the run returned. See [Reference: Testing](../reference/testing.md).
+Pass a `MockModel` from `@tessar/core/testing` as your Agent's model, as the example above does. It runs without an API key, so you can assert what the model received (`model.calls`) and what the run returned. See [Reference: Testing](../reference/testing.md).
 
 ## Related
 

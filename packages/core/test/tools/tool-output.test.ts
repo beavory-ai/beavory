@@ -5,14 +5,14 @@ import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineTool, type Tool } from "../../src/tools/tool.js";
 
 const CALL = { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} } as const;
 const callScript = { response: { message: MessageCodec.encode(new AssistantMessage([CALL])) } };
 
 async function run(tool: Tool, backend = createMemoryBackend()) {
-  const harness = await AgentHarness.create({ backend, tools: { t: tool }, modelScripts: [callScript, { text: "done" }] });
+  const harness = await MockRuntime.create({ backend, tools: { t: tool }, modelScripts: [callScript, { text: "done" }] });
   const thread = await harness.createThread();
   const stream = harness.admit({
     kind: "input", threadId: thread.id, model: harness.provider.ref,
@@ -81,7 +81,7 @@ it.each([
   [{ n: 2 }, "succeeded", { n: 2 }],
 ] as const)("checks reconcile output %j against outputSchema", async (output, status, stored) => {
   let calls = 0;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: {
       t: defineTool({
         name: "t", description: "d", inputSchema: z.object({}),
@@ -129,7 +129,7 @@ it("restores output into a restored Session", async () => {
         execute: (_input, context) => context.suspend(), resume: (response) => response,
       }),
   });
-  const first = await AgentHarness.create({
+  const first = await MockRuntime.create({
     backend,
     tools: tools(),
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
@@ -149,7 +149,7 @@ it("restores output into a restored Session", async () => {
     await first.dispose();
   }
   // A restart: a new runtime over the same backend.
-  const harness = await AgentHarness.create({ backend, tools: tools() });
+  const harness = await MockRuntime.create({ backend, tools: tools() });
   try {
     const session = await harness.controller.createSession();
     await session.thread.switch(threadId);

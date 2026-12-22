@@ -34,7 +34,7 @@ it("loads built core without product startup I/O and runs the public APIs", () =
   assert.ok(tool instanceof core.Tool);
   assert.ok((await tool.execute('subpath works',{})).message instanceof core.ToolMessage);
   assert.deepEqual((await tool.execute('subpath works',{})).message.content,[{type:'text',text:'subpath works'}]);
-  const testing=await import('@tessar/core/testing');assert.equal(typeof testing.MockModel,'function');assert.equal(testing.ScriptedProvider,undefined);
+  const testing=await import('@tessar/core/testing');assert.equal(typeof testing.MockModel,'function');assert.equal(testing.ScriptedProvider,undefined);assert.deepEqual(Object.keys(testing).sort(),['MockModel']);
   const provider=new testing.MockModel([{text:'built answer'}]);
   assert.equal(core.PluginManager,undefined);
   const {PluginManager}=await import('@tessar/core/plugin');

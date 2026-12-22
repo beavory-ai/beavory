@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { defineTool, type Tool, type ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
@@ -56,7 +56,7 @@ it.each([
     root,
     tools: { apply_patch: false, edit_file: { reconcile: reconcileEdit } },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
       ? { plugins: [{
           id: plugin.id,
@@ -161,7 +161,7 @@ it.each([
     root,
     tools: { apply_patch: { name, reconcile: reconcilePatch }, edit_file: false },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
       ? { plugins: [{
           id: plugin.id,

@@ -1,11 +1,11 @@
 ---
 title: Testing
-description: Test agents, tools and plugins without a model provider using MockModel and AgentHarness from @tessar/core/testing.
+description: Test agents, tools and plugins without a model provider using MockModel from @tessar/core/testing.
 ---
 
 # Testing
 
-`@tessar/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. `AgentHarness` builds an Agent and an initialized Controller around it. To test a storage backend, use [`storageConformance`](storage.md#storageconformance).
+`@tessar/core/testing` runs Agents against scripted model responses, so tests need no API key or network. `MockModel` is a model that plays one script entry per model call, so you can test your real Agent with it. To test Sessions and storage, build your own Controller around the Agent ([below](#test-with-storage-and-sessions)). To test a storage backend, use [`storageConformance`](storage.md#storageconformance).
 
 ## Usage example
 
@@ -68,51 +68,33 @@ A script entry describes one assistant message: a reasoning part when `reasoning
 | `ref` | `ModelRef` | `{ providerId: "mock", modelId: "test" }`. |
 | `calls` | `ModelRequest[]` | Every request received, in order and frozen. Assert on instructions, messages, tools and `output` (the structured output format of a call with `outputSchema`) here. |
 
-## AgentHarness
+## Test with storage and Sessions
+
+`@tessar/core/testing` has no prebuilt runtime: build the Controller your application builds, with its plugins and storage, and give its Agent a `MockModel`. Register the backend you want to test through a plugin; without one the Controller uses an in-memory backend.
 
 ```ts
-AgentHarness.create(options?: {
-  modelScripts?: readonly MockModelScript[];
-  plugins?: readonly Plugin[];
-  backend?: StorageBackend;
-  instructions?: string;
-  limits?: Partial<StreamLimits>;
-  tools?: AgentTools;
-  toolConcurrency?: number;
-  contextSchema?: z.ZodType;
-}): Promise<AgentHarness>
-```
+import { Agent, Controller, createMemoryBackend, stream } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
 
-Builds an Agent with ID `test-agent` on a `MockModel`, and an initialized Controller with ID `test-controller` that uses `backend` (default: a new in-memory backend) and your `plugins`. Because the IDs are fixed, dispose one harness before creating the next in the same process; otherwise the constructor throws `RegistrationConflict`.
-
-```ts
-import { stream } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
-
-const harness = await AgentHarness.create({ modelScripts: [{ text: "Hi Alex" }] });
+const model = new MockModel([{ text: "Hi Alex" }]);
+const agent = new Agent({ id: "assistant", model });
+const backend = createMemoryBackend();
+const controller = new Controller({
+  id: "my-app",
+  agent,
+  plugins: [{ id: "test-storage", setup(tessar) { tessar.storage.register(backend); } }],
+});
+await controller.initialize();
 try {
-  const session = await harness.controller.createSession({ threadId: "t1" });
+  const session = await controller.createSession({ threadId: "t1" });
   const ended = new Promise(resolve => session.subscribe(stream.end, resolve));
-  await session.followUp("Hello");
+  await session.followUp("Hello, I am Alex.");
   await ended;
-  console.log(harness.provider.calls[0]?.messages.length);
+  console.log(model.calls.length, model.calls[0]?.messages.at(-1)?.role); // 1 "user"
 } finally {
-  await harness.dispose();
+  await controller.dispose(); // also closes backend
 }
 ```
-
-| Member | Type | Description |
-| --- | --- | --- |
-| `agent` | `Agent` | The Agent. |
-| `controller` | `Controller` | The initialized Controller. Create Sessions from it. |
-| `provider` | `MockModel` | The mock model; read `provider.calls`. |
-| `backend` | `StorageBackend` | The storage backend. |
-| `collect(stream)` | `Promise<StreamEvent[]>` | Reads a `Stream` to the end and returns its events. Throws the error of a `stream.error` event. |
-| `records(streamId)` | `Promise<{ stream, turns, attempts, tools, messages }>` | The execution records of one Stream and the messages of its Thread. |
-| `checkpoint(threadId)` | `Promise<Checkpoint>` | The Thread's current checkpoint. |
-| `createThread(options?)` | `Promise<ThreadInfo>` | Creates a Thread directly in the backend. Options: `id`, `title`, `scope`, `instructions`, `messages`, `metadata`. |
-| `admit(request, target?)` | `Stream` | Starts an execution from a low-level request. Its request type is not exported; prefer Sessions or `agent.stream()`. |
-| `dispose()` | `Promise<void>` | Disposes the Controller, which also closes `backend`. |
 
 ## Related
 

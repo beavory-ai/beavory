@@ -15,7 +15,7 @@ import {
 import { normalizeUsage } from "../src/trace/usage.js";
 import { MockModel, type MockModelScript } from "@tessar/core/testing";
 import { fixture } from "./test-fixture.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 
 const RATE_LIMITED: MockModelScript = {
   chunks: [{ type: "usage", usage: normalizeUsage({ inputTokens: 3 }) }],
@@ -111,7 +111,7 @@ it("retries a failure on a later turn without running its earlier tool again", a
 });
 
 it("refuses to retry a failed execution once the Thread moved on, and cancel still refuses it", async () => {
-  const h = await AgentHarness.create({ modelScripts: [RATE_LIMITED, ANSWER] });
+  const h = await MockRuntime.create({ modelScripts: [RATE_LIMITED, ANSWER] });
   try {
     const thread = await h.createThread();
     const input = (text: string) => [MessageCodec.encode(new HumanMessage(text))];
@@ -127,7 +127,7 @@ it("refuses to retry a failed execution once the Thread moved on, and cancel sti
 });
 
 it("still refuses to recover a completed or cancelled execution", async () => {
-  const h = await AgentHarness.create({ modelScripts: [ANSWER, { text: "never", gate: new Promise<void>(() => {}) }] });
+  const h = await MockRuntime.create({ modelScripts: [ANSWER, { text: "never", gate: new Promise<void>(() => {}) }] });
   try {
     const thread = await h.createThread();
     const input = [MessageCodec.encode(new HumanMessage("Hello"))];
@@ -148,7 +148,7 @@ it("clears the failure's end when a retry ends at a tool whose outcome is unknow
   const call: MockModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolName: "charge", toolCallId: "call", arguments: {} },
   ])) } };
-  const h = await AgentHarness.create({ modelScripts: [call], plugins: [{
+  const h = await MockRuntime.create({ modelScripts: [call], plugins: [{
     id: "charge",
     setup(tessar) {
       tessar.tools.register(defineTool({

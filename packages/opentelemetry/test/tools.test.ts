@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
 import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
   OTLPAdapter,
@@ -59,7 +59,7 @@ it("maps sequential tool calls, structured results and definitions without movin
       ])),
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { get_current_time: time, get_weather: weather },
     modelScripts: [
       response("get_current_time", "time-call", {}),
@@ -130,7 +130,7 @@ it("exports no prompt, response or tool content when content is false", async ()
     inputSchema: z.object({ id: z.string() }),
     execute: () => ({ record: "SECRET-RESULT" }),
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     instructions: "SECRET-INSTRUCTIONS",
     tools: { lookup },
     modelScripts: [

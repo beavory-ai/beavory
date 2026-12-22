@@ -5,14 +5,14 @@ import {
   createMemoryBackend,
   type Plugin,
 } from "../src/index.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { ModelRegistry } from "../src/models/registry.js";
 
 it("refreshes the catalog for mapped providers without a metadata resolver", async () => {
   const refresh = vi.spyOn(ModelRegistry.prototype, "refreshCatalog")
     .mockResolvedValue(undefined);
   try {
-    const h = await AgentHarness.create({ plugins: [{
+    const h = await MockRuntime.create({ plugins: [{
       id: "catalog-only",
       setup(tessar) {
         tessar.models.register({
@@ -30,7 +30,7 @@ it("refreshes the catalog for mapped providers without a metadata resolver", asy
 
 it("closes live Session handles before disposing plugins and permits repeated Session disposal", async () => {
   const seen: string[] = [];
-  const h = await AgentHarness.create({ plugins: [{ id: "lifecycle", setup(tessar) {
+  const h = await MockRuntime.create({ plugins: [{ id: "lifecycle", setup(tessar) {
     tessar.hook("session.closed", () => { seen.push("session.closed"); });
     tessar.defer(() => { seen.push("plugin.disposed"); });
   } }] });

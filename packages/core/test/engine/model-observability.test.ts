@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
@@ -9,7 +9,7 @@ import type { StreamEvent } from "../../src/events/definition.js";
 
 it.each(["primary", "auxiliary"] as const)("records %s cancellation when an adapter returns silently after abort", async purpose => {
   let active: import("../../src/agent.js").Stream;
-  const h = await AgentHarness.create({ plugins: [{ id: "cancel-silent", setup(tessar) {
+  const h = await MockRuntime.create({ plugins: [{ id: "cancel-silent", setup(tessar) {
     tessar.hook("model.start", event => { if (event.payload.purpose === purpose) active.abort("cancel"); });
     tessar.hook("turn.decision", async (_event, ctx) => {
       for await (const _ of ctx.models.stream({ model: { providerId: "mock", modelId: "test" }, instructions: buildInstruction([]), messages: [], tools: [] })) {}
@@ -30,7 +30,7 @@ it.each(["primary", "auxiliary"] as const)("records %s cancellation when an adap
 
 it.each(["primary", "auxiliary"] as const)("records %s model cancellation consistently", async purpose => {
   let stream: import("../../src/agent.js").Stream;
-  const h = await AgentHarness.create({ modelScripts: [{ text: "primary" }, { text: "helper" }], plugins: [{ id: "abort", setup(tessar) {
+  const h = await MockRuntime.create({ modelScripts: [{ text: "primary" }, { text: "helper" }], plugins: [{ id: "abort", setup(tessar) {
     tessar.hook("model.start", event => { if (event.payload.purpose === purpose) stream.abort("cancel"); });
     tessar.hook("turn.decision", async (_event, ctx) => {
       const model = { providerId: "mock", modelId: "test" };
@@ -55,7 +55,7 @@ it("correlates primary and concurrent auxiliary lifecycle events with their exac
       return "done";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { helper },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
@@ -96,7 +96,7 @@ it("correlates primary and concurrent auxiliary lifecycle events with their exac
 it("reports auxiliary errors without turning a caught helper failure into a conversation error", async () => {
   const events: StreamEvent[] = [];
   const model = { providerId: "mock", modelId: "test" };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "public answer" }, { error: Error("helper failed") }],
     plugins: [{ id: "helper", setup(tessar) {
       tessar.hook("turn.decision", async (_event, context) => {

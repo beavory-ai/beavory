@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineEffect } from "../../src/engine/tracked-effects.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
@@ -21,7 +21,7 @@ const call = (toolCallId = "c") => ({
 });
 const model = { providerId: "mock", modelId: "test" };
 it("tracks auxiliary model attempts under their originating tool", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       call(),
       { text: "aux", usage: { inputTokens: 20, outputTokens: 2 } },
@@ -89,7 +89,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
       throw new TessarError("StorageUnavailable", "external ack lost");
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -144,7 +144,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
       return { value: input.value + 1 };
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -224,7 +224,7 @@ it("returns a completed effect's stored output on replay without parsing it agai
     },
   });
   const outputs: number[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -274,7 +274,7 @@ it("lets plugins compose independent agents without a core child-execution proto
       { text: "worker result", usage: { inputTokens: 20, outputTokens: 0 } },
     ]),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       { ...call(), usage: { inputTokens: 10, outputTokens: 0 } },
       { text: "done", usage: { inputTokens: 0, outputTokens: 0 } },
@@ -337,7 +337,7 @@ it("runs an effect at most once per key across streams of the same Thread", asyn
     outputSchema: z.object({ receipt: z.number() }),
     execute: async () => ({ receipt: ++writes }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: inputs.flatMap((_, n) => [call("c" + n), { text: "done" }]),
     plugins: [
       {
@@ -401,7 +401,7 @@ it("does not poison an effect key when execute succeeded but its output is inval
       return { status: "completed", output: { receipt: 7 } };
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -455,7 +455,7 @@ it("turns a plain error thrown by an effect inside a tool into a tool failure th
       throw new Error("card declined");
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {

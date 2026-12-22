@@ -16,7 +16,7 @@ import type { StreamLimits } from "../state/schema.js";
 import { MockModel, type MockModelScript } from "./mock-model.js";
 
 import { errorFromInfo } from "../errors.js";
-export class AgentHarness {
+export class MockRuntime {
   private constructor(
     readonly agent: Agent,
     readonly controller: Controller,
@@ -40,7 +40,7 @@ export class AgentHarness {
       toolConcurrency?: number;
       contextSchema?: z.ZodType;
     } = {},
-  ): Promise<AgentHarness> {
+  ): Promise<MockRuntime> {
     const backend = options.backend ?? createMemoryBackend(),
       provider = new MockModel(options.modelScripts ?? []);
     const agent = new Agent({
@@ -75,7 +75,7 @@ export class AgentHarness {
       ],
     });
     await controller.initialize();
-    return new AgentHarness(agent, controller, provider, backend);
+    return new MockRuntime(agent, controller, provider, backend);
   }
   admit(request: ExecutionRequest, target?: DeliveryTarget): Stream {
     return this.agent.admit(request, target);

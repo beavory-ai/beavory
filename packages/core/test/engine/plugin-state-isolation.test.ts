@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import type { PluginStateDefinition } from "../../src/state/plugin-state.js";
@@ -19,7 +19,7 @@ it("lets a plugin's hooks use only the state definitions that plugin registered"
       outcomes[name] = (error as TessarError).code;
     }
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [
       {

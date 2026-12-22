@@ -1,6 +1,6 @@
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
 import { OpenTelemetryPlugin, type TraceAdapter } from "../src/index.js";
@@ -22,10 +22,10 @@ it.each([undefined, false, true])("exports completed spans with realtime=%s whil
     name: "wait", description: "Wait for the test", inputSchema: z.object({}),
     execute: async () => { entered(); await gate; return "tool result"; },
   });
-  let harness: AgentHarness | undefined;
+  let harness: MockRuntime | undefined;
   let done: Promise<unknown> | undefined;
   try {
-    harness = await AgentHarness.create({
+    harness = await MockRuntime.create({
       tools: { wait },
       modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
         { type: "tool-call", toolName: "wait", toolCallId: "wait-call", arguments: {} },

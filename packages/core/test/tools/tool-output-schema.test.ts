@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
 import { AssistantMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 const context = { suspend: (payload: unknown) => new ToolSuspension(payload as never) } as never;
 const PREFIX = "toolOutput does not match its schema:";
@@ -173,7 +173,7 @@ it("reports an invalid result to the model as a tool failure without retrying", 
       return { n: "x" } as never;
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { t },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([
@@ -205,7 +205,7 @@ it("checks a resumed value of a tool without resume", async () => {
       outputSchema: z.object({ n: z.number().default(1) }),
       execute: (_input, context) => context.suspend({}),
     });
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       tools: { t },
       modelScripts: [
         { response: { message: MessageCodec.encode(new AssistantMessage([
@@ -239,7 +239,7 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
     outputSchema: z.object({ n: z.string().transform(Number) }),
     execute: async () => ({ n: "2" }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { alias: t },
     modelScripts: [
       { response: { message: MessageCodec.encode(new AssistantMessage([

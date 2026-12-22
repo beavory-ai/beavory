@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
@@ -34,7 +34,7 @@ it("gives a tool its parsed slice of the context", async () => {
     contextSchema: z.object({ tenantId: z.string() }),
     execute: (_input, ctx) => { seen.push(ctx.context); return "ok"; },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: agentContext, tools: { read: tool }, modelScripts: [callScript("read"), { text: "done" }],
   });
   try {
@@ -51,7 +51,7 @@ it("omits context for a tool without contextSchema", async () => {
     inputSchema: z.object({}),
     execute: (_input, ctx) => { seen.push("context" in ctx); return "ok"; },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     contextSchema: agentContext, tools: { read: tool }, modelScripts: [callScript("read"), { text: "done" }],
   });
   try {
@@ -69,7 +69,7 @@ it("fails at admission when a plugin tool's context is not satisfied", async () 
     contextSchema: z.object({ region: z.string() }),
     execute: () => "ok",
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     backend,
     contextSchema: agentContext,
     modelScripts: [{ text: "x" }],
@@ -86,7 +86,7 @@ it("fails at admission when a plugin tool's context is not satisfied", async () 
 });
 
 it("fails at admission when the Agent has no context but a tool needs one", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { read: reader(z.object({ tenantId: z.string() })) },
     modelScripts: [{ text: "x" }],
   });
@@ -112,12 +112,12 @@ it("checks the stored context against tools when a resume carries none", async (
   const backend = createMemoryBackend();
   const close = backend.close.bind(backend);
   backend.close = async () => {}; // The first Controller's dispose must leave the stored Thread for the second.
-  const first = await AgentHarness.create({
+  const first = await MockRuntime.create({
     backend, contextSchema: z.object({ tenantId: z.string() }), tools: { ask: ask() }, modelScripts: [callScript("ask")],
   });
   const suspended = await first.agent.generate("hi", { context: { tenantId: "t1" } }).finally(() => first.dispose());
   const interrupt = { id: suspended.interrupt!.id, threadId: suspended.threadId };
-  const second = await AgentHarness.create({
+  const second = await MockRuntime.create({
     backend, contextSchema: z.object({ tenantId: z.string() }).loose(), tools: { ask: ask(needsKey) }, modelScripts: [{ text: "done" }],
   });
   try {
@@ -135,12 +135,12 @@ it("checks the stored context against tools when a failed stream is recovered", 
   const close = backend.close.bind(backend);
   backend.close = async () => {};
   const plain = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "ask", description: "Ask", inputSchema: z.object({}), execute: () => "ok" });
-  const first = await AgentHarness.create({
+  const first = await MockRuntime.create({
     backend, contextSchema: z.object({ tenantId: z.string() }), tools: { ask: plain }, modelScripts: [{ error: new Error("boom") }],
   });
   const failed = await first.agent.generate("hi", { context: { tenantId: "t1" } }).finally(() => first.dispose());
   expect(failed.status).toBe("failed");
-  const second = await AgentHarness.create({
+  const second = await MockRuntime.create({
     backend, contextSchema: z.object({ tenantId: z.string() }).loose(), tools: { ask: ask(needsKey) }, modelScripts: [{ text: "ok" }],
   });
   try {
@@ -156,7 +156,7 @@ it("checks the stored context against tools when a failed stream is recovered", 
 
 it("reports a start-input admission failure on the stream without creating a Thread", async () => {
   const backend = createMemoryBackend();
-  const h = await AgentHarness.create({ backend, tools: { ask: ask(needsKey) }, modelScripts: [{ text: "x" }] });
+  const h = await MockRuntime.create({ backend, tools: { ask: ask(needsKey) }, modelScripts: [{ text: "x" }] });
   try {
     const stream = h.agent.stream("hi");
     // The iterator ends without throwing; the failure arrives as a stream.error event.
@@ -181,7 +181,7 @@ it("fails the tool call when its context no longer parses at tool start", async 
     execute: () => "ok",
   });
   const ends: any[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { flaky: tool },
     modelScripts: [callScript("flaky"), { text: "done" }],
     plugins: [{ id: "ends", setup: (tessar) => { tessar.hook("tool.end", (event) => { ends.push(event); }); } }],

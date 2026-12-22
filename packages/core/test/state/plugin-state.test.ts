@@ -9,7 +9,7 @@ import { ThreadService } from "../../src/state/threads.js";
 import { ForkService } from "../../src/state/fork.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import type { StorageBackend } from "../../src/state/storage-ports.js";
 import type { Plugin } from "../../src/plugins/context.js";
 
@@ -236,8 +236,8 @@ it("fails to read state stored by an earlier shape of the same version", async (
   await memory.close();
 });
 const openHarness = (backend: StorageBackend, plugin: Plugin) =>
-  AgentHarness.create({ backend, plugins: [plugin], modelScripts: [{ text: "answer" }] });
-const ask = (harness: AgentHarness, threadId: string) =>
+  MockRuntime.create({ backend, plugins: [plugin], modelScripts: [{ text: "answer" }] });
+const ask = (harness: MockRuntime, threadId: string) =>
   harness.collect(harness.admit({
     kind: "input", threadId, model: harness.provider.ref,
     input: [MessageCodec.encode(new HumanMessage("question"))],

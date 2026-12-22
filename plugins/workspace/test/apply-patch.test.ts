@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile, createExecCommand, createReadFile } from "../src/index.js";
@@ -37,7 +37,7 @@ it.each([
       tools: ["apply_patch", "edit_file"],
     }));
   }
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [plugin],
     modelScripts: [{ text: "done" }],
   });
@@ -58,7 +58,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
   const response = MessageCodec.encode(new AssistantMessage([
     { type: "tool-call", toolCallId: "patch-order", toolName: "apply_patch", arguments: { patch: source } },
   ]));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: false, read_file: false, exec_command: false } })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],
   });

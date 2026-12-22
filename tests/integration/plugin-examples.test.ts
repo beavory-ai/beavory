@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { AssistantMessage, MessageCodec } from "@tessar/core";
 import { defineTool } from "@tessar/core/tool";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "../../examples/plugins/environment-context.js";
 import { ToolApprovalPlugin } from "../../examples/plugins/tool-approval.js";
@@ -9,9 +9,9 @@ import { ToolApprovalPlugin } from "../../examples/plugins/tool-approval.js";
 test("environment context preserves instructions and refreshes time for each prepared request", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-10T00:00:00Z"));
-  let h: AgentHarness | undefined;
+  let h: MockRuntime | undefined;
   try {
-    h = await AgentHarness.create({
+    h = await MockRuntime.create({
       instructions: "Keep the original instruction.",
       plugins: [new EnvironmentContextPlugin()],
       modelScripts: [{ text: "First" }, { text: "Second" }],
@@ -37,7 +37,7 @@ test("environment context preserves instructions and refreshes time for each pre
 
 test.each([true, false])("sensitive tool waits for a validated human decision (approved=%s)", async approved => {
   const send = vi.fn(() => "sent");
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     plugins: [new ToolApprovalPlugin(["send_email"])],
     tools: { send_email: defineTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([

@@ -1,4 +1,4 @@
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { AssistantMessage, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
@@ -148,7 +148,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
 
   it("persists an Agent tool loop and trace records across reopening", async () => {
     const { backend, open } = await fixture();
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       backend,
       tools: {
         lookup: defineTool({

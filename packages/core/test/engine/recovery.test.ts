@@ -1,7 +1,7 @@
 import { model as modelHooks, stream as streamHooks } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it, vi } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
@@ -25,7 +25,7 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     return stage(batch);
   };
   let decisions = 0;
-  const h = await AgentHarness.create({ backend, modelScripts: [{ text: "unexpected" }], plugins: [{
+  const h = await MockRuntime.create({ backend, modelScripts: [{ text: "unexpected" }], plugins: [{
     id: "stop-first",
     setup(tessar) {
       tessar.hook(streamHooks.before, (event) => {
@@ -69,7 +69,7 @@ it("reuses a committed model response instead of issuing it again after attachme
     )
       failNext = true;
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [
       {
@@ -167,7 +167,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
       armed = true;
     }
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [
       {
@@ -219,7 +219,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
   let time = Date.now();
   const backend = createMemoryBackend({ clock: { now: () => new Date(time).toISOString() } });
   if (outcome === "slow") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     limits: { maxToolCalls: 1 },
     plugins: [
@@ -307,7 +307,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
   let effects = 0;
   let reconciled = 0;
   const cancellation = Promise.withResolvers<void>();
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "tools",
@@ -418,7 +418,7 @@ const withinOneSecond = <T>(promise: Promise<T>) =>
 it("a recover whose model.recover suspends ends suspended, without a stream.error", async () => {
   const backend = crashingModelCall();
   let recovering = false;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [{
       id: "ask-before-retry",

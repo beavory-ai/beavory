@@ -10,7 +10,7 @@ import { AssistantMessage, HumanMessage } from "../messages/message.js";
 import { defineTool } from "../tools/tool.js";
 import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
-import { AgentHarness } from "./harness.js";
+import { MockRuntime } from "./mock-runtime.js";
 import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
 import { createRecords, defineRecord } from "../state/records.js";
 
@@ -48,7 +48,7 @@ export function storageConformance(
   describe(name, () => {
     it("rejects missing, foreign and deleted Session selections without publishing", async () => {
       const backend = await factory();
-      const harness = await AgentHarness.create({ backend });
+      const harness = await MockRuntime.create({ backend });
       try {
         const session = await harness.controller.createSession({ scope: { userId: "one" } });
         const previous = (await backend.sessions.get(session.id))!;
@@ -77,7 +77,7 @@ export function storageConformance(
       const call = MessageCodec.encode(new AssistantMessage([
         { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
       ]));
-      const harness = await AgentHarness.create({ backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
+      const harness = await MockRuntime.create({ backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
         { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
       ] });
       try {
@@ -102,7 +102,7 @@ export function storageConformance(
     it("lists execution records across a Thread with status-bound paging and isolation", async () => {
       const backend = await factory();
       const storedOutput = { answer: "kept", sources: ["a", "b"], score: 0.5, extra: null, nested: { ok: true } };
-      const harness = await AgentHarness.create({ backend });
+      const harness = await MockRuntime.create({ backend });
       try {
         for (const threadId of ["listed", "other"]) {
           const records: RecordEntry[] = [];
@@ -588,7 +588,7 @@ export function storageConformance(
     });
     it("rejects lone surrogates like U+0000 in every kind of stored data before the backend stores it", async () => {
       const backend = await factory();
-      const harness = await AgentHarness.create({ backend });
+      const harness = await MockRuntime.create({ backend });
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const message = initialBatch();

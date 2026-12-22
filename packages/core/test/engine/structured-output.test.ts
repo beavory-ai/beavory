@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { Agent } from "../../src/agent.js";
 import { Controller } from "../../src/controller.js";
 import { TessarError } from "../../src/errors.js";
@@ -42,13 +42,13 @@ const textOf = (message: { content: readonly { type: string; text?: string }[] }
 const noop = defineTool({ name: "noop", description: "Noop", inputSchema: z.object({}), execute: () => "done" });
 
 it("sends the JSON Schema to the provider", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
   try {
     await h.agent.generate("hi", { outputSchema: schema });
     expect(h.provider.calls[0]!.output).toEqual({ name: "output", jsonSchema: rendered(schema) });
     expect(h.provider.calls[0]!.output).not.toHaveProperty("strict");
   } finally { await h.dispose(); }
-  const plain = await AgentHarness.create({ modelScripts: [{ text: "x" }] });
+  const plain = await MockRuntime.create({ modelScripts: [{ text: "x" }] });
   try {
     await plain.agent.generate("hi");
     expect(plain.provider.calls[0]).not.toHaveProperty("output");
@@ -88,7 +88,7 @@ it("fails with InvalidData and a bounded issue list when an inner array has too 
   // Any other RangeError, such as a transform's, still fails the output as a schema error.
   const dated = z.object({ at: z.string().transform((value) => new Date(value).toISOString()) });
   expect(() => parseFinalOutput(dated, JSON.stringify({ at: "not a date" }), false)).toThrow(new RangeError("Invalid time value"));
-  const h = await AgentHarness.create({ modelScripts: [{ text }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: grid, limits: { outputRetries: 0 } });
     expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output", issues: ["answer: too many values fail the schema"] } } });
@@ -97,7 +97,7 @@ it("fails with InvalidData and a bounded issue list when an inner array has too 
 
 it("stores the parsed output on completion", async () => {
   const deltas = ['{"answer":', '"hi"}'];
-  const h = await AgentHarness.create({ modelScripts: [{ text: deltas }, { text: deltas }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: deltas }, { text: deltas }] });
   const expected = { answer: "hi", n: 1 };
   try {
     let last: RuntimeState | undefined;
@@ -123,7 +123,7 @@ it("fails with InvalidData when the final text is not JSON or breaks the schema"
     { text: '{"answer": 1}', issues: ["answer: expected string"] },
   ];
   for (const { text, issues } of cases) {
-    const h = await AgentHarness.create({ modelScripts: [{ text }] });
+    const h = await MockRuntime.create({ modelScripts: [{ text }] });
     try {
       const outcome = await h.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } });
       expect(outcome).toMatchObject({
@@ -141,7 +141,7 @@ it("fails with InvalidData when the final text is not JSON or breaks the schema"
 });
 
 it("keeps output null unless completed", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [toolCall("ask"), { text: '{"answer":"ok"}' }],
   });
@@ -155,7 +155,7 @@ it("keeps output null unless completed", async () => {
     expect(resumed).toMatchObject({ status: "completed", output: { answer: "ok", n: 1 } });
   } finally { await h.dispose(); }
 
-  const limited = await AgentHarness.create({
+  const limited = await MockRuntime.create({
     tools: { noop }, limits: { maxTurns: 1 }, modelScripts: [toolCall("noop")],
   });
   try {
@@ -164,7 +164,7 @@ it("keeps output null unless completed", async () => {
     expect((await limited.records(stopped.streamId)).stream.output).toBeNull();
   } finally { await limited.dispose(); }
 
-  const gated = await AgentHarness.create({
+  const gated = await MockRuntime.create({
     modelScripts: [{ gate: new Promise<void>(() => {}), text: '{"answer":"late"}' }],
   });
   try {
@@ -233,7 +233,7 @@ it("rejects Session followUp before queuing when the adapter does not support ou
 
 it("a z.date() output fails at completion", async () => {
   const answer = { text: '{"at":"2026-12-19T00:00:00.000Z"}' };
-  const h = await AgentHarness.create({ modelScripts: [answer, answer] });
+  const h = await MockRuntime.create({ modelScripts: [answer, answer] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: z.object({ at: z.string().transform((value) => new Date(value)) }) });
     expect(outcome).toMatchObject({
@@ -248,7 +248,7 @@ it("a z.date() output fails at completion", async () => {
 });
 
 it("rejects an outputSchema that is not a Zod schema", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     await expect(h.agent.generate("hi", { outputSchema: {} as never })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(h.provider.calls).toHaveLength(0);
@@ -265,7 +265,7 @@ it("fails when a context.prepare hook removes or changes output", async () => {
       id: "output-transform",
       setup: (tessar) => tessar.hook(contextHooks.prepare, (event) => transform(event.payload) as never),
     };
-    const h = await AgentHarness.create({ plugins: [plugin], modelScripts: [{ text: '{"answer":"hi"}' }] });
+    const h = await MockRuntime.create({ plugins: [plugin], modelScripts: [{ text: '{"answer":"hi"}' }] });
     try {
       const outcome = await h.agent.generate("hi", { outputSchema: schema });
       expect(outcome).toMatchObject({ status: "failed", output: null, error: { code: "ModelContextIncompatible" } });
@@ -280,12 +280,12 @@ it("parses the output of an input a plugin handles without a model call", async 
     setup: (tessar) => tessar.hook(inputHooks.prepare, () =>
       InputDecision.handled({ output: [MessageCodec.encode(new AssistantMessage(text))] })),
   });
-  const valid = await AgentHarness.create({ plugins: [handled('{"answer":"cached"}')] });
+  const valid = await MockRuntime.create({ plugins: [handled('{"answer":"cached"}')] });
   try {
     expect(await valid.agent.generate("hi", { outputSchema: schema })).toMatchObject({ status: "completed", output: { answer: "cached", n: 1 } });
     expect(valid.provider.calls).toHaveLength(0);
   } finally { await valid.dispose(); }
-  const prose = await AgentHarness.create({ plugins: [handled("cached answer")] });
+  const prose = await MockRuntime.create({ plugins: [handled("cached answer")] });
   try {
     expect(await prose.agent.generate("hi", { outputSchema: schema })).toMatchObject({
       status: "failed",
@@ -313,7 +313,7 @@ async function outputsOf(stream: AsyncIterable<{ type: string; payload: unknown 
 }
 
 it("streams increasing partial output", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":"h', "el", 'lo","n":', "2}"] }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: ['{"answer":"h', "el", 'lo","n":', "2}"] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema }));
     expect(started).toMatchObject({ structuredOutput: "object" });
@@ -327,7 +327,7 @@ it("streams increasing partial output", async () => {
 });
 
 it("resets partial output at each primary model.start", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { noop },
     modelScripts: [
       { text: ['{"answer":"first"}'], toolCalls: [{ name: "noop", input: {} }] },
@@ -351,7 +351,7 @@ it("resets partial output at each primary model.start", async () => {
 
 it("keeps partial output null for text that is not a JSON value", async () => {
   for (const text of [["Sure! ", '{"a"'], ["```json\n", '{"answer":"hi"}', "\n```"]]) {
-    const h = await AgentHarness.create({ modelScripts: [{ text }] });
+    const h = await MockRuntime.create({ modelScripts: [{ text }] });
     try {
       const { outputs, end } = await outputsOf(h.agent.stream("hi", { outputSchema: schema, limits: { outputRetries: 0 } }));
       expect(outputs.every((value) => value.output === null)).toBe(true);
@@ -365,7 +365,7 @@ it("keeps partial output null for text that is not a JSON value", async () => {
 });
 
 it("leaves output null without outputSchema", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":', '"hi"}'] }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: ['{"answer":', '"hi"}'] }] });
   try {
     const { outputs, started, end } = await outputsOf(h.agent.stream("hi"));
     expect(started).toMatchObject({ structuredOutput: null });
@@ -377,11 +377,11 @@ it("leaves output null without outputSchema", async () => {
 
 it("rejects a continuation whose output schema changed", async () => {
   const other = z.object({ verdict: z.boolean() });
-  const pending = async (h: AgentHarness, id: string, threadId: string) =>
+  const pending = async (h: MockRuntime, id: string, threadId: string) =>
     (await h.backend.executions.get("interrupts", id, { threadId }))!.status;
 
   // Another schema or none: the interrupt stays pending until the stored schema comes back.
-  const h = await AgentHarness.create({ tools: { ask }, modelScripts: [toolCall("ask"), { text: '{"answer":"ok"}' }] });
+  const h = await MockRuntime.create({ tools: { ask }, modelScripts: [toolCall("ask"), { text: '{"answer":"ok"}' }] });
   try {
     const suspended = await h.agent.generate("hi", { outputSchema: schema });
     const resume = { resume: { interrupt: { id: suspended.interrupt!.id, threadId: suspended.threadId }, value: "yes" } };
@@ -393,7 +393,7 @@ it("rejects a continuation whose output schema changed", async () => {
   } finally { await h.dispose(); }
 
   // Started without a schema, continued with one.
-  const plain = await AgentHarness.create({ tools: { ask }, modelScripts: [toolCall("ask")] });
+  const plain = await MockRuntime.create({ tools: { ask }, modelScripts: [toolCall("ask")] });
   try {
     const suspended = await plain.agent.generate("hi");
     const interrupt = { id: suspended.interrupt!.id, threadId: suspended.threadId };
@@ -403,7 +403,7 @@ it("rejects a continuation whose output schema changed", async () => {
   } finally { await plain.dispose(); }
 
   // Recover of a failed stream with another schema or none.
-  const failing = await AgentHarness.create({
+  const failing = await MockRuntime.create({
     modelScripts: [{ error: new TessarError("ProviderError", "down") }, { text: '{"answer":"ok"}' }],
   });
   try {
@@ -420,7 +420,7 @@ it("rejects a continuation whose output schema changed", async () => {
 });
 
 it("rejects recover of an execution that failed on its output", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "Sure!" }] });
   try {
     const failed = await h.agent.generate("hi", { outputSchema: schema, limits: { outputRetries: 0 } });
     expect(failed.error).toMatchObject({ code: "InvalidData", details: { target: "output" } });
@@ -451,7 +451,7 @@ it("does not read an outputSchema given to the Agent", async () => {
 });
 
 it("asks for output per call on one Agent", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"answer":"hi"}' }, { text: '{"answer":"hi"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"answer":"hi"}' }, { text: '{"answer":"hi"}' }] });
   try {
     expect((await h.agent.generate("extract", { outputSchema: schema })).output).toEqual({ answer: "hi", n: 1 });
     const chat = await h.agent.generate("chat");
@@ -462,7 +462,7 @@ it("asks for output per call on one Agent", async () => {
 });
 
 it("asks for output on Session calls and their continuations", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [{ text: '{"answer":"hi"}' }, toolCall("ask"), { text: '{"answer":"ok"}' }],
   });
@@ -495,7 +495,7 @@ it("asks for output on Session calls and their continuations", async () => {
 
 it("wraps a non-object output schema as { value } and unwraps the answer and the partial state", async () => {
   const list = z.array(z.object({ n: z.number() }));
-  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"value":[{"n":1},', '{"n":2}]}'] }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: ['{"value":[{"n":1},', '{"n":2}]}'] }] });
   try {
     const states: unknown[] = [];
     let end: StreamOutcome | undefined;
@@ -510,14 +510,14 @@ it("wraps a non-object output schema as { value } and unwraps the answer and the
     expect(states).toContainEqual([{ n: 1 }]);
     expect(end!.output).toEqual([{ n: 1 }, { n: 2 }]);
   } finally { await h.dispose(); }
-  const e = await AgentHarness.create({ modelScripts: [{ text: '{"value":"a"}' }, { text: '{"other":"a"}' }] });
+  const e = await MockRuntime.create({ modelScripts: [{ text: '{"value":"a"}' }, { text: '{"other":"a"}' }] });
   try {
     expect((await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]) })).output).toBe("a");
     expect(await e.agent.generate("hi", { outputSchema: z.enum(["a", "b"]), limits: { outputRetries: 0 } })).toMatchObject({
       status: "failed", error: { code: "InvalidData", details: { target: "output" } },
     });
   } finally { await e.dispose(); }
-  const o = await AgentHarness.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
+  const o = await MockRuntime.create({ modelScripts: [{ text: '{"answer":"hi"}' }] });
   try {
     await o.agent.generate("hi", { outputSchema: schema });
     expect(o.provider.calls[0]!.output!.jsonSchema).toEqual(rendered(schema));
@@ -527,7 +527,7 @@ it("wraps a non-object output schema as { value } and unwraps the answer and the
 it("keeps a recursive non-object root resolvable and round-trips it", async () => {
   type Tree = string | Tree[];
   const Tree: z.ZodType<Tree> = z.union([z.string(), z.array(z.lazy(() => Tree))]);
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":["a",["b"]]}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"value":["a",["b"]]}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: Tree });
     const sent = h.provider.calls[0]!.output!.jsonSchema;
@@ -540,7 +540,7 @@ it("keeps a recursive non-object root resolvable and round-trips it", async () =
 
 it("sends $defs of a wrapped root at the wrapper root", async () => {
   const Node: z.ZodType<{ kids: unknown[] }> = z.object({ kids: z.array(z.lazy(() => Node)) });
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":[{"kids":[]}]}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"value":[{"kids":[]}]}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: z.array(Node) });
     expect(outcome.output).toEqual([{ kids: [] }]);
@@ -551,7 +551,7 @@ it("sends $defs of a wrapped root at the wrapper root", async () => {
 });
 
 it("wraps a nullable object root and stores null for an undefined result", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"value":null}' }, { text: '{"value":{"a":1}}' }, { text: '{}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"value":null}' }, { text: '{"value":{"a":1}}' }, { text: '{}' }] });
   try {
     const nullable = z.object({ a: z.number() }).nullable();
     expect((await h.agent.generate("hi", { outputSchema: nullable })).output).toBeNull();
@@ -572,7 +572,7 @@ it("fingerprints the wrap, not only the sent schema", async () => {
 });
 
 it("keeps state.output null until the wrapper has a value", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"val', 'ue":["x"]}'] }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: ['{"val', 'ue":["x"]}'] }] });
   try {
     const states: unknown[] = [];
     for await (const event of h.agent.stream("hi", { outputSchema: z.array(z.string()) }))
@@ -585,7 +585,7 @@ it("keeps state.output null until the wrapper has a value", async () => {
 });
 
 it("sends the output issues back once and completes with the repaired answer", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi"}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema });
     expect(outcome).toMatchObject({ status: "completed", output: { answer: "hi", n: 1 }, error: null });
@@ -601,7 +601,7 @@ it("sends the output issues back once and completes with the repaired answer", a
 });
 
 it("fails with InvalidData when the repaired answer is still invalid", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: "Still prose" }, { text: "unused" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "Sure!" }, { text: "Still prose" }, { text: "unused" }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema });
     expect(outcome).toMatchObject({ status: "failed", output: null, error: { code: "InvalidData", details: { target: "output" } } });
@@ -615,7 +615,7 @@ it("fails with InvalidData when the repaired answer is still invalid", async () 
 it("does not repair with outputRetries 0 or without a turn left", async () => {
   const scripts = [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }];
   for (const [limits, calls] of [[{ outputRetries: 0 }, 1], [{ outputRetries: 3, maxTurns: 2 }, 2]] as const) {
-    const h = await AgentHarness.create({ modelScripts: scripts });
+    const h = await MockRuntime.create({ modelScripts: scripts });
     try {
       const outcome = await h.agent.generate("hi", { outputSchema: schema, limits });
       expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output" } } });
@@ -626,7 +626,7 @@ it("does not repair with outputRetries 0 or without a turn left", async () => {
 
 it("repairs a refine failure the same way", async () => {
   const positive = z.object({ n: z.number() }).refine((value) => value.n > 0);
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"n":-5}' }, { text: '{"n":2}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"n":-5}' }, { text: '{"n":2}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: positive });
     expect(outcome).toMatchObject({ status: "completed", output: { n: 2 } });
@@ -635,7 +635,7 @@ it("repairs a refine failure the same way", async () => {
 });
 
 it("names the issue path in the repair message without the received value", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: '{"answer":98765}' }, { text: '{"answer":"ok"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: '{"answer":98765}' }, { text: '{"answer":"ok"}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema });
     expect(outcome.status).toBe("completed");
@@ -659,7 +659,7 @@ it("recovers after a crash past the repair message and keeps the used retry", as
     if (!crashed && batch.checkpoint.cause === "MessageCommitted" && isRepair(batch.checkpoint.state.messages.at(-1)!))
       failNext = crashed = true;
   };
-  const h = await AgentHarness.create({ backend, modelScripts: [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }] });
+  const h = await MockRuntime.create({ backend, modelScripts: [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }] });
   try {
     await expect(h.agent.generate("hi", { outputSchema: schema })).rejects.toMatchObject({ code: "StorageUnavailable" });
     expect(h.provider.calls).toHaveLength(1);
@@ -678,7 +678,7 @@ it("validates outputRetries as a non-negative integer", async () => {
   expect(new Agent({ id: "retries-zero", model: new MockModel([]).ref, limits: { outputRetries: 0 } }).getLimits().outputRetries).toBe(0);
   expect(() => new Agent({ id: "retries-negative", model: new MockModel([]).ref, limits: { outputRetries: -1 } }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     expect(h.agent.getLimits().outputRetries).toBe(1);
     await expect(h.agent.generate("hi", { limits: { outputRetries: 1.5 } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
@@ -686,7 +686,7 @@ it("validates outputRetries as a non-negative integer", async () => {
 });
 
 it("does not repair when no model attempt is left", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"late"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "Sure!" }, { text: '{"answer":"late"}' }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema, limits: { maxModelAttempts: 1 } });
     expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "output" } } });
@@ -695,7 +695,7 @@ it("does not repair when no model attempt is left", async () => {
 });
 
 it("sums usage across the answer and its repair turn", async () => {
-  const h = await AgentHarness.create({ modelScripts: [
+  const h = await MockRuntime.create({ modelScripts: [
     { text: "Sure!", usage: { inputTokens: 5, outputTokens: 2 } },
     { text: '{"answer":"hi"}', usage: { inputTokens: 7, outputTokens: 3 } },
   ] });
@@ -707,7 +707,7 @@ it("sums usage across the answer and its repair turn", async () => {
 });
 
 it("resets partial output at the repair turn's model.start", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: ['{"answer":', '1}'] }, { text: '{"answer":"ok"}' }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: ['{"answer":', '1}'] }, { text: '{"answer":"ok"}' }] });
   try {
     let starts = 0;
     let beforeRepair: unknown;
@@ -734,7 +734,7 @@ it("delivers a signal pending at a failed answer in the repair turn", async () =
       await agent.sendSignal({ streamId: context.streamId!, content: "also add n" });
     }),
   };
-  const h = await AgentHarness.create({ plugins: [plugin], modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi","n":2}' }] });
+  const h = await MockRuntime.create({ plugins: [plugin], modelScripts: [{ text: "Sure!" }, { text: '{"answer":"hi","n":2}' }] });
   agent = h.agent;
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema });

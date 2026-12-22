@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import type { PluginContext } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { Tool, ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -139,7 +139,7 @@ it("still needs a sandbox for a confined file tool beside exec_command", () => {
 it("fails Controller initialization with the sandbox's start error and registers no tools", async () => {
   const failure = new Error("engine unreachable");
   const sandbox = fakeSandbox({ start: vi.fn(async () => { throw failure; }) });
-  await expect(AgentHarness.create({ plugins: [new WorkspacePlugin({ sandbox })] })).rejects.toBe(failure);
+  await expect(MockRuntime.create({ plugins: [new WorkspacePlugin({ sandbox })] })).rejects.toBe(failure);
   await expect(registered(new WorkspacePlugin({ sandbox }))).rejects.toBe(failure);
   const tools: Tool[] = [];
   await new WorkspacePlugin({ sandbox }).setup({

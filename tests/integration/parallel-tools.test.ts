@@ -5,7 +5,7 @@ import { removeSqliteTestDirectory as rm } from "../helpers/sqlite-cleanup.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import {
   AssistantMessage,
   HumanMessage,
@@ -47,7 +47,7 @@ it("recovers SQLite tool results committed before their messages without repeati
       });
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     tools: { work },
     modelScripts: [

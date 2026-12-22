@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, MessageCodec, type ToolMessage } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createApplyPatch, createEditFile, createReadFile, WorkspacePlugin } from "../src/index.js";
@@ -50,7 +50,7 @@ it("still accepts absolute and parent paths that stay inside root", async () => 
 });
 
 it("confines each plugin tool on its own, so writes can stay in root while reads go outside", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: { confine: true }, apply_patch: { confine: true }, exec_command: false } })],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "read", toolName: "read_file", arguments: { path: "../outside/secret.ts" } },

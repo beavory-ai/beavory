@@ -4,10 +4,10 @@ import { CommitCoordinator } from "../src/state/commit.js";
 import type { RecordEntry } from "../src/state/schema.js";
 import type { ToolExecutionRecord } from "../src/trace/records.js";
 import { aggregateUsage } from "../src/trace/usage.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 
 async function toolHistory() {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   const session = await h.controller.createSession();
   const thread = await session.thread.create();
   const previous = await h.checkpoint(thread.id);

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool, ToolSuspension, type Tool } from "../../src/tools/tool.js";
@@ -20,14 +20,14 @@ const base = { name: "t", description: "T", inputSchema: z.object({}) };
 const toolPlugin = (tool: Tool): Plugin => ({ id: "tools", setup: (tessar) => tessar.tools.register(tool) });
 
 async function start(tool: Tool) {
-  const h = await AgentHarness.create({ plugins: [toolPlugin(tool)], modelScripts: [call, { text: "done" }] });
+  const h = await MockRuntime.create({ plugins: [toolPlugin(tool)], modelScripts: [call, { text: "done" }] });
   const thread = await h.createThread();
   const events = await h.collect(h.admit({ kind: "input", threadId: thread.id, input, model: h.provider.ref }));
   const end = events.find((e) => e.type === "tool.end")?.payload as { status: string; error?: { code: string; details?: any } } | undefined;
   const pending = events.find((e) => e.type === "stream.suspended")?.payload.interrupt;
   return { h, thread, events, end, pending };
 }
-const resume = (h: AgentHarness, threadId: string, interruptId: string, value: unknown) =>
+const resume = (h: MockRuntime, threadId: string, interruptId: string, value: unknown) =>
   h.collect(h.admit({ kind: "resume", threadId, interruptId, value: value as never }));
 
 it("validates progress and orders it before tool.end", async () => {
@@ -68,7 +68,7 @@ it("drops progress after the tool settled", async () => {
       return "ok";
     },
   });
-  const h = await AgentHarness.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
+  const h = await MockRuntime.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
   try {
     const thread = await h.createThread();
     await h.collect(h.admit({ kind: "input", threadId: thread.id, input, model: h.provider.ref }));
@@ -105,7 +105,7 @@ it("does not wait for a slow progress handler when an abort lands after execute 
     progressSchema: z.object({ pct: z.number() }),
     execute: (_i, ctx) => { (ctx as any).progress({ pct: 1 }); return "ok"; },
   });
-  const h = await AgentHarness.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
+  const h = await MockRuntime.create({ plugins: [toolPlugin(tool), watcher], modelScripts: [call, { text: "done" }] });
   try {
     const stream = h.agent.stream("go");
     const done = (async () => { for await (const _ of stream) { /* drain */ } })().catch(() => undefined);
@@ -165,7 +165,7 @@ it("blocks resume after payloadSchema changed", async () => {
     ...base, payloadSchema, responseSchema: z.string(), execute: (_i, ctx) => ctx.suspend({ a: 1 } as never),
   });
   const plugin = (schema: z.ZodType): Plugin => ({ id: "tools", setup: (tessar) => tessar.tools.register(make(schema)) });
-  const h = await AgentHarness.create({ plugins: [plugin(z.object({ a: z.number() }))], modelScripts: [call, { text: "done" }] });
+  const h = await MockRuntime.create({ plugins: [plugin(z.object({ a: z.number() }))], modelScripts: [call, { text: "done" }] });
   try {
     const thread = await h.createThread();
     const events = await h.collect(h.admit({ kind: "input", threadId: thread.id, input, model: h.provider.ref }));
@@ -205,7 +205,7 @@ it("decision interruptions without payloadSchema store null", async () => {
       tessar.hook("stream.before", (_event, context) => context.suspend(pause));
     },
   };
-  const h = await AgentHarness.create({ plugins: [plugin], modelScripts: [{ text: "x" }] });
+  const h = await MockRuntime.create({ plugins: [plugin], modelScripts: [{ text: "x" }] });
   try {
     const thread = await h.createThread();
     const events = await h.collect(h.admit({ kind: "input", threadId: thread.id, input, model: h.provider.ref }));

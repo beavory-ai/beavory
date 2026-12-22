@@ -43,7 +43,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | --- | --- |
 | `@tessar/core` | Agent, Controller, Session, Thread, messages, instructions, tools, hooks, hợp đồng model/state/storage và các hàm nền tảng |
 | `@tessar/core/tool` | Tool, createTool, ToolSuspension và các type tool; cùng implementation với root |
-| `@tessar/core/testing` | MockModel, AgentHarness, MockModelScript, MockToolCall |
+| `@tessar/core/testing` | MockModel, MockModelScript, MockToolCall |
 | `@tessar/core/testing/storage-conformance` | initialBatch, storageConformance |
 | `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
 | `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
@@ -71,7 +71,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
 | Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
-| Foundation / testing | Error constructors, MockModel, AgentHarness factory | JSON/scope/paging/usage helpers, harness và conformance methods | Type contracts, metrics, fixture data |
+| Foundation / testing | Error constructors, MockModel | JSON/scope/paging/usage helpers, conformance methods | Type contracts, metrics, fixture data |
 
 Đây là đối chiếu toàn bộ entrypoint, constructors, methods, thuộc tính dữ liệu/namespace, callback và type public; không chỉ một nhóm getter. Chữ ký cụ thể của từng nhóm nằm bên dưới.
 
@@ -759,23 +759,6 @@ Các API này ở subpath testing public; không phải API điều khiển runt
 
 Thuộc tính `.ref: ModelRef`, `.calls: ModelRequest[]`. Methods `.withModel(modelId: string): ModelAdapter`, `.validate(request: ModelRequest): void`, `.stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>`.
 
-### AgentHarness
-
-| API | Parameter | Trả về |
-| --- | --- | --- |
-| `AgentHarness.create(options?)` | `{ modelScripts?: readonly MockModelScript[]; plugins?: readonly Plugin[]; backend?: StorageBackend; instructions?: string; limits?: Partial<StreamLimits>; tools?: AgentTools }` | `Promise<AgentHarness>` |
-| `.agent`, `.controller`, `.provider`, `.backend` | — | Đối tượng được tạo cho test |
-| `.createThread(options?)` | `CreateThreadOptions`: title?, scope?, instructions?, messages?, metadata? | `Promise<ThreadInfo>`; đây là fixture helper, không phải Session.thread.create |
-| `.admit(request, target?)` | Test request và test delivery target ở dưới | `Stream` |
-| `.collect(stream)` | `Stream` | `Promise<StreamEvent[]>`; throw nếu gặp stream.error |
-| `.records(streamId)` | `string` | `Promise<{ stream: StreamRecord; turns: TurnRecord[]; attempts: ModelAttemptRecord[]; tools: ToolExecutionRecord[]; messages: readonly MessageData[] }>` |
-| `.checkpoint(threadId)` | `string` | `Promise<Checkpoint>` |
-| `.dispose()` | Không có | `Promise<void>` |
-
-Test request có một trong ba dạng: input `{ kind: "input", id?, threadId, input: readonly MessageData[], model: ModelRef, context?, limits? }`; resume `{ kind: "resume", threadId, interruptId, value: JsonValue, model?: ModelRef }`; recover `{ kind: "recover", threadId, streamId, model?: ModelRef }`. Field chung optional: signal, adapter, modelOptions, session hook handle, thread hook handle. Đây là parameter cho test harness, không export thêm execution engine vào root SDK.
-
-Test target optional là `{ kind: "iterator" }` hoặc `{ kind: "observer"; observe(event: StreamEvent): void; admitted?(receipt: ExecutionReceipt): void; rejected?(error: ErrorInfo): void; closed?(): void }`.
-
 ### Storage conformance
 
 `initialBatch(threadId?: string): CommitBatch` — mặc định `"t1"`.
@@ -793,7 +776,7 @@ Các dòng này ghi nhận contract hiện tại sau đợt sửa tính nhất q
 - **Instructions:** Session.thread.create không nhận instructions; type CreateThreadOptions dùng trong hook/testing vẫn có field này.
 - **Suspend:** Agent.resume trả Stream; Session.resume/recover trả receipt và phát event qua subscription.
 - **Signal:** Agent.sendSignal nhận input theo streamId hoặc threadId; khác hàng đợi followUp. Metadata cấp content part đã có; core không định nghĩa visibility hoặc policy của metadata.
-- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache/catalog của ProfileResolver và registry/queries của harness không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
+- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache/catalog của ProfileResolver không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
 - **Thay đổi cách đọc:** `agent.limits()`, `session.scope()`, `session.metadata()`, `thread.scope()`, `model.profile()` là method. Không có alias property trả cùng dữ liệu. Các field metadata/scope/profile trong DTO vẫn là dữ liệu và được giữ nguyên schema.
 
 ## 20. Chữ ký và kiểu dữ liệu đầy đủ
@@ -804,7 +787,7 @@ Các phần dưới đối chiếu trực tiếp declaration hiện tại để 
 
 ## Chữ ký public của các class
 
-Các block này giữ nguyên tham số từ declaration đã build, bỏ field private/protected. Session và Thread được tạo qua Controller/Session; không có constructor public. OpenAIChat được làm phẳng hai member kế thừa công khai `ref` và `connection`. `AgentHarness.collect()` dùng alias `StreamEvent[]` thay cho union event đã mở rộng. `OptionsFor<A>` là type hỗ trợ nội bộ, tương ứng Responses hoặc Chat options theo `A`, không phải root export.
+Các block này giữ nguyên tham số từ declaration đã build, bỏ field private/protected. Session và Thread được tạo qua Controller/Session; không có constructor public. OpenAIChat được làm phẳng hai member kế thừa công khai `ref` và `connection`. `OptionsFor<A>` là type hỗ trợ nội bộ, tương ứng Responses hoặc Chat options theo `A`, không phải root export.
 
 ### Agent
 
@@ -1156,37 +1139,6 @@ export declare class MockModel implements ModelAdapter {
 }
 ```
 
-### AgentHarness
-
-```ts
-export declare class AgentHarness {
-    readonly agent: Agent;
-    readonly controller: Controller;
-    readonly provider: MockModel;
-    readonly backend: StorageBackend;
-    static create(options?: {
-        modelScripts?: readonly MockModelScript[];
-        plugins?: readonly Plugin[];
-        backend?: StorageBackend;
-        instructions?: string;
-        limits?: Partial<StreamLimits>;
-        tools?: AgentTools;
-    }): Promise<AgentHarness>;
-    admit(request: ExecutionRequest, target?: DeliveryTarget): Stream;
-    createThread(options?: CreateThreadOptions): Promise<import("../state/schema.js").ThreadInfo>;
-    collect(stream: Stream): Promise<StreamEvent[]>;
-    records(streamId: string): Promise<{
-        stream: import("../index.js").StreamRecord;
-        turns: import("../index.js").TurnRecord[];
-        attempts: import("../index.js").ModelAttemptRecord[];
-        tools: import("../index.js").ToolExecutionRecord[];
-        messages: readonly import("../index.js").MessageData[];
-    }>;
-    checkpoint(threadId: string): Promise<import("../state/schema.js").Checkpoint>;
-    dispose(): Promise<void>;
-}
-```
-
 ## Các type và hàm public
 
 ### Signal options
@@ -1291,7 +1243,7 @@ export interface ThreadTarget {
 }
 ```
 
-### Stream và delivery target cho harness
+### Stream
 
 Nguồn: [packages/core/src/engine/delivery.ts](packages/core/src/engine/delivery.ts).
 
@@ -1302,58 +1254,7 @@ export interface Stream extends AsyncIterable<StreamEvent> {
     readonly handleId: string;
     abort(reason?: string): void;
 }
-
-export type DeliveryTarget = {
-    kind: "iterator";
-} | {
-    kind: "observer";
-    observe: (event: StreamEvent) => void;
-    admitted?: (receipt: {
-        streamId: string;
-        threadId: string;
-    }) => void;
-    rejected?: (error: ErrorInfo) => void;
-    closed?: () => void;
-};
 ```
-
-### Execution request cho harness
-
-Nguồn: [packages/core/src/engine/frame.ts](packages/core/src/engine/frame.ts).
-
-```ts
-export type ExecutionRequest = ({
-    kind: "input";
-    id?: string;
-    threadId: string;
-    input: readonly MessageData[];
-    model: ModelRef;
-    context?: JsonObject;
-    limits?: Partial<StreamLimits>;
-    initialSignal?: {
-        persist: boolean;
-    };
-} | {
-    kind: "resume";
-    threadId: string;
-    interruptId: string;
-    value: JsonValue;
-    model?: ModelRef;
-} | {
-    kind: "recover";
-    threadId: string;
-    streamId: string;
-    model?: ModelRef;
-}) & {
-    signal?: AbortSignal;
-    adapter?: ModelAdapter;
-    modelOptions?: JsonObject;
-    session?: SessionHookHandle;
-    thread?: ThreadHookHandle;
-};
-```
-
-`DeliveryTarget` và `ExecutionRequest` mô tả tham số testing của AgentHarness; không phải tên import từ root `@tessar/core`.
 
 ### Message và content parts
 

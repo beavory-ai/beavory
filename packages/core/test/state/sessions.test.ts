@@ -4,13 +4,13 @@ import {
   getThread,
 } from "../../src/state/thread-operations.js";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { session as sessionHooks, thread as threadHooks } from "../../src/events/type.js";
 
 it("allows retrying Session creation when initial Thread preparation fails", async () => {
   let failPreparation = true;
   const created: (string | null)[] = [];
-  const h = await AgentHarness.create({ plugins: [{ id: "prepare-thread", setup(tessar) {
+  const h = await MockRuntime.create({ plugins: [{ id: "prepare-thread", setup(tessar) {
     tessar.hook(threadHooks.prepare, (event, context) => {
       expect(context.session?.id).toBe("session");
       if (failPreparation) throw Error("could not prepare Thread");
@@ -34,7 +34,7 @@ it("allows retrying Session creation when initial Thread preparation fails", asy
 });
 
 it("removes the initial Thread when the Session write loses its compare-and-set", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const write = h.backend.sessions.compareAndSet.bind(h.backend.sessions);
     const conflict = Object.assign(Error("lost"), { code: "CommitConflict" });
@@ -48,7 +48,7 @@ it("removes the initial Thread when the Session write loses its compare-and-set"
 });
 
 it("persists independent Sessions and restores a selection with stale-writer protection", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const a = await h.controller.createSession({
       scope: { user: "one" },
@@ -84,7 +84,7 @@ it("persists independent Sessions and restores a selection with stale-writer pro
 });
 
 it("leaves selection unchanged and emits no success when persistence fails", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const session = await h.controller.createSession();
     const first = await session.thread.create();
@@ -108,7 +108,7 @@ it("leaves selection unchanged and emits no success when persistence fails", asy
 });
 
 it("does not let stale deletion adopt another handle revision while retaining the old selection", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const a = await h.controller.createSession();
     const old = await a.thread.create();
@@ -145,7 +145,7 @@ it("does not let stale deletion adopt another handle revision while retaining th
 });
 
 it("does not absorb a concurrent selection write that occurs during deletion", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const a = await h.controller.createSession();
     const old = await a.thread.create();

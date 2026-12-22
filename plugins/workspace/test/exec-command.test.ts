@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { AssistantMessage, MessageCodec, tool, ToolDecision, type ToolMessage } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -158,7 +158,7 @@ it("rejects an invalid command or timeout configuration", async () => {
 
 it("exposes the model's reason to the policy hook before execution", async () => {
   await writeFile(join(root, "command.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("ran", "");');
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } }), {
       id: "command-policy",
       setup(tessar) {
@@ -197,7 +197,7 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
 it("reports stdout and stderr as tool.progress events while the command runs and returns the same result", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("out"); process.stderr.write("err");');
   const progress: unknown[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root }), {
       id: "progress",
       setup(tessar) {
@@ -260,7 +260,7 @@ it("reports the end of an incomplete character at the end of output as the resul
 
 it("keeps a slow stream consumer attached through 8 MB of output", async () => {
   const command = `${node} -e "process.stdout.write('x'.repeat(8 * 1024 * 1024))"`;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root })],
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: { command, reason: "Write a lot" } },

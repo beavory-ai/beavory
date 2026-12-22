@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import { AssistantMessage, MessageCodec, buildInstruction, defineTool } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { LaminarAdapter, OpenTelemetryPlugin } from "../src/index.js";
 
 class CaptureLaminar extends LaminarAdapter {
@@ -23,7 +23,7 @@ const read = (span: ReadableSpan, key: string) => JSON.parse(String(span.attribu
 it("maps Laminar conversations with effective System instructions, typed thinking and correlated tool results", async () => {
   const adapter = new CaptureLaminar();
   let requestNumber = 0;
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     instructions: "Use the weather tool.",
     tools: { weather: defineTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([

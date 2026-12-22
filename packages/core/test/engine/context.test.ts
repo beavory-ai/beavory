@@ -1,10 +1,10 @@
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { context, type Plugin } from "../../src/index.js";
 it("assembles the complete canonical history and ordered instruction sources", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     instructions: "agent rules",
     modelScripts: [{ text: "ok" }],
   });
@@ -52,7 +52,7 @@ it("orders late plugin instruction contributions independently of registration o
     [plugin("a", 100), plugin("z", 100)],
     [plugin("z", 100), plugin("a", 100)],
   ]) {
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       instructions: "base",
       modelScripts: [{ text: "ok" }],
       plugins: [

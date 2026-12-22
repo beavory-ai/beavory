@@ -5,7 +5,7 @@ import {
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { Agent, Controller } from "../../src/index.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import {
   AssistantMessage,
   HumanMessage,
@@ -34,7 +34,7 @@ const response = (count: number) => ({
 });
 it("uses Agent tool keys as aliases without mutating the reusable Tool", async () => {
   const original = defineTool({ name: "original", description: "Shared tool", inputSchema: z.object({}), execute: () => "result" });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { first: original, second: original },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
       { type: "tool-call", toolName: "second", toolCallId: "alias-call", arguments: {} },
@@ -68,7 +68,7 @@ it("retries transient failures as a single tool call through an Agent alias", as
       return "done";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(1), { text: "done" }],
   });
@@ -101,7 +101,7 @@ it("returns invalid arguments to the model without executing a retry-enabled too
       return "done";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(1), { text: "done" }],
   });
@@ -129,7 +129,7 @@ function deferred() {
   });
   return { promise, resolve };
 }
-async function start(harness: AgentHarness) {
+async function start(harness: MockRuntime) {
   const thread = await harness.createThread();
   const stream = harness.admit({
     kind: "input",
@@ -181,7 +181,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
       arguments: {},
     },
   ]);
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     plugins: [
       {
@@ -251,7 +251,7 @@ it("limits active executions but publishes out-of-order completions in call orde
       return { index };
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     toolConcurrency: 2,
     tools: { work },
     modelScripts: [response(4), { text: "done" }],
@@ -298,7 +298,7 @@ it("suspends preparation before dispatch and resumes the right tool without repe
       return "done";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(3), { text: "done" }],
     plugins: [
@@ -361,7 +361,7 @@ it("recovers every dispatched tool and preserves completed siblings without redi
       },
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(3), { text: "done" }],
   });
@@ -458,7 +458,7 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
       return "late";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     toolConcurrency: 2,
     tools: { work },
     modelScripts: [response(4)],
@@ -502,7 +502,7 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
       return String(index);
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [
       response(2),
@@ -540,7 +540,7 @@ it("keeps denied, invalid and missing results isolated to their own calls", asyn
         : new ToolMessage("wrong correlation", { toolCallId: "other-call" });
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(4), { text: "done" }],
     plugins: [
@@ -604,7 +604,7 @@ it("keeps concurrent auxiliary requests inside the model-attempt budget", async 
       return "done";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     limits: { maxModelAttempts: 2 },
     modelScripts: [response(2), { text: "aux" }, { text: "must not call" }],
@@ -628,7 +628,7 @@ it("accepts ToolMessage results from a plugin transform and binds their correlat
     inputSchema: z.object({ index: z.number() }),
     execute: () => "original",
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(1), { text: "done" }],
     plugins: [
@@ -671,7 +671,7 @@ it("rejects a result ID already used by a different message", async () => {
     inputSchema: z.object({ index: z.number() }),
     execute: () => new ToolMessage("result", { id: "input-message" }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work },
     modelScripts: [response(1), { text: "must not continue" }],
   });
@@ -712,7 +712,7 @@ it.each([1, 2])(
         return "done";
       },
     });
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       tools: { work },
       modelScripts: [response(count)],
       plugins: [
@@ -764,7 +764,7 @@ it("runs an exclusive tool alone, after earlier calls and before later ones", as
   const calls = ["work", "work", "write", "work"].map((name, index) => ({
     type: "tool-call" as const, toolCallId: "call-" + index, toolName: name, arguments: { index },
   }));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { work, write },
     modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage(calls)) } }, { text: "done" }],
   });
@@ -782,7 +782,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
   const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
   process.on("unhandledRejection", onUnhandled);
   let emitError: unknown;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: {
       work: defineTool({ progressSchema: z.json(),
         name: "work", description: "Work", inputSchema: z.object({}),
@@ -813,7 +813,7 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
 });
 
 it("publishes tool.progress with the tool's call id and name", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: {
       lookup: defineTool({ progressSchema: z.json(),
         name: "lookup", description: "Lookup", inputSchema: z.object({}),

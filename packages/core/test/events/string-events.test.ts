@@ -6,12 +6,12 @@ import { expect, it } from "vitest";
 
 import { PluginHost } from "../../src/plugins/host.js";
 import type { Plugin } from "../../src/plugins/context.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { setTimeout as delay } from "node:timers/promises";
 
 it("timestamps a notification once before delivering it to multiple hooks", async () => {
   const seen: string[] = [];
-  const h = await AgentHarness.create({ plugins: [{ id: "clock", setup(tessar) {
+  const h = await MockRuntime.create({ plugins: [{ id: "clock", setup(tessar) {
     tessar.hook("ready", async (event) => { seen.push(event.timestamp!); await delay(10); });
     tessar.hook("ready", (event) => { seen.push(event.timestamp!); });
     tessar.hook("thread.started", (event) => { seen.push(event.timestamp!); });
@@ -25,7 +25,7 @@ it("timestamps a notification once before delivering it to multiple hooks", asyn
 
 it("delivers an admission error with matching identity and timestamp to hooks and iterator", async () => {
   const errors: { timestamp?: string; streamId?: string | null; code: string }[] = [];
-  const h = await AgentHarness.create({ modelScripts: [{ text: "ok" }], plugins: [{ id: "errors", setup(tessar) {
+  const h = await MockRuntime.create({ modelScripts: [{ text: "ok" }], plugins: [{ id: "errors", setup(tessar) {
     tessar.hook("stream.error", (event) => { errors.push({ timestamp: event.timestamp, streamId: event.streamId, code: event.payload.error.code }); });
   } }] });
   try {

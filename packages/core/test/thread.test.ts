@@ -7,11 +7,11 @@ import {
 import { thread as threadHooks } from "../src/index.js";
 import { expect, it } from "vitest";
 import { HumanMessage, MessageCodec } from "../src/index.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { ThreadService } from "../src/state/threads.js";
 import { fixture, fixtureRef } from "./test-fixture.js";
 it.each(["stream", "rename"] as const)("reads the latest head after acquiring the %s lease", async (operation) => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "answer" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "answer" }] });
   try {
     const thread = await h.createThread();
     const threads = new ThreadService(h.backend);

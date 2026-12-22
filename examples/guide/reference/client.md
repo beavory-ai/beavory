@@ -303,7 +303,7 @@ class TessarClientError extends Error
 | `source` | `"tessar"` | Always `"tessar"`. |
 | `name` | `string` | `"TessarClientError"`. |
 
-`toJSON()` returns an `ErrorInfo` with `retryable: false`. `TessarClientError.isInstance(value)` checks the class.
+`toJSON()` returns an `ErrorInfo` whose `retryable` is the server's `remote.retryable`, or `false` without a `remote`. `TessarClientError.isInstance(value)` checks the class.
 
 | Code | When |
 | --- | --- |

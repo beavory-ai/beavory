@@ -3,6 +3,7 @@ import {
   getThread,
   deleteThread,
   forkThread,
+  listThreads,
 } from "../src/state/thread-operations.js";
 import { thread as threadHooks } from "../src/index.js";
 import { expect, it } from "vitest";
@@ -106,6 +107,46 @@ it("runs Thread lifecycle hooks and prevents execution from disposed handles", a
     expect(() =>
       thread.stream({ input: new HumanMessage("ask"), model: fixtureRef }),
     ).toThrow();
+  } finally {
+    await controller.dispose();
+  }
+});
+it("fires thread.prepare, thread.started and thread.forked on a fork, and a prepare handler cannot change scope, a supplied id or add keys", async () => {
+  const seen: string[] = [];
+  let change: ((payload: object) => object) | undefined;
+  const { controller } = await fixture(
+    [],
+    [
+      {
+        id: "fork-hooks",
+        setup(tessar) {
+          tessar.hook(threadHooks.prepare, (e) => {
+            seen.push(threadHooks.prepare);
+            return (change?.(e.payload) ?? { ...e.payload, metadata: { ...e.payload.metadata, prepared: true } }) as typeof e.payload;
+          });
+          tessar.hook(threadHooks.started, () => { seen.push(threadHooks.started); });
+          tessar.hook(threadHooks.forked, () => { seen.push(threadHooks.forked); });
+        },
+      },
+    ],
+  );
+  try {
+    const source = await createThread(controller, { scope: { user: "a" } });
+    seen.length = 0;
+    const fork = await forkThread(controller, source.id);
+    expect(seen).toEqual([threadHooks.prepare, threadHooks.started, threadHooks.forked]);
+    expect(fork.scope()).toEqual({ user: "a" });
+    expect((await controller.queries.requireThread(fork.id)).metadata).toMatchObject({ prepared: true });
+    const before = await listThreads(controller);
+    for (const [changed, code] of [
+      [(payload: object) => ({ ...payload, scope: { user: "b" } }), "ThreadScopeMismatch"],
+      [(payload: object) => ({ ...payload, id: "other" }), "InvalidConfiguration"],
+      [(payload: object) => ({ ...payload, title: "added" }), "InvalidConfiguration"],
+    ] as const) {
+      change = changed;
+      await expect(forkThread(controller, source.id, { id: "supplied" })).rejects.toMatchObject({ code });
+    }
+    expect(await listThreads(controller)).toEqual(before);
   } finally {
     await controller.dispose();
   }

@@ -7,6 +7,7 @@ import {
   Controller,
   AssistantMessage,
   MessageCodec,
+  defineInterruption,
   defineTool,
   errorFromInfo,
   input,
@@ -908,3 +909,29 @@ it.each([
     }
   },
 );
+
+it("an interruption whose resolve throws fails InvalidData and keeps the thrown error as its cause", async () => {
+  const question = defineInterruption({
+    id: "boom", version: 1, responseSchema: z.unknown(),
+    resolve: () => { throw new Error("boom"); },
+  });
+  // The plugin's interruption has no InterruptionMap entry, so the resume goes through the untyped Agent.
+  const agent: Agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
+  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
+    id: "boom",
+    setup(plugin) {
+      plugin.interruptions.register(question);
+      plugin.hook(events.before, (_event, context) => context.suspend(question));
+    },
+  }] });
+  try {
+    await controller.initialize();
+    const first = await agent.generate("ask");
+    expect(first.status).toBe("suspended");
+    const error = await agent.generate({ resume: { interrupt: first.interrupt!, value: {} } }).catch((caught) => caught);
+    expect(error).toMatchObject({ code: "InvalidData", details: { target: "response", issues: ["resolve rejected the response"] } });
+    expect(error.cause).toMatchObject({ message: "boom" });
+  } finally {
+    await controller.dispose();
+  }
+});

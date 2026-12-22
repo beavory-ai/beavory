@@ -1163,3 +1163,19 @@ it("a Session abort after an admission failure was reported does not report the 
   // The stream.error hook saw the failure first; the abort it sends cannot also discard the input.
   expect(await asyncAdmissionFailure("error hook")).toEqual({ observed: ["error ThreadNotFound"], hooked: ["error"] });
 });
+
+it("notifies thread.started for the fork before thread.forked when a Session forks", async () => {
+  const { controller } = await fixture();
+  try {
+    const session = await controller.createSession();
+    await session.thread.create();
+    const seen: string[] = [];
+    session.subscribe(threadHooks.started, (event) => { seen.push(threadHooks.started + ":" + event.payload.id); });
+    session.subscribe(threadHooks.forked, (event) => { seen.push(threadHooks.forked + ":" + event.payload.forkedThreadId); });
+    const fork = await session.thread.fork();
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    expect(seen).toEqual([threadHooks.started + ":" + fork.id, threadHooks.forked + ":" + fork.id]);
+  } finally {
+    await controller.dispose();
+  }
+});

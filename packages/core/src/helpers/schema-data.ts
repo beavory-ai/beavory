@@ -91,9 +91,10 @@ export function formatIssues(schema: z.ZodType, issues: readonly z.core.$ZodIssu
 }
 
 /** @internal */
-export function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>): never {
+export function invalid(target: DataTarget, issues: string[], details?: Record<string, unknown>, cause?: unknown): never {
   throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issues.join("; ")}`, {
     details: { target, issues, ...details },
+    ...(cause !== undefined ? { cause } : {}),
   });
 }
 

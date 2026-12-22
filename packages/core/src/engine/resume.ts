@@ -153,8 +153,8 @@ export async function validateResume(
   try {
     decision = binding.definition.resolve(parsed, interrupt.payload);
     immutable(decision);
-  } catch {
-    invalid(DATA_TARGET.RESPONSE, [RESOLVE_REJECTED_ISSUE], details);
+  } catch (error) {
+    invalid(DATA_TARGET.RESPONSE, [RESOLVE_REJECTED_ISSUE], details, error);
   }
   if ((decision as ControlDecision).decision === "suspend")
     invalid(DATA_TARGET.RESPONSE, [RESOLVE_SUSPENDED_ISSUE], details);

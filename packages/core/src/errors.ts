@@ -29,15 +29,28 @@ function storable<T>(value: T): T {
   return value;
 }
 const causes = new WeakMap<ErrorInfo, unknown>();
+// HTTP statuses a later attempt may pass (C7): timeout, rate limit and every server error.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
+function isRetryable(error: unknown): boolean {
+  if (TessarError.isInstance(error)) return error.retryable;
+  if (error === null || typeof error !== "object") return false;
+  const { retryable, status } = error as { retryable?: unknown; status?: unknown };
+  if (Object.hasOwn(error, "retryable") && typeof retryable === "boolean") return retryable;
+  return typeof status === "number" && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
+}
 
 export interface TessarErrorOptions extends ErrorOptions {
   source?: ErrorOrigin["source"];
   details?: Record<string, unknown>;
+  /** Whether a later attempt may succeed; reported as `ErrorInfo.retryable`. Default false. */
+  retryable?: boolean;
 }
 
 export class TessarError extends Error {
   readonly source: ErrorOrigin["source"];
   readonly details?: Record<string, unknown>;
+  readonly retryable: boolean;
   static isInstance<E extends TessarError>(
     this: abstract new (...args: any[]) => E,
     value: unknown,
@@ -57,6 +70,7 @@ export class TessarError extends Error {
     this.name = new.target === TessarError ? "TessarError" : new.target.name;
     this.source = options.source ?? "tessar";
     this.details = options.details;
+    this.retryable = options.retryable ?? false;
   }
   toJSON(): ErrorInfo {
     return errorInfo(this);
@@ -108,7 +122,7 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
     name: storable(name),
     code: storable(typeof value?.code === "string" ? value.code : name),
     message: storable(error instanceof Error ? error.message : String(error)),
-    retryable: false,
+    retryable: isRetryable(error),
     ...(details && Object.keys(details).length ? { details: storable(details) } : {}),
   };
   causes.set(info, error);
@@ -119,11 +133,12 @@ export function errorFromInfo(info: ErrorInfo): unknown {
   if (causes.has(info)) return causes.get(info);
   const error =
     info.source === "tessar"
-      ? new TessarError(info.code, info.message, { details: info.details })
+      ? new TessarError(info.code, info.message, { details: info.details, retryable: info.retryable })
       : Object.assign(new Error(info.message), {
           name: info.name,
           code: info.code,
           ...info.details,
+          retryable: info.retryable,
         });
   origins.set(error, info);
   return error;

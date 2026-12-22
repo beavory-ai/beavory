@@ -49,7 +49,19 @@ test("HTTP error keeps remote ErrorInfo and status without retrying", async () =
   expect(error).toMatchObject({ status: 429, code: "HttpError", remote });
   if (!(error instanceof TessarClientError)) throw error;
   expect(error.toJSON().code).toBe("HttpError");
+  // The client keeps the server's retryable value.
+  expect(error.toJSON().retryable).toBe(true);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+test("a server outcome error keeps retryable: true on the client outcome and in toJSON()", async () => {
+  const remote = { source: "provider", name: "APIError", code: "APIError", message: "Service unavailable", retryable: true, details: { status: 503 } };
+  const outcome = { status: "failed", error: remote };
+  const transport = new Transport({ baseURL: "http://test", fetch: async () => Response.json(outcome) });
+  expect(await transport.request("POST", ["agents", "a", "generate"], { body: { input: "hi" } })).toEqual(outcome);
+  const failing = new Transport({ baseURL: "http://test", fetch: async () => Response.json({ error: remote }, { status: 503 }) });
+  const error = await failing.request("POST", ["agents", "a", "generate"], { body: { input: "hi" } }).catch(e => e);
+  expect(error).toMatchObject({ code: "HttpError", remote });
+  expect((error as TessarClientError).toJSON().retryable).toBe(true);
 });
 
 test("handles non-JSON errors and invalid successful JSON without leaking response bodies", async () => {

@@ -653,6 +653,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
             },
             this,
           );
+        this.publishThreadStarted(thread, await this.controller.queries.requireThread(thread.id));
         const source = await this.target(sourceThreadId);
         this.notify(
           threadHooks.forked,
@@ -729,8 +730,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     if (!this.selection)
       fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
-    const { signal, context, limits, outputSchema } = options;
-    validateLimits(limits ?? {});
+    const { signal, context, outputSchema } = options;
+    const limits = validateLimits(options.limits ?? {});
     requireSchema(outputSchema, "outputSchema");
     // Rejected now so nothing is queued; the engine parses the original value again at admission.
     admitContext(this.agent, context);
@@ -978,7 +979,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     options: SessionCallOptions,
   ): Promise<ExecutionReceipt> {
     return this.control(async () => {
-      validateLimits(options.limits ?? {});
+      const limits = validateLimits(options.limits ?? {});
       requireSchema(options.outputSchema, "outputSchema");
       if (options.context !== undefined) admitContext(this.agent, options.context);
       // Like an Agent continuation: given options are merged over the stored ones by the engine.
@@ -998,7 +999,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         adapter: selected?.adapter,
         modelOptions,
         context: options.context,
-        limits: options.limits,
+        limits,
         outputSchema: options.outputSchema,
         signal: options.signal,
       }, false);

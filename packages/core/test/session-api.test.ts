@@ -333,7 +333,9 @@ it("provides Session context to thread policies and guards thread selection duri
     const fork = await session.thread.fork();
     expect(session.thread.getId()).toBe(source.id);
     await session.thread.delete({ threadId: fork.id });
-    expect(seen).toHaveLength(8);
+    // The fork runs thread.prepare and thread.started too.
+    expect(seen).toHaveLength(10);
+    expect(seen.filter((name) => name === "thread.prepare" || name === "thread.started")).toHaveLength(4);
     let finish!: () => void;
     const done = new Promise<void>((resolve) => {
       finish = resolve;

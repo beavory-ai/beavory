@@ -187,3 +187,24 @@ it("identifies framework errors and plain core exceptions without an unknown sou
     code: "TypeError",
   });
 });
+
+it("reports retryable from the error itself or its HTTP status (C7)", () => {
+  const retryable = [
+    new TessarError("X", "m", { retryable: true }),
+    Object.assign(new Error("m"), { retryable: true }),
+    { status: 408 }, { status: 429 }, { status: 500 }, { status: 503 },
+  ];
+  for (const error of retryable) expect(errorInfo(error).retryable).toBe(true);
+  const final = [
+    { status: 404 }, { status: "503" }, { status: NaN }, new Error("m"), new TessarError("X", "m"),
+    // An error's own value wins over its status.
+    Object.assign(new Error("m"), { retryable: false, status: 503 }),
+    new TessarError("X", "m", { details: { status: 503 } }),
+  ];
+  for (const error of final) expect(errorInfo(error).retryable).toBe(false);
+  expect(new TessarError("X", "m", { retryable: true }).retryable).toBe(true);
+  expect(new TessarError("X", "m").retryable).toBe(false);
+  // A persisted ErrorInfo rebuilt into an error keeps its value.
+  for (const info of [errorInfo(new TessarError("X", "m", { retryable: true })), errorInfo(Object.assign(new Error("m"), { retryable: true }), { source: "provider" })])
+    expect(errorInfo(errorFromInfo({ ...info })).retryable).toBe(true);
+});

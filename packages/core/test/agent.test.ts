@@ -97,3 +97,11 @@ it("describes its contextSchema input as contextJsonSchema, null without one", (
   expect(() => new Agent({ id: crypto.randomUUID(), model, contextSchema: z.object({ at: z.date() }) }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
+
+it("ignores undefined limits on the Agent and on a call, and still rejects invalid ones", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]), limits: { maxTurns: undefined } });
+  expect(agent.getLimits().maxTurns).toBe(32);
+  expect(await agent.generate("hi", { limits: { maxTurns: undefined } })).toMatchObject({ status: "completed" });
+  expect(() => new Agent({ id: crypto.randomUUID(), model: new MockModel([]), limits: { maxTurns: 0 } }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});

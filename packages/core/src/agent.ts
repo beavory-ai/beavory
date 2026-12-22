@@ -305,13 +305,15 @@ const STREAM_LIMIT_KEYS = ["maxTurns", "maxModelAttempts", "maxToolCalls", "outp
 // outputRetries 0 turns repair off; every other limit needs room for at least one unit of work.
 const limitMinimum = (key: string) => (key === "outputRetries" ? 0 : 1);
 const DEFAULT_OUTPUT_RETRIES = 1;
-/** @internal */
-export function validateLimits(limits: Partial<StreamLimits>): void {
-  for (const [key, value] of Object.entries(limits))
+/** @internal Returns a copy without `undefined` values, which leave a limit unset. */
+export function validateLimits(limits: Partial<StreamLimits>): Partial<StreamLimits> {
+  const entries = Object.entries(limits).filter(([, value]) => value !== undefined);
+  for (const [key, value] of entries)
     if (!(STREAM_LIMIT_KEYS as readonly string[]).includes(key) || !Number.isInteger(value) ||
       value < limitMinimum(key))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Limits must be integers named " + STREAM_LIMIT_KEYS.join(", ") +
         ", at least 1 (outputRetries at least 0)");
+  return Object.fromEntries(entries);
 }
 /** What `stream` returns for a call given `outputSchema: S`. */
 type TypedStream<M extends ModelSelection, T extends AgentTools, C extends z.ZodType | undefined, S> =
@@ -411,9 +413,8 @@ export class Agent<
       maxModelAttempts: 64,
       maxToolCalls: 128,
       outputRetries: DEFAULT_OUTPUT_RETRIES,
-      ...options.limits,
+      ...validateLimits(options.limits ?? {}),
     });
-    validateLimits(this.configuredLimits);
     this.releaseId = reserveId("Agent", this.id, this);
   }
   /** Tools configured on this Agent, before execution-time plugin selection. */
@@ -633,7 +634,7 @@ export class Agent<
     const environment = runtime ?? this.runtime();
     if (environment === this.controller) this.controller!.requireReady();
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
-    validateLimits(request.limits ?? {});
+    request = { ...request, limits: validateLimits(request.limits ?? {}) };
     // Before any Thread lookup, lease or hook; a continuation without context keeps the stored one.
     if (request.kind === "input" || request.context !== undefined)
       request = { ...request, context: admitContext(this, request.context) };

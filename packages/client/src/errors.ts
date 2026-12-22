@@ -23,6 +23,6 @@ export class TessarClientError extends Error {
     this.remote = options.remote;
   }
   toJSON(): ErrorInfo {
-    return { source: this.source, name: this.name, code: this.code, message: this.message, retryable: false };
+    return { source: this.source, name: this.name, code: this.code, message: this.message, retryable: this.remote?.retryable ?? false };
   }
 }

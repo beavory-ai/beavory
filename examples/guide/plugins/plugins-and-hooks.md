@@ -240,7 +240,7 @@ stream.before           allow, stop or suspend the whole execution
 stream.end
 ```
 
-When a model call fails, `model.error` and then `model.recover` run, and `model.recover` may retry. Session and Thread operations have their own gates: `session.model.before-change`, `session.thread.before-switch`, `thread.before-fork`, `thread.before-rename` and `thread.before-delete`. Every event, its payload and its context are listed in [Events and hooks](../reference/events-and-hooks.md).
+When a model call fails, `model.error` and then `model.recover` run, and `model.recover` may retry. Session and Thread operations have their own gates: `session.model.before-change`, `session.thread.before-switch`, `thread.before-fork`, `thread.before-rename` and `thread.before-delete`. A fork runs `thread.prepare` with `{ id?, scope, metadata? }`, then `thread.started` for the new Thread and `thread.forked`; its `thread.prepare` may set `id` (when none was given) and `metadata`, and any other change fails. Every event, its payload and its context are listed in [Events and hooks](../reference/events-and-hooks.md).
 
 The hooks most plugins need:
 
@@ -530,7 +530,7 @@ const retryRateLimits: Plugin = {
 };
 ```
 
-Decide from `error.code`, `error.source` and `error.details` (for an HTTP error from the OpenAI SDK, `details.status` holds the status code); `error.retryable` is always `false` today. Every retry counts against `maxModelAttempts`. Wait before retrying yourself if the provider needs it.
+Decide from `error.code`, `error.source` and `error.details` (for an HTTP error from the OpenAI SDK, `details.status` holds the status code); `error.retryable` is `true` for an error with HTTP status 408, 429 or 500 and above, such as an OpenAI SDK error, and for an error that sets `retryable` itself (see [ErrorInfo](../reference/errors.md#errorinfo)). Every retry counts against `maxModelAttempts`. Wait before retrying yourself if the provider needs it.
 
 ### Choose the model with model.select
 

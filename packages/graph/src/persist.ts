@@ -14,6 +14,10 @@ export interface ResumedRun { pending: GraphCheckpoint["pending"]; context: Json
 const STOPPED_BY_CONSUMER = "Run stopped by its consumer";
 /** A running run renews its lease three times per lease, so one late renew does not lose it. */
 const LEASE_RENEW_MS = GRAPH_RUN_LEASE_MS / 3;
+/** A renew that failed without a conflict is retried this soon. */
+const LEASE_RETRY_MS = 5_000;
+/** A writer that could not renew stops this long before its lease expires, so a recover never overlaps it. */
+const LEASE_MARGIN_MS = 10_000;
 
 /** Creates a run in the store, then runs it; everything that can be rejected was checked before. */
 export async function* storedRun(
@@ -45,6 +49,7 @@ export async function* persist(
 ): AsyncGenerator<Event, void> {
   const { graphId, runId } = run;
   let version = run.version;
+  let leaseExpiresAt = run.leaseExpiresAt;
   let finished = false;
   let fenced: TessarGraphError | undefined;
   const fence = new AbortController();
@@ -55,24 +60,52 @@ export async function* persist(
   const write = (action: () => Promise<GraphRun>): Promise<void> => {
     const result = writing.then(async () => {
       if (fenced) throw fenced;
-      try { version = (await action()).version; }
+      let written: GraphRun;
+      try { written = await action(); }
       catch (error) {
         if (!TessarError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) throw error;
-        fenced = new TessarGraphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} was taken over by another writer; this writer stopped`, { cause: error });
-        stopHeartbeat();
-        fence.abort(fenced);
-        throw fenced;
+        throw stop(`Run ${runId} was taken over by another writer; this writer stopped`, error);
       }
+      ({ version, leaseExpiresAt } = written);
+      watchLease();
     });
     writing = result.catch(() => {});
     return result;
   };
-  // A failed renew other than a conflict is retried by the next one; a conflict fences this writer.
+  /** Fences this writer: no more writes, its nodes' signal aborts, and the run rejects with GraphRunConflict. */
+  const stop = (message: string, cause: unknown): TessarGraphError => {
+    fenced = new TessarGraphError(GRAPH_ERROR_CODE.RUN_CONFLICT, message, { cause });
+    stopHeartbeat();
+    fence.abort(fenced);
+    return fenced;
+  };
+  // A renew that fails without a conflict is retried sooner; a writer that cannot renew stops just before its lease
+  // expires, so a recover never runs its nodes beside it. A conflict fences it at once.
   // shortcut: a process paused longer than GRAPH_RUN_LEASE_MS can be recovered while its node still runs; the node is
   // aborted and fenced at its next write, but its side effects until then can happen twice. Make nodes idempotent if that matters.
-  const heartbeat = setInterval(() => { write(() => store.renew(graphId, runId, version)).catch(() => {}); }, LEASE_RENEW_MS);
+  let renewError: unknown;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const renew = () => {
+    clearTimeout(retry);
+    write(() => store.renew(graphId, runId, version)).catch((error) => {
+      if (fenced) return;
+      renewError = error;
+      retry = setTimeout(renew, LEASE_RETRY_MS);
+      retry.unref?.();
+    });
+  };
+  const watchLease = () => {
+    clearTimeout(deadline);
+    if (!leaseExpiresAt || fenced) return;
+    deadline = setTimeout(() => { if (!fenced) stop(`Run ${runId} lost its lease: it could not be renewed in time; this writer stopped`, renewError); },
+      Date.parse(leaseExpiresAt) - LEASE_MARGIN_MS - Date.now());
+    deadline.unref?.();
+  };
+  const heartbeat = setInterval(renew, LEASE_RENEW_MS);
   heartbeat.unref?.();
-  const stopHeartbeat = () => clearInterval(heartbeat);
+  const stopHeartbeat = () => { clearInterval(heartbeat); clearTimeout(retry); clearTimeout(deadline); };
+  watchLease();
   // The step being run: a resumed step starts with the stored updates of its non-suspended nodes.
   let nodes = resumed ? [...resumed.pending.nodes] : [];
   let updates: Record<string, unknown> = resumed ? { ...resumed.pending.updates } : {};

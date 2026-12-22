@@ -216,6 +216,7 @@ if (run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpir
 | Context | The stored context, unless the `context` option gives a new one, as on a resume. |
 | What rejects | A run that is not `running`, or whose lease has not expired, rejects with `GraphRunConflict`; a run that does not exist in `scope` with `GraphRunNotFound`. Of two concurrent recovers, one rejects with `GraphRunConflict`. A rejected recover changes nothing. |
 | The old writer | A recover claims the run, so the old writer's next renew or step write conflicts. It aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict`. |
+| Renewals that keep failing | A renew that fails without a conflict, for example while the database is down, is retried every 5 seconds. A writer that still holds no renewed lease 10 seconds before its lease expires stops itself the same way: it aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict` ("lost its lease"), with the last renew error as `cause`. The run stays `running` until a recover after the lease expires. |
 | Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a missing `store`. No state field can be named `recover`. |
 
 A process paused for longer than the lease can be recovered while its node still runs: the node is aborted and fenced at its next write, but what it did until then can happen twice. Make such nodes idempotent.

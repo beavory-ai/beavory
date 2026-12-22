@@ -343,6 +343,34 @@ describe("recover a crashed run", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a writer whose renews keep failing stops before its lease expires, so a recover never overlaps it", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    const started = deferred();
+    const counts = { a: 0, b: 0, c: 0 };
+    let abortedAt = Number.POSITIVE_INFINITY;
+    const graph = chain(counts, (signal) => new Promise((_resolve, reject) => {
+      started.resolve();
+      signal.addEventListener("abort", () => { abortedAt = Date.now(); reject(signal.reason); }, { once: true });
+    }));
+    const store = new MemoryGraphStore();
+    const renew = vi.spyOn(store, "renew").mockRejectedValue(new Error("db down"));
+    const old = graph.run({}, { store, runId: "r1" });
+    const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("lease") }));
+    await started.promise;
+    const expiry = Date.parse((await store.get("chain", "r1"))!.leaseExpiresAt!);
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS - 1);
+    await failure;
+    expect(abortedAt).toBeLessThan(expiry);
+    expect(renew.mock.calls.length).toBeGreaterThan(3);
+    // Until expiry the lease is live, so no recover can start while the old node might still run.
+    await expect(recover(graph, store)).rejects.toEqual(code("GraphRunConflict"));
+    vi.setSystemTime(expiry + 1);
+    renew.mockRestore();
+    await expect(recover(graph, store)).resolves.toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(counts).toEqual({ a: 2, b: 1, c: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("a recovered run fences its old writer: the old engine's next step write conflicts and it writes nothing more", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const started = deferred(), release = deferred();

@@ -58,7 +58,7 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | `sessions` | [sessions](#sessions) | Session records. |
 | `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
 | `records` | `RecordStore` | Independent records, untyped: `append({ id?, namespace, scope?, data })`, `get(namespace, id, query?)`, `list({ namespace, ... })` with JSON `data`. Plugins and applications use the typed facade on top of it, [`storage.records`](plugin.md#storagerecords) or `createRecords(backend.records)`, which validates with a `defineRecord` schema. |
-| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Database backends leave your connection open. Called when the registering plugin, or the Controller for the default backend, is disposed. |
+| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Calls already running are neither interrupted nor awaited, so end your connection only after they settle. Database backends leave your connection open. Called when the registering plugin, or the Controller for the default backend, is disposed, so give each Controller its own backend over the same connection. |
 
 The Controller wraps every port so a thrown error is marked with `source: "storage"`. Throw `TessarError` with the codes below so callers can tell conflicts from outages; any other error is treated as a storage failure.
 

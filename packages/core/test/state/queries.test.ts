@@ -87,5 +87,6 @@ it("only get reads a soft-deleted Thread with includeDeleted; page and list alwa
   expect(await backend.threads.get(deleted.id)).toBeNull();
   expect((await backend.threads.page({ includeDeleted: true } as never)).items.map((t) => t.id)).toEqual([kept.id]);
   expect((await queries.listThreads({})).items.map((t) => t.id)).toEqual([kept.id]);
+  expect((await backend.threads.list({})).map((t) => t.id)).toEqual([kept.id]);
   await backend.close();
 });

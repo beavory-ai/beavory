@@ -212,6 +212,7 @@ describe("tessar graph", () => {
 
   it("runs rejects a --limit that is not a positive integer and passes range errors to the store", async () => {
     const { command } = setup([linear()]);
+    await expect(command("runs", "linear", "--cursor", "")).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("[--cursor <cursor>]") });
     for (const limit of ["0", "-1", "1.5", "x", "01"])
       await expect(command("runs", "linear", "--limit", limit)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("[--cursor <cursor>]") });
     await expect(command("runs", "linear", "--limit", "201")).rejects.toThrow("Page limit must be 1..200");

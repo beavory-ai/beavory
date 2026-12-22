@@ -18,7 +18,7 @@ const help = `Usage:
   tessar graph run <graphId> (--input <json> | --input-file <path>)
   tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
   tessar graph recover <graphId> <runId>
-  tessar graph runs <graphId> [--status <status>]
+  tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
   tessar graph draw <graphId> [-o <file>]
 
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend

@@ -85,7 +85,7 @@ it("compiles every generated template and hook against the public SDK and runs g
     expect(manifest.scripts.typecheck).toBeTruthy();
     for (const name of ["core", "openai"]) {
       const sdk = JSON.parse(await readFile(resolve(`packages/${name}/package.json`), "utf8"));
-      expect(manifest.dependencies[`@tessar/${name}`]).toContain(sdk.version);
+      expect(manifest.dependencies[`@tessar/${name}`]).toBe(`^${sdk.version}`);
     }
     await linkSdk(root);
     for (const [name, answers] of COMPOSITIONS) await run(cli, ["new", name], root, answers);

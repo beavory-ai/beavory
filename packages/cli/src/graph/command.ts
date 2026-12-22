@@ -17,7 +17,7 @@ export interface GraphIO {
 
 const SUBCOMMAND = { LIST: "list", RUN: "run", RESUME: "resume", RECOVER: "recover", RUNS: "runs", DRAW: "draw" } as const;
 type Subcommand = (typeof SUBCOMMAND)[keyof typeof SUBCOMMAND];
-const USAGE = {
+export const USAGE = {
   [SUBCOMMAND.LIST]: "Usage: tessar graph list",
   [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> (--input <json> | --input-file <path>)",
   [SUBCOMMAND.RESUME]: "Usage: tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
@@ -70,7 +70,8 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
   if (subcommand === SUBCOMMAND.RESUME && values.answer === undefined) usage(USAGE[SUBCOMMAND.RESUME]);
   if (values.answer !== undefined) json(values.answer, "--answer");
   if (values.status !== undefined && !RUN_STATUSES.includes(values.status)) usage(`--status must be one of ${RUN_STATUSES.join(", ")}`);
-  if (values.limit !== undefined && !LIMIT_PATTERN.test(values.limit)) usage(USAGE[SUBCOMMAND.RUNS]);
+  // An empty --cursor would silently mean the first page, so it is refused like a bad --limit.
+  if ((values.limit !== undefined && !LIMIT_PATTERN.test(values.limit)) || values.cursor === "") usage(USAGE[SUBCOMMAND.RUNS]);
   return { subcommand, positionals: parsed.positionals, values };
 }
 

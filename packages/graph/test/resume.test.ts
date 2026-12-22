@@ -371,6 +371,26 @@ describe("recover a crashed run", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("a renew that fails after the consumer stopped reading arms no retry and renews nothing more", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    const store = new MemoryGraphStore();
+    let failRenew!: (error: Error) => void;
+    const renew = vi.spyOn(store, "renew").mockImplementation(() => new Promise((_resolve, reject) => { failRenew = reject; }));
+    const events = chain().stream({}, { store, runId: "r1" });
+    await events.next();
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
+    expect(renew).toHaveBeenCalledTimes(1);
+    const closed = events.return();
+    // Let return() reach the run's finally, which stops the timers and queues the cancelled outcome behind the renew.
+    await vi.advanceTimersByTimeAsync(0);
+    failRenew(new Error("db down"));
+    await closed;
+    expect((await store.get("chain", "r1"))!.status).toBe("cancelled");
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS);
+    expect(renew).toHaveBeenCalledTimes(1);
+  });
+
   it("a recovered run fences its old writer: the old engine's next step write conflicts and it writes nothing more", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const started = deferred(), release = deferred();

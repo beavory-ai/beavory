@@ -86,10 +86,12 @@ export async function* persist(
   let renewError: unknown;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let deadline: ReturnType<typeof setTimeout> | undefined;
+  // Once the run is fenced or its end path started, nothing arms a timer again.
   const renew = () => {
     clearTimeout(retry);
+    if (fenced || finished) return;
     write(() => store.renew(graphId, runId, version)).catch((error) => {
-      if (fenced) return;
+      if (fenced || finished) return;
       renewError = error;
       retry = setTimeout(renew, LEASE_RETRY_MS);
       retry.unref?.();
@@ -97,7 +99,7 @@ export async function* persist(
   };
   const watchLease = () => {
     clearTimeout(deadline);
-    if (!leaseExpiresAt || fenced) return;
+    if (!leaseExpiresAt || fenced || finished) return;
     deadline = setTimeout(() => { if (!fenced) stop(`Run ${runId} lost its lease: it could not be renewed in time; this writer stopped`, renewError); },
       Date.parse(leaseExpiresAt) - LEASE_MARGIN_MS - Date.now());
     deadline.unref?.();

@@ -92,13 +92,14 @@ export class GraphRunClient {
  * The request body and the run id, known before the response: a new run without `options.runId` gets one, so the call
  * can abort it before the server answers and does not depend on the `tessar-run-id` header; a resume or recover names
  * its run. Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back. A recover
- * is sent unchanged; as in core, nothing else may stand beside it.
+ * is sent unchanged; as in core, it is exactly `{ runId }` with nothing beside it.
  */
 function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string; resume: boolean } {
   if (input && typeof input === "object" && Object.hasOwn(input, RECOVER_KEY)) {
-    if (Object.keys(input).length !== 1) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
     const { recover } = input as Extract<GraphInput, { recover: unknown }>;
-    return { body: { recover, options: call }, runId: recover?.runId, resume: true };
+    if (Object.keys(input).length !== 1 || !recover || typeof recover !== "object" || Object.keys(recover).join() !== "runId" || typeof recover.runId !== "string")
+      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
+    return { body: { recover, options: call }, runId: recover.runId, resume: true };
   }
   if (Object.hasOwn(input, RESUME_KEY)) {
     const { runId, answers } = (input as Extract<GraphInput, { resume: unknown }>).resume;

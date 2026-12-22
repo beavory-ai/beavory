@@ -128,7 +128,7 @@ describe("tessar graph", () => {
   it("resume of an unknown run explains the in-memory store", async () => {
     const { command } = setup([approvalGraph()]);
     await expect(command("resume", "approval", "missing", "--answer", "{}")).rejects.toMatchObject({
-      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore to resume or list runs from the CLI."),
+      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore to resume, recover or list runs from the CLI."),
     });
   });
 
@@ -175,7 +175,7 @@ describe("tessar graph", () => {
   it("runs filters by status; an unknown status is rejected", async () => {
     const { command, lines } = setup([approvalGraph()]);
     await command("runs", "approval");
-    expect(lines).toEqual(["This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI."]);
+    expect(lines).toEqual(["This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI."]);
     await command("run", "approval", "--input", "{}");
     const first = runIdOf(lines);
     await command("run", "approval", "--input", "{}");

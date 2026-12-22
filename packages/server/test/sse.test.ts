@@ -172,6 +172,21 @@ test("an idle event stream sends a keep-alive comment every 15 s and drops its t
   } finally { vi.useRealTimers(); }
 });
 
+test("a viewer that has not read the last keep-alive gets no more queued behind it", async () => {
+  vi.useFakeTimers();
+  try {
+    const reader = new SseTransport().openEvents(() => () => { }).getReader();
+    // Three intervals pass unread: only the first keep-alive is written, so they do not pile up in memory.
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe(": keep-alive\n\n");
+    let second: ReadableStreamReadResult<Uint8Array> | undefined;
+    void reader.read().then(result => { second = result; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second).toBeUndefined();
+    await reader.cancel();
+  } finally { vi.useRealTimers(); }
+});
+
 test("openEvents on a closed transport detaches the viewer so the producer drops its events", async () => {
   const transport = new SseTransport();
   transport.close();

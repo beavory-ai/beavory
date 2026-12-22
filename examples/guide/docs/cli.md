@@ -446,7 +446,7 @@ Each line is a run ID, its status and when it last changed, newest first. `--sta
 Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume`, `recover` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
 
 ```text
-This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI.
+This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.
 ```
 
 Register a database store for any graph you want to resume from the CLI: `createLibsqlGraphStore`, `createPostgresqlGraphStore` or `createMongoDBGraphStore`, from the `/graph` entry of each database package. See [Graphs](graph.md) and the [graph store reference](../reference/graph.md#database-stores).

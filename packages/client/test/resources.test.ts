@@ -495,7 +495,10 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
 test("a graph recover with any other key is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
   const graph = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
-  for (const input of [{ recover: { runId: "r" }, extra: 1 }, { recover: { runId: "r" }, resume: { runId: "r", answers: [] } }] as never[])
+  for (const input of [
+    { recover: { runId: "r" }, extra: 1 }, { recover: { runId: "r" }, resume: { runId: "r", answers: [] } },
+    { recover: null }, { recover: "r" }, { recover: [] }, { recover: {} }, { recover: { runId: 1 } }, { recover: { runId: "r", answers: [] } },
+  ] as never[])
     for (const call of [() => graph.run(input), () => graph.stream(input)])
       await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { runId }" });
   expect(fetcher).not.toHaveBeenCalled();

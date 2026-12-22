@@ -204,6 +204,25 @@ describe("graph routes", () => {
       expect(await old).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
       expect((await call("/api/graphs/chain/runs/r1")).data).toMatchObject({ status: "completed" });
     });
+
+    it("the stream a recover took the run from ends with a failed GraphRunConflict graph.end; the stored run tells its real status", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      let release!: () => void;
+      const { graph, counts } = chain(new Promise<void>((done) => { release = done; }));
+      const store = new MemoryGraphStore();
+      const { call, url } = await serve([{ graph, store }]);
+      const warn = vi.spyOn(console, "warn");
+      const old = fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: {}, options: { runId: "r1" } }) });
+      await vi.waitFor(() => expect(counts.a).toBe(1));
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      try { expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" } })).toMatchObject({ status: 200, data: { status: "completed" } }); }
+      finally { release(); }
+      const events = parseEvents(await (await old).text());
+      expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: "r1", status: "failed", error: { code: "GraphRunConflict", retryable: false } } });
+      expect((await call("/api/graphs/chain/runs/r1")).data).toMatchObject({ status: "completed" });
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    });
   });
 
   it("a bad answer is 400 and the run stays suspended", async () => {

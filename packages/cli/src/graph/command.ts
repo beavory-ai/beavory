@@ -28,7 +28,7 @@ const USAGE = {
 const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "failed", "cancelled"];
 const RUN_NOT_FOUND = "GraphRunNotFound";
 const OUTCOME_STATUS_COMPLETED = "completed";
-const MEMORY_STORE_HINT = "This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI.";
+const MEMORY_STORE_HINT = "This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.";
 export const FAILED_EXIT_CODE = 1;
 const OPTIONS: Record<Subcommand, ParseArgsOptionsConfig> = {
   [SUBCOMMAND.LIST]: {},

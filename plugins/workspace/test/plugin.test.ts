@@ -73,6 +73,16 @@ it("needs exactly one of root or sandbox", () => {
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("LocalSandbox") }));
 });
 
+it("takes true, false or an options object for exec_command", () => {
+  for (const exec_command of [null, 5, [], "yes"])
+    expect(() => new WorkspacePlugin({ root, tools: { exec_command: exec_command as never } })).toThrow(expect.objectContaining({
+      code: "InvalidConfiguration",
+      message: "tools.exec_command must be true, false or an options object",
+    }));
+  for (const exec_command of [true, false, {}, undefined])
+    expect(() => new WorkspacePlugin({ root, tools: { exec_command } })).not.toThrow();
+});
+
 it("rejects a remote sandbox", () => {
   const sandbox = fakeSandbox({ location: "remote", hostRoot: undefined });
   expect(() => new WorkspacePlugin({ sandbox })).toThrow(expect.objectContaining({

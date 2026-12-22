@@ -312,6 +312,7 @@ const workspace = new WorkspacePlugin({
 ```
 
 - A tool you leave out keeps its name and defaults. An unknown key in `tools` throws `InvalidConfiguration`.
+- `exec_command` takes `true` (the defaults), `false` or an options object. Anything else, such as `null`, throws `InvalidConfiguration`.
 - `stop_command` and `command_output` take only `name`. They exist only while `exec_command` is on.
 - Renaming flows through: the `exec_command` description and the exit message name the renamed output tool. Hooks see the new name in `event.payload.tool.name`.
 

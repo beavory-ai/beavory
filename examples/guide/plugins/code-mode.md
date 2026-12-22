@@ -472,7 +472,7 @@ try {
 
 - **Only the script moves.** Your tools still run on the host, so their credentials never enter the sandbox. Tool lookup, validation, ordering, replay, approval, the timeout, the size cap and `transformResult` also stay on the host.
 - **The script behaves the same.** It still cannot read files, even in a sandbox shared with Workspace.
-- **`node` must be on the sandbox's PATH**, version 24.22.1 or newer. The default `DockerSandbox` image has it. If the sandbox cannot find `node`, the run fails with `InvalidConfiguration`.
+- **`node` must be on the sandbox's PATH**, version 24.22.1 or newer. The default `DockerSandbox` image has it. If the sandbox cannot find `node`, the run fails with `InvalidConfiguration`: every sandbox reports a missing program as exit code 127, which Code Mode reads as `node` missing.
 - **Startup.** The plugin starts the sandbox during `controller.initialize()`, so an unavailable sandbox fails there, not on the first script. The host then waits up to 30 seconds for each new process to answer; the run's `timeoutMs` still applies.
 - **You own the sandbox.** The plugin starts it but never closes it. Close it after the Controller.
 
@@ -493,7 +493,7 @@ new CodeModePlugin({
 });
 ```
 
-`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
+`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). `maxTokens` must be a positive integer; `NaN`, `0`, a fraction or `Infinity` throws `InvalidConfiguration`. Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
 
 ```ts
 truncateResult({ rows: fiftyRows }, { maxTokens: 100 });

@@ -57,7 +57,10 @@ function configureTool<Options extends { name?: string }>(
 }
 
 function execOptions<Options extends object>(options: true | ToolOptions<Options> | undefined): ToolOptions<Options> {
-  return options === undefined || options === true ? {} as Options : options;
+  if (options === undefined || options === true) return {} as Options;
+  if (options !== false && (options === null || typeof options !== "object" || Array.isArray(options)))
+    invalidConfiguration("tools.exec_command must be true, false or an options object");
+  return options;
 }
 
 export class WorkspacePlugin implements Plugin {

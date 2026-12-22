@@ -80,7 +80,9 @@ const workspace = new WorkspacePlugin({
 ```
 
 Set a tool to `false` to disable it; `exec_command: false` also removes
-`stop_command` and `command_output`. `name` changes the name advertised to the
+`stop_command` and `command_output`. `exec_command` also accepts `true` for its
+defaults; any other value than `true`, `false` or an options object (such as
+`null`) throws `InvalidConfiguration`. `name` changes the name advertised to the
 model. `reconcile` takes the callback for that tool. Tools omitted from
 `tools` use their original names and default settings.
 

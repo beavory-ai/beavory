@@ -61,6 +61,14 @@ describe("truncateResult", () => {
     }
   });
 
+  it("rejects options that are not an object or a maxTokens that is not a positive integer", () => {
+    const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "maxTokens must be a positive safe integer" });
+    for (const maxTokens of [Number.NaN, 0, -1, 1.5, Number.POSITIVE_INFINITY])
+      expect(() => truncateResult({ a: 1 }, { maxTokens })).toThrow(invalid);
+    expect(() => truncateResult({ a: 1 }, null as never)).toThrow(invalid);
+    expect(truncateResult({ a: 1 }, { maxTokens: 2 })).toEqual({ a: 1 });
+  });
+
   it("truncates wide values quickly", () => {
     const inputs: JsonValue[] = [
       Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`k${i}`, "x".repeat(100)])),

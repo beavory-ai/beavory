@@ -460,7 +460,7 @@ interface GraphStore {
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
 | `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
 
-`claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value. `create`, `step` and `finish` throw `InvalidData` for data that is not JSON or holds U+0000 or a lone surrogate, in the input, context, state, updates or an outcome, and change nothing.
+`claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value. `create`, `step` and `finish` throw `InvalidData` for data that is not JSON or holds U+0000 or a lone surrogate, and change nothing. `details.target` names the field (`input`, `context`, `state`, `update` with `details.node`, or `payload` with `details.interruptId`) and `details.issues` holds a fixed issue; see [Errors](errors.md).
 
 How a stored run behaves:
 

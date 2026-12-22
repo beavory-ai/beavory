@@ -3,7 +3,7 @@ import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import { CHECKPOINT_VERSION } from "../engine.js";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
-import type { CreateGraphRun, GraphStore } from "../store.js";
+import type { CreateGraphRun, GraphRunOutcome, GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
@@ -223,28 +223,32 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
     }));
 
     it("rejects unstorable and non-JSON data and changes nothing", withStore(async (store) => {
-      for (const input of [
-        { graphId: GRAPH, runId: "bad", input: { text: "a\u0000b" } },
-        { graphId: GRAPH, runId: "bad", input: null, context: { t: "\ud800" } },
-        { graphId: GRAPH, runId: "bad", input: { n: Number.NaN } },
-      ])
-        await expect(store.create(input as CreateGraphRun)).rejects.toEqual(code("InvalidData"));
+      const invalid = (target: string) => expect.objectContaining({ code: "InvalidData", details: expect.objectContaining({ target }) });
+      for (const [input, target] of [
+        [{ graphId: GRAPH, runId: "bad", input: { text: "a\u0000b" } }, "input"],
+        [{ graphId: GRAPH, runId: "bad", input: null, context: { t: "\ud800" } }, "context"],
+        [{ graphId: GRAPH, runId: "bad", input: { n: Number.NaN } }, "input"],
+      ] as const)
+        await expect(store.create(input as CreateGraphRun)).rejects.toEqual(invalid(target));
       expect(await store.get(GRAPH, "bad")).toBeNull();
       const run = await store.create({ graphId: GRAPH, input: null });
-      for (const entry of [
-        { ...step(0), state: { v: "a\u0000b" } },
-        { ...step(0), updates: { a: { v: "a\u0000b" } } },
-        { ...step(0), state: { at: new Date() } },
-        { ...step(0), updates: { a: { at: new Date() } } },
-      ])
-        await expect(store.step(GRAPH, run.runId, run.version, entry as StepEntry<JsonObject>)).rejects.toEqual(code("InvalidData"));
+      for (const [entry, target] of [
+        [{ ...step(0), state: { v: "a\u0000b" } }, "state"],
+        [{ ...step(0), updates: { a: { v: "a\u0000b" } } }, "update"],
+        [{ ...step(0), state: { at: new Date() } }, "state"],
+        [{ ...step(0), updates: { a: { at: new Date() } } }, "update"],
+      ] as const)
+        await expect(store.step(GRAPH, run.runId, run.version, entry as StepEntry<JsonObject>)).rejects.toEqual(invalid(target));
       expect(await store.get(GRAPH, run.runId)).toEqual(run);
       expect((await store.steps(GRAPH, run.runId)).items).toEqual([]);
       // The rejected writes left the version as it was: a valid step at it succeeds.
       const stepped = await store.step(GRAPH, run.runId, run.version, step(0));
-      await expect(store.finish(GRAPH, run.runId, stepped.version, {
-        status: "suspended", state: {}, interrupts: [{ ...INTERRUPT, payload: { text: "\ud800" } }], checkpoint: CHECKPOINT,
-      })).rejects.toEqual(code("InvalidData"));
+      for (const [outcome, target] of [
+        [{ status: "suspended", state: {}, interrupts: [{ ...INTERRUPT, payload: { text: "\ud800" } }], checkpoint: CHECKPOINT }, "payload"],
+        [{ status: "completed", state: { v: "a\u0000b" } }, "state"],
+        [{ status: "completed", state: {}, context: { t: "a\u0000b" } }, "context"],
+      ] as const)
+        await expect(store.finish(GRAPH, run.runId, stepped.version, outcome as GraphRunOutcome)).rejects.toEqual(invalid(target));
       expect(await store.get(GRAPH, run.runId)).toEqual(stepped);
     }));
 

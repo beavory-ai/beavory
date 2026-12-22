@@ -1,4 +1,7 @@
-import { assertStorableJson, immutable, normalizeScope, randomIds, requireId, systemClock, type JsonObject } from "@tessar/core";
+import {
+  assertJson, assertStorableJson, DATA_TARGET, hasUnstorableText, immutable, normalizeScope, randomIds, requireId, systemClock, TessarError,
+  type DataTarget, type JsonObject,
+} from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import type { StepEntry } from "./events.js";
 import {
@@ -13,6 +16,10 @@ import {
 const RUN_ID_KIND = "run";
 // Fits a 32-bit INTEGER column with room for 2^30 writes.
 const MAX_INITIAL_VERSION = 2 ** 30;
+const INVALID_DATA = "InvalidData";
+// Fixed issues: the data itself never appears in an error.
+const NOT_JSON_ISSUE = "value: expected JSON data";
+const UNSTORABLE_ISSUE = "value: expected text without U+0000 or lone surrogates";
 
 /*
  * Run transitions shared by every GraphStore. A store reads the current run, calls one of these
@@ -22,6 +29,8 @@ const MAX_INITIAL_VERSION = 2 ** 30;
 
 export function prepareGraphRun(run: CreateGraphRun): GraphRun {
   requireId(run.graphId, "graph id");
+  checkStorable(run.input, DATA_TARGET.INPUT);
+  if (run.context !== undefined) checkStorable(run.context, DATA_TARGET.CONTEXT);
   const runId = requireId(run.runId ?? randomIds.next(RUN_ID_KIND), "run id");
   const now = systemClock.now();
   return storable<GraphRun>({
@@ -39,6 +48,8 @@ export function claimGraphRun(run: GraphRun, version: number): GraphRun {
 
 export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
+  checkStorable(step.state, DATA_TARGET.STATE);
+  for (const [node, update] of Object.entries(step.updates)) checkStorable(update, DATA_TARGET.UPDATE, { node });
   const record = storable<GraphStepRecord>({
     graphId: run.graphId, runId: run.runId, index: step.index, nodes: step.nodes, updates: step.updates as Record<string, JsonObject>,
     state: step.state, createdAt: systemClock.now(),
@@ -48,6 +59,10 @@ export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<Jso
 
 export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRunOutcome): GraphRun {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
+  if (outcome.context !== undefined) checkStorable(outcome.context, DATA_TARGET.CONTEXT);
+  if ("state" in outcome) checkStorable(outcome.state, DATA_TARGET.STATE);
+  if (outcome.status === GRAPH_RUN_STATUS.SUSPENDED)
+    for (const interrupt of outcome.interrupts) checkStorable(interrupt.payload, DATA_TARGET.PAYLOAD, { interruptId: interrupt.id });
   const context = outcome.context === undefined ? run.context : outcome.context;
   if (outcome.status === GRAPH_RUN_STATUS.SUSPENDED)
     return next({ ...run, status: outcome.status, context, state: outcome.state, interrupts: outcome.interrupts, checkpoint: outcome.checkpoint });
@@ -70,7 +85,21 @@ function next(run: GraphRun): GraphRun {
   return storable<GraphRun>({ ...run, version: run.version + 1, updatedAt: systemClock.now() });
 }
 
-/** An immutable copy of JSON every store can keep: no U+0000 or lone surrogates. */
+/** Throws InvalidData with `target` and a fixed issue for a field that is not JSON or holds U+0000 or a lone surrogate. */
+function checkStorable(value: unknown, target: DataTarget, details?: Record<string, unknown>): void {
+  let issue: string | null = null;
+  try {
+    assertJson(value);
+    if (hasUnstorableText(value)) issue = UNSTORABLE_ISSUE;
+  } catch (error) {
+    if (!TessarError.isInstance(error) || error.code !== INVALID_DATA) throw error;
+    issue = NOT_JSON_ISSUE;
+  }
+  if (issue)
+    throw new TessarError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
+}
+
+/** An immutable copy of JSON every store can keep, for fields without a target of their own: no U+0000 or lone surrogates. */
 function storable<T>(value: T): T {
   const copy = immutable(value) as T;
   assertStorableJson(copy);

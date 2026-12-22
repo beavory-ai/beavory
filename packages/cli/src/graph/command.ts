@@ -22,10 +22,11 @@ const USAGE = {
   [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> (--input <json> | --input-file <path>)",
   [SUBCOMMAND.RESUME]: "Usage: tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
   [SUBCOMMAND.RECOVER]: "Usage: tessar graph recover <graphId> <runId>",
-  [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>]",
+  [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]",
   [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",
 } as const;
 const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "failed", "cancelled"];
+const LIMIT_PATTERN = /^[1-9]\d*$/;
 const RUN_NOT_FOUND = "GraphRunNotFound";
 const OUTCOME_STATUS_COMPLETED = "completed";
 const MEMORY_STORE_HINT = "This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.";
@@ -35,7 +36,7 @@ const OPTIONS: Record<Subcommand, ParseArgsOptionsConfig> = {
   [SUBCOMMAND.RUN]: { input: { type: "string" }, "input-file": { type: "string" } },
   [SUBCOMMAND.RESUME]: { answer: { type: "string" }, interrupt: { type: "string" } },
   [SUBCOMMAND.RECOVER]: {},
-  [SUBCOMMAND.RUNS]: { status: { type: "string" } },
+  [SUBCOMMAND.RUNS]: { status: { type: "string" }, limit: { type: "string" }, cursor: { type: "string" } },
   [SUBCOMMAND.DRAW]: { output: { type: "string", short: "o" } },
 };
 const POSITIONALS: Record<Subcommand, number> = {
@@ -69,6 +70,7 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
   if (subcommand === SUBCOMMAND.RESUME && values.answer === undefined) usage(USAGE[SUBCOMMAND.RESUME]);
   if (values.answer !== undefined) json(values.answer, "--answer");
   if (values.status !== undefined && !RUN_STATUSES.includes(values.status)) usage(`--status must be one of ${RUN_STATUSES.join(", ")}`);
+  if (values.limit !== undefined && !LIMIT_PATTERN.test(values.limit)) usage(USAGE[SUBCOMMAND.RUNS]);
   return { subcommand, positionals: parsed.positionals, values };
 }
 
@@ -145,13 +147,18 @@ export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promis
     catch (error) { return notFound(store, error); }
   }
   const { graph, store } = registration(graphId!);
-  const page = await store.list({ graphId: graph.id, ...(values.status ? { status: values.status as GraphRun["status"] } : {}) });
+  const page = await store.list({
+    graphId: graph.id,
+    ...(values.status ? { status: values.status as GraphRun["status"] } : {}),
+    ...(values.limit !== undefined ? { limit: Number(values.limit) } : {}),
+    ...(values.cursor !== undefined ? { cursor: values.cursor } : {}),
+  });
   if (!page.items.length) {
     const { MemoryGraphStore } = await loadGraphModule();
     io.print(store instanceof MemoryGraphStore && values.status === undefined ? MEMORY_STORE_HINT : "No runs.");
   }
-  for (const run of page.items) io.print(`${run.runId}  ${run.status}  ${run.updatedAt}`);
-  if (page.nextCursor) io.print("More runs not shown.");
+  for (const run of page.items) io.print(`${run.runId}  ${run.status}  ${run.createdAt}`);
+  if (page.nextCursor) io.print(`Next cursor: ${page.nextCursor}`);
   return 0;
 }
 

@@ -120,9 +120,9 @@ runtime hosting, watch mode and an interactive chat interface are outside its sc
 ## Maintaining templates
 
 Editable source templates live in `templates/`: a project directory and separate
-agent, tool, controller, session and plugin templates. `.tpl` files contain ordinary output
+agent, tool, controller, session, plugin and graph templates. `.tpl` files contain ordinary output
 text with `{{name}}`, `{{className}}`, `{{variableName}}`, `{{event}}` or dependency
-version placeholders. Generated projects use a compatible Core range so the
+version placeholders. Generated projects give every `@tessar/*` dependency a compatible `^` range, so the
 selected backend's peer requirement can pick a newer Core patch. Missing
 placeholder values fail before writing output.
 
@@ -166,7 +166,7 @@ tessar graph list
 tessar graph run <graphId> (--input <json> | --input-file <path>)
 tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
 tessar graph recover <graphId> <runId>
-tessar graph runs <graphId> [--status <status>]
+tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
 tessar graph draw <graphId> [-o <file>]
 ```
 

@@ -187,6 +187,36 @@ describe("tessar graph", () => {
     await expect(command("runs", "approval", "--status", "done")).rejects.toMatchObject({ code: "InvalidArguments" });
   });
 
+  it("runs pages newest created first with --limit and --cursor", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const graph = linear();
+      const { command, lines, store } = setup([graph]);
+      const ids: string[] = [];
+      for (let i = 0; i < 5; i++) {
+        vi.setSystemTime(Date.UTC(2026, 0, 1, 0, 0, i));
+        ids.push((await graph.run({}, { store })).runId);
+      }
+      expect(await command("runs", "linear", "--limit", "2")).toBe(0);
+      expect(lines.slice(0, 2).map((line) => line.split("  ")[0])).toEqual([ids[4], ids[3]]);
+      expect(lines[0]).toMatch(/^\S+  completed  2026-01-01T00:00:04\.000Z$/);
+      const cursor = lines[2]!.replace("Next cursor: ", "");
+      expect(lines).toHaveLength(3);
+      lines.length = 0;
+      await command("runs", "linear", "--limit", "10", "--cursor", cursor);
+      expect(lines.map((line) => line.split("  ")[0])).toEqual([ids[2], ids[1], ids[0]]);
+      lines.length = 0;
+      await expect(command("runs", "linear", "--cursor", "bad")).rejects.toMatchObject({ code: "InvalidCursor" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("runs rejects a --limit that is not a positive integer and passes range errors to the store", async () => {
+    const { command } = setup([linear()]);
+    for (const limit of ["0", "-1", "1.5", "x", "01"])
+      await expect(command("runs", "linear", "--limit", limit)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("[--cursor <cursor>]") });
+    await expect(command("runs", "linear", "--limit", "201")).rejects.toThrow("Page limit must be 1..200");
+  });
+
   it("a run created with a scope can be listed and resumed", async () => {
     const graph = approvalGraph();
     const { command, lines, store } = setup([graph]);

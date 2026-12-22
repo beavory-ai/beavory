@@ -606,7 +606,7 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 | `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
 | `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
 | `tessar graph recover <graphId> <runId>` | Continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a crashed run](#recover-a-crashed-run). |
-| `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
+| `tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]` | Prints one page of runs, newest created first, as `runId status createdAt`, then `Next cursor: <cursor>` when more remain; pass it as `--cursor`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
 - **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed or cancelled run prints `failed:` or `cancelled:` with the error's code and message.

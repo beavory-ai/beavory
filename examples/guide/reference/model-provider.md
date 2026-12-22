@@ -234,4 +234,4 @@ Builds profiles for an adapter that implements `Model` itself, as `@tessar/opena
 - [Agent](agent.md)
 - [Session](session.md#model)
 - [Plugin](plugin.md)
-- [Testing](testing.md): `ScriptedProvider` is a ready-made adapter for tests.
+- [Testing](testing.md): `MockModel` is a ready-made adapter for tests.

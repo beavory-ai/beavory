@@ -165,7 +165,7 @@ supported. Filter deletion requires a nonempty filter.
 
 Text, metadata keys and values, source values and queries holding U+0000 or a
 lone surrogate reject with `InvalidData` before the model call, with
-`details: { target, issues, index }` naming no value; PostgreSQL could not store
+`details: { target, issues }` naming no value (plus the content's `index` on insert); PostgreSQL could not store
 them. A source value or top-level scalar metadata value whose filter token,
 `canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes rejects the same
 way: every Tessar vector store keeps MongoDB Search's term limit.
@@ -185,7 +185,8 @@ halfvec or reducing dimensions. Original
 vectors are retained separately for readback. Unfiltered search is approximate:
 the index may change which records come back, not how many. HNSW returns at most
 `hnsw.ef_search` rows (default 40), so Tessar raises `hnsw.ef_search` to `topK`
-(never below 40) for that query's transaction only, with
+(never below 40, nor below a higher value your server or session already sets)
+for that query's transaction only, with
 `set_config(..., true)`; no session or global setting changes. Dead tuples can
 still lower the count until vacuum removes them. Other server and index tuning
 stays with the developer. See

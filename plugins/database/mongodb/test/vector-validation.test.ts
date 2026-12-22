@@ -16,9 +16,9 @@ describe("MongoDB vector validation", () => {
     expect(predicate({ metadata: { newlyAdded: "x", missing: null }, source: { uri: "1" } })).toEqual([
       '["source","uri","1"]', '["metadata","newlyAdded","x"]', '["metadata","missing",null]',
     ]);
-    expect(predicate({ metadata: JSON.parse('{"__proto__":null,"a\\u0000b":true}') })).toEqual([
-      '["metadata","__proto__",null]', '["metadata","a\\u0000b",true]',
-    ]);
+    expect(predicate({ metadata: JSON.parse('{"__proto__":null}') })).toEqual(['["metadata","__proto__",null]']);
+    // A key no store could hold never matches: a malformed option, like on the SQL backends.
+    expect(() => predicate({ metadata: JSON.parse('{"a\\u0000b":true}') })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });
 
   it("enforces the UTF-8 term boundary on inserts and filters", () => {

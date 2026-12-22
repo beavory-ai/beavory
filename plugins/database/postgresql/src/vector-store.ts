@@ -14,8 +14,7 @@ import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
   INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
 } from "./vector-validation.js";
-
-const DISPOSED = "Disposed";
+import { DISPOSED } from "./closed.js";
 /** pgvector's default `hnsw.ef_search`; its maximum, 1000, equals the largest topK (pgvector src/hnsw.h). */
 const PG_DEFAULT_EF_SEARCH = 40;
 
@@ -157,8 +156,10 @@ implements VectorStore<Metadata, MetadataInput> {
     this.#assertModel();
     if (vector!.length !== dimensions) invalid("Query embedding has different dimensions from the collection");
     return this.#transaction(async client => {
-      // HNSW returns at most ef_search rows; raise it for this transaction only so the index yields topK.
-      if (!where) await client.query("SELECT set_config('hnsw.ef_search', $1, true)", [String(Math.max(topK, PG_DEFAULT_EF_SEARCH))]);
+      // HNSW returns at most ef_search rows; raise it for this transaction only so the index yields topK, never
+      // lowering a higher server or session value. Unset (library not loaded yet) reads NULL, which GREATEST skips.
+      if (!where) await client.query(`SELECT set_config('hnsw.ef_search',
+        GREATEST($1::int, NULLIF(current_setting('hnsw.ef_search', true), '')::int)::text, true)`, [String(Math.max(topK, PG_DEFAULT_EF_SEARCH))]);
       const distance = `embedding OPERATOR(${this.#vectorSchema}.<=>) $1::${this.#vectorSchema}.vector`;
       // Materialization forces exact ranking of the filtered subset before topK.
       const prefix = where ? `WITH matched AS MATERIALIZED (SELECT * FROM ${this.#table} WHERE ${where.sql})` : "";
@@ -250,6 +251,8 @@ implements VectorStore<Metadata, MetadataInput> {
         const extension = await client.query("SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'");
         if (!extension.rows.length) invalid("PostgreSQL vector store requires the vector extension", INVALID_CONFIGURATION);
         this.#vectorSchema = quote(extension.rows[0].schema);
+        // Schema, then claim the name, then compare: all in one transaction, so a model mismatch rolls back and
+        // leaves no tables, row or indexes behind for a collection this store does not own.
         await initializeVectorSchema(client, this.#names());
         await client.query(`INSERT INTO ${this.#collections}(name,model) VALUES($1,$2::jsonb) ON CONFLICT(name) DO NOTHING`, [this.#collection, canonicalJson(this.#model)]);
         const saved = await client.query(`SELECT model,dimensions FROM ${this.#collections} WHERE name=$1`, [this.#collection]);

@@ -176,8 +176,8 @@ contain `id`, `createdAt`, complete `content` and descending `score`, without ve
 
 - `search(query, { topK?, scoreThreshold?, filter? }?)` embeds the query and uses
   native `$vectorSearch`. Unfiltered search is approximate (ANN) with
-  `numCandidates` = min(10000, 20 × topK); topK is a maximum, not a guarantee of
-  that many results. Filtered search uses `exact: true` and
+  `numCandidates` = min(10000, 20 × topK). It returns min(topK, matching records);
+  only index lag right after a write can return fewer. Filtered search uses `exact: true` and
   ranks the matching subset exactly, which can cost more on large collections.
   MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
   optional scoreThreshold is an inclusive minimum in [-1, 1].

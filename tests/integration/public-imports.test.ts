@@ -1,9 +1,11 @@
 import { expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
+
+const RAG_CHILD_TIMEOUT_MS = 15000;
 it("reads, splits and embeds standalone content and cancels HTTP loading through built exports", () => {
   const result = spawnSync(process.execPath, ["tests/fixtures/rag-consumer.ts"], {
     encoding: "utf8",
-    timeout: 15000,
+    timeout: RAG_CHILD_TIMEOUT_MS,
   });
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
@@ -22,8 +24,8 @@ it("loads the built RAG test doubles without vitest and keeps the conformance su
   const testing = await import('@tessar/rag/testing');
   assert.deepEqual(Object.keys(testing).sort(), ['MockEmbedding', 'MockReranker']);
   assert.equal((await new testing.MockEmbedding().embedQuery('a')).length, 64);
-  await assert.rejects(import('@tessar/rag/testing/vector-store-conformance'), { code: 'ERR_MODULE_NOT_FOUND' });
-  `], { encoding: "utf8" });
+  await assert.rejects(import('@tessar/rag/testing/vector-store-conformance'), { code: 'ERR_MODULE_NOT_FOUND', message: /vitest/ });
+  `], { encoding: "utf8", timeout: RAG_CHILD_TIMEOUT_MS });
   expect(result.error).toBeUndefined();
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toBe("");

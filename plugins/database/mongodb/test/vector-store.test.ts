@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MongoServerError, type Db } from "mongodb";
 import { z } from "zod";
-import { TessarRagError } from "@tessar/rag";
+import { TessarRagError, type VectorFilter } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
 function fixture(metadataSchema?: z.ZodType<any, any>) {
@@ -336,5 +336,30 @@ describe("MongoDBVectorStore", () => {
       () => f.store.searchText("a"), () => f.store.searchNative("a"), () => f.store.delete({ ids: ["id"] }),
     ])
       await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+  });
+
+  it("rejects filters with unstorable text or an oversized token as InvalidConfiguration", async () => {
+    const f = fixture();
+    for (const filter of [
+      { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
+      { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
+    ] as VectorFilter[])
+      for (const call of [() => f.store.list({ filter }), () => f.store.search("a", { filter }), () => f.store.searchText("a", { filter }),
+        () => f.store.searchNative("a", { filter }), () => f.store.delete({ filter })])
+        await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    expect(f.db.createCollection).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized source value and unstorable metadataSchema output before embedding", async () => {
+    const f = fixture();
+    await expect(f.store.insert([{ ...f.content, source: { uri: "u".repeat(40000) } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "input", index: 0 },
+    });
+    const parsed = fixture(z.object({ note: z.string().transform(note => note + "\u0000") }));
+    await expect(parsed.store.insert([{ ...parsed.content, metadata: { note: "x" } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 0 },
+    });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect(parsed.embedding.embedDocuments).not.toHaveBeenCalled();
   });
 });

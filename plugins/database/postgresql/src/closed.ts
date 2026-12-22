@@ -1,6 +1,6 @@
 import { fail } from "@tessar/core";
 
-const DISPOSED = "Disposed";
+export const DISPOSED = "Disposed";
 
 const isPlainObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;

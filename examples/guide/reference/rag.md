@@ -167,10 +167,12 @@ A collection saves the `ref` of its embedding model. Opening it with another mod
 
 Every built-in store applies the same limits, and a store you write should too:
 
-- `topK` is a positive safe integer of at most 1000, default 5. Anything else is `InvalidConfiguration`. `search` returns up to `topK` matching records before `scoreThreshold` is applied.
+- `topK` is a positive safe integer of at most 1000, default 5. Anything else is `InvalidConfiguration`. `search` returns `min(topK, matching records)` before `scoreThreshold` is applied: an approximate index may change which records come back, not how many. The only exceptions are a store whose search index lags (MongoDB, right after a write) and PostgreSQL's note on dead tuples.
 - Text, metadata keys and values, source values and query strings must not contain U+0000 or lone surrogates (core's `hasUnstorableText`). `insert` rejects them with `InvalidData` before calling the embedding model, and so do `search`, `searchText` and `searchNative` for the query. `details` holds `target` (`"metadata"` for metadata, `"input"` for text, source and queries), `issues: ["value: expected text without U+0000 or lone surrogates"]` and, on insert, the content's `index`. Values never appear in the error.
-- Each source value and each top-level scalar metadata value is stored as a filter token, `canonicalJson([scope, key, value])` with `scope` `"source"` or `"metadata"`. A token longer than 32766 UTF-8 bytes, MongoDB Search's term limit, is rejected with `InvalidData` before embedding, on every backend.
+- Each source value and each top-level scalar metadata value has a filter token, `canonicalJson([scope, key, value])` with `scope` `"source"` or `"metadata"`; MongoDB stores it, libSQL and PostgreSQL only measure it. A token longer than 32766 UTF-8 bytes, MongoDB Search's term limit, is rejected with `InvalidData` before embedding, on every backend, with `issues: ["value: expected a filter token of at most 32766 UTF-8 bytes"]`.
+- A filter whose key or value holds U+0000 or a lone surrogate, or whose token would exceed 32766 bytes, could never match a stored record, so `list`, `search`, `searchText`, `searchNative` and `delete` reject it with `InvalidConfiguration`, like any other malformed filter.
 - Vectors longer than the backend's native maximum are rejected with `InvalidData` before anything is written: 65536 dimensions on libSQL, 2000 on PostgreSQL (pgvector HNSW) and 8192 on MongoDB (Vector Search).
+- After `close()` (idempotent), every method rejects `Disposed`.
 - Once `insert` resolves, `get`, `list` and `delete` see the records. `search` and `searchText` can lag on a backend whose search index updates asynchronously (MongoDB).
 - `searchNative` exists only on the PostgreSQL and MongoDB stores.
 
@@ -262,11 +264,11 @@ Registers a Vitest `describe(name)` block with the contract every `VectorStore` 
 - `topK` 0, 1.5 or 1001 and a `scoreThreshold` of 2 reject `InvalidConfiguration`; `scoreThreshold` is inclusive.
 - `list` with `limit: 2` returns every record once, in insertion order; `limit` 0 or 201 rejects `InvalidConfiguration`; a garbled cursor or one from another collection rejects `InvalidData`.
 - `delete` by ids or by filter returns the count, and the records leave `get`, `list` and `search`.
-- U+0000, lone surrogates and a filter token (`canonicalJson([scope, key, value])`) over 32766 UTF-8 bytes reject `InvalidData` with nothing stored.
+- U+0000, lone surrogates and a filter token (`canonicalJson([scope, key, value])`) over 32766 UTF-8 bytes reject `InvalidData` with `details.target`, the fixed issue and the content's `index`, before the embedding model is called, and with nothing stored. A query holding U+0000 rejects the same way from `search` and `searchText`.
 - With `maxDimensions`, vectors one longer than it reject `InvalidData` with nothing stored. Without it the case is skipped, for a store that has no maximum.
-- `close()` twice resolves, then every method rejects `Disposed`.
+- `close()` twice resolves, then every method, `searchText` included, rejects `Disposed`.
 
-`searchText` and `searchNative` are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once a search sees every inserted record. Pass `maxDimensions` when your store has a largest vector length. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
+`searchText` and `searchNative` results are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once searches reflect every insert and delete. With `settle`, each test may run for up to 5 minutes instead of Vitest's `testTimeout`, because a search index can take that long to build. `maxDimensions` must be a positive safe integer, or registering the suite throws `InvalidConfiguration`. Pass `maxDimensions` when your store has a largest vector length. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores with `maxDimensions` 65536, 2000 and 8192; the MongoDB run also passes a `settle` that polls until search returns every listed record.
 
 ```ts
 import { randomUUID } from "node:crypto";
@@ -288,7 +290,7 @@ vectorStoreConformance("libsql vector store", async ({ embedding }) => {
 
 ## Errors
 
-`TessarRagError` extends `TessarError`; check it with `TessarRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable` and `Cancelled`. File system, network and parser errors are thrown unchanged.
+`TessarRagError` extends `TessarError`; check it with `TessarRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable`, `Cancelled` and, from the built-in vector stores, `Disposed` (any call after `close()`) and `InvalidState` (MongoDB, while a search index is not ready yet). File system, network and parser errors are thrown unchanged.
 
 ## Related
 

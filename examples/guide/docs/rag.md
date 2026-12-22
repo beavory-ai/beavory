@@ -209,7 +209,7 @@ console.log(await store.info());
 - **No updates.** Inserting the same chunk again adds a second record. See [Update and delete chunks](#update-and-delete-chunks).
 - **Collections.** `collection` (default `"default"`) separates sets of chunks in one database. Search only looks in the store's own collection.
 - **The model is fixed per collection.** The first time a collection is used, it saves the embedding model's `ref`, and the first insert fixes the vector length. Using the collection later with another model fails on the first call with `InvalidConfiguration` ("Existing collection has a different embedding model"), so you never compare vectors from two models. To change models, use a new collection and insert again.
-- **You own the connection.** `store.close()` does not close the database. Close it yourself after the store.
+- **You own the connection.** `store.close()` does not close the database. Close it yourself after the store. Calling `close()` again does nothing; any other call on a closed store fails with `Disposed`.
 
 ### Type and validate metadata
 
@@ -304,7 +304,7 @@ const results = await store.search("How do I run the app locally?", {
 // ]
 ```
 
-- **`topK`** is the most results to return, 5 by default. An empty collection returns `[]` without calling the model.
+- **`topK`** is the most results to return, 5 by default and at most 1000. You get `topK` results, or every match when there are fewer. An empty collection returns `[]` without calling the model.
 - **`scoreThreshold`** drops results below that cosine similarity, from -1 to 1. Pick it by looking at the scores your embedding model gives for good and bad matches; there is no universal value.
 - **`filter`** keeps only records whose `source` (`uri`, `page`) and top-level `metadata` values match exactly. Every condition must match, and the filter applies before `topK`, so you still get up to `topK` matching results. libSQL searches its vector index without a filter, and compares every matching record with one, which is slower on large collections.
 - Results carry the chunk's `content` but not its vector.
@@ -635,12 +635,14 @@ try {
 | Code | When |
 | --- | --- |
 | `InvalidConfiguration` | Invalid options, such as bytes without a `mimeType`, a malformed filter or a `limit` above 200, or a collection opened with another embedding model |
-| `InvalidData` | Data failed a check, such as metadata that fails `metadataSchema` or a cursor from another collection |
+| `InvalidData` | Data failed a check, such as metadata that fails `metadataSchema`, text holding U+0000 or a cursor from another collection |
 | `UnsupportedFormat` | The reader does not support the file type |
 | `SourceTooLarge` | The source is larger than `maxBytes` |
 | `SourceReadFailed` | A URL answered with an error status |
 | `ExtractionUnavailable` | A PDF has no text to extract |
 | `Cancelled` | You cancelled the read |
+| `Disposed` | A vector store was used after `close()` |
+| `InvalidState` | A MongoDB search index is still being built; try again later |
 
 Errors from the file system, the network, a parser or your embedding model are thrown unchanged, so check for them with their own types.
 

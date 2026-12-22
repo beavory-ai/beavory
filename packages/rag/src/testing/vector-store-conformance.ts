@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { EmbeddingModel } from "../embedding/types.js";
 import type { Content } from "../ingestion/types.js";
 import type { VectorStore } from "../vector-store/types.js";
+import { TessarRagError } from "../errors.js";
 import { MockEmbedding } from "./mock-embedding.js";
 
 /** Vector length of the suite's embedding model. */
@@ -10,6 +11,11 @@ const MAX_TOP_K = 1000;
 const MAX_LIST_LIMIT = 200;
 /** One more byte than MongoDB Search's term limit, which every store keeps for filter tokens. */
 const OVERSIZED_TOKEN_TEXT = "x".repeat(32767);
+/** The test allowance when `settle` is given: an asynchronous search index can take minutes to build. */
+const SETTLE_TEST_TIMEOUT_MS = 300_000;
+const UNSTORABLE_ISSUE = "value: expected text without U+0000 or lone surrogates";
+const FILTER_TOKEN_ISSUE = "value: expected a filter token of at most 32766 UTF-8 bytes";
+const TARGET = { INPUT: "input", METADATA: "metadata" } as const;
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
   INVALID_DATA: "InvalidData",
@@ -17,7 +23,10 @@ const ERROR_CODE = {
 } as const;
 
 export interface VectorStoreConformanceOptions {
-  /** Waits until searches see every inserted record; for stores whose search index is asynchronous. */
+  /**
+   * Waits until searches reflect every insert and delete; for stores whose search index is asynchronous.
+   * When given, each test may run for up to 5 minutes instead of the runner's `testTimeout`.
+   */
   settle?(store: VectorStore): Promise<void>;
   /** The store's largest vector length; when given, longer vectors must reject `InvalidData`. Omit it for a store without a maximum. */
   maxDimensions?: number;
@@ -25,6 +34,9 @@ export interface VectorStoreConformanceOptions {
 
 const content = (text: string, metadata: Content["metadata"] = {}): Content => ({ text, format: "text", metadata });
 const code = (value: string) => expect.objectContaining({ code: value });
+/** R3 shape: the target and the fixed issue, never the rejected value. */
+const invalidData = (target: string, issue: string, extra: Record<string, unknown> = {}) =>
+  expect.objectContaining({ code: ERROR_CODE.INVALID_DATA, details: expect.objectContaining({ target, issues: [issue], ...extra }) });
 
 async function listAll(store: VectorStore): Promise<string[]> {
   const ids: string[] = [];
@@ -41,13 +53,17 @@ async function listAll(store: VectorStore): Promise<string[]> {
  * Shared behavior every VectorStore implementation must pass (search, list, delete, limits, unstorable data, close).
  * Each `factory` call must return a fresh, empty collection that uses `embedding`, isolated from every other call's:
  * give each one a distinct collection name (records, cursors and counts must not cross). Each test closes its store.
- * `searchText` and `searchNative` are not covered: their engines differ by backend.
+ * `searchText` and `searchNative` results are not covered, as their engines differ by backend; only their input
+ * validation and `Disposed` after close are.
  */
 export function vectorStoreConformance(
   name: string,
   factory: (options: { embedding: EmbeddingModel }) => Promise<VectorStore>,
   options: VectorStoreConformanceOptions = {},
 ): void {
+  const { maxDimensions } = options;
+  if (maxDimensions !== undefined && (!Number.isSafeInteger(maxDimensions) || maxDimensions < 1))
+    throw new TessarRagError(ERROR_CODE.INVALID_CONFIGURATION, "maxDimensions must be a positive safe integer");
   const settle = async (store: VectorStore) => { await options.settle?.(store); };
   const withStore = (test: (store: VectorStore, embedding: MockEmbedding) => Promise<void>, dimensions = DIMENSIONS) =>
     async () => {
@@ -61,7 +77,7 @@ export function vectorStoreConformance(
     return ids;
   };
 
-  describe(name, () => {
+  describe(name, options.settle === undefined ? {} : { timeout: SETTLE_TEST_TIMEOUT_MS }, () => {
     it("insert returns one id per content in order, and get returns the content and its vector", withStore(async (store, embedding) => {
       const contents = [content("alpha", { n: 1 }), { ...content("beta"), source: { uri: "doc://b", page: 2 } }];
       const ids = await store.insert(contents);
@@ -161,22 +177,27 @@ export function vectorStoreConformance(
       expect(found.sort()).toEqual([ids[1]!, ids[2]!].sort());
     }));
 
-    const { maxDimensions } = options;
     it.skipIf(maxDimensions === undefined)("rejects vectors longer than maxDimensions as InvalidData and stores nothing", withStore(async store => {
       await expect(store.insert([content("wide")])).rejects.toEqual(code(ERROR_CODE.INVALID_DATA));
       expect((await store.list()).items).toEqual([]);
     }, (maxDimensions ?? 0) + 1));
 
-    it("rejects U+0000, lone surrogates and oversized filter values as InvalidData and stores nothing", withStore(async store => {
-      for (const bad of [
-        content("a\u0000b"),
-        content("ok", { ["key\uD800"]: 1 }),
-        { ...content("ok"), source: { uri: "doc\uDC00" } },
-        content("ok", { note: OVERSIZED_TOKEN_TEXT }),
-      ])
-        await expect(store.insert([content("good"), bad])).rejects.toEqual(code(ERROR_CODE.INVALID_DATA));
+    it("rejects U+0000, lone surrogates and oversized filter values as InvalidData before embedding and stores nothing", withStore(async (store, embedding) => {
+      const embedDocuments = vi.spyOn(embedding, "embedDocuments");
+      const embedQuery = vi.spyOn(embedding, "embedQuery");
+      for (const [bad, target, issue] of [
+        [content("a\u0000b"), TARGET.INPUT, UNSTORABLE_ISSUE],
+        [content("ok", { ["key\uD800"]: 1 }), TARGET.METADATA, UNSTORABLE_ISSUE],
+        [{ ...content("ok"), source: { uri: "doc\uDC00" } }, TARGET.INPUT, UNSTORABLE_ISSUE],
+        [content("ok", { note: OVERSIZED_TOKEN_TEXT }), TARGET.METADATA, FILTER_TOKEN_ISSUE],
+      ] as const)
+        await expect(store.insert([content("good"), bad])).rejects.toEqual(invalidData(target, issue, { index: 1 }));
       await settle(store);
-      await expect(store.search("a\u0000b")).rejects.toEqual(code(ERROR_CODE.INVALID_DATA));
+      const unstorableQuery = invalidData(TARGET.INPUT, UNSTORABLE_ISSUE);
+      await expect(store.search("a\u0000b")).rejects.toEqual(unstorableQuery);
+      await expect(store.searchText("a\u0000b")).rejects.toEqual(unstorableQuery);
+      expect(embedDocuments).not.toHaveBeenCalled();
+      expect(embedQuery).not.toHaveBeenCalled();
       expect(await listAll(store)).toEqual([]);
     }));
 
@@ -186,7 +207,7 @@ export function vectorStoreConformance(
       await store.close();
       for (const call of [
         () => store.insert([content("again")]), () => store.info(), () => store.get(id!), () => store.list(),
-        () => store.search("closed"), () => store.delete({ ids: [id!] }),
+        () => store.search("closed"), () => store.searchText("closed"), () => store.delete({ ids: [id!] }),
       ])
         await expect(call()).rejects.toEqual(code(ERROR_CODE.DISPOSED));
     }));

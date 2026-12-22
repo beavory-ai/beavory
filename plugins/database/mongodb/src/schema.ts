@@ -153,6 +153,9 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
 export async function initializeVectorSchema<Metadata extends Document, Data extends Document>(
   { database: db }: Database, collections: { metadata: Collection<Metadata>; data: Collection<Data> },
 ): Promise<void> {
+  // Not createCollection(): its simple-collation check would newly reject existing vector collections.
+  // shortcut: a pre-created collection with a non-simple collation makes id and filter-token matches in get, list and
+  // delete follow that collation; adopt the check if vector stores get the state stores' collation contract.
   for (const collection of [collections.metadata, collections.data]) {
     try { await db.createCollection(collection.collectionName); }
     catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }

@@ -55,3 +55,14 @@ it("rejects with the reason of an aborted signal", async () => {
   const reason = new Error("stopped");
   await expect(new MockReranker().rerank("q", ["q"], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
 });
+
+it("validates its call like OpenAIReranker", async () => {
+  const reranker = new MockReranker();
+  const code = (value: string) => expect.objectContaining({ name: "TessarRagError", code: value });
+  await expect(reranker.rerank(1 as never, ["a"])).rejects.toEqual(code("InvalidData"));
+  await expect(reranker.rerank("a", "a" as never)).rejects.toEqual(code("InvalidData"));
+  await expect(reranker.rerank("a", [{ text: 1 }] as never)).rejects.toEqual(code("InvalidData"));
+  await expect(reranker.rerank("a", [null] as never)).rejects.toEqual(code("InvalidData"));
+  for (const options of [null, [], 5, { scoreThreshold: Number.NaN }, { scoreThreshold: "1" }, { signal: {} }])
+    await expect(reranker.rerank("a", ["a"], options as never)).rejects.toEqual(code("InvalidConfiguration"));
+});

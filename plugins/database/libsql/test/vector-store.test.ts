@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
-import { DocumentReader, DocumentSplitter, TessarRagError, type Content } from "@tessar/rag";
+import { DocumentReader, DocumentSplitter, TessarRagError, type Content, type VectorFilter } from "@tessar/rag";
 import { LibsqlVectorStore } from "../src/vector.js";
 import * as sqlite from "../src/index.js";
 
@@ -385,4 +385,19 @@ it("rejects every call with Disposed after close, and close stays idempotent", a
     () => store.search("a"), () => store.searchText("a"), () => store.delete({ ids: [id!] }),
   ])
     await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+});
+
+it("rejects filters with unstorable text or an oversized token as InvalidConfiguration", async () => {
+  const { store } = contract();
+  await store.insert([content("a")]);
+  for (const filter of [
+    { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
+    { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
+  ] as VectorFilter[]) {
+    await expect(store.list({ filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(store.search("a", { filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(store.searchText("a", { filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(store.delete({ filter })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  }
+  expect((await store.list()).items).toHaveLength(1);
 });

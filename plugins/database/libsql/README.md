@@ -127,7 +127,7 @@ InvalidConfiguration. Invalid content, vectors, queries or selectors reject with
 InvalidData, including a provider returning incompatible dimensions or more than
 65536 dimensions, libSQL's maximum. Text, metadata keys and values, source values
 and queries holding U+0000 or a lone surrogate reject with InvalidData before the
-model call, with `details: { target, issues, index }` naming no value. So does a
+model call, with `details: { target, issues }` naming no value (plus the content's `index` on insert). So does a
 source value or top-level scalar metadata value whose filter token,
 `canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes: libSQL could
 store it, but every Tessar vector store keeps MongoDB Search's term limit. After

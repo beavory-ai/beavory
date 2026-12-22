@@ -15,8 +15,7 @@ import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
   INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
 } from "./vector-validation.js";
-
-const DISPOSED = "Disposed";
+import { DISPOSED } from "./closed.js";
 
 export interface LibsqlVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
   extends LibsqlStorageOptions {

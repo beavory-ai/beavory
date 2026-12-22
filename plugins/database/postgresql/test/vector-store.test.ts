@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { TessarRagError } from "@tessar/rag";
+import { TessarRagError, type VectorFilter } from "@tessar/rag";
 import { PostgresqlVectorStore } from "../src/vector.js";
 
 const content = { text: "hello", format: "text" as const, metadata: { project: "handbook" } };
@@ -296,6 +296,8 @@ it("raises hnsw.ef_search to topK inside the unfiltered search transaction only"
     const set = calls.findIndex(call => call.sql.includes("set_config('hnsw.ef_search'"));
     expect(calls[set]!.values).toEqual([ef]);
     expect(calls[set]!.sql).toContain(", true)");
+    // Never lowers a higher value the server or session already uses.
+    expect(calls[set]!.sql).toContain("GREATEST($1::int, NULLIF(current_setting('hnsw.ef_search', true), '')::int)");
     // Same transaction as the search: a BEGIN before it, then the search, then COMMIT, with no other boundary.
     const control = (call: { sql: string }) => /^(BEGIN|COMMIT|ROLLBACK)/.test(call.sql);
     expect(calls.slice(0, set).findLast(control)?.sql).toMatch(/^BEGIN/);
@@ -305,4 +307,33 @@ it("raises hnsw.ef_search to topK inside the unfiltered search transaction only"
   }
   const filtered = await sent({ topK: 50, filter: { metadata: { project: "handbook" } } });
   expect(filtered.some(call => call.sql.includes("hnsw.ef_search"))).toBe(false);
+});
+
+it("rejects filters with unstorable text or an oversized token as InvalidConfiguration before any query", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  for (const filter of [
+    { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
+    { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
+  ] as VectorFilter[])
+    for (const call of [() => store.list({ filter }), () => store.search("a", { filter }), () => store.searchText("a", { filter }),
+      () => store.searchNative("a", { filter }), () => store.delete({ filter })])
+      await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  expect(f.connect).not.toHaveBeenCalled();
+});
+
+it("rejects an oversized source value and unstorable metadataSchema output before embedding", async () => {
+  const f = fixture();
+  const store = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding });
+  await expect(store.insert([{ ...content, source: { uri: "u".repeat(40000) } }])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "input", index: 0 },
+  });
+  const parsed = new PostgresqlVectorStore({
+    pool: f.pool, embedding: f.embedding, metadataSchema: z.object({ project: z.string().transform(project => project + "\u0000") }),
+  });
+  await expect(parsed.insert([content])).rejects.toMatchObject({
+    code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 0 },
+  });
+  expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+  expect(wrote(f)).toBe(false);
 });

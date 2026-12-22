@@ -14,8 +14,7 @@ import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
   INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, queryText, top, textTerms,
 } from "./vector-validation.js";
-
-const DISPOSED = "Disposed";
+import { DISPOSED } from "./closed.js";
 
 const VECTOR_INDEX = "tessar_vector";
 const BM25_INDEX = "tessar_bm25";

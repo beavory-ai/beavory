@@ -111,6 +111,12 @@ function storableMetadata(metadata: Record<string, unknown>, index: number): voi
       invalidData(DATA_TARGET.METADATA, FILTER_TOKEN_ISSUE, { index });
 }
 
+/** A filter key and value no store could hold never match: reject them as a malformed option, the same on every backend. */
+function filterable(scope: string, key: string, value: unknown): void {
+  if (hasUnstorableText(key) || hasUnstorableText(value)) invalid("Filters must not contain U+0000 or lone surrogates");
+  if (!filterTokenFits(scope, key, value)) invalid(`Filter value exceeds the ${MAX_FILTER_TOKEN_BYTES}-byte filter token limit`);
+}
+
 function filterTokenFits(scope: string, key: string, value: unknown): boolean {
   return Buffer.byteLength(canonicalJson([scope, key, value]), "utf8") <= MAX_FILTER_TOKEN_BYTES;
 }
@@ -211,6 +217,7 @@ function conditions(value: unknown): { sql: string; values: SQLInputValue[] } {
   const values: SQLInputValue[] = [];
   if (filter.source !== undefined) {
     source(filter.source);
+    for (const [key, value] of Object.entries(filter.source)) filterable("source", key, value);
     if (filter.source.uri !== undefined) {
       conditions.push("json_extract(content,'$.source.uri')=?");
       values.push(filter.source.uri);
@@ -227,6 +234,7 @@ function conditions(value: unknown): { sql: string; values: SQLInputValue[] } {
     for (const [key, expected] of Object.entries(filter.metadata)) {
       if (expected !== null && !["string", "number", "boolean"].includes(typeof expected))
         invalid("Metadata filters require scalar JSON values");
+      filterable("metadata", key, expected);
       const type = expected === null ? "null"
         : typeof expected === "boolean" ? String(expected)
           : typeof expected === "string" ? "text" : "number";

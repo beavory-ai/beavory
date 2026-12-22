@@ -96,7 +96,7 @@ To build and package all public SDK packages locally:
 pnpm build:release
 ```
 
-Each package's existing `prepack` builds its source and includes its license.
+Each package's `prepack` deletes its `dist`, then builds its source and includes its license.
 The command writes versioned `.tgz` archives to `dist/release/`, resolves
 workspace dependencies for distribution, and excludes the private fixture apps.
 It does not publish to npm. Regular `pnpm build` keeps output in each package's

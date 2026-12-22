@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { MongoServerError, type Db, type Collection, type Document, type ClientSession } from "mongodb";
+import { type Db, type Collection, type Document, type ClientSession } from "mongodb";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
@@ -8,7 +8,7 @@ import {
 } from "@tessar/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { MONGO_ERROR_CODE } from "./error-codes.js";
+import { createNativeTextIndex, createSearchIndex, initializeVectorSchema } from "./schema.js";
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
@@ -235,7 +235,7 @@ implements VectorStore<Metadata, MetadataInput> {
   async searchNative(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
-    if (!this.#nativeInitializing) this.#nativeInitializing = this.#data.createIndex({ text: "text" }, { name: "tessar_native", default_language: "none" })
+    if (!this.#nativeInitializing) this.#nativeInitializing = createNativeTextIndex(this.#data)
       .catch(error => { this.#nativeInitializing = undefined; throw error; });
     await this.#nativeInitializing;
     if (!terms.length) return [];
@@ -263,11 +263,7 @@ implements VectorStore<Metadata, MetadataInput> {
   async #init(): Promise<void> {
     this.#assertOpen();
     if (!this.#initializing) this.#initializing = (async () => {
-      for (const collection of [this.#metadata, this.#data]) {
-        try { await this.#database.database.createCollection(collection.collectionName); }
-        catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
-      }
-      await this.#data.createIndex({ sequence: 1 }, { name: "tessar_sequence", unique: true });
+      await initializeVectorSchema(this.#database, { metadata: this.#metadata, data: this.#data });
       await this.#metadata.updateOne({ _id: this.#collection }, {
         $setOnInsert: {
           model: canonicalJson(this.#model), dimensions: null, sequence: 0,
@@ -291,8 +287,7 @@ implements VectorStore<Metadata, MetadataInput> {
     const list = async () => (await this.#data.listSearchIndexes(name).toArray() as SearchIndex[]).find(index => index.name === name);
     let existing = await list();
     if (!existing) {
-      try { await this.#data.createSearchIndex({ name, type, definition }); }
-      catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
+      await createSearchIndex(this.#data, name, type, definition);
       existing = await list();
     }
     const actualType = existing?.type ?? (Array.isArray(existing?.latestDefinition?.fields) ? "vectorSearch" : "search");

@@ -1,5 +1,6 @@
 import { openDatabase, type Database, type LibsqlStorageOptions } from "./database.js";
 import { transaction } from "./transaction.js";
+import { createTextIndex, createVectorIndex, initializeVectorSchema } from "./schema.js";
 import { createHash } from "node:crypto";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
 import {
@@ -62,22 +63,7 @@ implements VectorStore<Metadata, MetadataInput> {
     this.#indexTable = `${this.#db.prefix}tessar_vector_data_` + createHash("sha256").update(this.#collection).digest("hex");
     this.#textTable = this.#indexTable + "_fts";
     transaction(this.#db, () => {
-      this.#db.exec(`
-        CREATE TABLE IF NOT EXISTS ${this.#db.prefix}tessar_vector_models (
-          name TEXT PRIMARY KEY, model TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS ${this.#db.prefix}tessar_vector_collections (
-          name TEXT PRIMARY KEY, dimensions INTEGER NOT NULL CHECK(dimensions>0)
-        );
-        CREATE TABLE IF NOT EXISTS ${this.#db.prefix}tessar_vectors (
-          sequence INTEGER PRIMARY KEY AUTOINCREMENT,
-          collection TEXT NOT NULL REFERENCES ${this.#db.prefix}tessar_vector_collections(name),
-          id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
-          content TEXT NOT NULL, vector TEXT NOT NULL
-        );
-        CREATE INDEX IF NOT EXISTS ${this.#db.prefix}tessar_vectors_collection_sequence
-          ON ${this.#db.prefix}tessar_vectors(collection,sequence);
-      `);
+      initializeVectorSchema(this.#db);
       const saved = this.#db.prepare(`SELECT model FROM ${this.#db.prefix}tessar_vector_models WHERE name=?`).get(this.#collection) as { model: string } | undefined;
       const dimensions = this.#dimensions();
       if (!saved && dimensions !== null)
@@ -89,7 +75,7 @@ implements VectorStore<Metadata, MetadataInput> {
       if (dimensions !== null) this.#ensureIndex(dimensions);
       const textIndexed = this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#textTable);
       if (!textIndexed) {
-        this.#db.exec(`CREATE VIRTUAL TABLE "${this.#textTable}" USING fts5(text);`);
+        createTextIndex(this.#db, this.#textTable);
         this.#db.prepare(`INSERT INTO "${this.#textTable}"(rowid,text)
           SELECT sequence,json_extract(content,'$.text') FROM ${this.#db.prefix}tessar_vectors WHERE collection=?`)
           .run(this.#collection);
@@ -275,11 +261,7 @@ implements VectorStore<Metadata, MetadataInput> {
     const expected = this.#dimensions();
     if (expected !== dimensions) invalid("Embedding dimensions do not match the collection");
     if (!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#indexTable)) {
-      this.#db.exec(`CREATE TABLE "${this.#indexTable}" (
-        record_sequence INTEGER PRIMARY KEY REFERENCES ${this.#db.prefix}tessar_vectors(sequence),
-        embedding F32_BLOB(${dimensions}) NOT NULL
-      );
-      CREATE INDEX "${this.#indexTable}_idx" ON "${this.#indexTable}"(libsql_vector_idx(embedding,'metric=cosine'));`);
+      createVectorIndex(this.#db, this.#indexTable, dimensions);
       this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding)
         SELECT sequence,vector32(vector) FROM ${this.#db.prefix}tessar_vectors WHERE collection=?`).run(this.#collection);
     }

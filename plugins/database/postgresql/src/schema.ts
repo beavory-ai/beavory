@@ -1,5 +1,6 @@
 import { storageTransaction } from "./transaction.js";
 import { fail } from "@tessar/core";
+import type { PoolClient } from "pg";
 import type { Database } from "./database.js";
 export const recordTables = [
   "streams",
@@ -96,4 +97,40 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
     CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT COLLATE "C" NOT NULL,run_id TEXT COLLATE "C" NOT NULL,step_index INTEGER NOT NULL,body JSONB NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
   `);
   }, ["initialize"]);
+}
+
+export function quote(value: string): string { return '"' + value.replaceAll('"', '""') + '"'; }
+
+/** SQL names of one vector collection. `name` is the unquoted index name prefix; the others are quoted identifiers. */
+export interface VectorNames {
+  schema: string;
+  collections: string;
+  table: string;
+  name: string;
+  /** Schema of the vector extension. */
+  vectorSchema: string;
+}
+
+/** The collections table and one collection's data table; the vector store runs it inside its schema transaction. */
+export async function initializeVectorSchema(client: PoolClient, names: VectorNames): Promise<void> {
+  await client.query(`CREATE SCHEMA IF NOT EXISTS ${names.schema}`);
+  await client.query(`CREATE TABLE IF NOT EXISTS ${names.collections} (name text PRIMARY KEY,model jsonb NOT NULL,dimensions integer CHECK(dimensions>0))`);
+  await client.query(`CREATE TABLE IF NOT EXISTS ${names.table} (
+          sequence bigserial PRIMARY KEY,id text NOT NULL UNIQUE,created_at text NOT NULL,
+          content jsonb NOT NULL,vector jsonb NOT NULL,embedding ${names.vectorSchema}.vector NOT NULL,
+          search_text text GENERATED ALWAYS AS (content->>'text') STORED)`);
+  await client.query(`CREATE INDEX IF NOT EXISTS ${quote(names.name + "_native")} ON ${names.table}
+          USING gin (to_tsvector('simple'::regconfig,search_text))`);
+}
+
+/** Fixes the embedding column to the first insert's dimensions and adds the cosine HNSW index. */
+export async function createVectorIndex(client: PoolClient, names: VectorNames, dimensions: number): Promise<void> {
+  await client.query(`ALTER TABLE ${names.table} ALTER COLUMN embedding TYPE ${names.vectorSchema}.vector(${dimensions})`);
+  await client.query(`CREATE INDEX ${quote(names.name + "_cos")} ON ${names.table} USING hnsw (embedding ${names.vectorSchema}.vector_cosine_ops)`);
+}
+
+/** The pg_search BM25 index for searchText. */
+export async function createTextIndex(client: PoolClient, names: VectorNames): Promise<void> {
+  await client.query(`CREATE INDEX IF NOT EXISTS ${quote(names.name + "_bm25")} ON ${names.table}
+        USING bm25 (sequence,search_text) WITH (key_field='sequence')`);
 }

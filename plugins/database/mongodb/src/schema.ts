@@ -1,4 +1,4 @@
-import { MongoServerError, type Collection } from "mongodb";
+import { MongoServerError, type Collection, type Document } from "mongodb";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
 import { SIMPLE_COLLATION, type Row } from "./queries.js";
@@ -147,4 +147,28 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
   await runs.createIndex({ graphId: 1, scopeTokens: 1, sortDate: -1, runId: -1 });
   await steps.createIndex({ graphId: 1, runId: 1, index: 1 });
   return { runs, steps };
+}
+
+/** The vector metadata and data collections, which transactions need to exist, and the data's sequence index. */
+export async function initializeVectorSchema<Metadata extends Document, Data extends Document>(
+  { database: db }: Database, collections: { metadata: Collection<Metadata>; data: Collection<Data> },
+): Promise<void> {
+  for (const collection of [collections.metadata, collections.data]) {
+    try { await db.createCollection(collection.collectionName); }
+    catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
+  }
+  await collections.data.createIndex({ sequence: 1 }, { name: "tessar_sequence", unique: true });
+}
+
+/** Starts building an Atlas Search or Vector Search index; one that already exists is left for the caller to validate. */
+export async function createSearchIndex<Data extends Document>(
+  data: Collection<Data>, name: string, type: "search" | "vectorSearch", definition: Document,
+): Promise<void> {
+  try { await data.createSearchIndex({ name, type, definition }); }
+  catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
+}
+
+/** The `$text` index for searchNative, which needs no Search deployment. */
+export function createNativeTextIndex<Data extends Document>(data: Collection<Data>): Promise<unknown> {
+  return data.createIndex({ text: "text" }, { name: "tessar_native", default_language: "none" });
 }

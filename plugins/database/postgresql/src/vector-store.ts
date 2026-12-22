@@ -1,5 +1,6 @@
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
+import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorNames } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
@@ -90,8 +91,7 @@ implements VectorStore<Metadata, MetadataInput> {
       const width = vectors[0]!.length;
       if (dimensions !== null && dimensions !== width) invalid("Embedding dimensions do not match the collection");
       if (dimensions === null) {
-        await client.query(`ALTER TABLE ${this.#table} ALTER COLUMN embedding TYPE ${this.#vectorSchema}.vector(${width})`);
-        await client.query(`CREATE INDEX ${quote(this.#name + "_cos")} ON ${this.#table} USING hnsw (embedding ${this.#vectorSchema}.vector_cosine_ops)`);
+        await createVectorIndex(client, this.#names(), width);
         await client.query(`UPDATE ${this.#collections} SET dimensions=$1 WHERE name=$2`, [width, this.#collection]);
       }
       await client.query(`INSERT INTO ${this.#table}(id,created_at,content,vector,embedding)
@@ -186,8 +186,7 @@ implements VectorStore<Metadata, MetadataInput> {
         WHERE e.extname='pg_search' AND o.oprname='|||' LIMIT 1`);
       if (!operator.rows.length) invalid("pg_search must provide its text match disjunction operator", INVALID_CONFIGURATION);
       this.#bm25OperatorSchema = quote(operator.rows[0].schema);
-      await client.query(`CREATE INDEX IF NOT EXISTS ${quote(this.#name + "_bm25")} ON ${this.#table}
-        USING bm25 (sequence,search_text) WITH (key_field='sequence')`);
+      await createTextIndex(client, this.#names());
     }, true).catch(error => { this.#bm25Initializing = undefined; throw error; });
     await this.#bm25Initializing;
     return this.#transaction(async client => (await client.query(`SELECT id,created_at,content,pdb.score(sequence) AS score
@@ -245,21 +244,18 @@ implements VectorStore<Metadata, MetadataInput> {
         const extension = await client.query("SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'");
         if (!extension.rows.length) invalid("PostgreSQL vector store requires the vector extension", INVALID_CONFIGURATION);
         this.#vectorSchema = quote(extension.rows[0].schema);
-        await client.query(`CREATE SCHEMA IF NOT EXISTS ${quote(this.#db.schema)}`);
-        await client.query(`CREATE TABLE IF NOT EXISTS ${this.#collections} (name text PRIMARY KEY,model jsonb NOT NULL,dimensions integer CHECK(dimensions>0))`);
+        await initializeVectorSchema(client, this.#names());
         await client.query(`INSERT INTO ${this.#collections}(name,model) VALUES($1,$2::jsonb) ON CONFLICT(name) DO NOTHING`, [this.#collection, canonicalJson(this.#model)]);
         const saved = await client.query(`SELECT model,dimensions FROM ${this.#collections} WHERE name=$1`, [this.#collection]);
         if (canonicalJson(saved.rows[0]?.model) !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
-        await client.query(`CREATE TABLE IF NOT EXISTS ${this.#table} (
-          sequence bigserial PRIMARY KEY,id text NOT NULL UNIQUE,created_at text NOT NULL,
-          content jsonb NOT NULL,vector jsonb NOT NULL,embedding ${this.#vectorSchema}.vector NOT NULL,
-          search_text text GENERATED ALWAYS AS (content->>'text') STORED)`);
-        await client.query(`CREATE INDEX IF NOT EXISTS ${quote(this.#name + "_native")} ON ${this.#table}
-          USING gin (to_tsvector('simple'::regconfig,search_text))`);
       }, true, true).catch(error => { this.#initializing = undefined; throw error; });
     }
     await this.#initializing;
     this.#assertOpen();
+  }
+
+  #names(): VectorNames {
+    return { schema: quote(this.#db.schema), collections: this.#collections, table: this.#table, name: this.#name, vectorSchema: this.#vectorSchema };
   }
 
   async #transaction<T>(action: (client: PoolClient) => Promise<T>, lock = false, initialize = false): Promise<T> {
@@ -275,7 +271,6 @@ implements VectorStore<Metadata, MetadataInput> {
   }
 }
 
-function quote(value: string): string { return '"' + value.replaceAll('"', '""') + '"'; }
 function identity(ref: Readonly<ModelRef>): ModelRef {
   return { providerId: ref.providerId, modelId: ref.modelId, ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }) };
 }

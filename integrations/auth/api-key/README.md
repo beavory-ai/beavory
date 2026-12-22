@@ -1,6 +1,8 @@
 # @tessar/auth-api-key
 
-Keys must be nonempty and fit in a Fetch Authorization header without whitespace.
+Keys must be at least 32 UTF-8 bytes and fit in a Fetch Authorization header without whitespace;
+shorter or malformed keys throw `InvalidConfiguration` at construction. Generate one with
+`openssl rand -hex 32`.
 
 Verifies an Authorization Bearer API key with a constant-time comparison of SHA-256 digests, so neither the key nor its length leaks through timing. A match returns the `identity` object you passed, as given.
 

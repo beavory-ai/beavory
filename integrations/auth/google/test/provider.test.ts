@@ -27,6 +27,16 @@ test("Google fails closed when its JWKS endpoint is unavailable instead of rejec
     await expect(auth.authenticate(request)).rejects.toThrow();
   }
 });
+test("Google accepts tokens for any of several client ids", async () => {
+  const auth = new GoogleAuth({ clientId: ["web", "ios"], fetch: async () => Response.json(jwks) });
+  const request = (value: string) => new Request("http://test", { headers: { authorization: "Bearer " + value } });
+  expect(await auth.authenticate(request(await token(undefined, "ios")))).toMatchObject({ sub: "google-alice" });
+  expect(await auth.authenticate(request(await token(undefined, "android")))).toBeNull();
+});
+test("Google rejects a clientId that is not a nonempty string or nonempty array of them", () => {
+  for (const clientId of [[], [""], [1 as never], "", " "])
+    expect(() => new GoogleAuth({ clientId })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
 test("Google rejects unknown option keys so a misspelled option fails at construction", () => {
   expect(() => new GoogleAuth({ clientId: "client", fecth: fetch } as never))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));

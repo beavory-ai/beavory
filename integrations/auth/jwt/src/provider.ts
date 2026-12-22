@@ -9,19 +9,25 @@ const JWT_ALGORITHM = "HS256";
 const MIN_SECRET_BYTES = 32;
 const REQUIRED_CLAIMS = ["sub", "exp"];
 const OPTION_KEYS = ["secret", "issuer", "audience", "claimsSchema"];
+type Restriction = string | readonly string[];
+const isNonemptyString = (value: unknown) => typeof value === "string" && value.trim() !== "";
+// Copied before the check: jwtVerify takes a mutable array, and the caller's array may change later.
+const copyRestriction = (value: unknown): unknown => Array.isArray(value) ? [...value] : value;
+const isRestriction = (value: unknown): value is string | string[] =>
+  Array.isArray(value) ? value.length > 0 && value.every(isNonemptyString) : isNonemptyString(value);
 export interface JwtUser extends JWTPayload { sub: string; exp: number }
 /** The schema's output with a claimsSchema, the verified claims without one; both when the schema may be undefined. */
 type ClaimsUser<C> = C extends z.ZodType ? z.output<C> : JwtUser;
 export interface JwtAuthOptions<C extends z.ZodType<object> | undefined = undefined> {
   secret: string;
-  issuer?: string;
-  audience?: string;
+  issuer?: Restriction;
+  audience?: Restriction;
   /** Parses the verified claims; the user is its output, and claims that fail it authenticate as null (401). */
   claimsSchema?: C;
 }
 export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implements AuthProvider<ClaimsUser<C>> {
   private readonly key: Uint8Array;
-  private readonly options: Readonly<Pick<JwtAuthOptions, "issuer" | "audience">>;
+  private readonly options: Readonly<{ issuer?: string | string[]; audience?: string | string[] }>;
   private readonly claimsSchema?: z.ZodType<object>;
   // The required-key member infers C with its undefined, so a schema that may be absent types the user as either shape;
   // the last member accepts the public options type from a generic caller.
@@ -30,13 +36,13 @@ export class JwtAuth<C extends z.ZodType<object> | undefined = undefined> implem
       throw new TessarServerError(INVALID_CONFIGURATION, "Unexpected configuration fields");
     const secret = options?.secret;
     if (typeof secret !== "string") throw new TessarServerError(INVALID_CONFIGURATION, "JWT secret is required");
-    const { issuer, audience } = options;
+    const issuer = copyRestriction(options.issuer), audience = copyRestriction(options.audience);
     this.key = new TextEncoder().encode(secret);
-    if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && (typeof value !== "string" || !value.trim())))
-      throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and nonempty issuer/audience when specified");
+    if (this.key.length < MIN_SECRET_BYTES || [issuer, audience].some(value => value !== undefined && !isRestriction(value)))
+      throw new TessarServerError(INVALID_CONFIGURATION, "JWT requires a secret of at least 32 bytes and, when specified, an issuer/audience that is a nonempty string or a nonempty array of them");
     if (options.claimsSchema !== undefined && typeof options.claimsSchema?.safeParseAsync !== "function")
       throw new TessarServerError(INVALID_CONFIGURATION, "JWT claimsSchema must be a Zod schema");
-    this.options = Object.freeze({ issuer, audience });
+    this.options = Object.freeze({ issuer: issuer as string | string[] | undefined, audience: audience as string | string[] | undefined });
     this.claimsSchema = options.claimsSchema;
   }
   async authenticate(request: Request): Promise<ClaimsUser<C> | null> {

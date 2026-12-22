@@ -1,6 +1,6 @@
 # @tessar/auth-jwt
 
-Verifies HS256 Bearer JWTs. Requires a secret of at least 32 UTF-8 bytes and sub/exp claims; checks issuer and audience when configured.
+Verifies HS256 Bearer JWTs. Requires a secret of at least 32 UTF-8 bytes and sub/exp claims; checks issuer and audience when configured. Each takes a string or an array of strings, and a token passes when its claim matches one of them.
 
 Install this package alongside `@tessar/core`, `@tessar/server`, `zod` and their required peers.
 

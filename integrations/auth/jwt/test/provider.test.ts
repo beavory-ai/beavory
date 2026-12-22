@@ -37,6 +37,21 @@ test("JWT verifies signature, identity and configured issuer/audience", async ()
   expect(await new JwtAuth({ secret: SECRET, audience: "other" }).authenticate(request(await token()))).toBeNull();
   expect(await auth.authenticate(request(await token({}, key, "HS384")))).toBeNull();
 });
+test("JWT accepts several issuers and audiences, passing copies to the verifier", async () => {
+  const signed = (issuer: string, audience = "test-api") => new SignJWT({}).setProtectedHeader({ alg: "HS256" }).setSubject("alice").setExpirationTime("5m").setIssuer(issuer).setAudience(audience).sign(key);
+  const issuers = ["a", "b"];
+  const auth = new JwtAuth({ secret: SECRET, issuer: issuers, audience: ["test-api", "other-api"] });
+  issuers.push("c");
+  expect(await auth.authenticate(request(await signed("a")))).toMatchObject({ sub: "alice" });
+  expect(await auth.authenticate(request(await signed("b", "other-api")))).toMatchObject({ sub: "alice" });
+  expect(await auth.authenticate(request(await signed("c")))).toBeNull();
+  expect(await auth.authenticate(request(await signed("a", "third-api")))).toBeNull();
+});
+test("JWT rejects an issuer or audience that is not a nonempty string or nonempty array of them", () => {
+  for (const value of [[], [""], [" "], [1 as never], ["a", undefined as never], "", 1 as never])
+    for (const option of ["issuer", "audience"])
+      expect(() => new JwtAuth({ secret: SECRET, [option]: value })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
 test("JWT rejects expired, future, missing claims and malformed tokens", async () => {
   const auth = new JwtAuth({ secret: SECRET });
   for (const payload of [{ sub: "alice", exp: 1 }, { sub: "alice", exp: 9999999999, nbf: 9999999998 }, { sub: "alice" }, { exp: 9999999999 }]) {

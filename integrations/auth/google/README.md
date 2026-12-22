@@ -11,6 +11,9 @@ const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID! });
 // Configure: new Tessar({ server: { auth: { provider } } })
 ```
 
+`clientId` also takes an array, so one provider accepts ID tokens issued to any of your OAuth
+clients, for example `clientId: [webClientId, iosClientId]`.
+
 Without `claimsSchema` the user is the verified claims, typed `GoogleUser`. With it, the claims are
 parsed after the signature, issuer, audience and expiry checks: the user is the schema's output,
 and `Tessar` infers it for `authorize` and `scope`. Claims that fail the schema authenticate as

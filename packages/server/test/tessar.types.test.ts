@@ -75,7 +75,7 @@ test("a bare Tessar annotation takes every instance", () => {
   if (false) {
     const { tessar } = registered();
     const agent = new Agent({ id: "a", model });
-    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }) } } });
+    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }) } } });
     const instances: Tessar[] = [tessar, authed, new Tessar({ agents: [agent] })];
     void instances;
   }
@@ -84,7 +84,7 @@ test("a bare Tessar annotation takes every instance", () => {
 test("infers the user from the auth provider", () => {
   if (false) {
     const agent = new Agent({ id: "a", model });
-    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }), scope: user => ({ tenantId: user.id }) } } });
+    const authed = new Tessar({ agents: [agent], server: { auth: { provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }), scope: user => ({ tenantId: user.id }) } } });
     expectTypeOf(authed.server.auth!.provider).toEqualTypeOf<AuthProvider<{ id: string }>>();
     const open = new Tessar({ agents: [agent] });
     expectTypeOf<NonNullable<typeof open.server.auth>["provider"]>().toEqualTypeOf<AuthProvider<any>>();
@@ -92,7 +92,7 @@ test("infers the user from the auth provider", () => {
       agents: [agent], server: {
         auth: {
           // @ts-expect-error the provider's user has no role
-          provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }),
+          provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }),
           scope: (user: { id: string; role: string }) => ({ role: user.role }),
         },
       },
@@ -101,7 +101,7 @@ test("infers the user from the auth provider", () => {
       agents: [agent], server: {
         auth: {
           // @ts-expect-error the provider's user has no role
-          provider: new ApiKeyAuth({ key: "k", identity: { id: "a" } }),
+          provider: new ApiKeyAuth({ key: "a-service-key-of-at-least-32-bytes", identity: { id: "a" } }),
           authorize: ({ user }: { user: { id: string; role: string }; request: Request }) => user.role === "admin",
         },
       },

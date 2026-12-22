@@ -492,3 +492,13 @@ it("validates a tarball's actual package name before activating an existing help
     });
   }
 }, 60000);
+it("packs @tessar/sandbox without the boot runner", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tessar sandbox "));
+  try {
+    // prepack would rewrite the shared dist while other process tests import it, so pack the built output as it is.
+    const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", root], resolve("packages/sandbox"), join(root, "cache"));
+    const paths = (JSON.parse(packed.stdout).files as { path: string }[]).map((file) => file.path);
+    expect(paths).toContain("dist/index.js");
+    expect(paths).not.toContain("dist/boot.js");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, INSTALLED_CLI_TIMEOUT_MS);

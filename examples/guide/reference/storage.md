@@ -73,7 +73,7 @@ list(query?: StateQuery): Promise<readonly ThreadInfo[]>
 purge(id: string, query?: StateQuery): Promise<void>
 ```
 
-`get`, `page` and `list` skip soft-deleted Threads unless `includeDeleted` is set. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
+Only `get` takes `includeDeleted`; `page` and `list` always skip soft-deleted Threads. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
 
 `ThreadInfo` has `id`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`.
 

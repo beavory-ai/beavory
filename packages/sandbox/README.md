@@ -418,7 +418,7 @@ nothing.
 
 The package also holds the Firecracker boot runner from phase 1 of the microVM
 plan ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)). It
-is not exported. `src/boot.ts` boots one guest and waits for it to shut down. It
+is not exported and is source-only: it is not in the published package. `src/boot.ts` boots one guest and waits for it to shut down. It
 requires Linux x86_64 with access to `/dev/kvm`:
 
 ```sh

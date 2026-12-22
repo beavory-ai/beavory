@@ -42,7 +42,7 @@ Run `node logger.ts`. Nine lines appear on stderr, one per event: `ready`, `thre
 {"type":"text.end","payload":{"messageId":"13c2…","partId":"part-0","partIndex":0,"status":"completed","text":"Hello!",…},"controllerId":"my-app","agentId":"assistant","scope":{},"threadId":"3068…","streamId":"f0ec…","handleId":"8d4b…","sequence":15,"timestamp":"2026-12-18T08:54:29.375Z","level":"info"}
 ```
 
-An entry is the event itself plus a `level`: its `type`, its `payload`, a `timestamp`, and the identity fields of the event, such as `controllerId`, `agentId`, `threadId`, `streamId`, `sessionId` and `sequence`. The IDs let you filter one conversation or one execution out of a shared log. `sequence` orders the events of one execution.
+An entry is the event itself plus a `level`: its `type`, its `payload`, a `timestamp`, and the identity fields of the event, such as `controllerId`, `agentId`, `threadId`, `streamId`, `sessionId` and `sequence`. The IDs let you filter one conversation or one execution out of a shared log. `sequence` orders the events of one handle (`handleId`): it never goes down and starts at 1, but it can skip numbers, and a resume or recover runs on a new handle that starts at 1 again.
 
 Await `controller.dispose()` before your process exits. It waits for writes still in progress and closes the transports; a process that exits first can lose the last entries.
 

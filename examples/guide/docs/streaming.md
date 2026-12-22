@@ -107,7 +107,7 @@ What to expect from the order:
 - **Pauses and endings.** A tool that asks the user ends the stream with `stream.suspended` instead of `stream.end`. Cancelling adds `stream.cancel` before `stream.end`. A failed model request adds `model.error`.
 - **Plugin-only events are not streamed.** Events that let a plugin change or decide something, such as `tool.before` or `context.prepare`, are hooks only. The stream carries the events that report what happened.
 
-Every event has a `type`, a `payload`, a `timestamp`, the `streamId` and `threadId`, and a `sequence` number that increases through the execution. Text and tool-call events also carry `messageId`, `partId` and `attemptId`, so you can tell which message and which model request they belong to. The [Events and hooks reference](../reference/events-and-hooks.md) lists every payload.
+Every event has a `type`, a `payload`, a `timestamp`, the `streamId` and `threadId`, and a `sequence` number that increases within one handle (`handleId`); a resume or recover runs on a new handle and starts at 1 again. The numbers can skip, so use them to order events, not to count them. Text and tool-call events also carry `messageId`, `partId` and `attemptId`, so you can tell which message and which model request they belong to. The [Events and hooks reference](../reference/events-and-hooks.md) lists every payload.
 
 ## Show text as it arrives
 

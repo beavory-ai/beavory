@@ -482,7 +482,7 @@ interface GraphStore {
 | `step` | Stores a step of a `running` run at `version` and sets the run's `state`. Throws `GraphRunConflict` if that step index is stored. |
 | `finish` | Stores the outcome of a `running` run at `version`. An outcome with `context` replaces the run's `context`. |
 | `get` | The run, or `null` if it does not exist or does not match `scope`. |
-| `list` | The graph's runs, newest first, filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
+| `list` | The graph's runs, newest created first (descending `createdAt`, then `runId`), filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
 | `steps` | A run's steps in index order; an empty page if the run does not match `scope`. |
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
 | `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |

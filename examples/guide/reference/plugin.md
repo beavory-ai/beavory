@@ -373,7 +373,7 @@ await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-
 | `AnyEvent` | Union of all event names. |
 | `PayloadOf<N>`, `ResultOf<N>`, `ContextOf<N>` | Payload, result and context type of event `N`. |
 | `EventKind` | `"notification" \| "transformation" \| "decision" \| "barrier"`. |
-| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). |
+| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). `sequence` orders the events of one `handleId`: it starts at 1 and never goes down, but it can skip numbers, and a resume or recover runs on a new handle that starts at 1 again. |
 | `StreamEvent` | Union of the envelopes of all events. `session.subscribe()` receives it. |
 
 ## PluginManager

@@ -22,7 +22,7 @@ const DENIED_DIRECTORY = "secret";
 const SECRET = "private";
 const HOST_REPLY = "hello from host";
 const DEFAULT_HOST_NAME = "localhost";
-// Never resolves (RFC 2606), so only the proxy's refusal can answer it.
+// The only host allowed in the refusal check: the allow-list is non-empty but leaves the host machine out. It never resolves (RFC 2606).
 const DENIED_HOST = "denied.invalid";
 const COMMAND_DIRECTORY = "sub";
 // Lets a remote sandbox's files.write create the command directory.
@@ -222,21 +222,30 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
     }, CASE_TIMEOUT_MS);
 
     it.skipIf(options.allowedDomains === false)("allowedDomains lets listed hosts through and blocks others", async () => {
-      const server: Server = createServer((_request, response) => response.end(HOST_REPLY));
+      let requests = 0;
+      const server: Server = createServer((_request, response) => {
+        requests++;
+        response.end(HOST_REPLY);
+      });
       await new Promise<void>((done) => server.listen(0, ANY_ADDRESS, done));
       try {
         const { port } = server.address() as { port: number };
         const hostName = options.hostName ?? DEFAULT_HOST_NAME;
-        const current = await open(true, [hostName]);
+        const url = `http://${hostName}:${port}/`;
         // The tools read the sandbox's proxy variables; Node's fetch only with NODE_USE_ENV_PROXY.
-        const get = (url: string) => probe(current, [
+        const get = (current: Sandbox) => probe(current, [
           `if command -v curl >/dev/null 2>&1; then curl -s --max-time ${PROBE_TIMEOUT_SECONDS} "${url}"`,
           `elif command -v wget >/dev/null 2>&1; then wget -q -T ${PROBE_TIMEOUT_SECONDS} -O - "${url}"`,
           `elif command -v node >/dev/null 2>&1; then NODE_USE_ENV_PROXY=1 node -e 'fetch(process.argv[1], { signal: AbortSignal.timeout(${PROBE_TIMEOUT_SECONDS * 1000}) }).then((reply) => reply.text(), () => "").then((text) => console.log(text))' "${url}"`,
           `else echo ${NO_PROBE_TOOL}; fi`,
         ].join("; "), "curl, wget or node");
-        expect((await get(`http://${hostName}:${port}/`)).stdout).toContain(HOST_REPLY);
-        expect((await get(`http://${DENIED_HOST}:${port}/`)).stdout).not.toContain(HOST_REPLY);
+        const allowed = await open(true, [hostName]);
+        expect((await get(allowed)).stdout).toContain(HOST_REPLY);
+        await allowed.close();
+        // A reachable host left off a non-empty list: a proxy that forwards every host, or a sandbox that opens the network once any domain is allowed, reaches it.
+        const before = requests;
+        expect((await get(await open(true, [DENIED_HOST]))).stdout).not.toContain(HOST_REPLY);
+        expect(requests).toBe(before);
       } finally {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));

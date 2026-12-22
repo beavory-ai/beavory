@@ -199,8 +199,8 @@ inside the script.
 
 `truncateResult(value, { maxTokens })` shrinks a value structurally to about
 `maxTokens * 4` characters (default `maxTokens` 6000, about 24,000 characters).
-`maxTokens` must be a positive integer; anything else, `NaN` included, throws
-`InvalidConfiguration`.
+`maxTokens` must be a positive safe integer, and options an object; anything
+else, `NaN` included, throws `InvalidConfiguration`.
 It cuts long arrays, strings and objects, keeps the output valid JSON and adds a
 `--- TRUNCATED ---` marker that says how much was dropped.
 

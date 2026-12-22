@@ -493,7 +493,7 @@ new CodeModePlugin({
 });
 ```
 
-`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). `maxTokens` must be a positive integer; `NaN`, `0`, a fraction or `Infinity` throws `InvalidConfiguration`. Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
+`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). `maxTokens` must be a positive safe integer; `NaN`, `0`, a fraction, `Infinity` or options that are not an object throw `InvalidConfiguration`. Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
 
 ```ts
 truncateResult({ rows: fiftyRows }, { maxTokens: 100 });

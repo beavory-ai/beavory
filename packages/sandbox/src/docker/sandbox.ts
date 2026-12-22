@@ -5,7 +5,7 @@ import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { DEFAULT_DENY_READ, gitMetadata, hiddenPaths, stringList } from "../options.js";
+import { commandDirectory, DEFAULT_DENY_READ, gitMetadata, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -159,6 +159,7 @@ export class DockerSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    const cwd = commandDirectory(this.root, options.cwd, posix);
     const container = await this.#start();
     if (this.#closed) throw sandboxClosed();
     // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
@@ -168,7 +169,7 @@ export class DockerSandbox implements Sandbox {
     const pidFile = posix.join(PID_DIRECTORY, `.tessar-${marker}.pid`);
     let handle: SandboxProcess;
     try {
-      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], posix.resolve(this.root, options.cwd ?? "."), { ...options.env, [EXEC_MARKER]: marker });
+      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], cwd, { ...options.env, [EXEC_MARKER]: marker });
       handle = this.#track(container, exec.id, exec.socket, ["sh", "-c", KILL_SCRIPT, "sh", marker, pidFile]);
     } catch (error) {
       // close() removed the container while the exec started.

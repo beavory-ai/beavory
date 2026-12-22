@@ -22,6 +22,8 @@ const PROXY_READY = "TESSAR_PROXY_READY";
 const LISTENING = "listening on ";
 const OTHER_HOME = "/elsewhere";
 const LINUX = "linux";
+// The proxy container resolves this name to the host (Docker Desktop defines it; DockerSandbox adds it on Linux engines).
+const HOST_NAME = "host.docker.internal";
 
 /** Sends one Engine API request. */
 function engine<T>(path: string, options: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ status: number; text: string; json: () => T }> {
@@ -43,7 +45,7 @@ const REACHABLE = await engine<{ Os?: string }>("/version", { timeoutMs: PING_TI
   .then((reply) => reply.status === 200 && reply.json().Os === LINUX, () => false);
 
 describe.runIf(REACHABLE)("DockerSandbox conformance", () => {
-  sandboxConformance("DockerSandbox", ({ root, denyRead }) => new DockerSandbox({ root, denyRead }));
+  sandboxConformance("DockerSandbox", ({ root, denyRead, allowedDomains }) => new DockerSandbox({ root, denyRead, allowedDomains }), { hostName: HOST_NAME });
 });
 
 describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {

@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep, type PlatformPath } from "node:path";
 import { invalidConfiguration } from "./errors.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
@@ -15,6 +15,16 @@ export function stringList(value: unknown, name: string): readonly string[] {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !item.trim() || item.includes("\0")))
     invalidConfiguration(`sandbox.${name} must be a list of non-empty strings`);
   return value;
+}
+
+/** The absolute directory for `cwd` (relative to root, or absolute inside it); InvalidConfiguration when it is not a string or leaves root. */
+export function commandDirectory(root: string, cwd: string | undefined, path: PlatformPath): string {
+  if (cwd === undefined) return root;
+  if (typeof cwd !== "string") invalidConfiguration("spawn cwd must be a string");
+  const directory = path.resolve(root, cwd);
+  const inner = path.relative(root, directory);
+  if (inner === ".." || inner.startsWith(`..${path.sep}`) || path.isAbsolute(inner)) invalidConfiguration(`spawn cwd ${cwd} must be inside root`);
+  return directory;
 }
 
 /** The denied paths that exist now, resolved on the host (see `hostPaths`), plus every `.env*` entry at the top of root. */

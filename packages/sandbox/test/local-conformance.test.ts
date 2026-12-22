@@ -7,5 +7,5 @@ const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
 
 describe.runIf(SUPPORTED)("LocalSandbox conformance", () => {
-  sandboxConformance("LocalSandbox", ({ root, denyRead }) => new LocalSandbox({ root, denyRead }));
+  sandboxConformance("LocalSandbox", ({ root, denyRead, allowedDomains }) => new LocalSandbox({ root, denyRead, allowedDomains }));
 });

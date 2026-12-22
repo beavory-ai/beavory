@@ -88,7 +88,9 @@ the sandbox.
 
 ## What every sandbox guarantees
 
-- Commands start in `root` and can read and write it; a file a command writes
+- Commands start in `root`, or in `cwd` (relative to `root`, or absolute inside
+  it; `spawn` rejects one outside `root` with `InvalidConfiguration`), and can
+  read and write it; a file a command writes
   there appears at the same relative path on the host. Nothing is written to
   the host outside `root`, except, for `LocalSandbox`, its own temporary
   directory (removed by `close()`) and, only with `writableCaches: true`, the
@@ -104,7 +106,8 @@ the sandbox.
   `root`, and your `denyRead` (relative paths start at `root`).
 - `spawn` resolves `file` through the sandbox's own PATH and runs it with the
   sandbox's base environment plus `env`, which adds to and overrides the base
-  but never replaces it.
+  but never replaces it. A program not on that PATH exits with 127, as in a
+  shell.
 - A process killed by a signal reports `exitCode` 128 + the signal number and
   `signal: null`, as shells do (`kill()` gives 137).
 - `kill()` stops the process and everything it started, then resolves.
@@ -290,7 +293,7 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor, and by `LocalSandbox.spawn` on Linux for an `env` value containing a NUL byte. |
+| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root`, and `LocalSandbox.spawn` on Linux for an `env` value containing a NUL byte. |
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
@@ -334,14 +337,22 @@ dependency of this entry):
 ```ts
 import { sandboxConformance } from "@tessar/sandbox/testing";
 
-sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
+sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
 ```
 
 The factory receives a fresh project directory (under your home directory, so
-it is outside the temporary directory) and the paths to deny. The suite checks
-that a command:
+it is outside the temporary directory), the paths to deny and the hosts to
+allow (empty except in the `allowedDomains` case). A third argument adjusts
+the suite: `allowedDomains: false` skips that case for a sandbox without
+allow-listing, and `hostName` (default `localhost`) is how a command inside
+the sandbox names this machine, where the suite serves the allowed host
+(`DockerSandbox` passes `host.docker.internal`). The suite checks that a
+command:
 
 - starts in `root` and reports stdout, stderr and its exit code;
+- runs in a `cwd` inside `root`, given relative or absolute, and that a `cwd`
+  of `..` or `/` rejects with `InvalidConfiguration`;
+- exits with 127 when the program does not exist;
 - gets `env` on top of a base environment that keeps `PATH`;
 - has two-way stdin, and its output keeps flowing after stdin closes;
 - finds a file it wrote to the temporary directory (`$TMPDIR`, else `/tmp`) in
@@ -350,6 +361,8 @@ that a command:
   `files` for a remote sandbox) and nothing in the parent of `root` or the
   home directory;
 - cannot reach a server on the host's loopback or external address;
+- reaches a host listed in `allowedDomains` through the proxy, but not a host
+  that is not listed;
 - cannot connect to a host Unix socket in the temporary directory (not run on
   Windows hosts);
 - cannot read `.env` or a denied directory, nor a `.env.local` created after
@@ -360,10 +373,13 @@ that a command:
 - killed by `SIGTERM` reports 143;
 - cannot write `.git/hooks`, `.git/config` or `.git/info`, remove them or
   rename `.git`, but can write elsewhere in `.git`;
-- and that concurrent `start()` calls share one start.
+- and that concurrent `start()` calls share one start, and that `close()`
+  kills a running command within 5 seconds, can be called twice, and makes
+  `start()` and `spawn()` reject with `SandboxClosed`.
 
 The probes need `sh` and, for the network checks, one of `node`, `bash`, `curl`,
-`wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check); a case
+`wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check; `curl`,
+`wget` or `node` for the `allowedDomains` check); a case
 with none of them fails rather than passing untested. Each case allows 120
 seconds, so a sandbox can pull an image in `start()`.
 

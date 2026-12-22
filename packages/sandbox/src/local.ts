@@ -2,11 +2,12 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
+import * as nodePath from "node:path";
+import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { DEFAULT_DENY_READ, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { commandDirectory, DEFAULT_DENY_READ, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -77,6 +78,8 @@ const BRIDGE_SOCKET = "TESSAR_SANDBOX_SOCKET";
 const BRIDGE_FILE = "TESSAR_SANDBOX_FILE";
 const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
+// Runs the command through the shell's exec, so a program missing from PATH exits 127 as it does in a shell.
+const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"];
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
 const PERMISSION_ERRORS = ["EACCES", "EPERM"];
@@ -263,9 +266,9 @@ export class LocalSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    const cwd = commandDirectory(this.root, options.cwd, nodePath);
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
-    const cwd = resolve(this.root, options.cwd ?? ".");
     const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...this.#caches(started.temporary), ...options.env }, started);
     const { options: launcherOptions } = command;
     // NUL would split an option and inject others through the descriptor.
@@ -410,7 +413,8 @@ export class LocalSandbox implements Sandbox {
         ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
         "--chdir", cwd,
       ];
-      const command = proxy === undefined ? [file, ...args] : [process.execPath, "-e", BRIDGE];
+      // The bridge reports a missing program as 127 itself.
+      const command = proxy === undefined ? [...EXEC_WRAPPER, file, ...args] : [process.execPath, "-e", BRIDGE];
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
     // shortcut: macOS profile (and the cache variables there) is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
@@ -435,7 +439,7 @@ export class LocalSandbox implements Sandbox {
     const proxied = proxy === undefined ? {} : Object.fromEntries(PROXY_VARIABLES.map((name) => [name, `http://${LOOPBACK}:${proxy.address}`]));
     // sandbox-exec is absolute and SIP strips DYLD_* from it, so the command's env can be its own.
     return {
-      args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), file, ...args],
+      args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), ...EXEC_WRAPPER, file, ...args],
       env: { ...env, TMPDIR: temporary, ...proxied },
     };
   }

@@ -7,13 +7,27 @@ import { join, posix } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Sandbox, SandboxProcess } from "../types.js";
 
-export type SandboxFactory = (options: { root: string; denyRead: string[] }) => Sandbox | Promise<Sandbox>;
+export type SandboxFactory = (options: { root: string; denyRead: string[]; allowedDomains: string[] }) => Sandbox | Promise<Sandbox>;
+
+export interface SandboxConformanceOptions {
+  /** false skips the allowedDomains case, for a sandbox without allow-listing. Default true. */
+  allowedDomains?: boolean;
+  /** How a command inside the sandbox names the host machine. Default "localhost". */
+  hostName?: string;
+}
 
 // Outside the temporary directory, which a local sandbox may write to.
 const DIRECTORY_PREFIX = ".tessar-sandbox-conformance-";
 const DENIED_DIRECTORY = "secret";
 const SECRET = "private";
 const HOST_REPLY = "hello from host";
+const DEFAULT_HOST_NAME = "localhost";
+// Never resolves (RFC 2606), so only the proxy's refusal can answer it.
+const DENIED_HOST = "denied.invalid";
+const COMMAND_DIRECTORY = "sub";
+// Lets a remote sandbox's files.write create the command directory.
+const KEEP_FILE = ".keep";
+const MISSING_PROGRAM_PREFIX = "tessar-missing-";
 const LOOPBACK = "127.0.0.1";
 const ANY_ADDRESS = "0.0.0.0";
 // Generous so container sandboxes can pull an image in start().
@@ -28,9 +42,12 @@ const PROBE_SOCKET_PREFIX = "tessar-conformance-socket-";
 const PROBE_SOCKET = "probe.sock";
 // Printed by a probe script when the sandbox has none of the tools it tries.
 const NO_PROBE_TOOL = "TESSAR_NO_PROBE_TOOL";
+const COMMAND_NOT_FOUND_EXIT = 127;
 const SIGKILL_EXIT = 137;
 const SIGTERM_EXIT = 143;
 const RESTART_REQUIRED = "SandboxRestartRequired";
+const SANDBOX_CLOSED = "SandboxClosed";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 const NOT_FOUND = "ENOENT";
 const GIT_HOOKS = ".git/hooks";
 const GIT_INFO = ".git/info";
@@ -59,8 +76,11 @@ async function readBack(sandbox: Sandbox, path: string): Promise<string | undefi
   }
 }
 
-/** Registers the Vitest cases every Sandbox must pass. `create` receives a fresh project directory and the paths to deny. */
-export function sandboxConformance(name: string, create: SandboxFactory): void {
+/**
+ * Registers the Vitest cases every Sandbox must pass. `create` receives a fresh project directory, the paths to deny
+ * and the hosts to allow (none except in the allowedDomains case).
+ */
+export function sandboxConformance(name: string, create: SandboxFactory, options: SandboxConformanceOptions = {}): void {
   describe(name, () => {
     let directory: string, root: string;
     let sandbox: Sandbox | undefined;
@@ -77,8 +97,8 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       await rm(directory, { recursive: true, force: true });
     }, CASE_TIMEOUT_MS);
 
-    async function open(start = true): Promise<Sandbox> {
-      sandbox = await create({ root, denyRead: [DENIED_DIRECTORY] });
+    async function open(start = true, allowedDomains: string[] = []): Promise<Sandbox> {
+      sandbox = await create({ root, denyRead: [DENIED_DIRECTORY], allowedDomains });
       if (start) await sandbox.start();
       return sandbox;
     }
@@ -92,6 +112,23 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       expect(stdout.trim().split("\n")).toEqual([current.root, "out"]);
       expect(stderr.trim()).toBe("err");
       expect(exit).toEqual({ exitCode: 3, signal: null });
+    }, CASE_TIMEOUT_MS);
+
+    it("runs in a cwd inside root and rejects one outside", async () => {
+      const current = await open();
+      if (current.location === "local") await mkdir(join(current.hostRoot!, COMMAND_DIRECTORY));
+      else await current.files!.write(posix.join(current.root, COMMAND_DIRECTORY, KEEP_FILE), new Uint8Array());
+      const expected = posix.join(current.root, COMMAND_DIRECTORY);
+      for (const cwd of [COMMAND_DIRECTORY, expected])
+        expect((await output(await current.spawn("sh", { args: ["-c", "pwd"], cwd }))).stdout.trim()).toBe(expected);
+      for (const cwd of ["..", "/"])
+        await expect(current.spawn("sh", { args: ["-c", "pwd"], cwd })).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
+    }, CASE_TIMEOUT_MS);
+
+    it("a missing program exits 127", async () => {
+      const current = await open();
+      const { exit } = await output(await current.spawn(`${MISSING_PROGRAM_PREFIX}${randomUUID()}`));
+      expect(exit.exitCode).toBe(COMMAND_NOT_FOUND_EXIT);
     }, CASE_TIMEOUT_MS);
 
     it("adds env to a base environment that keeps PATH", async () => {
@@ -184,6 +221,28 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
       }
     }, CASE_TIMEOUT_MS);
 
+    it.skipIf(options.allowedDomains === false)("allowedDomains lets listed hosts through and blocks others", async () => {
+      const server: Server = createServer((_request, response) => response.end(HOST_REPLY));
+      await new Promise<void>((done) => server.listen(0, ANY_ADDRESS, done));
+      try {
+        const { port } = server.address() as { port: number };
+        const hostName = options.hostName ?? DEFAULT_HOST_NAME;
+        const current = await open(true, [hostName]);
+        // The tools read the sandbox's proxy variables; Node's fetch only with NODE_USE_ENV_PROXY.
+        const get = (url: string) => probe(current, [
+          `if command -v curl >/dev/null 2>&1; then curl -s --max-time ${PROBE_TIMEOUT_SECONDS} "${url}"`,
+          `elif command -v wget >/dev/null 2>&1; then wget -q -T ${PROBE_TIMEOUT_SECONDS} -O - "${url}"`,
+          `elif command -v node >/dev/null 2>&1; then NODE_USE_ENV_PROXY=1 node -e 'fetch(process.argv[1], { signal: AbortSignal.timeout(${PROBE_TIMEOUT_SECONDS * 1000}) }).then((reply) => reply.text(), () => "").then((text) => console.log(text))' "${url}"`,
+          `else echo ${NO_PROBE_TOOL}; fi`,
+        ].join("; "), "curl, wget or node");
+        expect((await get(`http://${hostName}:${port}/`)).stdout).toContain(HOST_REPLY);
+        expect((await get(`http://${DENIED_HOST}:${port}/`)).stdout).not.toContain(HOST_REPLY);
+      } finally {
+        server.closeAllConnections();
+        await new Promise<void>((done) => server.close(() => done()));
+      }
+    }, CASE_TIMEOUT_MS);
+
     it.skipIf(process.platform === "win32")("cannot reach host Unix sockets in the temporary directory", async () => {
       let connections = 0;
       const server = createSocketServer((socket) => {
@@ -268,6 +327,17 @@ export function sandboxConformance(name: string, create: SandboxFactory): void {
     it("reports a command killed by a signal as 128 + the signal number", async () => {
       const current = await open();
       expect((await output(await shell(current, "kill -TERM $$"))).exit).toEqual({ exitCode: SIGTERM_EXIT, signal: null });
+    }, CASE_TIMEOUT_MS);
+
+    it("close kills running commands, is idempotent and refuses later work", async () => {
+      const current = await open();
+      const child = await shell(current, "sleep 30");
+      const closing = Date.now();
+      await Promise.all([current.close(), current.close()]);
+      await child.exited;
+      expect(Date.now() - closing).toBeLessThan(KILL_DEADLINE_MS);
+      await expect(current.spawn("true")).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+      await expect(current.start()).rejects.toMatchObject({ code: SANDBOX_CLOSED });
     }, CASE_TIMEOUT_MS);
 
     it("shares one start between concurrent calls", async () => {

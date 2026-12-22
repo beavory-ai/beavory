@@ -241,13 +241,13 @@ Its limits:
 
 Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
 
-- `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback.
+- `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback. `spawn()` also rejects with it, before starting anything, when `cwd` is not a string or leads outside the root.
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
 - `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started. Close the sandbox and create a new one.
 - `SandboxRestartRequired`: `DockerSandbox` only, see above.
 - `SandboxClosed`: `start()` or `spawn()` after `close()`.
 
-When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
+When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A program that is not on the sandbox's `PATH` exits with 127, as in a shell. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
 
 ## Write your own sandbox
 
@@ -262,7 +262,7 @@ export class MySandbox implements Sandbox {
   readonly root: string;     // the project directory as commands see it
   readonly hostRoot: string; // the same directory on the host
 
-  constructor(options: { root: string; denyRead?: readonly string[] }) {
+  constructor(options: { root: string; denyRead?: readonly string[]; allowedDomains?: readonly string[] }) {
     this.root = options.root;
     this.hostRoot = options.root;
   }
@@ -272,14 +272,16 @@ export class MySandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
-    // Start `file` with options.args, in options.cwd (default: root), with the sandbox's
-    // base environment plus options.env. Return its stdin, stdout, stderr, an
-    // `exited` promise and kill(), which must stop the whole process tree.
+    // Start `file` with options.args, in options.cwd (default: root; relative to root or
+    // absolute inside it, else reject with InvalidConfiguration), with the sandbox's
+    // base environment plus options.env. A missing program exits 127. Return its stdin,
+    // stdout, stderr, an `exited` promise and kill(), which must stop the whole process tree.
     throw new Error(`Not implemented: ${file} ${options.args?.join(" ") ?? ""}`);
   }
 
   async close(): Promise<void> {
-    // Kill running commands and release everything the sandbox holds.
+    // Kill running commands and release everything the sandbox holds. A second call
+    // resolves too; start() and spawn() afterwards reject with SandboxClosed.
   }
 }
 ```
@@ -292,10 +294,12 @@ Then run the same conformance suite the built-in sandboxes pass. Save this as `m
 import { sandboxConformance } from "@tessar/sandbox/testing";
 import { MySandbox } from "./my-sandbox.js";
 
-sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
+sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
 ```
 
-The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
+The suite gives your factory a fresh project directory, the paths to deny and the hosts to allow (an empty list except in the `allowedDomains` case), then checks that commands start in the root and report output and exit codes, run in a `cwd` inside the root while one outside is rejected with `InvalidConfiguration`, exit with 127 for a missing program, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, reach a host listed in `allowedDomains` through the proxy but not another host, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start, and that `close()` kills a running command within 5 seconds, can be called twice and makes `start()` and `spawn()` reject with `SandboxClosed`. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested.
+
+A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandbox without allow-listing, which skips that case. The suite serves the allowed host from your machine, so pass `hostName` when commands inside the sandbox name your machine by something other than `localhost`: `DockerSandbox` passes `{ hostName: "host.docker.internal" }`. Each case allows 120 seconds, so your `start()` can pull an image.
 
 ## Choosing a sandbox
 

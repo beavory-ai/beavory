@@ -5,10 +5,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { createServer, type Server } from "node:http";
 import { createServer as createSocketServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { LocalSandbox, type SandboxProcess } from "../src/index.js";
 import { findExecutable, gitOptions, gitProfile } from "../src/local.js";
+import { commandDirectory } from "../src/options.js";
 
 const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
@@ -63,6 +64,14 @@ it("rejects blank allowed domains", () => {
     code: "InvalidConfiguration",
     message: expect.stringContaining("sandbox.allowedDomains"),
   }));
+});
+
+it("resolves a command directory inside root and rejects one outside", () => {
+  expect(commandDirectory("/r", undefined, posix)).toBe("/r");
+  expect(commandDirectory("/r", "a/b", posix)).toBe("/r/a/b");
+  expect(commandDirectory("/r", "/r/a", posix)).toBe("/r/a");
+  for (const cwd of ["..", "/", "/rx", 5 as never])
+    expect(() => commandDirectory("/r", cwd, posix)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
 it.runIf(SUPPORTED)("describes a local process sandbox at the real root", () => {

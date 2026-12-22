@@ -48,8 +48,9 @@ export function claimGraphRun(run: GraphRun, version: number): GraphRun {
 
 export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
-  checkStorable(step.state, DATA_TARGET.STATE);
+  // Updates first: the merged state holds their values, and the update names the node.
   for (const [node, update] of Object.entries(step.updates)) checkStorable(update, DATA_TARGET.UPDATE, { node });
+  checkStorable(step.state, DATA_TARGET.STATE);
   const record = storable<GraphStepRecord>({
     graphId: run.graphId, runId: run.runId, index: step.index, nodes: step.nodes, updates: step.updates as Record<string, JsonObject>,
     state: step.state, createdAt: systemClock.now(),

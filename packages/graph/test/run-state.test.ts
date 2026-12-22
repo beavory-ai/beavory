@@ -36,3 +36,9 @@ it("finish names the payload, state or context it rejects", () => {
   expect(() => finishGraphRun(run, run.version, { status: "completed", state: {}, context: { t: "a\u0000b" } }))
     .toThrowError(invalidData("context", UNSTORABLE));
 });
+
+it("step names the node when its update also made the merged state unstorable", () => {
+  const run = prepareGraphRun({ graphId: "g", input: null });
+  expect(() => stepGraphRun(run, run.version, step({ updates: { a: {}, b: { v: "a\u0000b" } }, state: { v: "a\u0000b" } })))
+    .toThrowError(invalidData("update", UNSTORABLE, { node: "b" }));
+});

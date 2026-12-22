@@ -111,7 +111,7 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically; page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@tessar/graph/testing";
@@ -119,7 +119,7 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance("my store", async () => createMyStore());
 ```
 
-The suite needs `vitest` (an optional peer dependency).
+`close()` must be idempotent, and every later call must reject `Disposed`; the suite checks both. The suite needs `vitest` (an optional peer dependency).
 
 ## Errors
 
@@ -134,6 +134,6 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 - `GraphRunNotFound`
 - `GraphRunConflict`
 
-Invalid run input, run context, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"context"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input and context.
+Invalid run input, run context, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"context"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input and context. A store write of data that is not JSON or holds U+0000 or a lone surrogate is `InvalidData` with `details.target` `"input"`, `"context"`, `"state"`, `"update"` (with `details.node`) or `"payload"` (with `details.interruptId`).
 
 Failures during a run are the outcome's `error`, with the `step` they happened in in `details`; the outcome's `state` is the state before that step.

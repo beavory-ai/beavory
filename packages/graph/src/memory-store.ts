@@ -84,6 +84,8 @@ export class MemoryGraphStore implements GraphStore {
 
   async close(): Promise<void> {
     this.#closed = true;
+    this.#runs.clear();
+    this.#steps.clear();
   }
 
   #assertOpen(): void {

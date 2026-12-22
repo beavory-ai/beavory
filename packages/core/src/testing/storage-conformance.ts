@@ -290,7 +290,12 @@ export function storageConformance(
       try {
         await expect(backend.records.append({ namespace: "", data: {} })).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.append({ namespace: "decisions", id: "", data: {} })).rejects.toMatchObject({ code: "InvalidConfiguration" });
-        await expect(backend.records.append({ namespace: "decisions", data: Number.NaN })).rejects.toMatchObject({ code: "InvalidData" });
+        await expect(backend.records.append({ namespace: "decisions", data: Number.NaN })).rejects.toMatchObject({
+          code: "InvalidData", details: { target: "record", namespace: "decisions", issues: ["value: expected JSON data"] },
+        });
+        await expect(backend.records.append({ namespace: "decisions", data: { text: "a\u0000b" } })).rejects.toMatchObject({
+          code: "InvalidData", details: { target: "record", namespace: "decisions", issues: ["value: expected text without U+0000 or lone surrogates"] },
+        });
         await expect(backend.records.append({ namespace: "decisions", data: {}, scope: { invalid: Number.POSITIVE_INFINITY } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.get("", "id")).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.list({ namespace: "" })).rejects.toMatchObject({ code: "InvalidConfiguration" });

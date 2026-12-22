@@ -1,6 +1,6 @@
 import { fail, errorInfo } from "../errors.js";
 import { assertJson, assertStorableJson, hasUnstorableText } from "../helpers/json.js";
-import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
+import { checkStorable, DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { validateMessage } from "../messages/codec.js";
 import type { MessageData } from "../messages/message.js";
 import type { ThreadInfo } from "./schema.js";
@@ -124,7 +124,10 @@ export function validateBatch(batch: CommitBatch): void {
     seen.add(key);
   });
   if (duplicates.length) invalid(DATA_TARGET.RECORD, duplicates);
-  // Messages were checked above, with their own error code.
+  batch.records.forEach((entry, index) => checkStorable(entry.data, DATA_TARGET.RECORD, undefined, `records.${index}.data`));
+  for (const state of cp.state.pluginStates) checkStorable(state.data, DATA_TARGET.STATE, { namespace: state.namespace });
+  checkStorable(cp.state.metadata, DATA_TARGET.METADATA);
+  // Messages were checked above, with their own error code; the fields above, with their target.
   assertStorableJson({ ...(batch as CommitBatch), checkpoint: { ...cp, state: { ...cp.state, messages: [] } } });
 }
 export class CommitCoordinator {

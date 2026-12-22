@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { fail, requireId } from "../errors.js";
 import { assertStorableJson, immutable, randomIds, systemClock, type JsonValue } from "../helpers/json.js";
-import { DATA_TARGET, parseData, requireSchema } from "../helpers/schema-data.js";
+import { checkStorable, DATA_TARGET, parseData, requireSchema } from "../helpers/schema-data.js";
 import { normalizeScope } from "./scope.js";
 import type { Page, PageOptions, Scope, StateQuery } from "./schema.js";
 
@@ -165,6 +165,7 @@ export function prepareStoredRecord(
   createdAt = systemClock.now(),
 ): StoredRecord {
   requireId(options.namespace, "record namespace");
+  checkStorable(options.data, DATA_TARGET.RECORD, { namespace: options.namespace });
   const id = requireId(options.id ?? randomIds.next("record"), "record id");
   const scope = normalizeScope(options.scope);
   const record = { id, namespace: options.namespace, scope, data: options.data, createdAt };

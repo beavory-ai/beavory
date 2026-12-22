@@ -72,3 +72,23 @@ it("rejects records repeated within a kind and accepts the same id under two kin
   }));
   expect(() => validateBatch({ ...initialBatch(), records: [entry("streams"), entry("turns")] })).not.toThrow();
 });
+
+it("names the record, plugin state or metadata that holds unstorable text", () => {
+  const issue = "expected text without U+0000 or lone surrogates";
+  const stream = { kind: "streams", id: "s", threadId: "t1", data: { id: "s", note: "a\u0000b" } } as never;
+  expect(() => validateBatch({ ...initialBatch(), records: [stream] })).toThrowError(expect.objectContaining({
+    code: "InvalidData", details: { target: "record", issues: [`records.0.data: ${issue}`] },
+  }));
+  const withState = initialBatch();
+  withState.checkpoint.state.pluginStates = [{
+    pluginId: "p", namespace: "notes", ownerType: "thread", ownerId: "t1", version: 1, revision: 1, data: "\ud800",
+  }];
+  expect(() => validateBatch(withState)).toThrowError(expect.objectContaining({
+    code: "InvalidData", details: { target: "state", namespace: "notes", issues: [`value: ${issue}`] },
+  }));
+  const withMetadata = initialBatch();
+  withMetadata.checkpoint.state.metadata = { title: "a\u0000b" };
+  expect(() => validateBatch(withMetadata)).toThrowError(expect.objectContaining({
+    code: "InvalidData", details: { target: "metadata", issues: [`value: ${issue}`] },
+  }));
+});

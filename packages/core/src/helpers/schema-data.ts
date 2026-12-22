@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TessarError, fail } from "../errors.js";
-import { assertJson, type JsonValue } from "./json.js";
+import { assertJson, hasUnstorableText, type JsonValue } from "./json.js";
 
 const INVALID_DATA = "InvalidData";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
@@ -29,7 +29,10 @@ type SchemaDef = { type: string } & Record<string, unknown>;
 const HIDDEN_SEGMENT = "*";
 const ROOT_PATH = "result";
 const NO_PAYLOAD_SCHEMA_ISSUE = "no payloadSchema is declared, so suspend takes no payload";
-const NOT_JSON_ISSUE = "value: expected JSON data";
+const VALUE_PATH = "value";
+const JSON_EXPECTATION = "expected JSON data";
+const STORABLE_EXPECTATION = "expected text without U+0000 or lone surrogates";
+const NOT_JSON_ISSUE = `${VALUE_PATH}: ${JSON_EXPECTATION}`;
 // Schema kinds that wrap one inner schema without adding a path segment.
 const INNER_SCHEMA = { optional: "innerType", nullable: "innerType", default: "innerType", prefault: "innerType", catch: "innerType", readonly: "innerType", nonoptional: "innerType", success: "innerType" } as const;
 const defOf = (schema: unknown) => (schema as { _zod?: { def?: SchemaDef } })?._zod?.def;
@@ -103,6 +106,19 @@ export function checkJson(output: unknown, target: DataTarget, details?: Record<
     // assertJson's message may describe the data, so only a fixed issue is reported.
     invalid(target, [NOT_JSON_ISSUE], details);
   }
+}
+
+/** @internal Asserts JSON every backend can store (no U+0000 or lone surrogates), reporting a fixed issue at `path` as InvalidData with `details`. */
+export function checkStorable(value: unknown, target: DataTarget, details?: Record<string, unknown>, path = VALUE_PATH): void {
+  let expected: string | null = null;
+  try {
+    assertJson(value);
+    if (hasUnstorableText(value)) expected = STORABLE_EXPECTATION;
+  } catch (error) {
+    if (!(error instanceof TessarError) || error.code !== INVALID_DATA) throw error;
+    expected = JSON_EXPECTATION;
+  }
+  if (expected) invalid(target, [`${path}: ${expected}`], details);
 }
 
 /** Parses with the schema, then assertJson on the output. Throws InvalidData with details { target, issues, ...details }. */

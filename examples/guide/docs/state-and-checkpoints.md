@@ -480,7 +480,7 @@ Outside a Controller, for example in a batch job, wrap a backend's untyped recor
 
 ## What each backend guarantees
 
-Every backend stores the same data and passes the same conformance suite: atomic checkpoint publication, compare-and-set on Sessions, leases with fencing tokens, scope filtering and the purge rules. They differ in durability and in how they coordinate processes:
+Every backend stores the same data and passes the same conformance suite: atomic checkpoint publication, compare-and-set on Sessions and owned plugin state, leases with fencing tokens, scope filtering, Thread paging in creation order, duplicate Thread IDs and batch records, forks and their lineage, the purge rules and `Disposed` after `close()`. They differ in durability and in how they coordinate processes:
 
 | Backend | Survives a restart | Several processes | How writes are coordinated | Limits to know |
 | --- | --- | --- | --- | --- |

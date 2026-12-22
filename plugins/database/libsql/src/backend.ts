@@ -199,7 +199,7 @@ export async function createLibsqlBackend(
       },
       list: async (query) =>
         (
-          db.prepare(`SELECT body FROM ${db.prefix}tessar_threads`).all() as {
+          db.prepare(`SELECT body FROM ${db.prefix}tessar_threads ORDER BY created_at,id`).all() as {
             body: string;
           }[]
         )

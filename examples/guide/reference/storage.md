@@ -73,7 +73,7 @@ list(query?: StateQuery): Promise<readonly ThreadInfo[]>
 purge(id: string, query?: StateQuery): Promise<void>
 ```
 
-`get`, `page` and `list` skip soft-deleted Threads unless `includeDeleted` is set. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
+`get`, `page` and `list` skip soft-deleted Threads unless `includeDeleted` is set. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
 
 `ThreadInfo` has `id`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`.
 
@@ -169,7 +169,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, purge rules, and an idempotent `close()` after which every call rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 

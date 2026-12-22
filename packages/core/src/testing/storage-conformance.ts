@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { StorageBackend, CommitBatch } from "../state/storage-ports.js";
 import { CommitCoordinator } from "../state/commit.js";
 import { ThreadService } from "../state/threads.js";
-import type { RecordEntry } from "../state/schema.js";
+import type { PluginStateSnapshot, RecordEntry, SessionRecord } from "../state/schema.js";
+import { ForkService } from "../state/fork.js";
+import { randomIds } from "../helpers/json.js";
 import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
 import { MessageCodec } from "../messages/codec.js";
@@ -724,20 +726,123 @@ export function storageConformance(
           .resolves.toMatchObject({ revision: 1 });
       } finally { await backend.close(); }
     });
+    it("stores owned state with compare-and-set by owner key", async () => {
+      const backend = await factory();
+      try {
+        const key = { ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" } as const;
+        const state = (patch: Partial<PluginStateSnapshot> = {}): PluginStateSnapshot =>
+          ({ ...key, version: 1, revision: 1, data: { count: 1 }, ...patch });
+        expect(await backend.ownedState.get(key)).toBeNull();
+        await backend.ownedState.compareAndSet(state(), 0);
+        expect(await backend.ownedState.get(key)).toEqual(state());
+        await expect(backend.ownedState.compareAndSet(state({ revision: 2 }), 0)).rejects.toMatchObject({ code: "CommitConflict" });
+        await expect(backend.ownedState.compareAndSet(state({ revision: 3 }), 1)).rejects.toMatchObject({ code: "CommitConflict" });
+        await backend.ownedState.compareAndSet(state({ revision: 2, data: { count: 2 } }), 1);
+        for (const ownerType of ["thread", "stream", "turn"] as const)
+          await expect(backend.ownedState.compareAndSet(state({ ownerType, revision: 1 }), 0))
+            .rejects.toMatchObject({ code: "InvalidConfiguration" });
+        for (const patch of [{ ownerType: "session" }, { ownerId: "b" }, { pluginId: "q" }, { namespace: "m" }] as const) {
+          expect(await backend.ownedState.get({ ...key, ...patch })).toBeNull();
+          await backend.ownedState.compareAndSet(state({ ...patch, data: JSON.stringify(patch) }), 0);
+          expect(await backend.ownedState.get({ ...key, ...patch })).toEqual(state({ ...patch, data: JSON.stringify(patch) }));
+        }
+        expect(await backend.ownedState.get(key)).toEqual(state({ revision: 2, data: { count: 2 } }));
+      } finally { await backend.close(); }
+    });
+    it("pages and lists live Threads by scope in creation order", async () => {
+      const backend = await factory();
+      try {
+        let second = 0;
+        const threads = new ThreadService(backend, randomIds, { now: () => `2026-10-15T00:00:0${second}.000Z` });
+        const scope = { userId: "pager" };
+        await threads.create({ id: "thread-z", scope });
+        // Same createdAt: the id breaks the tie by code point ("Z" < "a" < "é"), not by insertion.
+        second = 1;
+        for (const id of ["thread-é", "thread-Z", "thread-a"]) await threads.create({ id, scope });
+        await threads.create({ id: "thread-other", scope: { userId: "other" } });
+        second = 2;
+        await threads.create({ id: "thread-deleted", scope });
+        await threads.delete("thread-deleted");
+        const expected = ["thread-z", "thread-Z", "thread-a", "thread-é"];
+        const seen: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await backend.threads.page({ scope, limit: 2, cursor });
+          seen.push(...page.items.map((thread) => thread.id));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+        expect(seen).toEqual(expected);
+        expect((await backend.threads.list({ scope })).map((thread) => thread.id)).toEqual(expected);
+        expect((await backend.threads.list()).map((thread) => thread.id).sort(compareOrdinal))
+          .toEqual([...expected, "thread-other"].sort(compareOrdinal));
+        const first = await backend.threads.page({ scope, limit: 2 });
+        await expect(backend.threads.page({ scope: { userId: "other" }, cursor: first.nextCursor! }))
+          .rejects.toMatchObject({ code: "InvalidCursor" });
+        for (const limit of [0, 201])
+          await expect(backend.threads.page({ scope, limit })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+        expect(await backend.threads.get("thread-deleted")).toBeNull();
+        expect(await backend.threads.get("thread-deleted", { includeDeleted: true })).toMatchObject({ id: "thread-deleted", deleted: true });
+      } finally { await backend.close(); }
+    });
+    it("forks at safe points and keeps the source while a fork references it", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend), forks = new ForkService(backend);
+        await expect(forks.fork("missing-thread")).rejects.toMatchObject({ code: "ThreadNotFound" });
+        const source = await threads.create({
+          scope: { userId: "u" }, messages: [MessageCodec.encode(new HumanMessage("ask", { id: "m1" }))],
+        });
+        const call = MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+        ], { id: "m2" }));
+        await threads.mutate(source.id, (cp) => ({ ...cp, state: { ...cp.state, messages: [...cp.state.messages, call] } }));
+        await expect(forks.fork(source.id, { atCheckpointId: "missing-checkpoint" })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        await expect(forks.fork(source.id, { atMessageId: "m2" })).rejects.toMatchObject({ code: "UnsafeForkPoint" });
+        const fork = await forks.fork(source.id, { atMessageId: "m1" });
+        expect(fork).toMatchObject({ parentThreadId: source.id, sourceCheckpointId: source.currentCheckpointId, scope: { userId: "u" } });
+        await threads.delete(source.id);
+        await expect(backend.threads.purge(source.id)).rejects.toMatchObject({ code: "ThreadReferenced" });
+        expect(await backend.threads.get(source.id, { includeDeleted: true })).toMatchObject({ id: source.id });
+      } finally { await backend.close(); }
+    });
     it("close is idempotent and every later call rejects Disposed", async () => {
       const backend = await factory();
       await Promise.all([backend.close(), backend.close()]);
       await backend.close();
+      const lease = { threadId: "t1", ownerToken: "o", fencingToken: 1, expiresAt: "2026-10-15T00:01:00.000Z" };
+      const session: SessionRecord = {
+        id: "s1", agentId: "agent", scope: {}, metadata: {}, selectedThreadId: null,
+        selectedModel: { ref: { providerId: "test", modelId: "test" } }, revision: 1,
+        createdAt: "2026-10-15T00:00:00.000Z", updatedAt: "2026-10-15T00:00:00.000Z",
+      };
+      const owned: PluginStateSnapshot = { ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n", version: 1, revision: 1, data: null };
+      // Every port method, writes included: a backend that guards only reads fails here.
       for (const call of [
-        () => backend.threads.get("t1"),
-        () => backend.threads.list(),
-        () => backend.sessions.get("s1"),
-        () => backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" }),
+        () => backend.records.append({ namespace: "ns", data: null }),
         () => backend.records.get("ns", "r1"),
+        () => backend.records.list({ namespace: "ns" }),
+        () => backend.sessions.get("s1"),
+        () => backend.sessions.page({ agentId: "agent" }),
+        () => backend.sessions.compareAndSet(session, 0),
+        () => backend.ownedState.get(owned),
+        () => backend.ownedState.compareAndSet(owned, 0),
+        () => backend.threads.purge("t1"),
+        () => backend.threads.get("t1"),
+        () => backend.threads.page({}),
+        () => backend.threads.list(),
+        () => backend.executions.page("streams", "t1", {}),
+        () => backend.executions.get("streams", "s1"),
         () => backend.executions.listRecords("streams", "t1"),
+        () => backend.checkpoints.page("t1", {}),
+        () => backend.checkpoints.history("t1", {}),
+        () => backend.checkpoints.get("cp-t1"),
         () => backend.checkpoints.list("t1"),
+        () => backend.commits.stage(initialBatch()),
+        () => backend.commits.publish({ commitId: "commit-t1", threadId: "t1", expectedRevision: 0, lease }),
         () => backend.commits.lookupCommit("c1"),
         () => backend.ownership.acquire({ threadId: "t1", ownerToken: "o", ttlMs: 1000 }),
+        () => backend.ownership.renew(lease, 1000),
+        () => backend.ownership.release(lease),
       ])
         await expect(call()).rejects.toMatchObject({ code: "Disposed" });
     });

@@ -29,7 +29,8 @@
     "@tessar/server": "workspace:^"
   },
   "devDependencies": {
-    "@tessar/server": "workspace:*"
+    "@tessar/server": "workspace:*",
+    "better-auth": "1.7.31"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

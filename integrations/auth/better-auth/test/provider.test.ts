@@ -1,17 +1,34 @@
-import { expect, test, vi } from "vitest";
+import { expect, expectTypeOf, test } from "vitest";
+import { betterAuth } from "better-auth";
+import { memoryAdapter } from "better-auth/adapters/memory";
 import { BetterAuth } from "../src/index.js";
 
-test("Better Auth delegates session verification using the original cookie/header credentials", async () => {
-  const session = { user: { id: "alice", email: "alice@example.com" }, session: { id: "session-1" } };
-  const getSession = vi.fn().mockResolvedValueOnce(session).mockResolvedValueOnce(null);
-  const provider = new BetterAuth({ auth: { api: { getSession } } });
-  const request = new Request("http://test", { headers: { cookie: "session=opaque", authorization: "Bearer provider-token" } });
-  expect(await provider.authenticate(request)).toBe(session);
-  const { headers } = getSession.mock.calls[0]![0];
-  expect(headers.get("cookie")).toBe("session=opaque");
-  expect(headers.get("authorization")).toBe("Bearer provider-token");
-  expect(await provider.authenticate(request)).toBeNull();
-  expect(() => new BetterAuth({ auth: {} as never })).toThrow();
+const auth = betterAuth({
+  secret: "a-better-auth-test-secret-of-32-chars",
+  baseURL: "http://localhost",
+  // The memory adapter looks tables up by name, so each core model starts empty.
+  database: memoryAdapter({ user: [], session: [], account: [], verification: [] }),
+  emailAndPassword: { enabled: true },
+});
+const request = (cookie?: string) => new Request("http://localhost/", { headers: cookie ? { cookie } : {} });
+
+test("Better Auth authenticates a real better-auth session cookie and rejects a missing or tampered one", async () => {
+  const email = "alice@example.com";
+  const response = await auth.api.signUpEmail({ body: { email, password: "correct-horse-battery", name: "Alice" }, asResponse: true });
+  expect(response.ok).toBe(true);
+  const cookies = response.headers.getSetCookie().map(cookie => cookie.split(";")[0]!);
+  expect(cookies.length).toBeGreaterThan(0);
+  const provider = new BetterAuth({ auth });
+  const session = await provider.authenticate(request(cookies.join("; ")));
+  expectTypeOf(session).toEqualTypeOf<Awaited<ReturnType<typeof auth.api.getSession>>>();
+  expectTypeOf(session!.user.email).toEqualTypeOf<string>();
+  expect(session?.user.email).toBe(email);
+  expect(await provider.authenticate(request())).toBeNull();
+  // Changing each value breaks the cookie signature.
+  expect(await provider.authenticate(request(cookies.map(cookie => cookie + "x").join("; ")))).toBeNull();
+});
+test("Better Auth rejects an auth instance without api.getSession", () => {
+  expect(() => new BetterAuth({ auth: {} as never })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 test("Better Auth rejects unknown option keys so a misspelled option fails at construction", () => {
   const auth = { api: { getSession: async () => null } };

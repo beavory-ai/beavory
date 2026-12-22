@@ -1,6 +1,6 @@
 ---
 title: RAG
-description: DocumentReader, DocumentSplitter, the EmbeddingModel, VectorStore and Reranker contracts, the built-in vector stores, the reranker and RAG errors.
+description: DocumentReader, DocumentSplitter, the EmbeddingModel, VectorStore and Reranker contracts, the built-in vector stores, the reranker, the test doubles and RAG errors.
 ---
 
 # RAG
@@ -206,6 +206,32 @@ rerank<T>(query: string, candidates: readonly T[], options?: { topK?: number; sc
 
 Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` and returns the best candidates, each with the provider's `score`. Candidates can be strings, `{ text }` objects or search results (`{ content: { text } }`). `topK` defaults to 5. An aborted `signal` rejects with its reason. See the [README](../../../packages/openai/README.md#rerank-candidates).
 
+## Testing
+
+`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run.
+
+```ts
+import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
+
+new MockEmbedding(options?: { dimensions?: number; modelId?: string })
+new MockReranker()
+```
+
+### MockEmbedding
+
+Implements `EmbeddingModel`. Each vector counts the text's words, hashed into `dimensions` slots, so texts that share words are near each other and the same text always gives the same vector, in any instance. Words are runs of letters and digits, compared in lowercase. A text without words, such as `""` or `"!!!"`, gives `[1, 0, ...]`, because the stores reject a zero vector.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `dimensions` | `64` | Vector length, a positive safe integer. |
+| `modelId` | `"test"` | The `modelId` of `ref`, a nonempty string. `ref.providerId` is `"mock"`. |
+
+Other option keys and invalid values throw `InvalidConfiguration`. An aborted `signal` rejects with its reason.
+
+### MockReranker
+
+Implements `Reranker`. A document's score is the share of the query's distinct words it contains, from 0 to 1, and 0 for every document when the query has no words. Results are sorted best first, with equal scores in input order. `scoreThreshold` keeps scores at or above it and `topK`, a positive safe integer, keeps at most that many; without `topK` every document is returned. An invalid `topK` rejects with `InvalidConfiguration` and an aborted `signal` with its reason.
+
 ## Errors
 
 `TessarRagError` extends `TessarError`; check it with `TessarRagError.isInstance(error)`. Codes include `InvalidConfiguration`, `InvalidData`, `RegistrationConflict`, `UnsupportedFormat`, `SourceTooLarge`, `SourceReadFailed` (non-success HTTP status, with `status` and URL in `details`), `ExtractionUnavailable` and `Cancelled`. File system, network and parser errors are thrown unchanged.
@@ -216,3 +242,4 @@ Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` 
 - [RAG package README](../../../packages/rag/README.md)
 - [Model providers](model-provider.md): `ModelRef`
 - [Errors](errors.md)
+- [Testing](testing.md)

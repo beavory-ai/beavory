@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { TessarError } from "@tessar/core";
 import * as rag from "@tessar/rag";
 import type { EmbeddingModel } from "@tessar/rag";
+import * as ragTesting from "@tessar/rag/testing";
 import { OpenAIEmbedding, OpenAIReranker } from "@tessar/openai";
 import { LibsqlVectorStore } from "@tessar/libsql/vector";
 import { PostgresqlVectorStore } from "@tessar/postgresql/vector";
@@ -16,6 +17,18 @@ import { MongoDBVectorStore } from "@tessar/mongodb/vector";
 assert.equal(typeof PostgresqlVectorStore, "function");
 assert.equal(typeof MongoDBVectorStore, "function");
 assert.deepEqual(Object.keys(rag).sort(), ["DocumentReader", "DocumentSplitter", "TessarRagError"]);
+assert.deepEqual(Object.keys(ragTesting).sort(), ["MockEmbedding", "MockReranker"]);
+const mockDatabase = new Database(":memory:");
+const mockStore = new LibsqlVectorStore({ database: mockDatabase, embedding: new ragTesting.MockEmbedding() });
+try {
+  const [pie] = await mockStore.insert(["red apple pie", "blue ocean", "!!!"].map(text => ({ text, format: "text" as const, metadata: {} })));
+  assert.equal((await mockStore.search("apple pie", { topK: 1 }))[0]!.id, pie);
+  const ranked = await new ragTesting.MockReranker().rerank("apple pie", ["blue ocean", "red apple pie"]);
+  assert.equal(ranked[0]!.document, "red apple pie");
+} finally {
+  await mockStore.close();
+  mockDatabase.close();
+}
 const reader = new rag.DocumentReader();
 const metadata = { project: "handbook", nested: { revision: 1 } };
 const source = { text: "# Setup\n\nRun locally.", mimeType: "text/markdown" };

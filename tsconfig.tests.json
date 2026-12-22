@@ -17,6 +17,7 @@
       "@tessar/server/express": ["./packages/server/src/framework/express.ts"],
       "@tessar/server/fastify": ["./packages/server/src/framework/fastify.ts"],
       "@tessar/rag": ["./packages/rag/src/index.ts"],
+      "@tessar/rag/testing": ["./packages/rag/src/testing/index.ts"],
       "@tessar/graph": ["./packages/graph/src/index.ts"],
       "@tessar/graph/testing": ["./packages/graph/src/testing/index.ts"],
       "@tessar/typesafe": ["./packages/typesafe/src/index.ts"],

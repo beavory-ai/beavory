@@ -438,6 +438,27 @@ Content/Chunk objects or strings. The model adapter owns the HTTP request;
 RAG does not import it or install it automatically. See the
 [reranker API](../openai/README.md#rerank-candidates) for configuration and results.
 
+## Test without a network
+
+`@tessar/rag/testing` holds `MockEmbedding` and `MockReranker`, which need no
+network or API key and give the same results on every run. `MockEmbedding`
+hashes word counts into `dimensions` slots (default 64), so texts that share
+words are near each other. `MockReranker` scores a candidate by the share of
+the query's words it contains.
+
+```ts
+import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
+
+const embedding = new MockEmbedding({ dimensions: 8 });
+const [vector] = await embedding.embedDocuments(["red apple pie"]);
+console.log(vector?.length, embedding.ref); // 8 { providerId: "mock", modelId: "test" }
+
+const ranked = await new MockReranker().rerank("apple pie", ["blue ocean", "red apple pie"]);
+console.log(ranked[0]); // { document: "red apple pie", score: 1 }
+```
+
+See [Testing](../../examples/guide/reference/rag.md#testing) in the RAG reference.
+
 ## Identify RAG errors
 
 `TessarRagError` extends the shared `TessarError` and inherits its constructor

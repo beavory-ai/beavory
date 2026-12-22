@@ -15,6 +15,7 @@ export default defineConfig(({ mode }) => ({
     { find: "@tessar/server/express", replacement: path("./packages/server/src/framework/express.ts") },
     { find: "@tessar/server/fastify", replacement: path("./packages/server/src/framework/fastify.ts") },
     { find: "@tessar/server", replacement: path("./packages/server/src/index.ts") },
+    { find: "@tessar/rag/testing", replacement: path("./packages/rag/src/testing/index.ts") },
     { find: "@tessar/rag", replacement: path("./packages/rag/src/index.ts") },
     { find: "@tessar/graph/testing", replacement: path("./packages/graph/src/testing/index.ts") },
     { find: "@tessar/graph", replacement: path("./packages/graph/src/index.ts") },

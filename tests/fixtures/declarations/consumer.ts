@@ -12,6 +12,7 @@ export * as openai from "@tessar/openai";
 export * as opentelemetry from "@tessar/opentelemetry";
 export * as postgresql from "@tessar/postgresql";
 export * as rag from "@tessar/rag";
+export * as ragTesting from "@tessar/rag/testing";
 export * as sandbox from "@tessar/sandbox";
 export * as sandboxTesting from "@tessar/sandbox/testing";
 export * as server from "@tessar/server";

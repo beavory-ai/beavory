@@ -573,6 +573,32 @@ export class LocalEmbedding implements EmbeddingModel {
 
 `OpenAIEmbedding` implements the same interface for any endpoint that speaks the OpenAI embeddings protocol, with `dimensions`, `timeout` and `maxRetries` options; see its [README](../../../packages/openai/README.md#embeddings). To store vectors in another database, implement `VectorStore`; see the [RAG reference](../reference/rag.md#vectorstore).
 
+## Test without a network
+
+`MockEmbedding` from `@tessar/rag/testing` turns text into vectors without a network, so a test can run the real store on an in-memory database. Texts that share words get near vectors, and the same text always gets the same vector:
+
+```ts
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { MockEmbedding } from "@tessar/rag/testing";
+import Database from "libsql";
+
+const database = new Database(":memory:");
+const store = new LibsqlVectorStore({ database, embedding: new MockEmbedding() });
+try {
+  await store.insert([
+    { text: "Reset the device by holding the power button.", format: "text", metadata: {} },
+    { text: "Billing runs on the first day of the month.", format: "text", metadata: {} },
+  ]);
+  const [best] = await store.search("How do I reset the device?", { topK: 1 });
+  console.log(best?.content.text); // "Reset the device by holding the power button."
+} finally {
+  await store.close();
+  database.close();
+}
+```
+
+`MockReranker` scores candidates by the query words they contain. See [Testing](../reference/rag.md#testing) in the RAG reference.
+
 ## Handle errors
 
 Errors that Tessar raises are `TessarRagError`, with a `code`:

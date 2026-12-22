@@ -27,7 +27,8 @@ await pool.end();
 
 `createPostgresqlBackend({ pool, schema })` creates the same backend directly.
 Your application owns the pool and must call `pool.end()` after all users finish.
-Backend `close()`, plugin disposal, and initialization failure leave it open.
+Backend `close()`, plugin disposal, and initialization failure leave it open;
+after `close()`, later backend calls reject `Disposed`.
 Transactions release their borrowed clients on success and failure. Configure
 connection strings, TLS, and other native driver settings when creating the pool.
 `pg` and its TypeScript declarations are optional peers installed by your application.
@@ -80,7 +81,7 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 
-`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

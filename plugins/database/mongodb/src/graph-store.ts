@@ -9,8 +9,11 @@ import { decode, scopeFilter, scopeTokens, SIMPLE_COLLATION, type Row } from "./
 import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { initializeGraphSchema } from "./schema.js";
 import { transaction } from "./transaction.js";
+import { guardClosed } from "./closed.js";
 
-/** A GraphStore in the developer's MongoDB database; `close()` leaves the client open. */
+const GRAPH_STORE_CLOSED = "Graph store closed";
+
+/** A GraphStore in the developer's MongoDB database; `close()` leaves the client open; later calls reject `Disposed`. */
 export async function createMongoDBGraphStore(options: MongoDBStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   const { runs, steps } = await initializeGraphSchema(db);
@@ -23,7 +26,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
     return run;
   };
   // A snapshot transaction makes each read-check-write atomic: a concurrent write to the run aborts and retries it.
-  return {
+  let closed = false;
+  return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
       try {
@@ -79,6 +83,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
       await runs.deleteOne({ _id: runKey(graphId, runId) }, { session, collation: SIMPLE_COLLATION });
       return true;
     }),
-    close: async () => {},
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, GRAPH_STORE_CLOSED);
 }

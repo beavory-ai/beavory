@@ -221,5 +221,22 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       try { (run.input as { list: number[] }).list.push(2); } catch { /* frozen snapshots may throw */ }
       expect((await store.get(GRAPH, run.runId))!.input).toEqual({ list: [1] });
     }));
+
+    it("close is idempotent and every later call rejects Disposed", async () => {
+      const store = await factory();
+      await Promise.all([store.close(), store.close()]);
+      await store.close();
+      for (const call of [
+        () => store.create({ graphId: GRAPH, input: null }),
+        () => store.get(GRAPH, "r1"),
+        () => store.list({ graphId: GRAPH }),
+        () => store.claim(GRAPH, "r1", 1),
+        () => store.step(GRAPH, "r1", 1, step(0)),
+        () => store.finish(GRAPH, "r1", 1, { status: "completed", state: {} }),
+        () => store.steps(GRAPH, "r1"),
+        () => store.delete(GRAPH, "r1"),
+      ])
+        await expect(call()).rejects.toEqual(code("Disposed"));
+    });
   });
 }

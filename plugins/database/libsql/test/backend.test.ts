@@ -142,6 +142,21 @@ it("persists Session CAS, validates scope/Agent identity, and clears all deleted
   }
 });
 
+it("rejects calls after Controller disposal closes the backend and reopens over the same database", async () => {
+  const database = createTestDatabase(":memory:");
+  const backend = await createLibsqlBackend({ database });
+  const h = await MockRuntime.create({ backend });
+  const thread = await h.createThread();
+  await h.dispose();
+  await expect(backend.threads.get(thread.id)).rejects.toMatchObject({ code: "Disposed" });
+  const reopened = await createLibsqlBackend({ database });
+  try {
+    expect(await reopened.threads.get(thread.id)).toMatchObject({ id: thread.id });
+  } finally {
+    await reopened.close();
+  }
+});
+
 it("rejects unknown record kinds before using them as table names", async () => {
   const backend = await createLibsqlBackend({ database: createTestDatabase(":memory:") });
   const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });

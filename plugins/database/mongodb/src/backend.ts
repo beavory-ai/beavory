@@ -42,11 +42,13 @@ import {
 } from "@tessar/core";
 import { decode, mongoPage, scopeFilter, scopeTokens } from "./queries.js";
 import { createRecordStore } from "./records.js";
+import { guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   COMMIT_CONFLICT: "CommitConflict",
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
+const BACKEND_CLOSED = "Backend closed";
 
 const kinds = [
   "streams",
@@ -101,7 +103,8 @@ export async function createMongoDBBackend(
       "ownerType" | "ownerId" | "pluginId" | "namespace"
     >,
   ) => key(value.ownerType, value.ownerId, value.pluginId, value.namespace);
-  return {
+  let closed = false;
+  return guardClosed<StorageBackend>({
     records: createRecordStore(collections.records),
     id: "mongodb",
     capabilities: {
@@ -630,6 +633,8 @@ export async function createMongoDBBackend(
         });
       },
     },
-    close: async () => { },
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, BACKEND_CLOSED);
 }

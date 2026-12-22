@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -273,7 +273,7 @@ Configure RAM (`new Database(":memory:")`), local files, remote authentication
 and embedded replicas on the native database. Call native `sync()` directly;
 Tessar provides no sync wrapper. Live remote deployments have not been verified.
 The application owns and closes the database, including after initialization
-failure. Backend `close()` is a no-op because it owns no persistent resources.
+failure. Backend `close()` leaves your connection open; later calls reject `Disposed`.
 Tessar does not override `journal_mode` or `busy_timeout`; foreign keys are enabled
 for data integrity.
 

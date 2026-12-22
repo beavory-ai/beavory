@@ -8,8 +8,11 @@ import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
 import { scopeFilter } from "./queries.js";
 import { GRAPH_TABLE, initializeGraphSchema } from "./schema.js";
 import { transaction } from "./transaction.js";
+import { guardClosed } from "./closed.js";
 
-/** A GraphStore in the developer's PostgreSQL pool; `close()` leaves the pool open. */
+const GRAPH_STORE_CLOSED = "Graph store closed";
+
+/** A GraphStore in the developer's PostgreSQL pool; `close()` leaves the pool open; later calls reject `Disposed`. */
 export async function createPostgresqlGraphStore(options: PostgresqlStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   await initializeGraphSchema(db);
@@ -28,7 +31,8 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
   // Writes to one run hold its advisory lock, so each read-check-write is atomic.
   const write = <T>(graphId: string, runId: string, action: (client: PoolClient) => Promise<T>) =>
     transaction(db, action, [GRAPH_TABLE.RUNS + ":" + canonicalJson([graphId, runId])]);
-  return {
+  let closed = false;
+  return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
       const { rowCount } = await db.pool.query(
@@ -80,6 +84,8 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       await client.query(`DELETE FROM ${runs} WHERE graph_id=$1 AND run_id=$2`, [graphId, runId]);
       return true;
     }),
-    close: async () => {},
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, GRAPH_STORE_CLOSED);
 }

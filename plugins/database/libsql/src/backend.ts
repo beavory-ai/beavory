@@ -38,11 +38,13 @@ import {
   assertOwnership,
   createOwnership,
 } from "./ownership.js";
+import { guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
   COMMIT_CONFLICT: "CommitConflict",
 } as const;
+const BACKEND_CLOSED = "Backend closed";
 export type { LibsqlStorageOptions } from "./database.js";
 export async function createLibsqlBackend(
   options: LibsqlStorageOptions,
@@ -83,7 +85,8 @@ export async function createLibsqlBackend(
       "ownerType" | "ownerId" | "pluginId" | "namespace"
     >,
   ) => canonicalJson([key.ownerType, key.ownerId, key.pluginId, key.namespace]);
-  return {
+  let closed = false;
+  return guardClosed<StorageBackend>({
     records: createRecordStore(db),
     sessions: {
       get: async (id, query = {}) => {
@@ -489,6 +492,8 @@ export async function createLibsqlBackend(
           return receipt;
         }),
     },
-    close: async () => { },
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, BACKEND_CLOSED);
 }

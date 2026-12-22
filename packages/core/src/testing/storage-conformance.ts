@@ -689,5 +689,22 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("close is idempotent and every later call rejects Disposed", async () => {
+      const backend = await factory();
+      await Promise.all([backend.close(), backend.close()]);
+      await backend.close();
+      for (const call of [
+        () => backend.threads.get("t1"),
+        () => backend.threads.list(),
+        () => backend.sessions.get("s1"),
+        () => backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" }),
+        () => backend.records.get("ns", "r1"),
+        () => backend.executions.listRecords("streams", "t1"),
+        () => backend.checkpoints.list("t1"),
+        () => backend.commits.lookupCommit("c1"),
+        () => backend.ownership.acquire({ threadId: "t1", ownerToken: "o", ttlMs: 1000 }),
+      ])
+        await expect(call()).rejects.toMatchObject({ code: "Disposed" });
+    });
   });
 }

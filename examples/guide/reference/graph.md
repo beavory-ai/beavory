@@ -458,7 +458,7 @@ interface GraphStore {
 | `list` | The graph's runs, newest first, filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
 | `steps` | A run's steps in index order; an empty page if the run does not match `scope`. |
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
-| `close` | Releases the store. Database stores leave your connection open. |
+| `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
 
 `claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value.
 
@@ -547,7 +547,7 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 ```
 
-Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, steps, compare-and-set conflicts, a single winning claim, outcomes and the context they replace, scope filters, paging and cursors, deletion and immutable results. Each test calls `factory` for a fresh store and closes it afterwards.
+Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, steps, compare-and-set conflicts, a single winning claim, outcomes and the context they replace, scope filters, paging and cursors, deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
 import { MemoryGraphStore } from "@tessar/graph";

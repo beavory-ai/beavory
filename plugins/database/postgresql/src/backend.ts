@@ -38,11 +38,13 @@ import {
   writeCheckpoint,
   hydrate,
 } from "./versions.js";
+import { guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   COMMIT_CONFLICT: "CommitConflict",
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
+const BACKEND_CLOSED = "Backend closed";
 export type { PostgresqlStorageOptions } from "./database.js";
 
 export async function createPostgresqlBackend(
@@ -98,7 +100,8 @@ export async function createPostgresqlBackend(
     >,
   ) => canonicalJson([key.ownerType, key.ownerId, key.pluginId, key.namespace]);
 
-  return {
+  let closed = false;
+  return guardClosed<StorageBackend>({
     records: createRecordStore(db),
     id: "postgresql",
     capabilities: {
@@ -106,7 +109,9 @@ export async function createPostgresqlBackend(
       atomicPublish: true,
       coordination: "multi-process",
     },
-    close: async () => { },
+    close: async () => {
+      closed = true;
+    },
     sessions: {
       get: async (id, query = {}) => {
         const value = await get<SessionRecord>(
@@ -578,5 +583,5 @@ export async function createPostgresqlBackend(
         );
       },
     },
-  };
+  }, () => closed, BACKEND_CLOSED);
 }

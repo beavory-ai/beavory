@@ -24,7 +24,8 @@ registers it with `tessar.storage.register`. Install `mongodb@^6.21.0` alongside
 this package. The application selects the database and owns its MongoClient,
 including TLS/pool configuration, connecting, and closing. Tessar never creates,
 connects, or closes the client, including after initialization failures and plugin
-disposal. Backend `close()` is an idempotent no-op; each transaction still ends
+disposal. Backend `close()` is idempotent and leaves your connection open; later
+calls reject `Disposed`. Each transaction still ends
 its own session. Stop Tessar operations before closing the application client.
 
 The database contains `tessar_*` collections for sessions, plugin state, thread
@@ -83,7 +84,7 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

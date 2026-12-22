@@ -23,10 +23,12 @@ it("borrows and releases a client on commit and leaves the pool open after repea
   await backend.close();
   await backend.close();
   expect(f.end).not.toHaveBeenCalled();
+  await expect(backend.checkpoints.get("missing")).rejects.toMatchObject({ code: "Disposed" });
+  const reopened = await createPostgresqlBackend({ pool: f.pool });
   f.query.mockResolvedValue({ rows: [] });
-  await backend.checkpoints.get("missing");
-  expect(f.connect).toHaveBeenCalledTimes(2);
-  expect(f.release).toHaveBeenCalledTimes(2);
+  await reopened.checkpoints.get("missing");
+  expect(f.connect).toHaveBeenCalledTimes(3);
+  expect(f.release).toHaveBeenCalledTimes(3);
 });
 
 it("runs single-statement reads on the pool without borrowing a transaction client", async () => {

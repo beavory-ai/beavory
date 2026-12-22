@@ -40,7 +40,7 @@ storageConformance("memory", async () => createMemoryBackend());
 createMemoryBackend(options?: { clock?: Clock }): StorageBackend
 ```
 
-A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; later calls throw `Disposed`.
+A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; like every backend, later calls reject `Disposed`.
 
 A Controller creates one when no plugin registers a backend, and closes it on `dispose()`.
 
@@ -58,7 +58,7 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | `sessions` | [sessions](#sessions) | Session records. |
 | `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
 | `records` | `RecordStore` | Independent records, untyped: `append({ id?, namespace, scope?, data })`, `get(namespace, id, query?)`, `list({ namespace, ... })` with JSON `data`. Plugins and applications use the typed facade on top of it, [`storage.records`](plugin.md#storagerecords) or `createRecords(backend.records)`, which validates with a `defineRecord` schema. |
-| `close()` | `Promise<void>` | Releases resources. Called when the registering plugin, or the Controller for the default backend, is disposed. |
+| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Database backends leave your connection open. Called when the registering plugin, or the Controller for the default backend, is disposed. |
 
 The Controller wraps every port so a thrown error is marked with `source: "storage"`. Throw `TessarError` with the codes below so callers can tell conflicts from outages; any other error is treated as a storage failure.
 
@@ -169,7 +169,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits and purge rules. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, purge rules, and an idempotent `close()` after which every call rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 

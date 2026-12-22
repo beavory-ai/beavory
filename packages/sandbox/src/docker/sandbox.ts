@@ -332,11 +332,12 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
         for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt++) {
-          // A kill exec that cannot start means the container is gone (close()), and the process with it.
+          // A kill exec that cannot start may mean the container is gone (close()), whose processes went with it and whose
+          // exit then settles at once; any other failure (engine restarting, 5xx, paused container) leaves the command running.
           const killed = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
             killer.on("error", () => undefined).resume();
-            return new Promise<void>((done) => killer.once("close", done)).then(() => exited).then(() => true);
-          }, () => true);
+            return new Promise<void>((done) => killer.once("close", done)).then(() => exited);
+          }, () => exited).then(() => true);
           if (await Promise.race([killed, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
         }
         throw engineFailed("The command's processes outlived kill()", undefined, { attempts: KILL_ATTEMPTS });

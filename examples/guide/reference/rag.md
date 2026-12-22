@@ -217,7 +217,7 @@ Implements `Reranker`. Sends `{ model, query, documents, top_n }` to `endpoint` 
 
 ## Testing
 
-`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run.
+`@tessar/rag/testing` holds an embedding model and a reranker that need no network or API key, so tests of RAG code give the same results on every run, and [`vectorStoreConformance`](#vectorstoreconformance), the suite every `VectorStore` must pass. The suite needs `vitest`, an optional peer dependency.
 
 ```ts
 import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
@@ -240,6 +240,42 @@ Other option keys and invalid values throw `InvalidConfiguration`. An aborted `s
 ### MockReranker
 
 Implements `Reranker`. A document's score is the share of the query's distinct words it contains, from 0 to 1, and 0 for every document when the query has no words. Results are sorted best first, with equal scores in input order. `scoreThreshold` keeps scores at or above it and `topK`, a positive safe integer, keeps at most that many; without `topK` every document is returned. An invalid `topK` rejects with `InvalidConfiguration` and an aborted `signal` with its reason.
+
+### vectorStoreConformance()
+
+```ts
+import { vectorStoreConformance } from "@tessar/rag/testing";
+
+vectorStoreConformance(
+  name: string,
+  factory: (options: { embedding: EmbeddingModel }) => Promise<VectorStore>,
+  options?: { settle?(store: VectorStore): Promise<void> },
+): void
+```
+
+Registers a Vitest `describe(name)` block with the contract every `VectorStore` must meet. Each test calls `factory` with a `MockEmbedding` of 16 dimensions, expects a new, empty collection that uses it, and closes the store afterwards. The tests check:
+
+- `insert` returns one id per content in order; `get` returns the content and its vector, or `null` for an unknown id; `info().model` is the embedding's `ref`.
+- `get`, `list` and `delete` see records as soon as `insert` resolves.
+- A query equal to a document's text ranks that document first, with a score of at least 0.99.
+- Over 60 records, `topK: 50` returns 50 results unfiltered and `min(50, matches)` filtered; the default `topK` returns 5.
+- `topK` 0, 1.5 or 1001 and a `scoreThreshold` of 2 reject `InvalidConfiguration`; `scoreThreshold` is inclusive.
+- `list` with `limit: 2` returns every record once, in insertion order; `limit` 0 or 201 rejects `InvalidConfiguration`; a garbled cursor or one from another collection rejects `InvalidData`.
+- `delete` by ids or by filter returns the count, and the records leave `get`, `list` and `search`.
+- Vectors longer than the store's maximum (a 70000-dimension `MockEmbedding`), U+0000, lone surrogates and a filter value over 32766 bytes reject `InvalidData` with nothing stored.
+- `close()` twice resolves, then every method rejects `Disposed`.
+
+`searchText` and `searchNative` are not covered, because their engines differ by backend. Pass `settle` when your store's search index updates asynchronously: the suite calls it after inserts and before every `search`, and it should resolve once a search sees every inserted record. Tessar runs the suite on its libSQL, PostgreSQL and MongoDB stores; the MongoDB run passes a `settle` that polls until search returns every listed record.
+
+```ts
+import { randomUUID } from "node:crypto";
+import Database from "libsql";
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { vectorStoreConformance } from "@tessar/rag/testing";
+
+vectorStoreConformance("libsql vector store", async ({ embedding }) =>
+  new LibsqlVectorStore({ database: new Database(":memory:"), embedding, collection: randomUUID() }));
+```
 
 ## Errors
 

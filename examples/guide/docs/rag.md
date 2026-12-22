@@ -532,6 +532,20 @@ const store = new MongoDBVectorStore({ database: client.db("app"), embedding, co
 
 Tessar never installs database extensions or services. See the [PostgreSQL](../../../plugins/database/postgresql/README.md#independent-vector-storage) and [MongoDB](../../../plugins/database/mongodb/README.md#independent-vector-storage) READMEs for indexes and limits.
 
+### Write your own vector store
+
+For another database, implement the `VectorStore` interface from `@tessar/rag`; the [RAG reference](../reference/rag.md#vectorstore) lists its methods and the limits every store applies. Then check it with `vectorStoreConformance` from `@tessar/rag/testing` in a Vitest file. The suite gives your factory an embedding model and expects a new, empty collection each time:
+
+```ts
+import { vectorStoreConformance } from "@tessar/rag/testing";
+import { MyVectorStore } from "./my-vector-store.js";
+
+vectorStoreConformance("my vector store", async ({ embedding }) => new MyVectorStore({ embedding }), {
+  // Only if search sees new records later than list does.
+  settle: async (store) => { await (store as MyVectorStore).refresh(); },
+});
+```
+
 ## Use your own embedding model
 
 To use another embedding API, implement `EmbeddingModel`. No base class is needed:

@@ -463,6 +463,20 @@ const ranked = await new MockReranker().rerank("apple pie", ["blue ocean", "red 
 console.log(ranked[0]); // { document: "red apple pie", score: 1 }
 ```
 
+Check your own `VectorStore` with `vectorStoreConformance`, which needs
+`vitest` (an optional peer dependency). Each test gets a fresh store from your
+factory, which receives the embedding model to use; pass `settle` if search
+sees new records later than `list` does:
+
+```ts
+import Database from "libsql";
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { vectorStoreConformance } from "@tessar/rag/testing";
+
+vectorStoreConformance("libsql vector store", async ({ embedding }) =>
+  new LibsqlVectorStore({ database: new Database(":memory:"), embedding }));
+```
+
 See [Testing](../../examples/guide/reference/rag.md#testing) in the RAG reference.
 
 ## Identify RAG errors

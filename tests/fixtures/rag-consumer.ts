@@ -17,7 +17,7 @@ import { MongoDBVectorStore } from "@tessar/mongodb/vector";
 assert.equal(typeof PostgresqlVectorStore, "function");
 assert.equal(typeof MongoDBVectorStore, "function");
 assert.deepEqual(Object.keys(rag).sort(), ["DocumentReader", "DocumentSplitter", "TessarRagError"]);
-assert.deepEqual(Object.keys(ragTesting).sort(), ["MockEmbedding", "MockReranker"]);
+assert.deepEqual(Object.keys(ragTesting).sort(), ["MockEmbedding", "MockReranker", "vectorStoreConformance"]);
 const mockDatabase = new Database(":memory:");
 const mockStore = new LibsqlVectorStore({ database: mockDatabase, embedding: new ragTesting.MockEmbedding() });
 try {

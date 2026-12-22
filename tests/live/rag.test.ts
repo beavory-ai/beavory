@@ -6,11 +6,25 @@ import { LibsqlVectorStore } from "@tessar/libsql/vector";
 import { OpenAIEmbedding, OpenAIReranker } from "@tessar/openai";
 import type { Content } from "@tessar/rag";
 
-const OPENROUTER_API_KEY = process.env.OPENROUTER_API_KEY;
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
-const OPENROUTER_RERANK_URL = "https://openrouter.ai/api/v1/rerank";
-const EMBEDDING_MODEL = "nvidia/nemotron-3.5-embed-8b:free";
-const RERANK_MODEL = "nvidia/nemotron-3.5-rerank-8b:free";
+// Each provider runs the same suite and skips when its key is unset.
+const PROVIDERS = [
+  {
+    name: "OpenRouter",
+    apiKey: process.env.OPENROUTER_API_KEY,
+    baseURL: "https://openrouter.ai/api/v1",
+    rerankURL: "https://openrouter.ai/api/v1/rerank",
+    embeddingModel: "nvidia/nemotron-3.5-embed-8b:free",
+    rerankModel: "nvidia/nemotron-3.5-rerank-8b:free",
+  },
+  {
+    name: "Cohere",
+    apiKey: process.env.COHERE_API_KEY,
+    baseURL: "https://api.cohere.ai/compatibility/v1",
+    rerankURL: "https://api.cohere.com/v2/rerank",
+    embeddingModel: "embed-v4.0",
+    rerankModel: "rerank-v3.5",
+  },
+];
 const HTTP_TOO_MANY_REQUESTS = 429;
 const RATE_LIMIT_ATTEMPTS = 5;
 // Doubles after each rate-limited attempt: 2s, 4s, 8s, 16s.
@@ -40,7 +54,11 @@ async function retryRateLimit<T>(call: () => Promise<T>): Promise<T> {
   }
 }
 
-describe.skipIf(!OPENROUTER_API_KEY)("RAG through OpenRouter (live)", () => {
+describe.each(PROVIDERS)("RAG through $name (live)", provider => {
+  if (!provider.apiKey) {
+    it.skip("needs an API key");
+    return;
+  }
   // Built in beforeAll: a skipped suite still runs this callback, and the reranker rejects an empty key.
   let embedding: OpenAIEmbedding;
   let reranker: OpenAIReranker;
@@ -48,9 +66,9 @@ describe.skipIf(!OPENROUTER_API_KEY)("RAG through OpenRouter (live)", () => {
   let store: LibsqlVectorStore<z.output<typeof metadataSchema>>;
 
   beforeAll(async () => {
-    const apiKey = OPENROUTER_API_KEY!;
-    embedding = new OpenAIEmbedding({ apiKey, baseURL: OPENROUTER_BASE_URL, model: EMBEDDING_MODEL, maxRetries: 0 });
-    reranker = new OpenAIReranker({ endpoint: OPENROUTER_RERANK_URL, apiKey, model: RERANK_MODEL });
+    const apiKey = provider.apiKey!;
+    embedding = new OpenAIEmbedding({ apiKey, baseURL: provider.baseURL, model: provider.embeddingModel, maxRetries: 0 });
+    reranker = new OpenAIReranker({ endpoint: provider.rerankURL, apiKey, model: provider.rerankModel });
     database = new Database(":memory:");
     store = new LibsqlVectorStore({ database, embedding, metadataSchema });
     const ids = await retryRateLimit(() => store.insert(documents));

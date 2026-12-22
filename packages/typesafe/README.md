@@ -103,7 +103,9 @@ steps. There is no root/global instructions field.
 Inline images use `assets: { photo: { type: "image", format: "png", data_base64:
 "..." } }`, and require an explicit constructor header
 `{ "TypeSafe-Danger-Zone-Images": "true" }`. A reference such as `"photo"` in state
-is interpreted by the provider's asset protocol. File upload/multipart helpers
+is interpreted by the provider's asset protocol. TypeSafe answers HTTP 400
+"Invalid image dimensions." for small images (256 px squares were refused and
+512 px accepted in December 2026). File upload/multipart helpers
 and image encoding are not implemented in this package. Long context can use
 the provider's explicit `TypeSafe-Danger-Zone-Long-Context` header.
 

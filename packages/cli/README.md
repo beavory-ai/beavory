@@ -165,11 +165,13 @@ the CLI uses the project's copy.
 tessar graph list
 tessar graph run <graphId> (--input <json> | --input-file <path>)
 tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+tessar graph recover <graphId> <runId>
 tessar graph runs <graphId> [--status <status>]
 tessar graph draw <graphId> [-o <file>]
 ```
 
-`run` and `resume` print step and node events live. A suspended run prints its
+`run`, `resume` and `recover` print step and node events live. `recover` continues a
+run whose process crashed, once its lease expired. A suspended run prints its
 `runId`, each interrupt's id and payload, and the `resume` command. `--answer`
 applies to the single pending interrupt; `--interrupt <id>` names it explicitly and
 is refused when several interrupts are pending.
@@ -177,7 +179,7 @@ A resume answers every pending interrupt, so with several, pass one JSON object
 keyed by interrupt id. `draw` prints Mermaid, or
 writes it to the `-o` file.
 
-Agent nodes spend real tokens. `resume` and `runs` run in a new process, so they
+Agent nodes spend real tokens. `resume`, `recover` and `runs` run in a new process, so they
 need a persistent graph store; runs in `MemoryGraphStore` end with the process.
 A failed or cancelled run, or an error, exits with status 1. The command exits when it is done,
 even if the project keeps database connections open.

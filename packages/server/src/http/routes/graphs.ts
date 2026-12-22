@@ -17,10 +17,13 @@ const GRAPH_PATH = GRAPHS_PATH + "/:graphId";
 const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
-/** `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume names its run in `resume.runId`. */
+/**
+ * `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume or recover names its run in
+ * `resume.runId` or `recover.runId`.
+ */
 const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const;
 const GRAPH_RESUME_OPTION_FIELDS = ["maxSteps", "scope", "context"] as const;
-const GRAPH_INPUTS = ["input", "resume"] as const;
+const GRAPH_INPUTS = ["input", "resume", "recover"] as const;
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
 const OUTCOME_STATUS = { FAILED: "failed" } as const;
@@ -57,6 +60,12 @@ function resumeTarget(value: unknown): { runId: string; answers: unknown[] } {
     continuationTarget(continuationTarget(answer, "resume.answers[]", ["interrupt", "value"]).interrupt, "resume.answers[].interrupt", ["id"]);
   return resume as { runId: string; answers: unknown[] };
 }
+/** `{ runId }`, exactly. */
+function recoverTarget(value: unknown): { runId: string } {
+  const recover = continuationTarget(value, "recover", ["runId"]);
+  runIdOf(recover.runId);
+  return recover as { runId: string };
+}
 
 type GraphRuntime = Pick<RuntimeContext, "track" | "abortGraphRun">;
 /** A run the request names before it starts: its graph, its id and how to start it. */
@@ -73,19 +82,21 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
   };
   const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
   /**
-   * `{ input | resume, options }`. A new run gets a `runId` here when it has none, so it is known, and abortable, from the
+   * `{ input | resume | recover, options }`. A new run gets a `runId` here when it has none, so it is known, and abortable, from the
    * request on. `maxSteps` is checked by the graph, which answers GraphInvalid before the run is created or claimed.
    */
   const callOf = async (c: EndpointRequest): Promise<Call> => {
-    const value = await body(c, ["input", "resume", "options"], false);
+    const value = await body(c, [...GRAPH_INPUTS, "options"], false);
     if (GRAPH_INPUTS.filter(key => value[key] !== undefined).length !== 1) bad(HTTP_ERROR_MESSAGE.ONE_GRAPH_INPUT);
     const resume = value.resume === undefined ? undefined : resumeTarget(value.resume);
-    const options = callOptions(value.options, resume ? GRAPH_RESUME_OPTION_FIELDS : GRAPH_CALL_OPTION_FIELDS);
+    const recover = value.recover === undefined ? undefined : recoverTarget(value.recover);
+    const target = resume ?? recover;
+    const options = callOptions(value.options, target ? GRAPH_RESUME_OPTION_FIELDS : GRAPH_CALL_OPTION_FIELDS);
     options.scope = scoped(c.scope, options.scope);
-    if (!resume) options.runId = options.runId === undefined ? crypto.randomUUID() : runIdOf(options.runId);
+    if (!target) options.runId = options.runId === undefined ? crypto.randomUUID() : runIdOf(options.runId);
     const { graph, store } = registration(c);
-    const input = resume ? { resume } : value.input;
-    return { graphId: graph.id, runId: resume?.runId ?? options.runId, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
+    const input = resume ? { resume } : recover ? { recover } : value.input;
+    return { graphId: graph.id, runId: target?.runId ?? options.runId, start: signal => graph.stream(input, { ...options, context: options.context as never, store, signal }) as AsyncIterable<GraphEvent> };
   };
   /** Runs the call in the runtime; an abort that comes before `graph.started` waits for it. */
   const track = ({ graphId, runId, start }: Call, onEvent: (event: GraphEvent) => void) =>

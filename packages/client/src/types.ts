@@ -167,21 +167,25 @@ export interface GraphRunOptions extends RequestOptions { scope?: Scope }
 export interface GraphAbortOptions extends GraphRunOptions { reason?: string }
 /** Pass a run's `interrupts[i]` as `interrupt` as is; only its `id` is sent. */
 export type GraphAnswerInput<G extends GraphTypes = UntypedGraph> = AnswerTo<G["answer"]>;
-/** What `GraphClient.run` and `stream` take, as `Graph.run`: the run's input, or a resume of a suspended run. */
+/**
+ * What `GraphClient.run` and `stream` take, as `Graph.run`: the run's input, a resume of a suspended run, or a recover of
+ * a crashed one whose lease expired.
+ */
 export type GraphInput<G extends GraphTypes = UntypedGraph> =
-  | Serialized<G["input"]> | { resume: { runId: string; answers: readonly GraphAnswerInput<G>[] } };
+  | Serialized<G["input"]> | { resume: { runId: string; answers: readonly GraphAnswerInput<G>[] } } | { recover: { runId: string } };
+type GraphContinuation = { resume: unknown } | { recover: unknown };
 /**
  * `GraphCallOptions` of `@tessar/graph` over HTTP; the server passes the store. `runId` names a new run: retrying with the
- * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume names its run in `resume.runId`.
+ * same id answers 409 `GraphRunConflict` instead of starting it twice. A resume or recover names its run in its target.
  */
 export interface GraphCallOptions<Context = JsonObject> extends RequestOptions { runId?: string; maxSteps?: number; scope?: Scope; context?: Context }
-/** The input parameter for `In`: a resume as given, or run input checked against the graph's input, unknown keys included. */
-export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown } ? In : Serialized<G["input"]>;
+/** The input parameter for `In`: a resume or recover as given, or run input checked against the graph's input, unknown keys included. */
+export type GraphInputFor<In, G extends GraphTypes = UntypedGraph> = In extends GraphContinuation ? In : Serialized<G["input"]>;
 /**
- * A new run's options, with `context` required when the graph's requires a key; a resume keeps the stored context unless
- * given and takes no `runId`, which the server refuses (400): it names its run in `resume.runId`.
+ * A new run's options, with `context` required when the graph's requires a key; a resume or recover keeps the stored
+ * context unless given and takes no `runId`, which the server refuses (400): it names its run in its target.
  */
-export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends { resume: unknown }
+export type GraphCallOptionsFor<In, G extends GraphTypes = UntypedGraph> = In extends GraphContinuation
   ? Omit<GraphCallOptions<ContextInput<G>>, "runId"> & { runId?: never }
   : WithContext<GraphCallOptions<ContextInput<G>>, ContextInput<G>>;
 export interface GraphRunsOptions extends ScopedPageOptions { status?: GraphRunStatus }

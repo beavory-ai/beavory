@@ -418,6 +418,16 @@ npx @tessar/cli graph resume publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e --answ
 
 The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` names the interrupt the answer is for; it is accepted only when that interrupt is the only one pending, and with several pending the CLI refuses it (`This run has several interrupts (...) and a resume answers them all`), because a resume cannot leave some unanswered. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
 
+### Recover a crashed run
+
+A run whose process died, for example killed in the middle of a node, stays `running`. Once its 5-minute lease expires, continue it from the step after its last stored one:
+
+```sh
+npx @tessar/cli graph recover publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e
+```
+
+It prints like `run`. A run whose lease is still live, or that is not `running`, is rejected with `GraphRunConflict`; see [Recover a crashed run](../reference/graph.md#recover-a-crashed-run).
+
 ### List runs
 
 ```sh
@@ -433,7 +443,7 @@ Each line is a run ID, its status and when it last changed, newest first. `--sta
 
 ### Memory and database stores
 
-Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
+Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume`, `recover` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
 
 ```text
 This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI.

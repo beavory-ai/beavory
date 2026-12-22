@@ -112,6 +112,8 @@ test("graph handles are local and map to the graph routes", async () => {
     [() => graph.run({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a", node: "a" } as { id: string }, value: 1 }] } }, { maxSteps: 5 }), "POST", G + "/run",
       { resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: 1 }] }, options: { maxSteps: 5 } }],
     [() => graph.stream({ resume: { runId: "r", answers: [] } }).catch(() => undefined), "POST", G + "/stream", { resume: { runId: "r", answers: [] }, options: {} }],
+    [() => graph.run({ recover: { runId: "r" } }, { maxSteps: 5 }), "POST", G + "/run", { recover: { runId: "r" }, options: { maxSteps: 5 } }],
+    [() => graph.stream({ recover: { runId: "r" } }).catch(() => undefined), "POST", G + "/stream", { recover: { runId: "r" }, options: {} }],
     [() => run.abort({ reason: "stop", scope: { project: "p" } }), "POST", R + "/abort", { reason: "stop", scope: { project: "p" } }],
     [() => run.delete(), "DELETE", R],
   ];
@@ -469,6 +471,10 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
   type ResumeOptions = GraphCallOptionsFor<{ resume: { runId: string; answers: [] } }>;
   expectTypeOf<Exclude<keyof ResumeOptions, "runId">>().toEqualTypeOf<"signal" | "maxSteps" | "scope" | "context">();
   expectTypeOf<ResumeOptions["runId"]>().toEqualTypeOf<undefined>();
+  // A recover names its run in `recover.runId` too.
+  type RecoverOptions = GraphCallOptionsFor<{ recover: { runId: string } }>;
+  expectTypeOf<Exclude<keyof RecoverOptions, "runId">>().toEqualTypeOf<"signal" | "maxSteps" | "scope" | "context">();
+  expectTypeOf<RecoverOptions["runId"]>().toEqualTypeOf<undefined>();
   if (false) {
     const graph = {} as GraphClient;
     // Excess property checks catch only a literal; a pre-built options variable must be refused too.
@@ -479,8 +485,20 @@ test("graph call types: one run/stream pair takes input or a resume, and runs ha
     void graph.stream({ resume: { runId: "r", answers: [] } }, options);
     void graph.run({ topic: "new" }, options);
     void graph.run({ resume: { runId: "r", answers: [] } }, { maxSteps: options.maxSteps });
+    // @ts-expect-error a recover takes no runId option
+    void graph.run({ recover: { runId: "r" } }, options);
+    void graph.stream({ recover: { runId: "r" } }, { maxSteps: 5 });
   }
   expectTypeOf<GraphAnswerInput>().toEqualTypeOf<{ interrupt: { id: string }; value: JsonValue }>();
+});
+
+test("a graph recover with any other key is rejected before any request, as in core", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const graph = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
+  for (const input of [{ recover: { runId: "r" }, extra: 1 }, { recover: { runId: "r" }, resume: { runId: "r", answers: [] } }] as never[])
+    for (const call of [() => graph.run(input), () => graph.stream(input)])
+      await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { runId }" });
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last, type GraphStore } from "@tessar/graph";
 import { Tessar, type ServerGraph } from "@tessar/server";
 import { Agent } from "@tessar/core";
@@ -129,6 +129,34 @@ describe("tessar graph", () => {
     const { command } = setup([approvalGraph()]);
     await expect(command("resume", "approval", "missing", "--answer", "{}")).rejects.toMatchObject({
       code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore to resume or list runs from the CLI."),
+    });
+  });
+
+  it("recover continues a crashed run after its lease expired and prints like run", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      let a = 0;
+      const graph = new Graph({ id: "chain", state: { log: append(z.string()) } })
+        .node("a", () => { a++; return { log: "a" }; }).node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
+      const { command, lines, store } = setup([graph]);
+      // A process that stored step 0 and then died, without finishing the run.
+      const events = graph.stream({}, { store, runId: "r1" });
+      let result: IteratorResult<{ type: string }, void>;
+      do result = await events.next(); while (!result.done && result.value.type !== "step.end");
+      await expect(command("recover", "chain", "r1")).rejects.toMatchObject({ code: "GraphRunConflict" });
+      vi.setSystemTime(Date.now() + 300_001);
+      expect(await command("recover", "chain", "r1")).toBe(0);
+      expect(lines).toEqual(["run r1", "step 1: b", "  b done", "completed", JSON.stringify({ log: ["a", "b"] }, null, 2)]);
+      expect(a).toBe(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("recover takes a graph id and a run id, and explains the in-memory store for an unknown run", async () => {
+    const { command } = setup([linear()]);
+    for (const args of [["recover", "linear"], ["recover", "linear", "r1", "r2"], ["recover", "linear", "r1", "--answer", "{}"]])
+      await expect(command(...args)).rejects.toMatchObject({ code: "InvalidArguments", message: expect.stringContaining("Usage: tessar graph recover <graphId> <runId>") });
+    await expect(command("recover", "linear", "missing")).rejects.toMatchObject({
+      code: "GraphRunNotFound", message: expect.stringContaining("Register a persistent GraphStore"),
     });
   });
 

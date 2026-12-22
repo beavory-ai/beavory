@@ -365,10 +365,10 @@ interface GraphRegistration {
 
 | Type | Shape |
 | --- | --- |
-| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@tessar/graph` `Graph` satisfies. Routes call `stream(input, { store, scope, runId, maxSteps, context, signal })` for a run and `stream({ resume: { runId, answers } }, { store, scope, maxSteps, context, signal })` for a resume. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
+| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@tessar/graph` `Graph` satisfies. Routes call `stream(input, { store, scope, runId, maxSteps, context, signal })` for a run `stream({ resume: { runId, answers } }, { store, scope, maxSteps, context, signal })` for a resume and `stream({ recover: { runId } }, { store, scope, maxSteps, context, signal })` for a recover. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
 | `ServerGraphCallOptions` | `{ store?: ServerGraphStore; scope?: Scope; runId?: string; maxSteps?: number; context: never; signal?: AbortSignal }`: what the routes pass to `stream`. `context` is the request's JSON context, or `undefined`; it is typed `never` so that every `Graph` satisfies `ServerGraph`, whatever context its `contextSchema` takes or requires. |
 | `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputJsonSchema: Record<string, unknown>; contextJsonSchema: Record<string, unknown> \| null; interruptions: { id; version; payloadJsonSchema; responseJsonSchema }[] }`. Served by `GET /api/graphs`. |
-| `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
+| `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `renew`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
 
 Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph.md#serve-graphs-over-http) and the [graph routes](http-api.md#graphs).
 

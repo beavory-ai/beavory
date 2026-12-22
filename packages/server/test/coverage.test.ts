@@ -56,10 +56,12 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   const graphPath = "/api/graphs/{graphId}", runPath = graphPath + "/runs/{runId}";
   for (const route of ["/run", "/stream"]) {
     const variants = (op(graphPath + route, "post").requestBody!.content["application/json"].schema as unknown as { oneOf: { required: string[]; properties: Record<string, { properties?: Record<string, { properties?: object; required?: string[] }>; required?: string[] }> }[] }).oneOf;
-    expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"]]);
+    expect(variants.map(variant => variant.required)).toEqual([["input"], ["resume"], ["recover"]]);
     expect(Object.keys(variants[0]!.properties)).toEqual(["input", "options"]);
     expect(Object.keys(variants[0]!.properties.options!.properties!)).toEqual(["runId", "maxSteps", "scope", "context"]);
     expect(Object.keys(variants[1]!.properties.options!.properties!)).toEqual(["maxSteps", "scope", "context"]);
+    expect(variants[2]!.properties.recover).toMatchObject({ required: ["runId"], properties: { runId: { type: "string" } } });
+    expect(Object.keys(variants[2]!.properties.options!.properties!)).toEqual(["maxSteps", "scope", "context"]);
     expect(variants[1]!.properties.resume!.required).toEqual(["runId", "answers"]);
   }
   expect(op(graphPath + "/run", "post").responses["200"]!.content).toHaveProperty("application/json");

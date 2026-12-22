@@ -174,7 +174,7 @@ export default new Tessar({
 
 - `POST /api/graphs/report/run` with `{ input, options }` waits for the run to finish or pause and answers its outcome. A failed or cancelled run is a result, not an HTTP error: it answers 200 with `status: "failed"` or `"cancelled"` and `error`.
 - `POST /api/graphs/report/stream` takes the same body, names the run in a `tessar-run-id` header and sends every graph event in order, starting with `graph.started`.
-- The same two routes continue a suspended run, with `{ resume: { runId, answers: [{ interrupt: { id }, value }] } }` instead of `input`.
+- The same two routes continue a suspended run, with `{ resume: { runId, answers: [{ interrupt: { id }, value }] } }` instead of `input`, and a crashed run whose lease expired with `{ recover: { runId } }`.
 - Clients see a run's state and interrupts, never its checkpoint.
 - The store is yours. Tessar never closes it; `MemoryGraphStore` loses its runs when the process exits. See [Graphs: serve graphs over HTTP](../graph.md#serve-graphs-over-http).
 

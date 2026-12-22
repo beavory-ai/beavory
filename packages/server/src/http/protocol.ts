@@ -39,7 +39,7 @@ export const HTTP_ERROR_MESSAGE = {
   INPUT_REQUIRED: "input is required",
   CONTINUATION_REQUIRED: "Missing continuation fields",
   ONE_EXECUTION_INPUT: "Provide exactly one of input, resume or recover",
-  ONE_GRAPH_INPUT: "Provide exactly one of input or resume",
+  ONE_GRAPH_INPUT: "Provide exactly one of input, resume or recover",
   CONTENT_REQUIRED: "content is required",
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;

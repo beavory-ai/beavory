@@ -136,6 +136,76 @@ describe("graph routes", () => {
     expect(await call("/api/graphs/approval/run", "POST", { resume })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
   });
 
+  describe("recover", () => {
+    /** The graph package's lease: a run stays its writer's for 5 minutes after its last write. */
+    const LEASE_MS = 300_000;
+    const chain = (gate?: Promise<void>) => {
+      const counts = { a: 0 };
+      const graph = new Graph({ id: "chain", state: { log: append(z.string()) } })
+        .node("a", async () => { if (counts.a++ === 0 && gate) await gate; return { log: "a" }; })
+        .node("b", () => ({ log: "b" })).edge("a", "b").edge("b", END).start("a");
+      return { graph, counts };
+    };
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("continues a crashed run once its lease expired; a live lease is 409 and a missing run 404", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const { graph, counts } = chain();
+      const store = new MemoryGraphStore();
+      const { call, url } = await serve([{ graph, store }]);
+      // A process that stored step 0 and then died, without finishing the run.
+      const events = graph.stream({}, { store, runId: "r1" });
+      let result: IteratorResult<{ type: string }, void>;
+      do result = await events.next(); while (!result.done && result.value.type !== "step.end");
+      expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" } })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" } }))
+        .toMatchObject({ status: 200, data: { runId: "r1", status: "completed", state: { log: ["a", "b"] } } });
+      expect(counts.a).toBe(1);
+      expect((await call("/api/graphs/chain/runs/r1")).data).toMatchObject({ status: "completed", leaseExpiresAt: null });
+      expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "missing" } })).toMatchObject({ status: 404, data: { error: { code: "GraphRunNotFound" } } });
+      // The stream names the recovered run in its header.
+      const crashed = graph.stream({}, { store, runId: "r2" });
+      do result = await crashed.next(); while (!result.done && result.value.type !== "step.end");
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      const streamed = await fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r2" } }) });
+      expect(streamed.headers.get("tessar-run-id")).toBe("r2");
+      expect(parseEvents(await streamed.text()).at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: "r2", status: "completed" } });
+    });
+
+    it("refuses a malformed recover body with 400", async () => {
+      const { call } = await serve([{ graph: chain().graph, store: new MemoryGraphStore() }]);
+      for (const body of [
+        { recover: { runId: "" } },
+        { recover: {}, input: 1 },
+        { recover: { runId: "r1" }, input: {} },
+        { recover: { runId: "r1" }, resume: { runId: "r1", answers: [] } },
+        { recover: { runId: "r1", answers: [] } },
+        { recover: "r1" },
+        { recover: { runId: "r1" }, options: { runId: "r2" } },
+      ])
+        expect(await call("/api/graphs/chain/run", "POST", body), JSON.stringify(body)).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
+      // Input is graph state: a `recover` key inside it is not a continuation over HTTP.
+      expect((await call("/api/graphs/chain/run", "POST", { input: { recover: { runId: "r1" } } })).status).toBe(400);
+    });
+
+    it("the writer a recover took the run from answers 409 GraphRunConflict", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      let release!: () => void;
+      const { graph, counts } = chain(new Promise<void>((done) => { release = done; }));
+      const store = new MemoryGraphStore();
+      const { call } = await serve([{ graph, store }]);
+      const old = call("/api/graphs/chain/run", "POST", { input: {}, options: { runId: "r1" } });
+      await vi.waitFor(() => expect(counts.a).toBe(1));
+      vi.setSystemTime(Date.now() + LEASE_MS + 1);
+      // Released either way, so a failure here never leaves the old request open.
+      try { expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" } })).toMatchObject({ status: 200, data: { status: "completed" } }); }
+      finally { release(); }
+      expect(await old).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+      expect((await call("/api/graphs/chain/runs/r1")).data).toMatchObject({ status: "completed" });
+    });
+  });
+
   it("a bad answer is 400 and the run stays suspended", async () => {
     const { call } = await serve([{ graph: approvalGraph(), store: new MemoryGraphStore() }]);
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;

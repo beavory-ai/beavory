@@ -2,17 +2,19 @@ import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from ".
 import { graphEventStream, type GraphEventStream } from "../sse.js";
 import { RESOURCE } from "./paths.js";
 import { CallSignal, abortWhenReached } from "./call-signal.js";
+import { TessarClientError, CLIENT_ERROR_CODE } from "../errors.js";
 import type { Scope } from "../wire.js";
 import type { GraphTypes, UntypedGraph } from "../register.js";
 import type { CallArguments, GraphAbortOptions, GraphCallOptions, GraphCallOptionsFor, GraphInputFor, GraphInfo, GraphInput, GraphOutcomeData, GraphRunData, GraphRunOptions, GraphRunsOptions, GraphStepData, Page, ScopedPageOptions } from "../types.js";
 
 /**
  * What a run's abort route answers until the call's request reaches the server's runtime: a new run is not stored yet,
- * and a resumed run is still stored `suspended`, not running.
+ * a resumed run is still stored `suspended`, and a recovered one still holds its old writer's expired lease.
  */
 const NEW_RUN_NOT_REGISTERED = ["NotFound"] as const;
 const RESUME_NOT_REGISTERED = [...NEW_RUN_NOT_REGISTERED, "GraphRunConflict"] as const;
 const RESUME_KEY = "resume";
+const RECOVER_KEY = "recover";
 
 /** `G` is the registered graph's types (see `Register`); JSON without a registration. */
 export class GraphClient<G extends GraphTypes = UntypedGraph> {
@@ -88,10 +90,16 @@ export class GraphRunClient {
 
 /**
  * The request body and the run id, known before the response: a new run without `options.runId` gets one, so the call
- * can abort it before the server answers and does not depend on the `tessar-run-id` header; a resume names its run.
- * Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back.
+ * can abort it before the server answers and does not depend on the `tessar-run-id` header; a resume or recover names
+ * its run. Answers are sent as `{ interrupt: { id }, value }`, so a run's whole interrupt can be passed back. A recover
+ * is sent unchanged; as in core, nothing else may stand beside it.
  */
 function graphBody(input: GraphInput, call: Omit<GraphCallOptions, "signal">): { body: object; runId: string; resume: boolean } {
+  if (input && typeof input === "object" && Object.hasOwn(input, RECOVER_KEY)) {
+    if (Object.keys(input).length !== 1) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { runId }");
+    const { recover } = input as Extract<GraphInput, { recover: unknown }>;
+    return { body: { recover, options: call }, runId: recover?.runId, resume: true };
+  }
   if (Object.hasOwn(input, RESUME_KEY)) {
     const { runId, answers } = (input as Extract<GraphInput, { resume: unknown }>).resume;
     const sent = Array.isArray(answers) ? answers.map(({ interrupt: { id }, value }) => ({ interrupt: { id }, value })) : answers;

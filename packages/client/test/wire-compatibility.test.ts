@@ -22,6 +22,7 @@ test("client-owned wire DTOs preserve the current server contract", () => {
   expectTypeOf<Awaited<ReturnType<Client.SessionClient["followUp"]>>>().toEqualTypeOf<Client.ExecutionReceipt>();
   expectTypeOf<Client.ModelInfo>().toEqualTypeOf<Client.Serialized<Core.SessionModelInfo> & { options?: Core.JsonObject }>();
   expectTypeOf<Client.GraphRunData>().toEqualTypeOf<Client.Serialized<Omit<Graph.GraphRun, "checkpoint">>>();
+  expectTypeOf<Client.GraphRunData["leaseExpiresAt"]>().toEqualTypeOf<string | null>();
   expectTypeOf<Client.GraphStepData>().toEqualTypeOf<Client.Serialized<Graph.GraphStepRecord>>();
   expectTypeOf<Client.GraphInterruptData>().toEqualTypeOf<Client.Serialized<Graph.GraphInterrupt>>();
   expectTypeOf<Omit<Client.GraphInfo, "links">>().toEqualTypeOf<Client.Serialized<Graph.GraphDescription>>();

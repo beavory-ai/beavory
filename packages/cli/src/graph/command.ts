@@ -15,12 +15,13 @@ export interface GraphIO {
   signal?: AbortSignal;
 }
 
-const SUBCOMMAND = { LIST: "list", RUN: "run", RESUME: "resume", RUNS: "runs", DRAW: "draw" } as const;
+const SUBCOMMAND = { LIST: "list", RUN: "run", RESUME: "resume", RECOVER: "recover", RUNS: "runs", DRAW: "draw" } as const;
 type Subcommand = (typeof SUBCOMMAND)[keyof typeof SUBCOMMAND];
 const USAGE = {
   [SUBCOMMAND.LIST]: "Usage: tessar graph list",
   [SUBCOMMAND.RUN]: "Usage: tessar graph run <graphId> (--input <json> | --input-file <path>)",
   [SUBCOMMAND.RESUME]: "Usage: tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]",
+  [SUBCOMMAND.RECOVER]: "Usage: tessar graph recover <graphId> <runId>",
   [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>]",
   [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",
 } as const;
@@ -33,11 +34,12 @@ const OPTIONS: Record<Subcommand, ParseArgsOptionsConfig> = {
   [SUBCOMMAND.LIST]: {},
   [SUBCOMMAND.RUN]: { input: { type: "string" }, "input-file": { type: "string" } },
   [SUBCOMMAND.RESUME]: { answer: { type: "string" }, interrupt: { type: "string" } },
+  [SUBCOMMAND.RECOVER]: {},
   [SUBCOMMAND.RUNS]: { status: { type: "string" } },
   [SUBCOMMAND.DRAW]: { output: { type: "string", short: "o" } },
 };
 const POSITIONALS: Record<Subcommand, number> = {
-  [SUBCOMMAND.LIST]: 0, [SUBCOMMAND.RUN]: 1, [SUBCOMMAND.RESUME]: 2, [SUBCOMMAND.RUNS]: 1, [SUBCOMMAND.DRAW]: 1,
+  [SUBCOMMAND.LIST]: 0, [SUBCOMMAND.RUN]: 1, [SUBCOMMAND.RESUME]: 2, [SUBCOMMAND.RECOVER]: 2, [SUBCOMMAND.RUNS]: 1, [SUBCOMMAND.DRAW]: 1,
 };
 
 const usage = (message: string): never => { throw new TessarCLIError(CLI_ERROR_CODE.INVALID_ARGUMENTS, message); };
@@ -135,6 +137,12 @@ export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promis
       const answers = Object.entries(keyed).map(([id, value]) => ({ interrupt: { id }, value: value as GraphAnswer["value"] }));
       return await follow(graph.stream({ resume: { runId: runId!, answers } }, { store, signal: io.signal }));
     } catch (error) { return notFound(store, error); }
+  }
+  if (subcommand === SUBCOMMAND.RECOVER) {
+    const { graph, store } = registration(graphId!);
+    // The graph checks the run's status and lease, so its errors stay the graph's.
+    try { return await follow(graph.stream({ recover: { runId: runId! } }, { store, signal: io.signal })); }
+    catch (error) { return notFound(store, error); }
   }
   const { graph, store } = registration(graphId!);
   const page = await store.list({ graphId: graph.id, ...(values.status ? { status: values.status as GraphRun["status"] } : {}) });

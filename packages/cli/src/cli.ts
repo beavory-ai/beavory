@@ -17,11 +17,13 @@ const help = `Usage:
   tessar graph list
   tessar graph run <graphId> (--input <json> | --input-file <path>)
   tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
+  tessar graph recover <graphId> <runId>
   tessar graph runs <graphId> [--status <status>]
   tessar graph draw <graphId> [-o <file>]
 
 graph runs the graphs registered in src/index.ts in-process: Agent nodes spend
-real tokens. resume and runs need a persistent graph store. A failed run exits 1.
+real tokens. resume, recover and runs need a persistent graph store. A failed run
+exits 1. recover continues a crashed run once its lease expires.
 resume answers every pending interrupt: --answer goes to the only one (which
 --interrupt may name); with several, pass one object keyed by interrupt id.
 

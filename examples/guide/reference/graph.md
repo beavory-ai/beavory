@@ -590,20 +590,21 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 
 [`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
 
-- The body is `{ input, options }` or `{ resume: { runId, answers }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
+- The body is `{ input, options }`, `{ resume: { runId, answers }, options }` or `{ recover: { runId }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
 - `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
 - `stream` sends the `tessar-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
 - An `input` with a `resume` key is refused with 400: over HTTP a resume is the body's `resume`.
 
 ## CLI
 
-`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run and resume calls the graph's `stream()` with its registered store, without a `context`.
+`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()` with its registered store, without a `context`.
 
 | Command | Description |
 | --- | --- |
 | `tessar graph list` | Prints each registered graph ID and its node names. |
 | `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
 | `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
+| `tessar graph recover <graphId> <runId>` | Continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a crashed run](#recover-a-crashed-run). |
 | `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 

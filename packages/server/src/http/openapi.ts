@@ -68,7 +68,7 @@ const idHeader = (description: string): Schema => ({ description, schema: string
 const AGENT_STREAM_HEADERS = { [ID_HEADER.STREAM_ID]: idHeader("The execution's stream id"), [ID_HEADER.THREAD_ID]: idHeader("The execution's Thread id") };
 const STATE_STREAM_HEADERS = { [ID_HEADER.THREAD_ID]: idHeader("The selected Thread's id, when one is selected") };
 const GRAPH_STREAM_HEADERS = { [ID_HEADER.RUN_ID]: idHeader("The run's id") };
-/** GraphCallOptions as JSON; a resume names its run in `resume.runId`. */
+/** GraphCallOptions as JSON; a resume or recover names its run in `resume.runId` or `recover.runId`. */
 const graphResumeOptions: Record<string, Schema> = { maxSteps: positiveInteger, scope: object, context: object };
 const graphAnswer = shape({ interrupt: shape({ id: string }, ["id"]), value: {} }, ["interrupt", "value"]);
 const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
@@ -79,6 +79,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
     oneOf: [
       shape({ input: {}, options: shape({ runId: string, ...graphResumeOptions }) }, ["input"]),
       shape({ resume: shape({ runId: string, answers: array(graphAnswer) }, ["runId", "answers"]), options: shape(graphResumeOptions) }, ["resume"]),
+      shape({ recover: shape({ runId: string }, ["runId"]), options: shape(graphResumeOptions) }, ["recover"]),
     ]
   };
   if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });

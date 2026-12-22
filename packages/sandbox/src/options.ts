@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { isIP } from "node:net";
 import { homedir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep, type PlatformPath } from "node:path";
+import { domainToASCII } from "node:url";
 import { invalidConfiguration } from "./errors.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
@@ -10,7 +12,13 @@ const GIT_DIRECTORY = ".git";
 // The host's git runs code these name (hooks; core.fsmonitor, core.hooksPath and filters in config; attributes in info).
 const GIT_PROTECTED = ["hooks", "config", "info"];
 const WILDCARD_PREFIX = "*.";
-const DOMAIN_LABEL = /^(?!-)[a-z0-9-]{1,63}(?<!-)$/;
+// Labels as the proxy can see them in a URL's host name, which keeps underscores.
+const DOMAIN_LABEL = /^(?!-)[a-z0-9_-]{1,63}(?<!-)$/;
+// The URL host parser stops at these, so an entry holding one would silently lose the rest.
+const URL_DELIMITERS = /[/\\?#]/;
+const IPV6 = 6;
+// A shell's exec reads a program name starting with this as an option.
+const OPTION_PREFIX = "-";
 const MAX_DOMAIN_LENGTH = 253;
 
 export function stringList(value: unknown, name: string): readonly string[] {
@@ -20,15 +28,33 @@ export function stringList(value: unknown, name: string): readonly string[] {
   return value;
 }
 
-/** `stringList`, lowercased, where every entry is a host name, optionally starting with `*.` to match its subdomains. */
+/**
+ * `stringList` of host names, optionally starting with `*.` to match subdomains, or IP addresses, normalised as the
+ * proxy sees a request's host: lowercased, Unicode names in punycode (`xn--`), IPv4 shorthand dotted, IPv6 in brackets.
+ */
 export function domainList(value: unknown, name: string): readonly string[] {
   return stringList(value, name).map((entry) => {
-    const domain = entry.toLowerCase();
-    const host = domain.startsWith(WILDCARD_PREFIX) ? domain.slice(WILDCARD_PREFIX.length) : domain;
-    if (host.length > MAX_DOMAIN_LENGTH || !host.split(".").every((label) => DOMAIN_LABEL.test(label)))
-      invalidConfiguration(`sandbox.${name} entries must be host names, optionally starting with *.`);
-    return domain;
+    const wildcard = entry.startsWith(WILDCARD_PREFIX);
+    const raw = wildcard ? entry.slice(WILDCARD_PREFIX.length) : entry;
+    const host = URL_DELIMITERS.test(raw) ? "" : domainToASCII(isIP(raw) === IPV6 ? `[${raw}]` : raw);
+    const address = host.startsWith("[") || isIP(host) !== 0;
+    // A wildcard over an address would match names the URL parser rejects, so nothing.
+    const valid = address ? !wildcard : host.length <= MAX_DOMAIN_LENGTH && host.split(".").every((label) => DOMAIN_LABEL.test(label));
+    if (!valid) invalidConfiguration(`sandbox.${name} entry ${JSON.stringify(entry)} must be a host name, optionally starting with *., or an IP address`);
+    return wildcard ? `${WILDCARD_PREFIX}${host}` : host;
   });
+}
+
+/** InvalidConfiguration unless `file` is a non-empty program name that a shell's `exec` will not read as an option. */
+export function checkProgram(file: string): void {
+  if (typeof file !== "string" || !file || file.startsWith(OPTION_PREFIX))
+    invalidConfiguration("spawn needs a program name that is not empty and does not start with -");
+}
+
+/** InvalidConfiguration unless `hostDirectory`, the host path of the `cwd` a command was given, is an existing directory. */
+export function checkDirectory(hostDirectory: string, cwd: string | undefined): void {
+  if (cwd !== undefined && !statSync(hostDirectory, { throwIfNoEntry: false })?.isDirectory())
+    invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`);
 }
 
 /** The absolute directory for `cwd` (relative to root, or absolute inside it); InvalidConfiguration when it is not a string or leaves root. */

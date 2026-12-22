@@ -9,7 +9,7 @@ let proxy: Server;
 let port: number;
 
 beforeEach(async () => {
-  proxy = startProxy(["*.example.test"]).listen(0, LOOPBACK);
+  proxy = startProxy(["*.example.test", "[::1]"]).listen(0, LOOPBACK);
   await once(proxy, "listening");
   port = (proxy.address() as { port: number }).port;
 });
@@ -34,4 +34,10 @@ it("lets a *. wildcard match subdomains only", async () => {
   expect(await through("http://other.test/")).toBe(FORBIDDEN);
   // Allowed: the proxy tries the upstream, whose name does not resolve.
   expect(await through("http://a.example.test/")).not.toBe(FORBIDDEN);
+});
+
+it("matches an IPv6 entry in its bracketed form", async () => {
+  // Allowed: nothing listens on port 1, so the upstream connection fails instead.
+  expect(await through("http://[::1]:1/")).not.toBe(FORBIDDEN);
+  expect(await through("http://[::2]:1/")).toBe(FORBIDDEN);
 });

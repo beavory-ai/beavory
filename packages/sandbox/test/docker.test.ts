@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { once } from "node:events";
 import { createServer } from "node:http";
+import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -79,10 +81,21 @@ it("reports an engine reply that is not JSON as SandboxUnavailable", async () =>
   }
 });
 
-it("refuses to spawn after close", async () => {
+it("refuses to spawn after close, even with a bad cwd or program name", async () => {
   sandbox = new DockerSandbox({ root, socketPath: nowhere() });
   await sandbox.close();
   await expect(sandbox.spawn("true")).rejects.toMatchObject({ code: "SandboxClosed" });
+  await expect(sandbox.spawn("true", { cwd: ".." })).rejects.toMatchObject({ code: "SandboxClosed" });
+  await expect(sandbox.spawn("-l")).rejects.toMatchObject({ code: "SandboxClosed" });
+});
+
+it("rejects a program name that starts with - or a cwd that is not a directory, before contacting Docker", async () => {
+  await writeFile(join(root, "file"), "");
+  sandbox = new DockerSandbox({ root, socketPath: nowhere() });
+  for (const file of ["-l", "", 5 as never])
+    await expect(sandbox.spawn(file)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  for (const cwd of ["missing", "file"])
+    await expect(sandbox.spawn("true", { cwd })).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining(cwd) });
 });
 
 it("asks for a new sandbox when its stopped container cannot start again", async () => {
@@ -114,14 +127,23 @@ it("asks for a new sandbox when its stopped container cannot start again", async
   }
 });
 
+interface KillBehaviour {
+  /** Every exec after the first fails with a server error. */
+  failKills?: boolean;
+  /** The exit code the kill script reports. Default 0. */
+  killExit?: number;
+  /** The kill execs' output never ends. */
+  hangKills?: boolean;
+}
+
 /**
  * Answers just enough of the Engine API to run commands whose output ends at once. `running(execs)` says whether the
  * first exec still runs, given how many execs were created; once `gone` is set, Docker no longer knows the container
- * or its execs. With `failKills`, every exec after the first fails with a server error.
+ * or its execs. `killSockets` holds the engine's end of each kill exec's connection.
  */
-async function execEngine(running: (execs: number) => boolean, failKills = false) {
+async function execEngine(running: (execs: number) => boolean, { failKills = false, killExit = 0, hangKills = false }: KillBehaviour = {}) {
   const socketPath = nowhere();
-  const state = { execs: 0, gone: false };
+  const state = { execs: 0, gone: false, killSockets: [] as Socket[] };
   const engine = createServer((incoming, outgoing) => {
     const url = incoming.url ?? "";
     incoming.resume().on("end", () => {
@@ -141,13 +163,22 @@ async function execEngine(running: (execs: number) => boolean, failKills = false
         const still = running(state.execs);
         return outgoing.end(JSON.stringify({ Running: still, ExitCode: still ? null : SIGKILL_EXIT }));
       }
+      if (/^\/exec\/exec-\d+\/json$/.test(url)) return outgoing.end(JSON.stringify({ Running: false, ExitCode: killExit }));
       outgoing.end("{}");
     });
   });
-  engine.on("upgrade", (_incoming, socket) => socket.end(UPGRADED));
+  engine.on("upgrade", (incoming, socket: Socket) => {
+    if (incoming.url === "/exec/exec-0/start") return socket.end(UPGRADED);
+    state.killSockets.push(socket);
+    // Like Docker, end the connection once the client ends or drops it.
+    socket.on("error", () => undefined).resume().on("end", () => socket.end());
+    if (hangKills) socket.write(UPGRADED);
+    else socket.end(UPGRADED);
+  });
   await new Promise<void>((done) => engine.listen(socketPath, done));
   const stop = async () => {
     state.gone = true;
+    for (const socket of state.killSockets) socket.destroy();
     await sandbox?.close();
     sandbox = undefined;
     engine.closeAllConnections();
@@ -183,12 +214,52 @@ it("rejects kill() with SandboxEngineFailed when the command outlives every atte
 }, KILL_CASE_TIMEOUT_MS);
 
 it("rejects kill() when the kill exec keeps failing while the command runs", async () => {
-  const { socketPath, state, stop } = await execEngine(() => true, true);
+  const { socketPath, state, stop } = await execEngine(() => true, { failKills: true });
   try {
     sandbox = new DockerSandbox({ root, socketPath });
     const child = await sandbox.spawn("sleep", { args: ["300"] });
     await expect(child.kill()).rejects.toMatchObject({ code: "SandboxEngineFailed", details: { attempts: KILL_ATTEMPTS } });
     expect(state.execs).toBe(1 + KILL_ATTEMPTS);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
+
+it("rejects kill() when the kill exec cannot start after the command exited", async () => {
+  // Background processes the command left may still run, so an exited command is no proof they are gone.
+  const { socketPath, state, stop } = await execEngine(() => false, { failKills: true });
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await child.exited;
+    await expect(child.kill()).rejects.toMatchObject({ code: "SandboxEngineFailed", details: { attempts: KILL_ATTEMPTS } });
+    expect(state.execs).toBe(1 + KILL_ATTEMPTS);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
+
+it("rejects kill() when the kill script reports processes it could not end", async () => {
+  // The command itself dies at the first kill, but the script exits 1 each time.
+  const { socketPath, state, stop } = await execEngine((execs) => execs < 2, { killExit: 1 });
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await expect(child.kill()).rejects.toMatchObject({ code: "SandboxEngineFailed", details: { attempts: KILL_ATTEMPTS } });
+    expect(state.execs).toBe(1 + KILL_ATTEMPTS);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
+
+it("closes the connection of a kill attempt that timed out", async () => {
+  const { socketPath, state, stop } = await execEngine(() => true, { hangKills: true });
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await expect(child.kill()).rejects.toMatchObject({ code: "SandboxEngineFailed" });
+    expect(state.killSockets).toHaveLength(KILL_ATTEMPTS);
+    await Promise.all(state.killSockets.map((socket) => socket.closed ? undefined : once(socket, "close")));
   } finally {
     await stop();
   }

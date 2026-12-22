@@ -70,6 +70,9 @@ it("resolves a command directory inside root and rejects one outside", () => {
   expect(commandDirectory("/r", undefined, posix)).toBe("/r");
   expect(commandDirectory("/r", "a/b", posix)).toBe("/r/a/b");
   expect(commandDirectory("/r", "/r/a", posix)).toBe("/r/a");
+  // A name starting with dots stays inside; a path that leaves and comes back resolves inside.
+  expect(commandDirectory("/r", "..a", posix)).toBe("/r/..a");
+  expect(commandDirectory("/r", "/r/a/../b", posix)).toBe("/r/b");
   for (const cwd of ["..", "/", "/rx", 5 as never])
     expect(() => commandDirectory("/r", cwd, posix)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

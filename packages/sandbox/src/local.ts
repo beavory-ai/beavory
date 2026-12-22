@@ -7,7 +7,7 @@ import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -79,7 +79,7 @@ const BRIDGE_FILE = "TESSAR_SANDBOX_FILE";
 const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
 // Runs the command through the shell's exec, so a program missing from PATH exits 127 as it does in a shell.
-const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"];
+const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"] as const;
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
 const PERMISSION_ERRORS = ["EACCES", "EPERM"];
@@ -266,7 +266,10 @@ export class LocalSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    if (this.#closed) throw sandboxClosed();
+    checkProgram(file);
     const cwd = commandDirectory(this.root, options.cwd, nodePath);
+    checkDirectory(cwd, options.cwd);
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
     const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...this.#caches(started.temporary), ...options.env }, started);
@@ -397,8 +400,10 @@ export class LocalSandbox implements Sandbox {
       const hide = ({ path, directory }: { path: string; directory: boolean }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path];
       // The host's temporary directory shows only this sandbox's, so other sandboxes' files and host sockets there stay out of reach.
       const temporaryPaths = new Set([...hostPaths("/", [TMP]).map(({ path }) => path), this.#temporary]);
+      // Through the shell's exec with or without the proxy bridge, so a missing program exits 127 and env reaches it the same way.
+      const [program, ...programArgs] = [...EXEC_WRAPPER, file, ...args] as const;
       const variables = proxy === undefined ? env
-        : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) };
+        : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: program, [BRIDGE_ARGS]: JSON.stringify(programArgs) };
       const options = [
         "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
@@ -413,8 +418,7 @@ export class LocalSandbox implements Sandbox {
         ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
         "--chdir", cwd,
       ];
-      // The bridge reports a missing program as 127 itself.
-      const command = proxy === undefined ? [...EXEC_WRAPPER, file, ...args] : [process.execPath, "-e", BRIDGE];
+      const command = proxy === undefined ? [program, ...programArgs] : [process.execPath, "-e", BRIDGE];
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
     // shortcut: macOS profile (and the cache variables there) is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.

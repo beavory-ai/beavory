@@ -25,8 +25,9 @@ const DEFAULT_HOST_NAME = "localhost";
 // The only host allowed in the refusal check: the allow-list is non-empty but leaves the host machine out. It never resolves (RFC 2606).
 const DENIED_HOST = "denied.invalid";
 const COMMAND_DIRECTORY = "sub";
-// Lets a remote sandbox's files.write create the command directory.
-const KEEP_FILE = ".keep";
+const MISSING_DIRECTORY = "missing";
+// A shell's exec would read it as an option.
+const DASH_PROGRAM = "-l";
 const MISSING_PROGRAM_PREFIX = "tessar-missing-";
 const LOOPBACK = "127.0.0.1";
 const ANY_ADDRESS = "0.0.0.0";
@@ -114,21 +115,21 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       expect(exit).toEqual({ exitCode: 3, signal: null });
     }, CASE_TIMEOUT_MS);
 
-    it("runs in a cwd inside root and rejects one outside", async () => {
+    it("runs in a cwd inside root and rejects one outside or missing", async () => {
       const current = await open();
-      if (current.location === "local") await mkdir(join(current.hostRoot!, COMMAND_DIRECTORY));
-      else await current.files!.write(posix.join(current.root, COMMAND_DIRECTORY, KEEP_FILE), new Uint8Array());
+      expect((await output(await shell(current, `mkdir ${COMMAND_DIRECTORY}`))).exit.exitCode).toBe(0);
       const expected = posix.join(current.root, COMMAND_DIRECTORY);
       for (const cwd of [COMMAND_DIRECTORY, expected])
         expect((await output(await current.spawn("sh", { args: ["-c", "pwd"], cwd }))).stdout.trim()).toBe(expected);
-      for (const cwd of ["..", "/"])
+      for (const cwd of ["..", "/", MISSING_DIRECTORY])
         await expect(current.spawn("sh", { args: ["-c", "pwd"], cwd })).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
     }, CASE_TIMEOUT_MS);
 
-    it("a missing program exits 127", async () => {
+    it("a missing program exits 127 and a program name starting with - is rejected", async () => {
       const current = await open();
       const { exit } = await output(await current.spawn(`${MISSING_PROGRAM_PREFIX}${randomUUID()}`));
       expect(exit.exitCode).toBe(COMMAND_NOT_FOUND_EXIT);
+      await expect(current.spawn(DASH_PROGRAM)).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
     }, CASE_TIMEOUT_MS);
 
     it("adds env to a base environment that keeps PATH", async () => {
@@ -345,8 +346,14 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       await Promise.all([current.close(), current.close()]);
       await child.exited;
       expect(Date.now() - closing).toBeLessThan(KILL_DEADLINE_MS);
-      await expect(current.spawn("true")).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+      // Closed wins over every other refusal.
+      for (const spawn of [() => current.spawn("true"), () => current.spawn("true", { cwd: ".." }), () => current.spawn(DASH_PROGRAM)])
+        await expect(spawn()).rejects.toMatchObject({ code: SANDBOX_CLOSED });
       await expect(current.start()).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+      if (current.location === "remote") {
+        await expect(current.files!.read(posix.join(current.root, COMMAND_DIRECTORY))).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+        await expect(current.files!.write(posix.join(current.root, COMMAND_DIRECTORY), new Uint8Array())).rejects.toMatchObject({ code: SANDBOX_CLOSED });
+      }
     }, CASE_TIMEOUT_MS);
 
     it("shares one start between concurrent calls", async () => {

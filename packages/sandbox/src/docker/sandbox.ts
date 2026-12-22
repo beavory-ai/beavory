@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
-import { extname, isAbsolute, posix, relative, sep } from "node:path";
+import { extname, isAbsolute, join, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, stringList } from "../options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -54,6 +54,8 @@ const NO_NEW_PRIVILEGES = "no-new-privileges";
 const USER_HOME = "HOME=/tmp";
 // Docker answers an exec in a stopped container (after Docker Desktop restarts, say) with this status.
 const CONFLICT = 409;
+// Docker answers an exec in a container that no longer exists with this status.
+const NOT_FOUND = 404;
 // Bound read-only over a denied file: reads see an empty file.
 const EMPTY_FILE = "/dev/null";
 // The proxy runs startProxy from the module beside this one: .js when built, .ts when tests run the source.
@@ -78,7 +80,8 @@ const EXEC_MARKER = "TESSAR_EXEC";
 const KILL_TRIES = 20;
 const KILL_RETRY_SECONDS = 0.1;
 // $1 is the marker, $2 the pid file (which the command may have deleted). Each pass retries the group too,
-// in case the wrapper writes its pid file after the first pass; at least two passes run.
+// in case the wrapper writes its pid file after the first pass; at least two passes run. It exits 1 when processes
+// were still found in the last pass.
 const KILL_SCRIPT = `marker="${EXEC_MARKER}=$1"
 i=0; while [ $i -lt ${KILL_TRIES} ]; do
   found=; [ -s "$2" ] && kill -9 -"$(cat "$2")" 2>/dev/null && found=1
@@ -87,7 +90,8 @@ i=0; while [ $i -lt ${KILL_TRIES} ]; do
     pid=\${environ#/proc/}; kill -9 "\${pid%/environ}" 2>/dev/null && found=1
   done
   [ -z "$found" ] && [ $i -gt 0 ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
-done`;
+done
+exit 1`;
 // Each kill() attempt waits this long for the kill exec and the command's exit.
 const KILL_TIMEOUT_MS = 4_000;
 // kill() rejects once the command outlives this many attempts.
@@ -161,7 +165,11 @@ export class DockerSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    if (this.#closed) throw sandboxClosed();
+    checkProgram(file);
     const cwd = commandDirectory(this.root, options.cwd, posix);
+    // root is bind-mounted from hostRoot, so the host sees the same directories.
+    checkDirectory(join(this.hostRoot, posix.relative(this.root, cwd)), options.cwd);
     const container = await this.#start();
     if (this.#closed) throw sandboxClosed();
     // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
@@ -332,13 +340,23 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
         for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt++) {
-          // A kill exec that cannot start may mean the container is gone (close()), whose processes went with it and whose
-          // exit then settles at once; any other failure (engine restarting, 5xx, paused container) leaves the command running.
-          const killed = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
-            killer.on("error", () => undefined).resume();
-            return new Promise<void>((done) => killer.once("close", done)).then(() => exited);
-          }, () => exited).then(() => true);
-          if (await Promise.race([killed, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
+          let killer: Socket | undefined;
+          let abandoned = false;
+          // Whether every process is gone: the kill script ended them all, or the container itself is gone (close() or
+          // removed). Any other failure (engine restarting, 5xx, paused container) proves nothing, even if the command
+          // exited: processes it left in the background may live.
+          const killed = this.#exec(container, killCommand, this.root).then(async ({ id: killId, socket }) => {
+            killer = socket;
+            if (abandoned) socket.destroy();
+            socket.on("error", () => undefined).resume();
+            await new Promise<void>((done) => socket.once("close", done));
+            return (await this.#exitOf(killId, () => abandoned)).exitCode === 0 || this.#closed;
+          }, (error: unknown) => this.#closed || (error instanceof TessarSandboxError && error.details?.status === NOT_FOUND));
+          const gone = killed.then((ended) => ended && exited.then(() => true));
+          if (await Promise.race([gone, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
+          // A hung kill exec must not keep its engine connection.
+          abandoned = true;
+          killer?.destroy();
         }
         throw engineFailed("The command's processes outlived kill()", undefined, { attempts: KILL_ATTEMPTS });
       },
@@ -348,13 +366,16 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     return handle;
   }
 
-  /** The exit of an exec whose output has ended; Docker may record it a moment later. */
-  async #exitOf(id: string): Promise<SandboxExit> {
+  /** The exit of an exec whose output has ended; Docker may record it a moment later. Polls until then or `abandoned()`. */
+  async #exitOf(id: string, abandoned = () => false): Promise<SandboxExit> {
     for (; ;) {
       const exec = await this.#engine.call<{ Running: boolean; ExitCode: number | null }>("GET", `/exec/${id}/json`).catch(() => undefined);
       // close() removed the container, killing the process; otherwise the engine is gone and the exit unknown.
+      // shortcut: a dockerd restart with live-restore drops the attach connection and fails this call while the process
+      // lives, so `exited` (and kill()) report it gone; telling those apart needs the container's process list after the restart.
       if (exec === undefined) return { exitCode: this.#closed ? SIGKILL_EXIT : null, signal: null };
       if (!exec.Running) return { exitCode: exec.ExitCode, signal: null };
+      if (abandoned()) return { exitCode: null, signal: null };
       await sleep(POLL_MS);
     }
   }

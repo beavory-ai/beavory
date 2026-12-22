@@ -1,7 +1,9 @@
 import { fail, limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
 import { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 import type { StepEntry } from "./events.js";
-import { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
+import {
+  claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, renewGraphRun, stepGraphRun,
+} from "./run-state.js";
 import type { CreateGraphRun, GraphRun, GraphRunOutcome, GraphRunsQuery, GraphStepRecord, GraphStore } from "./store.js";
 
 const DISPOSED = "Disposed";
@@ -26,6 +28,11 @@ export class MemoryGraphStore implements GraphStore {
   async claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun> {
     this.#assertOpen();
     return this.#save(claimGraphRun(this.#find(graphId, runId, query) ?? graphRunNotFound(runId), version));
+  }
+
+  async renew(graphId: string, runId: string, version: number): Promise<GraphRun> {
+    this.#assertOpen();
+    return this.#save(renewGraphRun(this.#find(graphId, runId) ?? graphRunNotFound(runId), version));
   }
 
   async step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun> {

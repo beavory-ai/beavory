@@ -20,6 +20,8 @@ const INVALID_DATA = "InvalidData";
 // Fixed issues: the data itself never appears in an error.
 const NOT_JSON_ISSUE = "value: expected JSON data";
 const UNSTORABLE_ISSUE = "value: expected text without U+0000 or lone surrogates";
+/** How long a `running` run stays its writer's after its last write; a recover may claim it after that. */
+export const GRAPH_RUN_LEASE_MS = 300_000;
 
 /*
  * Run transitions shared by every GraphStore. A store reads the current run, calls one of these
@@ -38,12 +40,23 @@ export function prepareGraphRun(run: CreateGraphRun): GraphRun {
     // A random start keeps a writer of a deleted run from matching a replacement with the same runId.
     version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1,
     input: run.input, context: run.context ?? null, state: null, interrupts: [], checkpoint: null, error: null, createdAt: now, updatedAt: now,
+    leaseExpiresAt: leaseFrom(now),
   });
 }
 
+/** A `suspended` run, or a `running` run whose lease expired (or that has none), for a new writer. */
 export function claimGraphRun(run: GraphRun, version: number): GraphRun {
-  expectRun(run, version, GRAPH_RUN_STATUS.SUSPENDED);
+  if (run.status === GRAPH_RUN_STATUS.RUNNING && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(systemClock.now()))
+    graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${run.runId} is running and its lease has not expired`,
+      { status: run.status, version: run.version, leaseExpiresAt: run.leaseExpiresAt });
+  expectRun(run, version, run.status === GRAPH_RUN_STATUS.RUNNING ? GRAPH_RUN_STATUS.RUNNING : GRAPH_RUN_STATUS.SUSPENDED);
   return next({ ...run, status: GRAPH_RUN_STATUS.RUNNING });
+}
+
+/** Extends a `running` run's lease. It bumps the version like every write, so it and a claim at one version never both win. */
+export function renewGraphRun(run: GraphRun, version: number): GraphRun {
+  expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
+  return next(run);
 }
 
 export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
@@ -82,9 +95,15 @@ function expectRun(run: GraphRun, version: number, status: GraphRunStatus): void
     graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${run.runId} is ${run.status} at version ${run.version}`, { status: run.status, version: run.version });
 }
 
+/** The run after a write: a new version, and a fresh lease while it is `running`. */
 function next(run: GraphRun): GraphRun {
-  return storable<GraphRun>({ ...run, version: run.version + 1, updatedAt: systemClock.now() });
+  const now = systemClock.now();
+  return storable<GraphRun>({
+    ...run, version: run.version + 1, updatedAt: now, leaseExpiresAt: run.status === GRAPH_RUN_STATUS.RUNNING ? leaseFrom(now) : null,
+  });
 }
+
+const leaseFrom = (now: string): string => new Date(Date.parse(now) + GRAPH_RUN_LEASE_MS).toISOString();
 
 /** Throws InvalidData with `target` and a fixed issue for a field that is not JSON or holds U+0000 or a lone surrogate. */
 function checkStorable(value: unknown, target: DataTarget, details?: Record<string, unknown>): void {

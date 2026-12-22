@@ -30,7 +30,7 @@ describe("graph registration", () => {
     expect(() => new Tessar({ graphs: [{ graph: {} as never, store }] })).toThrow(invalid);
     // Only what the HTTP descriptor reads: without stream, the first run would be a 500.
     expect(() => new Tessar({ graphs: [{ graph: { id: "fake", describe: () => linear().describe() } as never, store }] })).toThrow(invalid);
-    const { steps: _steps, ...partial } = { create: 1, claim: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
+    const { steps: _steps, ...partial } = { create: 1, claim: 1, renew: 1, step: 1, finish: 1, get: 1, list: 1, steps: 1, delete: 1, close: 1 };
     const missing = Object.fromEntries(Object.keys(partial).map((key) => [key, () => undefined]));
     expect(() => new Tessar({ graphs: [{ graph: linear(), store: missing as never }] })).toThrow(invalid);
     expect(() => new Tessar({ graphs: {} as never })).toThrow(invalid);

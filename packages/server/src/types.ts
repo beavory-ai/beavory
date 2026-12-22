@@ -54,7 +54,7 @@ export interface ServerGraph {
 type StoreMethod = (...args: any[]) => Promise<any>;
 /** The `GraphStore` methods of `@tessar/graph`; the store stays developer-owned and is never closed by Tessar. */
 export interface ServerGraphStore {
-  create: StoreMethod; claim: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
+  create: StoreMethod; claim: StoreMethod; renew: StoreMethod; step: StoreMethod; finish: StoreMethod; get: StoreMethod;
   list: StoreMethod; steps: StoreMethod; delete: StoreMethod; close: StoreMethod;
 }
 export interface GraphRegistration {

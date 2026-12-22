@@ -139,7 +139,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 - **`input`** is graph state, not a continuation: an `input` with a `resume` key is refused with 400.
 - **Errors before the run starts** keep their status; once `graph.started` is sent, a node failure or an abort is the outcome.
 
-The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `error` (a safe error, without its message), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `createdAt` and `updatedAt`. `tessar-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
+The `/run` answer and the outcome of `graph.suspended` and `graph.end` have `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `error` (a safe error, without its message), `startedAt` and `endedAt` (`null` while suspended). `GET .../runs/:runId` answers the stored run instead, with `scope`, `version`, `input`, `context`, `createdAt`, `updatedAt` and `leaseExpiresAt`. `tessar-run-id` is percent-encoded (`encodeURIComponent`); a browser on another origin reads it only if your CORS setup exposes it.
 
 ## Conventions
 

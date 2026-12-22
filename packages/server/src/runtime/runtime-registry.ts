@@ -2,7 +2,7 @@ import { Agent, Controller, type Records } from "@tessar/core";
 import { invalid, isDotSegment } from "./validation.js";
 import type { GraphRegistration, TessarOptions } from "../types.js";
 
-const GRAPH_STORE_METHODS = ["create", "claim", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
+const GRAPH_STORE_METHODS = ["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
 /** `describe` for HTTP descriptors and `stream` for runs. */
 const GRAPH_METHODS = ["describe", "stream"] as const;
 

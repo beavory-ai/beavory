@@ -1,6 +1,9 @@
 import { z } from "zod";
-import { describe, expect, it } from "vitest";
-import { append, defineNodeInterruption, END, Graph, last, Suspend, type GraphCheckpoint, type GraphInterrupt } from "../src/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, Suspend, type GraphCheckpoint, type GraphInterrupt, type GraphStore,
+} from "../src/index.js";
+import { GRAPH_RUN_LEASE_MS } from "../src/run-state.js";
 
 const approval = defineNodeInterruption({
   id: "refund:approve",
@@ -203,5 +206,157 @@ describe("node suspend and resume", () => {
     const { checkpoint } = suspendedOf(await graph.run({ n: 1 }));
     const resumed = await graph.run({ resume: { checkpoint, answers: [yesAsk("0:approve")] } });
     expect(resumed.state).toEqual({ approved: true, n: 1 });
+  });
+});
+
+describe("recover a crashed run", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const deferred = () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((done) => { resolve = done; });
+    return { promise, resolve };
+  };
+  /** a -> b -> c; `b` may wait for `gate` on its first call. */
+  const chain = (counts = { a: 0, b: 0, c: 0 }, gate?: (signal: AbortSignal) => Promise<void>) =>
+    new Graph({ id: "chain", state: { log: append(z.string()) } })
+      .node("a", async (_s, ctx) => { if (counts.a++ === 0 && gate) await gate(ctx.signal); return { log: "a" }; })
+      .node("b", () => { counts.b++; return { log: "b" }; })
+      .node("c", () => { counts.c++; return { log: "c" }; })
+      .edge("a", "b").edge("b", "c").edge("c", END).start("a");
+  /** Reads `events` up to `type`, then drops them without return(), as a crashed process would. */
+  const crashAt = async (events: AsyncGenerator<{ type: string }, void>, type: string) => {
+    let result: IteratorResult<{ type: string }, void>;
+    do result = await events.next(); while (!result.done && result.value.type !== type);
+  };
+  const expireLease = () => vi.setSystemTime(Date.now() + GRAPH_RUN_LEASE_MS + 1);
+  const recover = (graph: ReturnType<typeof chain>, store: GraphStore) =>
+    graph.run({ recover: { runId: "r1" } }, { store });
+
+  it("continues after its last stored step once its lease expired, without rerunning stored nodes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts);
+    const store = new MemoryGraphStore();
+    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    const crashed = (await store.get("chain", "r1"))!;
+    expect(crashed).toMatchObject({ status: "running", leaseExpiresAt: expect.any(String) });
+    expireLease();
+    const done = await graph.run({ recover: { runId: "r1" } }, { store });
+    expect(done).toMatchObject({ runId: "r1", status: "completed", state: { log: ["a", "b", "c"] }, startedAt: crashed.createdAt });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", leaseExpiresAt: null });
+    expect((await store.steps("chain", "r1")).items.map((step) => step.index)).toEqual([0, 1, 2]);
+  });
+
+  it("Review Focus 1: two concurrent recovers, one conflicts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts);
+    const store = new MemoryGraphStore();
+    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    expireLease();
+    const results = await Promise.allSettled([recover(graph, store), recover(graph, store)]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: code("GraphRunConflict") });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+  });
+
+  it("Review Focus 2: a live lease, a completed run and a missing run reject and change nothing", async () => {
+    const graph = chain();
+    const store = new MemoryGraphStore();
+    await crashAt(graph.stream({}, { store, runId: "r1" }), "step.end");
+    const live = await store.get("chain", "r1");
+    await expect(recover(graph, store)).rejects.toEqual(code("GraphRunConflict"));
+    expect(await store.get("chain", "r1")).toEqual(live);
+    await graph.run({}, { store, runId: "done" });
+    const completed = await store.get("chain", "done");
+    await expect(graph.run({ recover: { runId: "done" } }, { store })).rejects.toEqual(code("GraphRunConflict"));
+    expect(await store.get("chain", "done")).toEqual(completed);
+    await expect(graph.run({ recover: { runId: "missing" } }, { store })).rejects.toEqual(code("GraphRunNotFound"));
+    await expect(graph.run({ recover: { runId: "r1" } }, { store, scope: { userId: "other" } })).rejects.toEqual(code("GraphRunNotFound"));
+  });
+
+  it("a run that crashed inside a resumed step suspends again at its interrupt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const counter = { approve: 0, audit: 0 };
+    const graph = refundGraph(counter);
+    const store = new MemoryGraphStore();
+    await graph.run({ amount: 500 }, { store, runId: "r1" });
+    await crashAt(graph.stream({ resume: { runId: "r1", answers: [yes("1:approve")] } }, { store }), "graph.started");
+    expireLease();
+    const again = await graph.run({ recover: { runId: "r1" } }, { store });
+    expect(again).toMatchObject({ status: "suspended", interrupts: [expect.objectContaining({ id: "1:approve" })] });
+    const done = await graph.run({ resume: { runId: "r1", answers: [yes("1:approve")] } }, { store });
+    expect(done).toMatchObject({ status: "completed", state: { approved: true, log: ["check", "audit", "refund"] } });
+  });
+
+  it("a recover input with other keys, a missing store or a runId option, and a state field named recover are rejected", () => {
+    const graph = chain();
+    const store = new MemoryGraphStore();
+    expect(() => graph.stream({ recover: { runId: "r1" }, extra: 1 } as never, { store })).toThrow(code("InvalidConfiguration"));
+    expect(() => graph.stream({ recover: { runId: "r1", answers: [] } } as never, { store })).toThrow(code("InvalidConfiguration"));
+    expect(() => graph.stream({ recover: null } as never, { store })).toThrow(code("InvalidConfiguration"));
+    expect(() => graph.stream({ recover: { runId: "r1" } })).toThrow(code("InvalidConfiguration"));
+    expect(() => graph.stream({ recover: { runId: "r1" } }, { store, runId: "r2" })).toThrow(code("InvalidConfiguration"));
+    expect(() => new Graph({ id: "g", state: { recover: last(z.string()) } })).toThrow(code("GraphInvalid"));
+  });
+
+  it("a heartbeat keeps the lease of a node that runs longer than the lease, so a recover conflicts", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const started = deferred(), release = deferred();
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts, async () => { started.resolve(); await release.promise; });
+    const store = new MemoryGraphStore();
+    const running = graph.run({}, { store, runId: "r1" });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS + 1);
+    expect(Date.parse((await store.get("chain", "r1"))!.leaseExpiresAt!)).toBeGreaterThan(Date.now());
+    await expect(recover(graph, store)).rejects.toEqual(code("GraphRunConflict"));
+    release.resolve();
+    await expect(running).resolves.toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a recovered run fences its old writer: the next renew conflicts, the old node is aborted and nothing more is written", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const started = deferred();
+    let aborted: unknown;
+    const graph = chain(undefined, (signal) => new Promise((_resolve, reject) => {
+      started.resolve();
+      signal.addEventListener("abort", () => { aborted = signal.reason; reject(signal.reason); }, { once: true });
+    }));
+    const store = new MemoryGraphStore();
+    const old = graph.run({}, { store, runId: "r1" });
+    const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("another writer") }));
+    await started.promise;
+    expireLease();
+    await expect(recover(graph, store)).resolves.toMatchObject({ status: "completed" });
+    const recovered = await store.get("chain", "r1");
+    const writes = ["renew", "step", "finish"].map((method) => vi.spyOn(store, method as "renew"));
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
+    await failure;
+    expect(aborted).toMatchObject({ code: "GraphRunConflict" });
+    expect(writes.map((spy) => spy.mock.calls.length)).toEqual([1, 0, 0]);
+    await expect(writes[0]!.mock.results[0]!.value).rejects.toEqual(code("GraphRunConflict"));
+    expect(await store.get("chain", "r1")).toEqual(recovered);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a recovered run fences its old writer: the old engine's next step write conflicts and it writes nothing more", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const started = deferred(), release = deferred();
+    const graph = chain(undefined, async () => { started.resolve(); await release.promise; });
+    const store = new MemoryGraphStore();
+    const old = graph.run({}, { store, runId: "r1" });
+    await started.promise;
+    expireLease();
+    await expect(recover(graph, store)).resolves.toMatchObject({ status: "completed" });
+    const recovered = await store.get("chain", "r1");
+    const writes = ["renew", "step", "finish"].map((method) => vi.spyOn(store, method as "renew"));
+    release.resolve();
+    await expect(old).rejects.toEqual(code("GraphRunConflict"));
+    expect(writes.map((spy) => spy.mock.calls.length)).toEqual([0, 1, 0]);
+    expect(await store.get("chain", "r1")).toEqual(recovered);
   });
 });

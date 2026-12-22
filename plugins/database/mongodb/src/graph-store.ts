@@ -2,7 +2,7 @@ import { MongoServerError, type ClientSession, type Filter } from "mongodb";
 import { canonicalJson, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import { decode, scopeFilter, scopeTokens, SIMPLE_COLLATION, type Row } from "./queries.js";
@@ -43,6 +43,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
     },
     claim: async (graphId, runId, version, query) => transaction(db, async (session) =>
       save(claimGraphRun(await find(graphId, runId, query?.scope, session) ?? graphRunNotFound(runId), version), session)),
+    renew: async (graphId, runId, version) => transaction(db, async (session) =>
+      save(renewGraphRun(await find(graphId, runId, undefined, session) ?? graphRunNotFound(runId), version), session)),
     step: async (graphId, runId, version, entry) => transaction(db, async (session) => {
       const next = stepGraphRun(await find(graphId, runId, undefined, session) ?? graphRunNotFound(runId), version, entry);
       const id = canonicalJson([graphId, runId, next.step.index]);

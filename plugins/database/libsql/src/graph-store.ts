@@ -1,7 +1,7 @@
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
@@ -37,6 +37,8 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
     },
     claim: async (graphId, runId, version, query) =>
       transaction(db, () => save(claimGraphRun(find(graphId, runId, query?.scope) ?? graphRunNotFound(runId), version))),
+    renew: async (graphId, runId, version) =>
+      transaction(db, () => save(renewGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version))),
     step: async (graphId, runId, version, entry) => transaction(db, () => {
       const next = stepGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version, entry);
       if (db.prepare(`SELECT 1 FROM ${steps} WHERE graph_id=? AND run_id=? AND step_index=?`).get(graphId, runId, next.step.index))

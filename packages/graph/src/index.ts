@@ -53,4 +53,6 @@ export {
 } from "./store.js";
 export { MemoryGraphStore } from "./memory-store.js";
 export { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
-export { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
+export {
+  claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, renewGraphRun, stepGraphRun,
+} from "./run-state.js";

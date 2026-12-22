@@ -24,6 +24,8 @@ export interface GraphRun {
   error: ErrorInfo | null;
   createdAt: string;
   updatedAt: string;
+  /** While `running`: until when its writer holds the run; a recover may claim it after this time. Null otherwise. */
+  leaseExpiresAt: string | null;
 }
 export interface GraphStepRecord {
   graphId: string;
@@ -49,10 +51,16 @@ export interface CreateGraphRun {
 }
 export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & StateQuery & PageOptions;
 
-/** Persistence for graph runs. `claim`, `step` and `finish` compare-and-set on `version`, which starts at a random value. */
+/**
+ * Persistence for graph runs. `claim`, `renew`, `step` and `finish` compare-and-set on `version`, which starts at a
+ * random value; each applies its rule from `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`.
+ */
 export interface GraphStore {
   create(run: CreateGraphRun): Promise<GraphRun>;
+  /** Takes a `suspended` run, or a `running` one whose lease expired, for a new writer. */
   claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun>;
+  /** Extends a `running` run's lease and bumps its version, so a renew and a claim at one version never both win. */
+  renew(graphId: string, runId: string, version: number): Promise<GraphRun>;
   step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun>;
   finish(graphId: string, runId: string, version: number, outcome: GraphRunOutcome): Promise<GraphRun>;
   get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;

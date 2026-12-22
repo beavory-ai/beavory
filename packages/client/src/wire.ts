@@ -554,6 +554,8 @@ export interface GraphRun {
   error: ErrorInfo | null;
   createdAt: string;
   updatedAt: string;
+  /** While `running`: until when its writer holds the run. Null otherwise. */
+  leaseExpiresAt: string | null;
 }
 
 export type GraphOutcomeStatus = "completed" | "suspended" | "failed" | "cancelled";

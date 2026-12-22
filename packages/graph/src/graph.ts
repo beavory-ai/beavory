@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
-import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, checkStepLimit, outcomes, unstored, type Resumed, type Start } from "./engine.js";
+import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, checkStepLimit, route, unstored, type Resumed, type Start } from "./engine.js";
 import {
   GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
 } from "./events.js";
@@ -9,7 +9,7 @@ import { interruptionKey, type NodeInterruption, type PayloadArgs, type PayloadO
 import { jsonSchema } from "./json-schema.js";
 import { jsonOf, persist, storedRun } from "./persist.js";
 import { startState, stateSchemas, type InputOf, type StateOf, type StateShape, type UpdateOf } from "./state.js";
-import { GRAPH_RUN_STATUS, type GraphStore } from "./store.js";
+import { GRAPH_RUN_STATUS, type GraphStepRecord, type GraphStore } from "./store.js";
 
 /** What a client needs to show a graph, start it and answer its interruptions. */
 export interface GraphDescription {
@@ -106,15 +106,16 @@ type ProgressOf<P> = { [K in keyof P & string]: { node: K; progress: P[K] extend
 type OutcomeOf<R extends StateShape, I> = GraphOutcomeShape<StateOf<R>, InterruptView<I>>;
 type EventOf<R extends StateShape, P, I> = GraphEventShape<StateOf<R>, UpdateOf<R>, ProgressOf<P>, InterruptView<I>>;
 type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
-/** What `run` and `stream` take: run input, or `{ resume }` to continue a suspended run. */
-type RunInput<R extends StateShape, I> = InputOf<R> | { resume: GraphResumeTarget<AnswerOf<I>> };
-/** The input parameter for `In`: a resume as given, or run input checked against the state's input, unknown keys included. */
-type InputFor<In, R extends StateShape> = In extends { resume: unknown } ? In : InputOf<R>;
+/** What `run` and `stream` take: run input, `{ resume }` to continue a suspended run or `{ recover }` a crashed one. */
+type RunInput<R extends StateShape, I> = InputOf<R> | { resume: GraphResumeTarget<AnswerOf<I>> } | { recover: { runId: string } };
+type Continuation = { resume: unknown } | { recover: unknown };
+/** The input parameter for `In`: a resume or recover as given, or run input checked against the state's input, unknown keys included. */
+type InputFor<In, R extends StateShape> = In extends Continuation ? In : InputOf<R>;
 /**
  * The options for `In`, as the Agent's: a new run's `context` is required when the contextSchema has a required input
  * key; a resume's stays optional, because the checkpoint's or stored run's is kept unless given.
  */
-type RunOptions<In, C> = [In] extends [{ resume: unknown }]
+type RunOptions<In, C> = [In] extends [Continuation]
   ? GraphCallOptions<ContextInput<C>>
   : GraphCallOptions<ContextInput<C>> & ([C] extends [z.ZodType] ? ContextOption<z.input<C>> : {});
 /** Any graph's state or update: a field may be unset (`undefined`), so it is not typed as JSON. */
@@ -132,8 +133,9 @@ export type GraphEvent<G = unknown> = G extends Graph<infer R, any, infer I, inf
   ? EventOf<R, P, I>
   : GraphEventShape<AnyState, AnyState, { node: string; progress: JsonValue }, GraphInterrupt>;
 const RESERVED = new Set<string>([END, START]);
-/** `{ resume }` as the first argument continues a run, so no state field can be named `resume`. */
+/** `{ resume }` and `{ recover }` as the first argument continue a run, so no state field can have those names. */
 const RESUME_KEY = "resume";
+const RECOVER_KEY = "recover";
 /** Core's codes for an answer to no pending interrupt and a checkpoint this graph cannot continue. */
 const INTERRUPT_NOT_FOUND = "InterruptNotFound";
 const RESUME_INCOMPATIBLE = "ResumeIncompatible";
@@ -164,7 +166,8 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
 
   constructor(options: GraphOptions<R, C, Id>) {
     this.id = requireId(options.id, "graph id") as Id;
-    if (Object.hasOwn(options.state ?? {}, RESUME_KEY)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved state field: " + RESUME_KEY);
+    for (const key of [RESUME_KEY, RECOVER_KEY])
+      if (Object.hasOwn(options.state ?? {}, key)) graphError(GRAPH_ERROR_CODE.INVALID, "Reserved state field: " + key);
     this.#reducers = options.state;
     this.#inputJsonSchema = jsonSchema(stateSchemas(options.state).input);
     requireSchema(options.contextSchema, "contextSchema");
@@ -270,6 +273,12 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     if (!store && (options.runId !== undefined || options.scope !== undefined))
       fail(INVALID_CONFIGURATION, "runId and scope name a stored run; pass a store with them");
     checkNotAborted(options.signal);
+    const recover = recoverTargetOf(input);
+    if (recover) {
+      if (options.runId !== undefined) fail(INVALID_CONFIGURATION, "The runId option names a new run; a recover names its run in recover.runId");
+      if (!store) fail(INVALID_CONFIGURATION, "Recovering by runId needs a store");
+      return this.#recoverStored(store, definition, requireId(recover.runId, "run id"), options) as AsyncGenerator<EventOf<R, P, I>, void>;
+    }
     const resume = resumeTargetOf(input);
     if (!resume) {
       const { input: parsed, state } = startState(this.#reducers, input);
@@ -300,7 +309,40 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
     checkNotAborted(options.signal);
     const claimed = await store.claim(this.id, runId, run.version, query);
     const resumed = { pending: run.checkpoint.pending, context: start.cursor.context };
-    yield* persist(store, claimed, outcomes(definition, start, options, { runId, startedAt: claimed.createdAt }), resumed);
+    yield* persist(store, claimed, definition, start, options, resumed);
+  }
+
+  /**
+   * Reads a `running` run whose lease expired, replays its stored steps to find where it stopped, and only then claims
+   * it, so a rejected recover changes nothing. The step it crashed in runs again; a crashed resume suspends again.
+   */
+  async *#recoverStored(store: GraphStore, definition: GraphDefinition, runId: string, options: GraphCallOptions): AsyncGenerator<Event, void> {
+    const query = { scope: options.scope };
+    const run = await store.get(this.id, runId, query);
+    if (!run) return graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);
+    if (run.status !== GRAPH_RUN_STATUS.RUNNING || (run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.now()))
+      graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not running with an expired lease`);
+    const steps: GraphStepRecord[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await store.steps(this.id, runId, { ...query, cursor });
+      steps.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    const context = this.#resumeContext(run.context, options.context);
+    const start: Start = { cursor: {
+      state: startState(this.#reducers, run.input).state, context, step: 0,
+      active: [...definition.nodes.keys()].filter((node) => definition.start.includes(node)), joins: definition.joins.map(() => new Set<string>()),
+    } };
+    for (const step of steps) {
+      start.cursor.state = structuredClone(step.state);
+      start.cursor.active = route(definition, start.cursor, step.nodes, graphError);
+      start.cursor.step = step.index + 1;
+    }
+    checkStepLimit(start.cursor, checkMaxSteps(options));
+    checkNotAborted(options.signal);
+    const claimed = await store.claim(this.id, runId, run.version, query);
+    yield* persist(store, claimed, definition, start, options, { pending: { nodes: [], updates: {}, suspended: [] }, context });
   }
 
   /**
@@ -311,7 +353,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
    */
   #resumeStart(definition: GraphDefinition, checkpoint: GraphCheckpoint, answers: readonly unknown[], options: GraphCallOptions): Start {
     const parsed = this.#parseAnswers(checkpoint, answers);
-    const context = this.#resumeContext(checkpoint, options.context);
+    const context = this.#resumeContext(checkpoint.context, options.context);
     checkStepLimit(checkpoint, checkMaxSteps(options));
     const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
     const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
@@ -371,14 +413,14 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 
   /**
-   * The context a resume runs with: `context` parsed when given, else the checkpoint's. Called after `#parseAnswers`.
-   * A checkpoint without a context for a graph that now has a contextSchema is ResumeIncompatible.
+   * The context a resume or recover runs with: `context` parsed when given, else the stored one (a checkpoint's or a
+   * run's). A stored run without a context for a graph that now has a contextSchema is ResumeIncompatible.
    */
-  #resumeContext(checkpoint: GraphCheckpoint, context: unknown): JsonObject | null {
+  #resumeContext(stored: JsonObject | null, context: unknown): JsonObject | null {
     if (context !== undefined) return this.#parseContext(context);
-    if (this.#contextSchema && checkpoint.context === null)
+    if (this.#contextSchema && stored === null)
       fail(RESUME_INCOMPATIBLE, "Checkpoint has no context, but this graph has a contextSchema; pass a context to resume");
-    return structuredClone(checkpoint.context);
+    return structuredClone(stored);
   }
 
   /** Checks the wiring; every run calls it before any node runs. */
@@ -438,6 +480,15 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   #known(name: string): void {
     if (!this.#nodes.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Unknown node: " + name);
   }
+}
+
+/** The run `{ recover: { runId } }` names, or undefined for other input; anything else beside or inside it is InvalidConfiguration. */
+function recoverTargetOf(input: unknown): { runId: string } | undefined {
+  if (!input || typeof input !== "object" || !Object.hasOwn(input, RECOVER_KEY)) return undefined;
+  const target = (input as { recover: unknown }).recover;
+  if (Object.keys(input).length !== 1 || !target || typeof target !== "object" || Object.keys(target).join() !== "runId")
+    fail(INVALID_CONFIGURATION, "recover takes only { runId }");
+  return target as { runId: string };
 }
 
 /** The resume target of `{ resume }`, or undefined for run input; a malformed target is InvalidConfiguration. */

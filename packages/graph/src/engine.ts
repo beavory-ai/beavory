@@ -265,7 +265,8 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
   return { settled: cursor.active.map((node) => ({ node, value: results.get(node) })), failure };
 }
 
-function route(
+/** @internal The nodes that run after `completed`; joins in `cursor` record their sources. A recover replays it over stored steps. */
+export function route(
   definition: GraphDefinition,
   cursor: Cursor,
   completed: readonly string[],

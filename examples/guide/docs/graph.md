@@ -218,7 +218,7 @@ A graph's state is one object. You declare each field with a reducer that takes 
 - **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was.
 - **`reduce()` checks its start.** `initial` must match the schema, or `reduce()` throws `InvalidConfiguration`. `fn` gets parsed values and must return JSON.
 - **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](#store-runs) and [checkpointed](#wait-for-a-person). Keep Dates, class instances and functions out of it.
-- **`resume` is reserved.** `run({ resume })` continues a paused run, so no field can be named `resume`: `new Graph()` throws `GraphInvalid`.
+- **`resume` and `recover` are reserved.** `run({ resume })` continues a paused run and `run({ recover })` a crashed one, so no field can have those names: `new Graph()` throws `GraphInvalid`.
 
 ### Nodes return updates
 
@@ -809,7 +809,7 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 
 | Status | Meaning |
 | --- | --- |
-| `running` | Created, claimed by a resume, or between steps |
+| `running` | Created, claimed by a resume or recover, or between steps |
 | `suspended` | Waiting for answers; `interrupts` lists them |
 | `completed` | Finished; `state` is the final state |
 | `failed` | A node, route, update or the store failed; `error` says why |
@@ -823,6 +823,7 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 - **Checkpoint resumes are not stored.** `{ resume: { checkpoint, answers } }` with a `store` rejects with `InvalidConfiguration`; resume a stored run by `runId`.
 - **Scope.** `get()`, `list()`, `steps()`, `delete()` and a resume only find a run whose scope has every key of the query scope with the same value.
 - **Reading runs.** `store.list({ graphId: "report", status: "suspended", scope })` pages through runs, newest first. `store.steps("report", runId, { scope })` returns each stored step with its nodes, updates and state.
+- **Recover a crashed run.** A run whose process died stays `running`. Its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs; once that expires, `report.run({ recover: { runId } }, { store, scope })` continues it from the step after its last stored one. A live lease, another status or a second concurrent recover rejects with `GraphRunConflict`, and the old writer, if it still runs, stops at its next write; see [Recover a crashed run](../reference/graph.md#recover-a-crashed-run).
 - **Outcomes the store refuses.** If the store cannot save the final state or checkpoint, for example because it is larger than the database accepts, the run is stored and reported as `failed` with the store's error. If the store cannot save even that, or a step write fails, the store's error rejects the call.
 
 ### Database stores

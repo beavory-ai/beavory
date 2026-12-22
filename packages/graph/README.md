@@ -87,7 +87,7 @@ if (paused.status === "suspended" && paused.checkpoint)
 
 ## Store runs
 
-Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { store, scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) takes no store. No state field can be named `resume`.
+Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { store, scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) takes no store. No state field can be named `resume` or `recover`.
 
 | Behavior | Detail |
 |---|---|
@@ -98,6 +98,7 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 | A consumer that leaves `stream` early | stored as `cancelled`; no further node starts |
 | An outcome the store refuses | stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects |
 | A second concurrent resume | rejected with `GraphRunConflict` |
+| A crashed run | stays `running`; its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs. Once that expires, `graph.run({ recover: { runId } }, { store })` continues it after its last stored step, and the old writer stops at its next write with `GraphRunConflict` |
 | A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
 | A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
 
@@ -111,7 +112,7 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@tessar/graph/testing";

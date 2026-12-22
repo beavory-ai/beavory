@@ -1,4 +1,4 @@
-import { immutable, normalizeScope, randomIds, requireId, systemClock, type JsonObject } from "@tessar/core";
+import { assertStorableJson, immutable, normalizeScope, randomIds, requireId, systemClock, type JsonObject } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError } from "./errors.js";
 import type { StepEntry } from "./events.js";
 import {
@@ -16,14 +16,15 @@ const MAX_INITIAL_VERSION = 2 ** 30;
 
 /*
  * Run transitions shared by every GraphStore. A store reads the current run, calls one of these
- * and writes the result atomically; each check fails with GraphRunConflict before anything changes.
+ * and writes the result atomically; each check fails with GraphRunConflict, or InvalidData for data a store
+ * cannot keep, before anything changes.
  */
 
 export function prepareGraphRun(run: CreateGraphRun): GraphRun {
   requireId(run.graphId, "graph id");
   const runId = requireId(run.runId ?? randomIds.next(RUN_ID_KIND), "run id");
   const now = systemClock.now();
-  return immutable<GraphRun>({
+  return storable<GraphRun>({
     graphId: run.graphId, runId, scope: normalizeScope(run.scope), status: GRAPH_RUN_STATUS.RUNNING,
     // A random start keeps a writer of a deleted run from matching a replacement with the same runId.
     version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1,
@@ -38,7 +39,7 @@ export function claimGraphRun(run: GraphRun, version: number): GraphRun {
 
 export function stepGraphRun(run: GraphRun, version: number, step: StepEntry<JsonObject>): { run: GraphRun; step: GraphStepRecord } {
   expectRun(run, version, GRAPH_RUN_STATUS.RUNNING);
-  const record = immutable<GraphStepRecord>({
+  const record = storable<GraphStepRecord>({
     graphId: run.graphId, runId: run.runId, index: step.index, nodes: step.nodes, updates: step.updates as Record<string, JsonObject>,
     state: step.state, createdAt: systemClock.now(),
   });
@@ -66,5 +67,12 @@ function expectRun(run: GraphRun, version: number, status: GraphRunStatus): void
 }
 
 function next(run: GraphRun): GraphRun {
-  return immutable<GraphRun>({ ...run, version: run.version + 1, updatedAt: systemClock.now() });
+  return storable<GraphRun>({ ...run, version: run.version + 1, updatedAt: systemClock.now() });
+}
+
+/** An immutable copy of JSON every store can keep: no U+0000 or lone surrogates. */
+function storable<T>(value: T): T {
+  const copy = immutable(value) as T;
+  assertStorableJson(copy);
+  return copy;
 }

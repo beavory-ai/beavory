@@ -460,7 +460,7 @@ interface GraphStore {
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
 | `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
 
-`claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value.
+`claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value. `create`, `step` and `finish` throw `InvalidData` for data that is not JSON or holds U+0000 or a lone surrogate, in the input, context, state, updates or an outcome, and change nothing.
 
 How a stored run behaves:
 
@@ -547,7 +547,7 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 ```
 
-Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, steps, compare-and-set conflicts, a single winning claim, outcomes and the context they replace, scope filters, paging and cursors, deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
+Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, outcomes and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
 import { MemoryGraphStore } from "@tessar/graph";

@@ -3,7 +3,7 @@ import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import { CHECKPOINT_VERSION } from "../engine.js";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
-import type { GraphStore } from "../store.js";
+import type { CreateGraphRun, GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
@@ -220,6 +220,60 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       const run = await store.create({ graphId: GRAPH, input: { list: [1] } });
       try { (run.input as { list: number[] }).list.push(2); } catch { /* frozen snapshots may throw */ }
       expect((await store.get(GRAPH, run.runId))!.input).toEqual({ list: [1] });
+    }));
+
+    it("rejects unstorable and non-JSON data and changes nothing", withStore(async (store) => {
+      for (const input of [
+        { graphId: GRAPH, runId: "bad", input: { text: "a\u0000b" } },
+        { graphId: GRAPH, runId: "bad", input: null, context: { t: "\ud800" } },
+        { graphId: GRAPH, runId: "bad", input: { n: Number.NaN } },
+      ])
+        await expect(store.create(input as CreateGraphRun)).rejects.toEqual(code("InvalidData"));
+      expect(await store.get(GRAPH, "bad")).toBeNull();
+      const run = await store.create({ graphId: GRAPH, input: null });
+      for (const entry of [
+        { ...step(0), state: { v: "a\u0000b" } },
+        { ...step(0), updates: { a: { v: "a\u0000b" } } },
+        { ...step(0), state: { at: new Date() } },
+        { ...step(0), updates: { a: { at: new Date() } } },
+      ])
+        await expect(store.step(GRAPH, run.runId, run.version, entry as StepEntry<JsonObject>)).rejects.toEqual(code("InvalidData"));
+      expect(await store.get(GRAPH, run.runId)).toEqual(run);
+      expect((await store.steps(GRAPH, run.runId)).items).toEqual([]);
+      // The rejected writes left the version as it was: a valid step at it succeeds.
+      const stepped = await store.step(GRAPH, run.runId, run.version, step(0));
+      await expect(store.finish(GRAPH, run.runId, stepped.version, {
+        status: "suspended", state: {}, interrupts: [{ ...INTERRUPT, payload: { text: "\ud800" } }], checkpoint: CHECKPOINT,
+      })).rejects.toEqual(code("InvalidData"));
+      expect(await store.get(GRAPH, run.runId)).toEqual(stepped);
+    }));
+
+    it("isolates runs of different graphs with the same runId", withStore(async (store) => {
+      const g1 = await store.create({ graphId: "g1", runId: "same", input: { graph: 1 } });
+      const g2 = await store.create({ graphId: "g2", runId: "same", input: { graph: 2 } });
+      expect(await store.get("g1", "same")).toMatchObject({ graphId: "g1", input: { graph: 1 } });
+      expect((await store.list({ graphId: "g1" })).items.map((run) => run.graphId)).toEqual(["g1"]);
+      const stepped = await store.step("g1", "same", g1.version, step(0));
+      const suspended = await store.finish("g1", "same", stepped.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      await store.claim("g1", "same", suspended.version);
+      expect((await store.steps("g1", "same")).items).toHaveLength(1);
+      expect((await store.steps("g2", "same")).items).toEqual([]);
+      expect(await store.get("g2", "same")).toEqual(g2);
+      expect(await store.delete("g1", "same")).toBe(true);
+      expect(await store.get("g1", "same")).toBeNull();
+      expect(await store.get("g2", "same")).toEqual(g2);
+    }));
+
+    it("steps checks scope, limit and cursor", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: null });
+      let version = run.version;
+      for (const index of [0, 1]) version = (await store.step(GRAPH, run.runId, version, step(index))).version;
+      expect(await store.steps(GRAPH, run.runId, { scope: { userId: "other" } })).toEqual({ items: [], nextCursor: null });
+      for (const limit of [0, 201])
+        await expect(store.steps(GRAPH, run.runId, { limit })).rejects.toEqual(code("InvalidConfiguration"));
+      const first = await store.steps(GRAPH, run.runId, { limit: 1 });
+      const other = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: null });
+      await expect(store.steps(GRAPH, other.runId, { cursor: first.nextCursor! })).rejects.toEqual(code("InvalidCursor"));
     }));
 
     it("close is idempotent and every later call rejects Disposed", async () => {

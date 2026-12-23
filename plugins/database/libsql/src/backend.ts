@@ -10,7 +10,6 @@ import {
   fail,
   immutable,
   matchesScope,
-  type CommitBatch,
   type CommitReceipt,
   type StorageBackend,
   type ThreadInfo,
@@ -29,7 +28,7 @@ import {
 } from "./queries.js";
 import {
   readVersions,
-  writeVersions,
+  writeRecords,
   writeCheckpoint,
   hydrateCheckpoint,
 } from "./versions.js";
@@ -38,7 +37,7 @@ import {
   assertOwnership,
   createOwnership,
 } from "./ownership.js";
-import { guardClosed } from "./closed.js";
+import { DISPOSED, guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
@@ -136,7 +135,7 @@ export async function createLibsqlBackend(
     id: "libsql",
     capabilities: {
       durable: true,
-      atomicPublish: true,
+      atomicCommit: true,
       coordination: "multi-process",
     },
     threads: {
@@ -174,9 +173,6 @@ export async function createLibsqlBackend(
             db.prepare(
               `DELETE FROM ${db.prefix}` + table + " WHERE thread_id=?",
             ).run(id);
-          db.prepare(
-            `DELETE FROM ${db.prefix}staging WHERE json_extract(body,'$.threadId')=?`,
-          ).run(id);
           db.prepare(`DELETE FROM ${db.prefix}threads WHERE id=?`).run(id);
         }),
       page: async (query) => {
@@ -319,75 +315,24 @@ export async function createLibsqlBackend(
     },
     ownership: createOwnership(db),
     commits: {
-      stage: async (batch) => {
+      commit: async (batch, lease) => {
         batch = immutable(batch);
         validateBatch(batch);
         const fingerprint = await commitFingerprint(batch);
-        transaction(db, () => {
-          const published = db
-            .prepare(`SELECT fingerprint FROM ${db.prefix}commits WHERE id=?`)
-            .get(batch.commitId) as { fingerprint: string } | undefined;
-          if (published) {
-            if (published.fingerprint !== fingerprint)
-              fail(ERROR_CODE.COMMIT_CONFLICT, "commitId payload mismatch");
-            return;
-          }
-          const old = getJson<CommitBatch>(
-            `SELECT body FROM ${db.prefix}staging WHERE id=?`,
-            batch.commitId,
-          );
-          if (old && canonicalJson(old) !== canonicalJson(batch))
-            fail(ERROR_CODE.COMMIT_CONFLICT, "commitId payload mismatch");
-          if (!old)
-            db.prepare(`INSERT INTO ${db.prefix}staging VALUES(?,?,?)`).run(
-              batch.commitId,
-              canonicalJson(batch),
-              fingerprint,
-            );
-        });
-      },
-      lookupCommit: async (id) =>
-        getJson<CommitReceipt>(
-          `SELECT body FROM ${db.prefix}commits WHERE id=?`,
-          id,
-        ),
-      publish: async (request) =>
-        transaction(db, () => {
-          const prior = getJson<CommitReceipt>(
-            `SELECT body FROM ${db.prefix}commits WHERE id=?`,
-            request.commitId,
-          );
+        if (closed) fail(DISPOSED, BACKEND_CLOSED);
+        return transaction(db, () => {
+          // First, and inside the write transaction: a repeated commit finds its receipt before anything can conflict.
+          const prior = db
+            .prepare(`SELECT body,fingerprint FROM ${db.prefix}commits WHERE id=?`)
+            .get(batch.commitId) as { body: string; fingerprint: string } | undefined;
           if (prior) {
-            if (
-              prior.threadId !== request.threadId ||
-              prior.revision !== request.expectedRevision + 1
-            )
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Commit request mismatch");
-            return prior;
+            if (prior.fingerprint !== fingerprint)
+              fail(ERROR_CODE.COMMIT_CONFLICT, "commitId reused with different payload");
+            return immutable(JSON.parse(prior.body)) as CommitReceipt;
           }
-          if (request.lease.threadId !== request.threadId)
+          if (lease.threadId !== batch.threadId)
             fail("OwnershipLost", "Lease belongs to another thread");
-          assertOwnership(db, request.lease);
-          const batch = getJson<CommitBatch>(
-            `SELECT body FROM ${db.prefix}staging WHERE id=?`,
-            request.commitId,
-          );
-          if (
-            !batch ||
-            batch.threadId !== request.threadId ||
-            batch.expectedRevision !== request.expectedRevision
-          )
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Missing staged batch");
-          if (batch.lineage) {
-            const parent = head(batch.lineage.parentThreadId);
-            if (
-              !parent ||
-              parent.deleted ||
-              checkpointRow(batch.lineage.sourceCheckpointId)?.thread_id !==
-              parent.id
-            )
-              fail("ThreadNotFound", "Fork source is no longer available");
-          }
+          assertOwnership(db, lease);
           const old = head(batch.threadId),
             cp = batch.checkpoint;
           if (
@@ -398,6 +343,17 @@ export async function createLibsqlBackend(
             fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
           if (checkpointRow(cp.id))
             fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
+          if (batch.lineage) {
+            const parent = head(batch.lineage.parentThreadId);
+            if (
+              !parent ||
+              parent.deleted ||
+              checkpointRow(batch.lineage.sourceCheckpointId)?.thread_id !==
+              parent.id
+            )
+              fail("ThreadNotFound", "Fork source is no longer available");
+          }
+          for (const entry of batch.records) checkKind(entry.kind);
           // Look up only the records the checkpoint references, not every current record.
           const referenced = <K extends RecordKind>(kind: K, id: string) => {
             const entry = batch.records.find(
@@ -407,7 +363,7 @@ export async function createLibsqlBackend(
               ? (entry.data as RecordTypes[K])
               : getJson<RecordTypes[K]>(
                 `SELECT body FROM ${db.prefix}${kind} WHERE thread_id=? AND id=? AND to_revision IS NULL`,
-                cp.threadId,
+                batch.threadId,
                 id,
               );
           };
@@ -421,20 +377,8 @@ export async function createLibsqlBackend(
             !referenced("interrupts", cp.execution.pendingInterruptId)
           )
             fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
-          writeCheckpoint(db, cp);
-          for (const kind of recordTables)
-            writeVersions(
-              db,
-              kind,
-              cp.threadId,
-              cp.revision,
-              batch.records
-                .filter((entry) => entry.kind === kind)
-                .map((entry) => ({
-                  id: entry.id,
-                  body: canonicalJson(entry.data),
-                })),
-            );
+          writeCheckpoint(db, batch);
+          writeRecords(db, batch);
           const info = buildThreadInfo(batch, old, stream);
           db.prepare(
             `INSERT INTO ${db.prefix}threads VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
@@ -477,20 +421,19 @@ export async function createLibsqlBackend(
           db.prepare(`INSERT INTO ${db.prefix}commits VALUES(?,?,?,?)`).run(
             batch.commitId,
             canonicalJson(receipt),
-            String(
-              (db
-                .prepare(`SELECT fingerprint FROM ${db.prefix}staging WHERE id=?`)
-                .get(batch.commitId) as { fingerprint: string }).fingerprint,
-            ),
-            cp.threadId,
+            fingerprint,
+            batch.threadId,
           );
-          // Also drop this Thread's batches staged against older revisions: they can never publish.
-          db.prepare(
-            `DELETE FROM ${db.prefix}staging WHERE json_extract(body,'$.threadId')=? AND json_extract(body,'$.expectedRevision')<?`,
-          ).run(batch.threadId, cp.revision);
-          assertOwnership(db, request.lease);
+          // Writing takes time: a lease that expired meanwhile rolls everything back.
+          assertOwnership(db, lease);
           return receipt;
-        }),
+        });
+      },
+      lookupCommit: async (id) =>
+        getJson<CommitReceipt>(
+          `SELECT body FROM ${db.prefix}commits WHERE id=?`,
+          id,
+        ),
     },
     close: async () => {
       closed = true;

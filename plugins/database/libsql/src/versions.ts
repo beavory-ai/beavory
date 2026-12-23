@@ -1,12 +1,15 @@
 import type { Database } from "./database.js";
 import {
   canonicalJson,
+  fail,
   immutable,
-  checkpointSafety,
   type Checkpoint,
+  type CommitBatch,
   type MessageData,
   type RecordKind,
 } from "@tessar/core";
+
+const COMMIT_CONFLICT = "CommitConflict";
 
 export const recordTables = [
   "streams",
@@ -16,62 +19,79 @@ export const recordTables = [
   "interrupts",
 ] as const;
 export type VersionTable = RecordKind | "messages";
-type VersionInput = { id: string; body: string; position?: number };
+interface Version { id: string; body: string; position?: number; data: object }
 
-export function writeVersions(
-  db: Database,
-  table: VersionTable,
-  threadId: string,
-  revision: number,
-  entries: readonly VersionInput[],
-  replace = false,
-): void {
-  const current = new Map(
-    (
-      db
-        .prepare(
-          `SELECT id,body,position FROM ${db.prefix}${table} WHERE thread_id=? AND to_revision IS NULL`,
-        )
-        .all(threadId) as {
-          id: string;
-          body: string;
-          position: number | null;
-        }[]
-    ).map((row) => [row.id, row]),
+function insertVersion(db: Database, table: VersionTable, threadId: string, revision: number, { id, body, position, data }: Version): void {
+  const value = data as { streamId?: string; turnId?: string; status?: string; createdAt?: string; startedAt?: string };
+  db.prepare(
+    `INSERT INTO ${db.prefix}${table}(thread_id,id,from_revision,to_revision,position,stream_id,turn_id,status,sort_date,body) VALUES(?,?,?,NULL,?,?,?,?,?,?)`,
+  ).run(
+    threadId,
+    id,
+    revision,
+    position ?? null,
+    value.streamId ?? null,
+    value.turnId ?? null,
+    value.status ?? null,
+    value.createdAt ?? value.startedAt ?? "",
+    body,
   );
-  for (const entry of entries) {
-    const old = current.get(entry.id);
-    current.delete(entry.id);
-    if (
-      old &&
-      old.body === entry.body &&
-      old.position === (entry.position ?? null)
-    )
-      continue;
+}
+
+/** Looks up only the records of the batch, never the others the Thread holds. */
+export function writeRecords(db: Database, { threadId, checkpoint: { revision }, records }: CommitBatch): void {
+  for (const { kind, id, data } of records) {
+    const body = canonicalJson(data);
+    const old = db
+      .prepare(`SELECT body FROM ${db.prefix}${kind} WHERE thread_id=? AND id=? AND to_revision IS NULL`)
+      .get(threadId, id) as { body: string } | undefined;
+    if (old?.body === body) continue;
     if (old)
       db.prepare(
-        `UPDATE ${db.prefix}${table} SET to_revision=? WHERE thread_id=? AND id=? AND to_revision IS NULL`,
-      ).run(revision, threadId, entry.id);
-    const value = JSON.parse(entry.body);
-    db.prepare(
-      `INSERT INTO ${db.prefix}${table}(thread_id,id,from_revision,to_revision,position,stream_id,turn_id,status,sort_date,body) VALUES(?,?,?,NULL,?,?,?,?,?,?)`,
-    ).run(
-      threadId,
-      entry.id,
-      revision,
-      entry.position ?? null,
-      value.streamId ?? null,
-      value.turnId ?? null,
-      value.status ?? null,
-      value.createdAt ?? value.startedAt ?? "",
-      entry.body,
-    );
-  }
-  if (replace)
-    for (const id of current.keys())
-      db.prepare(
-        `UPDATE ${db.prefix}${table} SET to_revision=? WHERE thread_id=? AND id=? AND to_revision IS NULL`,
+        `UPDATE ${db.prefix}${kind} SET to_revision=? WHERE thread_id=? AND id=? AND to_revision IS NULL`,
       ).run(revision, threadId, id);
+    insertVersion(db, kind, threadId, revision, { id, body, data });
+  }
+}
+
+/** Closes the messages after the kept ones, inserts the new ones and never reads those it keeps. */
+export function writeCheckpoint(db: Database, { threadId, checkpoint: cp, messages: { keep, append } }: CommitBatch): void {
+  const parent = db
+    .prepare(`SELECT message_count,open_tool_calls FROM ${db.prefix}checkpoints WHERE id=?`)
+    .get(cp.parentCheckpointId ?? "") as { message_count: number; open_tool_calls: string } | undefined;
+  const count = parent?.message_count ?? 0;
+  if (keep > count) fail(COMMIT_CONFLICT, "Kept messages exceed the parent checkpoint");
+  const removed = keep === count ? [] : (db
+    .prepare(`UPDATE ${db.prefix}messages SET to_revision=? WHERE thread_id=? AND position>=? AND to_revision IS NULL RETURNING body`)
+    .all(cp.revision, threadId, keep) as { body: string }[]).map((row) => JSON.parse(row.body) as MessageData);
+  append.forEach((data, index) =>
+    insertVersion(db, "messages", threadId, cp.revision, { id: data.id, body: canonicalJson(data), position: keep + index, data }));
+  db.prepare(
+    `INSERT INTO ${db.prefix}checkpoints(id,thread_id,revision,created_at,cause,message_count,open_tool_calls,body) VALUES(?,?,?,?,?,?,?,?)`,
+  ).run(
+    cp.id,
+    threadId,
+    cp.revision,
+    cp.createdAt,
+    cp.cause,
+    keep + append.length,
+    JSON.stringify(openToolCalls(parent ? JSON.parse(parent.open_tool_calls) : [], removed, append)),
+    canonicalJson(cp),
+  );
+}
+
+/** The tool calls without a result after a change of the history, from those `open` before it: a batch does not hold the kept messages. */
+function openToolCalls(open: readonly string[], removed: readonly MessageData[], append: readonly MessageData[]): string[] {
+  const calls = new Set(open);
+  const callsOf = (message: MessageData) => message.content.flatMap((part) => part.type === "tool-call" ? [part.toolCallId] : []);
+  // A call that lost its result is open again, unless the call went too.
+  for (const message of removed) if (message.role === "tool") calls.add(message.toolCallId!);
+  for (const id of removed.flatMap(callsOf)) calls.delete(id);
+  for (const message of append) {
+    for (const id of callsOf(message)) calls.add(id);
+    if (message.role === "tool") calls.delete(message.toolCallId!);
+  }
+  return [...calls];
 }
 
 export function readVersions<T>(
@@ -88,36 +108,6 @@ export function readVersions<T>(
       )
       .all(threadId, revision, revision, ...(id === undefined ? [] : [id])) as { body: string }[]
   ).map((row) => immutable(JSON.parse(row.body)) as T);
-}
-
-export function writeCheckpoint(db: Database, cp: Checkpoint): void {
-  writeVersions(
-    db,
-    "messages",
-    cp.threadId,
-    cp.revision,
-    cp.state.messages.map((message, position) => ({
-      id: message.id,
-      position,
-      body: canonicalJson(message),
-    })),
-    true,
-  );
-  const { messages, ...state } = cp.state;
-  const safety = checkpointSafety(cp);
-  db.prepare(
-    `INSERT INTO ${db.prefix}checkpoints(id,thread_id,revision,created_at,cause,message_count,forkable,unsafe_reason,body) VALUES(?,?,?,?,?,?,?,?,?)`,
-  ).run(
-    cp.id,
-    cp.threadId,
-    cp.revision,
-    cp.createdAt,
-    cp.cause,
-    messages.length,
-    Number(safety.forkable),
-    safety.unsafeReason,
-    canonicalJson({ ...cp, state }),
-  );
 }
 
 export function hydrateCheckpoint(db: Database, body: string): Checkpoint {

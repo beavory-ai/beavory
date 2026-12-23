@@ -22,7 +22,6 @@ it("initializes the current schema as v1", async () => {
       "records",
       "schema",
       "sessions",
-      "staging",
       "streams",
       "threads",
       "tool_executions",
@@ -38,8 +37,8 @@ it("initializes the current schema as v1", async () => {
   }
 });
 
-// These statements mirror the backend's purge, publish and ID lookup queries.
-it("indexes record lookups by ID and the JSON paths purge and publish filter on", async () => {
+// These statements mirror the backend's purge, commit and ID lookup queries.
+it("indexes record lookups by ID and what purge and commit filter on", async () => {
   const db = new DatabaseSync(":memory:");
   try {
     await initializeSchema(openDatabase({ database: db }));
@@ -49,8 +48,10 @@ it("indexes record lookups by ID and the JSON paths purge and publish filter on"
       .toMatch(/USING INDEX streams_id/);
     expect(plan("SELECT 1 FROM threads WHERE json_extract(body,'$.parentThreadId')='t' OR json_extract(body,'$.sourceCheckpointId') IN (SELECT +id FROM checkpoints WHERE thread_id='t') LIMIT 1"))
       .toMatch(/USING INDEX threads_parent[\s\S]*USING INDEX threads_source/);
-    expect(plan("DELETE FROM staging WHERE json_extract(body,'$.threadId')='t'"))
-      .toMatch(/USING INDEX staging_thread/);
+    expect(plan("SELECT body FROM streams WHERE thread_id='t' AND id='s' AND to_revision IS NULL"))
+      .toMatch(/USING INDEX streams_current \(thread_id=\? AND id=\?\)/);
+    expect(plan("UPDATE messages SET to_revision=2 WHERE thread_id='t' AND position>=1 AND to_revision IS NULL"))
+      .toMatch(/USING INDEX messages_history \(thread_id=\? AND position>\?\)/);
   } finally {
     db.close();
   }

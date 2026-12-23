@@ -54,7 +54,7 @@ for (const name of ["memory", "sqlite"])
   });
 
 for (const name of ["memory", "sqlite"])
-  it(`${name} rejects a fork published after its source was purged`, async () => {
+  it(`${name} rejects a fork committed after its source was purged`, async () => {
     const backend =
       name === "memory"
         ? createMemoryBackend()
@@ -62,16 +62,16 @@ for (const name of ["memory", "sqlite"])
     try {
       const threads = new ThreadService(backend),
         source = await threads.create();
-      const stage = backend.commits.stage.bind(backend.commits);
+      const commit = backend.commits.commit.bind(backend.commits);
       let enter!: () => void, release!: () => void;
       const entered = new Promise<void>((resolve) => (enter = resolve)),
         gate = new Promise<void>((resolve) => (release = resolve));
-      backend.commits.stage = async (batch) => {
+      backend.commits.commit = async (batch, lease) => {
         if (batch.lineage) {
           enter();
           await gate;
         }
-        await stage(batch);
+        return commit(batch, lease);
       };
       const fork = new ForkService(backend).fork(source.id).then(
         () => null,

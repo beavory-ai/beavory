@@ -20,6 +20,8 @@ import {
   type MessageData,
 } from "@tessar/core";
 
+const UNRESOLVED_TOOL_CALLS = "UnresolvedToolCalls";
+
 /** Values and keys are parameters, including keys containing JSON-path punctuation. */
 export function scopePredicate(
   scope: Scope = {},
@@ -141,9 +143,10 @@ export function checkpointPage(
       revision: row.revision,
       createdAt: row.created_at,
       cause: row.cause,
-      forkable: !!row.forkable,
-      unsafeReason: row.unsafe_reason,
+      ...(row.open_tool_calls === "[]"
+        ? { forkable: true, unsafeReason: null }
+        : { forkable: false, unsafeReason: UNRESOLVED_TOOL_CALLS }),
     }),
-    "id,revision,created_at,cause,forkable,unsafe_reason",
+    "id,revision,created_at,cause,open_tool_calls",
   );
 }

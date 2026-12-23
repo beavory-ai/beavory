@@ -303,10 +303,11 @@ has exactly the columns Tessar creates. Namespaces must match
 `[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected.
 
 Messages and trace records have revision intervals instead of one copy per
-checkpoint. Public checkpoints still hydrate complete logical history. Successful
-publication removes its staging and any of the Thread's batches staged against an
-older revision, which can never publish; receipt fingerprints continue rejecting a
-changed payload with the same published commit ID. Session selection writes use transactional CAS.
+checkpoint. Public checkpoints still hydrate complete logical history. A commit is
+one transaction that writes only what changed: new messages, changed records, the
+checkpoint, the Thread and a receipt, so it does not grow with the history.
+Repeating a commit returns its receipt; the fingerprint stored with the receipt
+rejects other content under the same commit ID. Session selection writes use transactional CAS.
 There is no `agents` table.
 
 History and record pages use bounded SQL queries and indexed parent/date/ID
@@ -320,8 +321,8 @@ claims or scheduling indexes own their database/schema and migrations; the core
 state API exposes JSON state, not raw SQL access.
 
 Lease fencing counters survive purge. A stale lease cannot regain ownership when
-the same thread ID and owner token are reused. Publication checks ownership again
-before committing; an expired lease rolls back the complete publication.
+the same thread ID and owner token are reused. A commit checks ownership again after
+writing; a lease that expired meanwhile rolls back the whole commit.
 
 See the [storage guide](../../../examples/guide/integrations/storage.md) for persistent conversations
 and restoring a Session after restart.

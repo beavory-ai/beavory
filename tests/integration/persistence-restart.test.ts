@@ -323,7 +323,6 @@ it("reopens a suspended Session with summary state and does not replay its compl
           "model_attempts",
           "tool_executions",
           "interrupts",
-          "staging",
           "commits",
           "leases",
           "owned_states",

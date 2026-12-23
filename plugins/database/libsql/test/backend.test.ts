@@ -19,7 +19,7 @@ import { createLibsqlBackend } from "../src/backend.js";
 storageConformance("sqlite", async () =>
   createLibsqlBackend({ database: createTestDatabase(":memory:") }),
 );
-it("rolls back publication when a lease expires during SQLite writes", async () => {
+it("rolls back the commit when a lease expires during SQLite writes", async () => {
   const batch = initialBatch();
   const prepare = DatabaseSync.prototype.prepare;
   let reachedHeadWrite = false;
@@ -33,16 +33,10 @@ it("rolls back publication when a lease expires during SQLite writes", async () 
       return prepare.call(this, sql);
     });
   const backend = await createLibsqlBackend({ database: createTestDatabase(":memory:") });
-  await backend.commits.stage(batch);
   const lease = await backend.ownership.acquire({ threadId: batch.threadId, ownerToken: "slow", ttlMs: 500 });
   try {
     await expect(
-      backend.commits.publish({
-        commitId: batch.commitId,
-        threadId: batch.threadId,
-        expectedRevision: 0,
-        lease,
-      }),
+      backend.commits.commit(batch, lease),
     ).rejects.toMatchObject({ code: "OwnershipLost" });
     expect(reachedHeadWrite).toBe(true);
     expect(await backend.threads.get(batch.threadId)).toBeNull();
@@ -52,6 +46,15 @@ it("rolls back publication when a lease expires during SQLite writes", async () 
     slow.mockRestore();
     await backend.close();
   }
+});
+it("does not write a commit that close() overtook", async () => {
+  const database = createTestDatabase(":memory:");
+  const backend = await createLibsqlBackend({ database });
+  const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+  const committing = backend.commits.commit(initialBatch(), lease);
+  await backend.close();
+  await expect(committing).rejects.toMatchObject({ code: "Disposed" });
+  expect(database.prepare("SELECT id FROM threads").all()).toEqual([]);
 });
 it("reopens committed state and fences independently connected owners", async () => {
   const path = await mkdtemp(join(tmpdir(), "tessar-"));
@@ -163,4 +166,9 @@ it("rejects unknown record kinds before using them as table names", async () => 
   await new CommitCoordinator(backend).commit(initialBatch(), lease);
   await expect(backend.executions.listRecords("missing" as "streams", "t1"))
     .rejects.toMatchObject({ code: "InvalidConfiguration" });
+  const batch = initialBatch("t2");
+  batch.records = [{ kind: "threads" as "streams", id: "r1", threadId: "t2", data: { id: "r1" } as never }];
+  const other = await backend.ownership.acquire({ threadId: "t2", ownerToken: "owner", ttlMs: 60000 });
+  await expect(backend.commits.commit(batch, other)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  expect(await backend.threads.get("t2")).toBeNull();
 });

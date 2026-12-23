@@ -583,8 +583,7 @@ và `reconcile({ id, input, key })`, trả completed/result, safeToRetry hoặc 
 Xem ví dụ chạy thật trong [tool guide](../examples/guide/docs/tools.md).
 
 Provider đăng ký qua `tessar.models.register()` có `id`,
-`create(modelId): ModelAdapter`, optional `metadata`, `endpoint`,
-`metadataPartition`, `catalogModelRef(ref)` và `catalogMappingVersion`.
+`create(modelId): ModelAdapter` và optional `metadata`.
 Provider adapter chịu trách nhiệm protocol/native options; Tool/Message của
 Tessar không yêu cầu plugin tự tạo payload theo từng provider.
 

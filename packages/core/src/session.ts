@@ -48,7 +48,6 @@ import {
 import { inputMessages } from "./messages/codec.js";
 import { InputCapacity } from "./helpers/input-capacity.js";
 import type { Model, ModelProfile } from "./models/profile.js";
-import type { ModelRegistry } from "./models/registry.js";
 import {
   mergeModelOptions,
   snapshotModelOptions,
@@ -315,16 +314,14 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     controller: Controller<A>,
     record: SessionRecord,
     model: Model,
-    modelCatalog: ModelRegistry,
     thread: Thread | null = null,
   ): Session<A> {
-    return new Session(controller, record, model, modelCatalog, thread);
+    return new Session(controller, record, model, thread);
   }
   private constructor(
     readonly controller: Controller<A>,
     private record: SessionRecord,
     model: Model,
-    private readonly modelCatalog: ModelRegistry,
     thread: Thread | null = null,
   ) {
     controller.requireReady();
@@ -395,19 +392,14 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     },
     list: (): readonly SessionModelInfo[] => {
       this.check();
-      const models = new Map(
-        this.modelCatalog
-          .list()
-          .map((model) => [this.modelId(model.ref), model]),
+      const selected = this.model.get();
+      const others = (this.selectedModel.models?.() ?? []).filter(
+        (profile) => this.modelId(profile) !== selected,
       );
-      models.set(this.model.get(), this.selectedModel);
-      return immutable(
-        [...models].map(([id, model]) => ({
-          id,
-          name: model.ref.modelId,
-          profile: model.profile(),
-        })),
-      );
+      return immutable([
+        { id: selected, name: this.model.name(), profile: this.selectedModel.profile() },
+        ...others.map((profile) => ({ id: this.modelId(profile), name: profile.modelId, profile })),
+      ]);
     },
     /** A string is read against the selected model like every `model` option; `modelOptions` apply over its defaults. */
     switch: <S extends ModelSelection>(model: S, modelOptions?: ModelOptionsFor<S>): Promise<void> =>

@@ -180,15 +180,15 @@ tessar.models.register(provider: ModelProviderRegistration): void
 | --- | --- | --- |
 | `id` (required) | `string` | Provider ID, matched against `ModelRef.providerId`. Unique per Controller. |
 | `create(modelId)` (required) | `ModelAdapter` | Creates an adapter for one model ID. |
-| `metadata` | `MetadataResolver` | Fetches profile data: `resolve(ref, { signal }) => Promise<ProfilePatch>`. |
-| `endpoint` | `string` | Endpoint identity, used to keep cached profiles of different endpoints apart. |
-| `metadataPartition` | `string` | Another key for separating cached profiles. |
-| `catalogModelRef(ref)` | `ModelRef \| null` | Maps a model to an entry of Tessar's bundled model catalog, or `null` for none. |
-| `catalogMappingVersion` | `number` | Required with `catalogModelRef`: a positive integer. Otherwise `InvalidConfiguration`. |
+| `metadata` | `MetadataResolver` | Fetches profile data: `resolve(ref, { signal }) => Promise<ProfilePatch>`. Used only when the adapter `create()` returns does not implement `Model`. |
+
+A model the Controller obtains by ID, such as `"openai/gpt-4.1"`, takes its profiles from the adapter `create()` returns when that adapter implements `Model`, as `OpenAIChat` does. Otherwise its profile is empty until `refreshProfile()` resolves it through `metadata`. Core holds no model data and never downloads profiles on its own.
 
 ## Model and ModelProfile
 
-`Model` is a model handle with a profile: `ref`, `profile()` and `refreshProfile({ signal? })`. Sessions return profiles in `session.model.info()` and `list()`.
+`Model` is a model handle with a profile: `ref`, `profile()`, `refreshProfile({ signal? })` and the optional `models()`. `profile()` and `models()` are synchronous and perform no I/O; `refreshProfile()` fetches newer data when the model has a source.
+
+`models()` returns the profiles of the models selectable on the same connection; each profile carries its own `providerId` and `modelId`. `session.model.list()` lists the selected model first, then the other models of its `models()`. A model without `models()` lists only itself. `session.model.info()` returns the selected model's `profile()`.
 
 | `ModelProfile` field | Type | Description |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ tessar.models.register(provider: ModelProviderRegistration): void
 | `pricing` | `ModelPricing \| null` | Prices per million tokens: `input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`, in `currency`. |
 | `metadata` | `ProfileMetadata` | `completeness`, `freshness`, `fetchedAt`, `sourceRevision` and `provenance` of each field. |
 
-`null` means unknown. `ProfilePatch` is a partial profile that a `MetadataResolver` returns; it is merged over catalog data.
+`null` means unknown. `ProfilePatch` is a partial profile that a `MetadataResolver` returns; it is merged over the profile resolved before.
 
 ### ProfileResolver
 
@@ -207,13 +207,12 @@ tessar.models.register(provider: ModelProviderRegistration): void
 new ProfileResolver()
 ```
 
-Builds profiles for an adapter that implements `Model` itself, as `@tessar/openai` does. It starts from the bundled catalog, applies the provider's `metadata`, and caches each result for 24 hours, up to 1024 profiles.
+Builds profiles from a provider's `metadata`, for an adapter that does not implement `Model`. Each profile starts empty, takes the `metadata` patch on every `resolve()`, and stays cached until the next one, up to 1024 profiles. Nothing marks a profile stale by age.
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `current(ref, provider)` | `ModelProfile` | Cached or catalog profile, without I/O. Marked `stale` after 24 hours. |
-| `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale` or `unknown`. |
-| `needsRefresh(ref, provider)` | `boolean` | `true` when nothing is cached or the cache is older than 24 hours (one minute after a failed fetch). |
+| `current(ref, provider)` | `ModelProfile` | The last resolved profile, or an empty one, without I/O. |
+| `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale`, or `unknown` when nothing was known. |
 | `remove(provider)` | `void` | Drops cached profiles of a provider. |
 | `clear()` | `void` | Drops every cached profile. |
 

@@ -10,6 +10,8 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024;
 /** models.dev lists OpenAI without an `api` URL, so its endpoint is mapped here. */
 const OPENAI_MODELS_DEV_ID = "openai";
 const PROVENANCE_PREFIX = "models.dev:";
+/** Other schemes have the origin "null", which would make unrelated URLs equal. */
+const HTTP_PROTOCOLS = ["http:", "https:"];
 const bundled = bundledData as unknown as ProfileData;
 
 // Process-wide: every connection reads the newest data this process holds.
@@ -27,10 +29,11 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-/** Lowercases the host and drops the default port, credentials, query and trailing slashes; `null` for an invalid URL. */
+/** Lowercases the host and drops the default port, credentials, query and trailing slashes; `null` for an invalid or non-http(s) URL. */
 function normalize(url: string): string | null {
   try {
     const address = new URL(url);
+    if (!HTTP_PROTOCOLS.includes(address.protocol)) return null;
     return address.origin + address.pathname.replace(/\/+$/, "");
   } catch {
     return null;

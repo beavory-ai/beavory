@@ -117,10 +117,13 @@ them.
 - The endpoint is matched by base URL. The default OpenAI endpoint uses the models.dev
   `openai` entry; any other `baseURL` is compared with each models.dev provider's `api`
   URL, ignoring host case, the default port, credentials, the query and trailing
-  slashes. OpenRouter, DeepSeek and other listed endpoints get profiles after the
-  first successful refresh.
+  slashes; a base URL that is not http(s) matches no provider. OpenRouter, DeepSeek
+  and other listed endpoints get profiles after the first successful refresh.
 - `model.models()` returns the profiles of the matched provider's models, the selected
   model first.
+- A model a Controller obtains through `OpenAIPlugin`, for example after
+  `session.model.switch("gpt-4.1")`, reads the same data: `session.model.info()`
+  returns its `profile()` and `session.model.list()` its `models()`.
 - Unlisted endpoints, such as local Ollama or vLLM servers, get an empty profile
   (`metadata.completeness: "unavailable"`), and `models()` returns only the selected
   model.

@@ -177,8 +177,7 @@ before queuing input that should use the new model. See
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for complete TypeScript
-examples and the current API contracts. The bundled model catalog includes its
-upstream license at `src/models/catalog.LICENSE`.
+examples and the current API contracts.
 
 ## Persistent Sessions
 

@@ -120,7 +120,6 @@ export class OpenAIChat<
     const {
       model,
       providerId = OPENAI_PROVIDER_ID,
-      metadataPartition,
       connectionId,
       api = OPENAI_API.RESPONSES,
       strictOutput,
@@ -189,7 +188,7 @@ export class OpenAIChat<
         selected.client,
         descriptor,
       );
-    this.clientOptions = { ...clientOptions, providerId, metadataPartition, strictOutput };
+    this.clientOptions = { ...clientOptions, providerId, strictOutput };
     this.sharedConnection = selected;
   }
 

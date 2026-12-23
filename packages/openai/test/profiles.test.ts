@@ -90,6 +90,14 @@ it("matches endpoints by base URL", async () => {
   expect(providerFor(LOCAL)).toBeNull();
 });
 
+it("matches no provider for a non-http(s) base URL", async () => {
+  serve({ ...document, custom: { id: "custom", api: "custom:/v1", models: { one: { name: "One" } } } });
+  await chat(MODEL).refreshProfile();
+  expect(providerFor("custom:/v1")).toBeNull();
+  expect(providerFor("other:/v1")).toBeNull();
+  expect(providerFor("file:///v1")).toBeNull();
+});
+
 it("reads bundled OpenAI profiles without I/O", () => {
   const model = chat(MODEL);
   expect(model.profile().contextWindow).not.toBeNull();

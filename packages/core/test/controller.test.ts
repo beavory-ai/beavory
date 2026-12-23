@@ -6,28 +6,44 @@ import {
   type Plugin,
 } from "../src/index.js";
 import { MockRuntime } from "../src/testing/mock-runtime.js";
-import { ModelRegistry } from "../src/models/registry.js";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-it("refreshes the catalog for mapped providers without a metadata resolver", async () => {
-  const refresh = vi.spyOn(ModelRegistry.prototype, "refreshCatalog")
-    .mockResolvedValue(undefined);
+it("makes no profile request when a Controller with a metadata provider starts, creates a Session and switches", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
+  const resolve = vi.fn(async () => ({ name: "remote" }));
   try {
     const h = await MockRuntime.create({
       plugins: [{
-        id: "catalog-only",
+        id: "described",
         setup(tessar) {
           tessar.models.register({
-            id: "catalog-only",
-            create() { throw Error("catalog reads must not create adapters"); },
-            catalogModelRef: (ref) => ref,
-            catalogMappingVersion: 1,
+            id: "described",
+            create: (modelId) => ({ ref: { providerId: "described", modelId }, validate() { }, async *stream() { } }),
+            metadata: { resolve },
           });
         },
-      }]
+      }],
     });
-    try { expect(refresh).toHaveBeenCalledOnce(); }
-    finally { await h.dispose(); }
-  } finally { refresh.mockRestore(); }
+    try {
+      const session = await h.controller.createSession();
+      await session.model.switch("described/other");
+      session.model.list();
+      session.model.info();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(fetch).not.toHaveBeenCalled();
+      expect(resolve).not.toHaveBeenCalled();
+    } finally { await h.dispose(); }
+  } finally { fetch.mockRestore(); }
+});
+
+it("keeps no model data or models.dev access in core's source", async () => {
+  const root = fileURLToPath(new URL("../src", import.meta.url));
+  const files = await readdir(root, { recursive: true });
+  expect(files.filter((file) => file.includes("catalog"))).toEqual([]);
+  for (const file of files.filter((file) => file.endsWith(".ts")))
+    expect(await readFile(join(root, file), "utf8"), file).not.toMatch(/models\.dev|catalog\.snapshot\.json/);
 });
 
 it("closes live Session handles before disposing plugins and permits repeated Session disposal", async () => {

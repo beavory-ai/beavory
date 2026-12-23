@@ -228,7 +228,7 @@ isDisposed(): boolean
 | `model.get()` | `string` | Selected model as `providerId/modelId`. |
 | `model.name()` | `string` | Selected model ID without the provider. |
 | `model.info()` | `SessionModelInfo & { options? }` | Selected model `{ id, name, profile }` and its stored options. |
-| `model.list()` | `readonly SessionModelInfo[]` | Models known to the Controller's providers, plus the selected one. |
+| `model.list()` | `readonly SessionModelInfo[]` | The selected model first, then the other models its [`models()`](model-provider.md#model-and-modelprofile) lists on the same connection. A model without `models()` lists only itself. |
 | `model.switch(model, modelOptions?)` | `Promise<void>` | Selects another model for future input. `model` is a [`ModelSelection`](model-provider.md#modelselection): a bare ID keeps the provider and connection, `providerId/modelId` changes provider, a model object is used as is. `modelOptions` (typed by [`ModelOptionsFor`](model-provider.md#modeloptionsmap)) are applied over the destination's defaults and replace earlier overrides. |
 | `model.setEffort(level)` | `Promise<void>` | Maps an effort level to provider options. Throws `UnsupportedOption` if the provider has no effort mapping. |
 

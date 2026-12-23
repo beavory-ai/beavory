@@ -67,7 +67,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Message / Event | Constructors và MessageCodec | normalizeContent, encode/decode | Các field message/event và event map |
 | Instruction / Tool | buildInstruction, normalizeInstruction, createTool/new Tool, ToolSuspension | execute/resume, emit/suspend, recovery callbacks | Sections, schema, tool definition và identity |
 | Provider / Model | OpenAIChat, provider registration factory | profile, refreshProfile, withModel, validate, stream | ref, connection, options, api và các metadata DTO |
-| ProfileResolver | `new ProfileResolver(options?)` | current, resolve, needsRefresh, clear | Không expose cache/catalog implementation |
+| ProfileResolver | `new ProfileResolver(options?)` | current, resolve, remove, clear | Không expose cache implementation |
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
 | Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
@@ -98,7 +98,6 @@ const model = new OpenAIChat({
 | `api?` | `"responses" \| "chat-completions"` | Tessar chọn `"responses"` khi bỏ trống |
 | `providerId?` | `string` | `"openai"`; có thể dùng ID khác cho gateway/kết nối khác |
 | `connectionId?` | `string` | Tessar sinh UUID nếu không khai báo; dùng ID ổn định khi cần khôi phục kết nối qua restart |
-| `metadataPartition?` | `string` | Phân vùng metadata; mặc định theo identity của kết nối |
 | Các field client | `OpenAIOptions` kế thừa SDK `ClientOptions` | Xem danh sách đầy đủ bên dưới |
 | Các field request | `OpenAIModelOptions` hoặc `OpenAIChatModelOptions` | Theo protocol đã chọn; xem danh sách đầy đủ bên dưới |
 
@@ -117,6 +116,7 @@ Toàn bộ field client và body được chép từ declaration của **OpenAI 
 | `.profile()` | Không có | `Readonly<ModelProfile>`; snapshot metadata hiện tại |
 | `.withModel(modelId)` | `modelId: string` | Provider mới dùng chung kết nối/client và defaults, đổi native model ID |
 | `.refreshProfile(options?)` | `{ signal?: AbortSignal }` | `Promise<ModelProfile>` |
+| `.models()` | Không có | `readonly ModelProfile[]`: profile các model của provider models.dev khớp endpoint, model đang chọn trước |
 | `.validate(request)` | `request: ModelRequest` | `void`; hợp đồng provider cho runtime/custom integration |
 | `.stream(request, context)` | `request: ModelRequest`, `context: { signal: AbortSignal }` | `AsyncIterable<ModelChunk>`; stream provider chuẩn hóa, khác Agent stream |
 
@@ -134,7 +134,7 @@ Các codec vẫn kiểm tra loại content/tool/continuity được hỗ trợ. 
 new OpenAIPlugin(options: OpenAIPluginOptions)
 ```
 
-`options` bắt buộc là object, có thể dùng các field client ở phụ lục cùng `providerId?`, `metadataPartition?`. `.id` là `"provider." + providerId`; `.setup(tessar: PluginContext): void` đăng ký provider.
+`options` bắt buộc là object, có thể dùng các field client ở phụ lục cùng `providerId?`. `.id` là `"provider." + providerId`; `.setup(tessar: PluginContext): void` đăng ký provider.
 
 Plugin dùng chung OpenAIChat, nhận protocol, connection và native options tương ứng, bỏ field `model` vì factory chọn model theo request. Ví dụ `new OpenAIPlugin({ api: "chat-completions", connectionId: "gateway", temperature: 0.2 })`. Cùng provider ID chỉ đăng ký một lần; không gắn thêm plugin trùng provider của Agent.
 
@@ -340,7 +340,7 @@ Client SDK application được hoãn tại [TD-002](docs/technical-debt.md).
 | `.name()` | Không có | `string`: native model ID, có thể chứa slash |
 | `.info()` | Không có | Snapshot immutable `{ id, name, profile, options? }` của model đang chọn |
 | `.setEffort(level)` | `level: string` | `Promise<void>`; adapter ánh xạ sang native options và giữ các options khác |
-| `.list()` | Không có | `readonly SessionModelInfo[]`: `{ id, name, profile }` từ catalog của provider đã đăng ký, gồm model đang chọn |
+| `.list()` | Không có | `readonly SessionModelInfo[]`: `{ id, name, profile }`, model đang chọn trước, rồi các model khác trong `models()` của nó; model không có `models()` chỉ liệt kê chính nó |
 | `.switch(modelId, options?)` | `modelId: string`, `options?: JsonObject` | `Promise<void>` |
 
 ID đầy đủ chọn provider đã đăng ký; bare ID không có slash giữ provider và connection hiện tại. Model có native ID chứa slash dùng full ID để tránh nhập nhằng.
@@ -715,22 +715,19 @@ Provider plugin đăng ký `ModelProviderRegistration`:
 | `id` | `string` |
 | `create` | `(modelId: string) => ModelAdapter` |
 | `metadata?` | `MetadataResolver` với `.resolve(ref, { signal? }): Promise<ProfilePatch>` |
-| `endpoint?`, `metadataPartition?` | `string` |
-| `catalogModelRef?` | `(ref: ModelRef) => ModelRef \| null` |
-| `catalogMappingVersion?` | `number`; bắt buộc số nguyên dương khi khai báo mapping |
 
 `ModelAdapter` có ref, connection?, options?, withModel?, validate(request), stream(request, context). Toàn bộ request/response/chunk contract trong phụ lục.
 
-`new ProfileResolver(options?: { catalog?: CatalogSnapshot; clock?: Clock })` cung cấp:
+Model mà registry lấy theo id dùng `profile()`, `refreshProfile()` và `models()` của adapter do `create()` trả về khi adapter đó implement `Model` (như `OpenAIChat`); nếu không, profile rỗng cho tới khi `refreshProfile()` resolve qua `metadata`. Core không giữ dữ liệu model và không tự tải profile.
+
+`new ProfileResolver(options?: { clock?: Clock })` cung cấp:
 
 | Method | Parameter | Trả về |
 | --- | --- | --- |
-| `.needsRefresh(ref, provider)` | ModelRef, ModelProviderRegistration | `boolean` |
-| `.current(ref, provider)` | Tương tự | `ModelProfile` |
+| `.current(ref, provider)` | ModelRef, ModelProviderRegistration | `ModelProfile` |
 | `.resolve(ref, provider, signal?)` | Tương tự, AbortSignal? | `Promise<ModelProfile>` |
+| `.remove(provider)` | ModelProviderRegistration | `void` |
 | `.clear()` | Không có | `void` |
-
-CatalogSnapshot là hình dạng `{ revision: string; fetchedAt: string; source?: string; entries: Record<string, Record<string, ProfilePatch>> }`; type này hiện không export trực tiếp từ root, nhưng xuất hiện trong constructor ProfileResolver. Phụ lục ghi đúng cấu trúc declaration.
 
 ## 17. Hàm nền tảng được export
 
@@ -776,7 +773,7 @@ Các dòng này ghi nhận contract hiện tại sau đợt sửa tính nhất q
 - **Instructions:** Session.thread.create không nhận instructions; type CreateThreadOptions dùng trong hook/testing vẫn có field này.
 - **Suspend:** Agent.resume trả Stream; Session.resume/recover trả receipt và phát event qua subscription.
 - **Signal:** Agent.sendSignal nhận input theo streamId hoặc threadId; khác hàng đợi followUp. Metadata cấp content part đã có; core không định nghĩa visibility hoặc policy của metadata.
-- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache/catalog của ProfileResolver không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
+- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache của ProfileResolver không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
 - **Thay đổi cách đọc:** `agent.limits()`, `session.scope()`, `session.metadata()`, `thread.scope()`, `model.profile()` là method. Không có alias property trả cùng dữ liệu. Các field metadata/scope/profile trong DTO vẫn là dữ liệu và được giữ nguyên schema.
 
 ## 20. Chữ ký và kiểu dữ liệu đầy đủ
@@ -1027,12 +1024,11 @@ export declare class EventEnvelope<P = any, N extends string = string> implement
 ```ts
 export declare class ProfileResolver {
     constructor(options?: {
-        catalog?: CatalogSnapshot;
         clock?: Clock;
     });
-    needsRefresh(ref: ModelRef, provider: ModelProviderRegistration): boolean;
     current(ref: ModelRef, provider: ModelProviderRegistration): ModelProfile;
     resolve(ref: ModelRef, provider: ModelProviderRegistration, signal?: AbortSignal): Promise<ModelProfile>;
+    remove(provider: ModelProviderRegistration): void;
     clear(): void;
 }
 ```
@@ -1054,6 +1050,7 @@ export declare class OpenAIChat<A extends OpenAIAPI = "responses"> extends OpenA
     refreshProfile(options?: {
         signal?: AbortSignal;
     }): Promise<ModelProfile>;
+    models(): readonly ModelProfile[];
 }
 ```
 
@@ -2162,10 +2159,6 @@ export interface ModelProviderRegistration {
     id: string;
     create(modelId: string): ModelAdapter;
     metadata?: MetadataResolver;
-    endpoint?: string;
-    metadataPartition?: string;
-    catalogModelRef?: (ref: ModelRef) => ModelRef | null;
-    catalogMappingVersion?: number;
 }
 ```
 
@@ -2220,6 +2213,7 @@ export interface Model {
     refreshProfile(options?: {
         signal?: AbortSignal;
     }): Promise<ModelProfile>;
+    models?(): readonly ModelProfile[];
 }
 
 export type ProfilePatch = Partial<Omit<ModelProfile, "capabilities" | "metadata">> & {
@@ -2231,19 +2225,6 @@ export interface MetadataResolver {
     resolve(ref: ModelRef, options: {
         signal?: AbortSignal;
     }): Promise<ProfilePatch>;
-}
-```
-
-### Catalog data nhận bởi ProfileResolver
-
-Nguồn: [packages/core/src/models/catalog.ts](packages/core/src/models/catalog.ts).
-
-```ts
-export interface CatalogSnapshot {
-    revision: string;
-    fetchedAt: string;
-    entries: Record<string, Record<string, ProfilePatch>>;
-    source?: string;
 }
 ```
 
@@ -3074,7 +3055,6 @@ Nguồn: [packages/openai/src/adapter.ts](packages/openai/src/adapter.ts).
 ```ts
 export interface OpenAIOptions extends ClientOptions {
     providerId?: string;
-    metadataPartition?: string;
 }
 ```
 

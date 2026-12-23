@@ -225,8 +225,6 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
           { agentId: this.agent.id },
           { controllerId: this.id, agentId: this.agent.id },
         );
-        if ([...this.providers.keys()].some((p) => p.metadata || p.catalogModelRef))
-          void this.modelRegistry.refreshCatalog();
       } catch (error) {
         this.report(errorInfo(error));
         this.phase = "failed";
@@ -345,7 +343,6 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
       this,
       record,
       selected.model,
-      this.modelRegistry,
     );
     const thread = options.threadId === undefined
       ? undefined
@@ -390,7 +387,6 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
       this,
       record,
       selected.model,
-      this.modelRegistry,
       thread,
     );
     await session.restoreState();

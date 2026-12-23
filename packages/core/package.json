@@ -40,8 +40,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "files": [
-    "dist",
-    "src/models/catalog.LICENSE"
+    "dist"
   ],
   "devDependencies": {
     "vitest": "5.0.4",

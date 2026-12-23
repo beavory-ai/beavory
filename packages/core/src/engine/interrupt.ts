@@ -9,6 +9,7 @@ import type {
 } from "../events/type.js";
 import type { PluginStateContext } from "../state/plugin-state.js";
 import type { ExecutionHookContext } from "./tracked-effects.js";
+import { attempt } from "../helpers/attempt.js";
 type PayloadSchema = z.ZodType<JsonValue> | undefined;
 /** What suspend takes: the payloadSchema's input, or nothing without one. */
 export type PayloadArgs<P extends PayloadSchema> = P extends z.ZodType ? [payload: z.input<P>] : [];
@@ -72,9 +73,5 @@ export class Suspension extends Error {
 }
 /** Whether a thrown value is a Suspension; false, not a throw, for one whose prototype cannot be read (a revoked Proxy). */
 export function isSuspension(value: unknown): value is Suspension {
-  try {
-    return value instanceof Suspension;
-  } catch {
-    return false;
-  }
+  return attempt(() => value instanceof Suspension, false);
 }

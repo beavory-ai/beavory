@@ -1,3 +1,4 @@
+import { attempt, read } from "./helpers/attempt.js";
 import { isTransportFailure } from "./helpers/transport-failure.js";
 
 export interface ErrorOrigin {
@@ -34,24 +35,6 @@ const causes = new WeakMap<ErrorInfo, unknown>();
 // HTTP statuses a later attempt may pass (C7): timeout, rate limit and every server error.
 const RETRYABLE_STATUS = [408, 429];
 const SERVER_ERROR_STATUS = 500;
-/**
- * `value[key]`, or undefined when reading it throws (a revoked Proxy, a throwing getter), as if it were missing:
- * errorInfo runs in catch blocks, where a throw would replace the real error.
- */
-function read(value: unknown, key: string): unknown {
-  try {
-    return value === null || value === undefined ? undefined : (value as Record<string, unknown>)[key];
-  } catch {
-    return undefined;
-  }
-}
-function attempt<T>(action: () => T, fallback: T): T {
-  try {
-    return action();
-  } catch {
-    return fallback;
-  }
-}
 function isRetryable(error: unknown): boolean {
   if (TessarError.isInstance(error)) return read(error, "retryable") === true;
   if (error === null || typeof error !== "object") return false;

@@ -13,16 +13,13 @@ import type { ProviderRequest } from "../models/contract.js";
 import { validateProviderRequest } from "../models/provider-request.js";
 import { isTerminalDecision, mergeDecision, validateDecision } from "./decision.js";
 import { PluginStateAccess } from "../state/plugin-state.js";
+import { attempt } from "../helpers/attempt.js";
 
 /** Framework failures a hook must not swallow: the caller recovers from them. */
 const RECOVERY_CODES = ["StorageUnavailable", "CommitConflict", "OwnershipLost"];
 /** Whether a hook's failure is one of core's own recovery failures; false, not a throw, for one whose reads throw. */
 function isRecoveryFailure(cause: unknown): boolean {
-  try {
-    return TessarError.isInstance(cause) && cause.source === "tessar" && RECOVERY_CODES.includes(cause.code);
-  } catch {
-    return false;
-  }
+  return attempt(() => TessarError.isInstance(cause) && cause.source === "tessar" && RECOVERY_CODES.includes(cause.code), false);
 }
 
 export async function dispatch<D extends AnyEvent>(

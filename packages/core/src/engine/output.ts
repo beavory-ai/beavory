@@ -11,6 +11,7 @@ import { fingerprint } from "../state/commit.js";
 import { OUTPUT_REPAIR_METADATA_KEY, OUTPUT_WRAPPER_KEY, STRUCTURED_OUTPUT, type ExecutionOutput, type StructuredOutputMode } from "../state/schema.js";
 import { jsonSchema } from "../tools/json-schema.js";
 import type { ExecutionRequest } from "./frame.js";
+import { attempt } from "../helpers/attempt.js";
 
 /** The `name` core gives every structured output request. */
 const STRUCTURED_OUTPUT_NAME = "output";
@@ -106,11 +107,7 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
     parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
   } catch (error) {
     // A transform may throw any value, also one whose prototype cannot be read (a revoked Proxy): that is rethrown.
-    let overflow = false;
-    try {
-      overflow = error instanceof RangeError && error.message === STACK_OVERFLOW_MESSAGE;
-    } catch {}
-    if (overflow) return { issues: [TOO_MANY_ISSUES] };
+    if (attempt(() => error instanceof RangeError && error.message === STACK_OVERFLOW_MESSAGE, false)) return { issues: [TOO_MANY_ISSUES] };
     throw error;
   }
   if (!parsed.success) {

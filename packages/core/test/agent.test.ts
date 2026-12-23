@@ -107,6 +107,15 @@ it("rejects a recover that is not an object or has any other key, like Graph and
   }
 });
 
+it("rejects a resume that is not { interrupt: { id, threadId }, value } with one message, like a malformed recover", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });
+  for (const resume of [null, {}, { interrupt: null, value: 1 }, "s", []] as never[]) {
+    await expect(agent.generate({ resume }), JSON.stringify(resume)).rejects.toEqual(invalid);
+    expect(() => agent.stream({ resume }), JSON.stringify(resume)).toThrow(invalid);
+  }
+});
+
 it("ignores undefined limits on the Agent and on a call, and still rejects invalid ones", async () => {
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]), limits: { maxTurns: undefined } });
   expect(agent.getLimits().maxTurns).toBe(32);

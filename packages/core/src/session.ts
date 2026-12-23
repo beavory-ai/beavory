@@ -21,6 +21,7 @@ import type { ExecutionReceipt } from "./events/type.js";
 import type { z } from "zod";
 import {
   requireCallOptions,
+  isTarget,
   validateLimits,
   type Agent,
   type AgentCallOptions,
@@ -83,6 +84,7 @@ const ERROR_CODE = {
   THREAD_NOT_SELECTED: "ThreadNotSelected",
   SESSION_BUSY: "SessionBusy",
   CANCELLED: "Cancelled",
+  INVALID_CONFIGURATION: "InvalidConfiguration",
 } as const;
 const RECORD_KIND = {
   STREAMS: "streams",
@@ -1001,6 +1003,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>,
   ): Promise<ExecutionReceipt> {
     requireCallOptions(options);
+    if (!isTarget(options.interrupt)) fail(ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },
       options,

@@ -1,5 +1,5 @@
 import type { JsonObject, ModelRef } from "../wire.js";
-import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
+import { Transport, HTTP_METHOD, MIME, isObject, resourceId, type RequestOptions } from "../transport.js";
 import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
@@ -21,11 +21,12 @@ export class SessionClient<A extends AgentTypes = UntypedAgent> {
   }
   /** Pass the state's `interrupt` as is; only its `id` is sent. */
   async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
+    if (!isObject(input) || !isObject(input.interrupt)) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
     const { signal, ...call } = options;
     return this.call(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, signal);
   }
   async recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
-    if (!input || typeof input !== "object" || Array.isArray(input)) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes { streamId }");
+    if (!isObject(input)) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes { streamId }");
     const { signal, ...call } = options;
     return this.call(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, signal);
   }

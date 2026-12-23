@@ -1215,3 +1215,14 @@ it("notifies thread.started for the fork before thread.forked when a Session for
     await controller.dispose();
   }
 });
+
+it("rejects a resume without an interrupt object with InvalidConfiguration, as recover rejects a malformed target", async () => {
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
+  try {
+    await controller.initialize();
+    const session = await controller.createSession();
+    for (const input of [{}, { interrupt: null, value: 1 }, { interrupt: "i", value: 1 }] as never[])
+      await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
+    await expect(session.resume(null as never)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "Call options must be an object" });
+  } finally { await controller.dispose(); }
+});

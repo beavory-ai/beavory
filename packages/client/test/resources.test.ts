@@ -547,6 +547,20 @@ test("an Agent recover that is not exactly { threadId, streamId } is rejected be
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("a resume without an interrupt object is rejected before any request with core's message", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  for (const resume of [null, {}, { interrupt: null, value: 1 }, "s", []]) {
+    const input = { resume } as never;
+    for (const call of [() => agent.generate(input), () => agent.stream(input)])
+      await expect(call(), JSON.stringify(resume)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });
+  }
+  const session = agent.sessions.get("s");
+  for (const input of [null, {}, { interrupt: null, value: 1 }, "s"] as never[])
+    await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");

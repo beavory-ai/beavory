@@ -296,6 +296,10 @@ export type CallOptionsFor<I, M = ModelSelection, Context = JsonObject, S = z.Zo
   I extends StartInput ? AgentCallOptions<M, Context, S> : ContinuationCallOptions<M, Context, S>;
 /** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
+/** @internal A continuation target given by plain JS: an object, not null or an array. */
+export function isTarget(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 /** @internal Plain JS may pass null or a non-object for call options. */
 export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
@@ -455,9 +459,10 @@ export class Agent<
     if ((options as AgentCallOptions).id !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
-    if (recover !== undefined && (!recover || typeof recover !== "object" || Array.isArray(recover) ||
-      Object.keys(recover).some(key => key !== "threadId" && key !== "streamId")))
+    if (recover !== undefined && (!isTarget(recover) || Object.keys(recover).some(key => key !== "threadId" && key !== "streamId")))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
+    if (resume !== undefined && (!isTarget(resume) || !isTarget(resume.interrupt)))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id, threadId }, value }");
     const threadId = requireId(recover ? recover.threadId : resume?.interrupt?.threadId!, "thread id");
     if (recover) requireId(recover.streamId, "stream id");
     else {

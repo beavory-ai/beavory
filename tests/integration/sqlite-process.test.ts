@@ -11,6 +11,8 @@ import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { defineTool } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 import { appendFileSync } from "node:fs";
+const OPENING_PROCESSES = 4;
+const OPENED_DATABASES = 20;
 const supportsSpawn = !spawnSync(process.execPath, ["--version"]).error;
 it.skipIf(!supportsSpawn)(
   "fences two real processes racing with the same logical controller ID",
@@ -47,6 +49,32 @@ it.skipIf(!supportsSpawn)(
         maxRetries: 5,
         retryDelay: 100,
       });
+    }
+  },
+);
+it.skipIf(!supportsSpawn).each(["state", "graph", "vector"])(
+  "lets several processes open the same empty databases for %s storage at once",
+  async (kind) => {
+    const directory = await mkdtemp(join(tmpdir(), "tessar-open-"));
+    try {
+      const children = Array.from({ length: OPENING_PROCESSES }, () => spawn(
+        process.execPath,
+        ["tests/fixtures/sqlite-open-worker.ts", kind, directory, String(OPENED_DATABASES)],
+        { stdio: ["pipe", "pipe", "pipe"] },
+      ));
+      const finished = children.map((child) => new Promise<void>((resolve, reject) => {
+        let stderr = "";
+        child.stderr.on("data", (chunk) => (stderr += chunk));
+        child.on("error", reject);
+        child.on("exit", (code) => code === 0 ? resolve() : reject(Error(stderr)));
+      }));
+      const results = Promise.all(finished);
+      // Every process has loaded its modules before the first one opens a database.
+      await Promise.race([results, Promise.all(children.map((child) => new Promise((resolve) => child.stdout.once("data", resolve))))]);
+      for (const child of children) child.stdin.end("go");
+      await results;
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   },
 );

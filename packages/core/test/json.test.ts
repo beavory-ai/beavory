@@ -161,10 +161,10 @@ it("accepts proxies of plain data as detached, frozen, proven copies", () => {
   }
 });
 
-it("rejects a cycle in wide data quickly", () => {
-  const cyclic: Record<string, unknown> = { big: Array.from({ length: 20000 }, () => ({ n: 1 })) };
+it("rejects a cycle on its first revisit without re-reading siblings", () => {
+  let reads = 0;
+  const cyclic: Record<string, unknown> = { sibling: new Proxy({}, { ownKeys() { reads++; return []; } }) };
   cyclic.self = cyclic;
-  const started = performance.now();
   expect(() => immutable(cyclic)).toThrow(expect.objectContaining({ code: "InvalidData" }));
-  expect(performance.now() - started).toBeLessThan(250);
+  expect(reads).toBe(1);
 });

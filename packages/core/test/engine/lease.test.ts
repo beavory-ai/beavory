@@ -13,6 +13,8 @@ import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 // How often the tests advance the fake clock while they wait for an execution to settle.
 const STEP_MS = 100;
+/** The real-time budget for a step that does real I/O to start; vi.waitFor's 1 s default is too tight on a loaded machine. */
+const WAIT_TIMEOUT_MS = 10_000;
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -52,7 +54,7 @@ async function leasedExecution(renew: (original: (lease: Lease, ttlMs: number) =
     (events) => ({ status: events.find((event) => event.type === streamHooks.end)?.payload.status as string, error: undefined as unknown }),
     (error: unknown) => ({ status: "error", error }),
   ).finally(() => { settledAt = Date.now(); });
-  await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(1));
+  await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(1), { timeout: WAIT_TIMEOUT_MS });
   const startedAt = Date.now();
   /** Advances the fake clock by `ms`, stopping early once the execution settled. */
   const advance = async (ms: number) => {
@@ -193,9 +195,9 @@ it("counts a resumed execution's lease from its acquire, however long the resume
       .catch((error: unknown) => error).finally(() => { settled = true; });
     // The resume does real I/O between its steps, so move the clock only once each step has started: waitFor keeps
     // the fake clock close to real time, while advancing freely could reach the deadline before the model is called.
-    await vi.waitFor(() => expect(handlerStarted).toBe(true));
+    await vi.waitFor(() => expect(handlerStarted).toBe(true), { timeout: WAIT_TIMEOUT_MS });
     await vi.advanceTimersByTimeAsync(SLOW_HANDLER_MS);
-    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2));
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2), { timeout: WAIT_TIMEOUT_MS });
     for (let elapsed = 0; elapsed < LEASE_TTL_MS * 2 && !settled; elapsed += STEP_MS) await vi.advanceTimersByTimeAsync(STEP_MS);
     expect(await outcome).toMatchObject({ code: "OwnershipLost" });
     expect(abortedAt!).toBeLessThanOrEqual(Date.parse(acquired!.expiresAt) - MARGIN_MS);

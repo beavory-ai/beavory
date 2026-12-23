@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { MongoClient } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import type { JsonObject } from "@tessar/core";
 import { TessarRagError, type Chunk, type Content, type EmbeddingModel } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
+import { whenSearchReady } from "./search.js";
 
 const uri = process.env.TESSAR_TEST_MONGODB_URL;
 const searchUri = process.env.TESSAR_TEST_MONGODB_SEARCH_URL;
@@ -50,19 +50,7 @@ afterEach(async () => {
 });
 
 // Search indexes and their visibility are asynchronous; only tests wait for them.
-async function visible<T>(query: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + 90000;
-  for (; ;) {
-    try {
-      const value = await query();
-      if (ready(value)) return value;
-    } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === "InvalidState")) throw error;
-    }
-    if (Date.now() >= deadline) throw Error("MongoDB Search index/visibility did not become ready within 90 seconds");
-    await delay(500);
-  }
-}
+const visible = whenSearchReady;
 
 describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () => {
   it("persists original content/chunks, exact vectors and insertion order while borrowing its client", async () => {

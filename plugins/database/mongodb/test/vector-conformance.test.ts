@@ -1,15 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { MongoClient } from "mongodb";
 import { afterEach, describe } from "vitest";
 import type { VectorStore } from "@tessar/rag";
 import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
 import { MongoDBVectorStore } from "../src/vector.js";
+import { whenSearchReady } from "./search.js";
 
 // Vector search needs a MongoDB Search deployment (mongot), like the search cases in vector-live.test.ts.
 const uri = process.env.TESSAR_TEST_MONGODB_SEARCH_URL;
-const SETTLE_INTERVAL_MS = 500;
-const SETTLE_TIMEOUT_MS = 60000;
 const LIST_LIMIT = 200;
 const MAX_TOP_K = 1000;
 const resources: { client: MongoClient; databaseName: string }[] = [];
@@ -38,16 +36,7 @@ async function listed(store: VectorStore): Promise<number> {
 
 /** Search indexes update asynchronously: wait until search is queryable and returns every listed record. */
 async function settle(store: VectorStore): Promise<void> {
-  const deadline = Date.now() + SETTLE_TIMEOUT_MS;
-  for (;;) {
-    try {
-      if ((await store.search("settle", { topK: MAX_TOP_K })).length === await listed(store)) return;
-    } catch (error) {
-      if (!(error && typeof error === "object" && "code" in error && error.code === "InvalidState")) throw error;
-    }
-    if (Date.now() >= deadline) throw Error("MongoDB Search did not return every listed record within 60 seconds");
-    await delay(SETTLE_INTERVAL_MS);
-  }
+  await whenSearchReady(async () => (await store.search("settle", { topK: MAX_TOP_K })).length === await listed(store), (settled) => settled);
 }
 
 describe.skipIf(!uri)("MongoDB vector store conformance (requires TESSAR_TEST_MONGODB_SEARCH_URL)", () => {

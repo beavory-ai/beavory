@@ -35,12 +35,19 @@ it("rejects entries the URL parser would silently turn into another host", () =>
     "ex%61mple.com", "exa\tmple.com", "exa\nmple.com", " example.com", "example.com ", "exa\u00admple.com", "exa\u200bmple.com", "exa\u007fmple.com",
     // IPv4 shorthand is read as a dotted address.
     "0", "1.2.3", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433", "010.0.0.1", "1.2.3.04", "1.2.3.4.",
+    // Width and compatibility mappings: fullwidth letters and digits, ideographic and fullwidth dots, a ligature.
+    "\uff45xample.com", "\uff25xample.com", "example\u3002com", "example\uff0ecom", "\ufb01le.com", "\uff11.2.3.4", "*.\uff45xample.com",
+    // An IPv6 address written with fullwidth colons.
+    "[\uff1a\uff1a1]",
   ]);
 });
 
 it("keeps the accepted forms", () => {
   expect(domainList(["Bücher.de", "*.Bücher.de", "a_b.example.com", "::1", "[0:0::1]", "1.2.3.4", "0.0.0.0", "xn--bcher-kva.de"], "allowedDomains"))
     .toEqual(["xn--bcher-kva.de", "*.xn--bcher-kva.de", "a_b.example.com", "[::1]", "[::1]", "1.2.3.4", "0.0.0.0", "xn--bcher-kva.de"]);
+  // Valid internationalised names keep a zero-width non-joiner (Persian) and ß.
+  expect(domainList(["\u0645\u06cc\u200c\u0631\u0648.ir", "fa\u00df.de", "BÜCHER.de"], "allowedDomains"))
+    .toEqual(["xn--wgb3bk04c632h.ir", "xn--fa-hia.de", "xn--bcher-kva.de"]);
 });
 
 it("lowercases host names and keeps a leading *. wildcard", () => {

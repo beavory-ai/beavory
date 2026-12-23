@@ -2,12 +2,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import * as nodePath from "node:path";
-import { delimiter, isAbsolute, join, relative, sep } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, PERMISSION_ERRORS, stringList } from "./options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, isInside, PERMISSION_ERRORS, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -112,10 +111,7 @@ server.listen(0, "${LOOPBACK}", () => {
 
 /** The absolute path of `name` in the system directories, then the host's PATH, skipping relative entries and entries inside `excluded`. */
 export function findExecutable(name: string, excluded: readonly string[]): string | undefined {
-  const inside = (directory: string) => excluded.some((parent) => {
-    const path = relative(parent, directory);
-    return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
-  });
+  const inside = (directory: string) => excluded.some((parent) => isInside(parent, directory));
   for (const directory of [...SYSTEM_DIRECTORIES, ...(process.env.PATH ?? "").split(delimiter)]) {
     if (!isAbsolute(directory)) continue;
     const candidate = join(directory, name);
@@ -267,7 +263,7 @@ export class LocalSandbox implements Sandbox {
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
     if (this.#closed) throw sandboxClosed();
     checkProgram(file);
-    const cwd = commandDirectory(this.root, options.cwd, nodePath);
+    const cwd = commandDirectory(this.root, options.cwd);
     checkDirectory(this.root, cwd, options.cwd);
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();

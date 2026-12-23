@@ -110,9 +110,14 @@ the sandbox.
   address must be a dotted quad (`127.0.0.1`). Anything else throws
   `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`):
   `*`, `*.`, a URL or a port, a `*.` before an IP address, more than 253
-  characters, and entries the proxy would read as another host, such as `%`
-  (`ex%61mple.com`), whitespace, control or format characters, and IPv4
-  shorthand (`0`, `127.1`, `0x7f.0.0.1`, `010.0.0.1`).
+  characters, and entries the proxy would read as another host. A name must
+  read back as written, as given or as its Unicode form, so `%`
+  (`ex%61mple.com`), whitespace, dropped characters such as a soft hyphen, and
+  mapped ones such as fullwidth letters (`ｅxample.com`), ideographic dots
+  (`example。com`) or ligatures (`ﬁle.com`) are rejected, while valid
+  internationalised names, including ones with a zero-width joiner or
+  non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`,
+  `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
   `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
   `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of

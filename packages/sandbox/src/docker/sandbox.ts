@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
-import { extname, isAbsolute, posix, relative, sep } from "node:path";
+import { extname, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
@@ -304,9 +304,8 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
   /** The paths under root, with the path commands see them at; paths elsewhere are never mounted. */
   #inside(paths: readonly { path: string; directory: boolean }[]): Hidden[] {
     return paths.flatMap(({ path, directory }) => {
-      const inner = relative(this.hostRoot, path);
-      if (inner === ".." || inner.startsWith(`..${sep}`) || isAbsolute(inner)) return [];
-      return [{ path, directory, target: posix.join(this.root, ...inner.split(sep)) }];
+      if (!isInside(this.hostRoot, path)) return [];
+      return [{ path, directory, target: posix.join(this.root, ...relative(this.hostRoot, path).split(sep)) }];
     });
   }
 

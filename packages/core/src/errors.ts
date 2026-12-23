@@ -128,7 +128,7 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
   // A readable primitive keeps its text; an object, or a read that throws, has none.
   const message = attempt(() => {
     const text = isError ? (error as Error).message : error;
-    return isError && text !== null && (typeof text === "object" || typeof text === "function") ? "" : String(text);
+    return isError && (text == null || typeof text === "object" || typeof text === "function") ? "" : String(text);
   }, "");
   const stored = attempt(() => (details && Object.keys(details).length ? storable(details) : undefined), undefined);
   const info: ErrorInfo = {

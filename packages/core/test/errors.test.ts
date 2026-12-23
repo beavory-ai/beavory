@@ -225,6 +225,9 @@ it("reads any thrown value without throwing, as if an unreadable property were m
   expect(errorInfo(Object.assign(new Error(), { message: 42 })).message).toBe("42");
   expect(errorInfo(Object.assign(new Error(), { message: false })).message).toBe("false");
   expect(errorInfo(Object.assign(new Error(), { message: { text: "m" } })).message).toBe("");
+  // A declared but unset message field (useDefineForClassFields) has no text either.
+  expect(errorInfo(Object.assign(new Error("m"), { message: undefined })).message).toBe("");
+  expect(errorInfo(Object.assign(new Error("m"), { message: null })).message).toBe("");
   // Neither an Error nor convertible to text.
   expect(errorInfo(Object.create(null)).message).toBe("");
   // A persisted origin survives: the reads that throw do not stop errorInfo from recording it.

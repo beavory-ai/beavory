@@ -47,7 +47,8 @@ it.each(["named", "all"])("updates %s registry plugins beyond exact pins while p
       await mkdir(join(directory, "package"), { recursive: true });
       await writeFile(join(directory, "package/package.json"), JSON.stringify({ name, version }));
       const archive = join(root, version + ".tgz");
-      await execute("tar", ["-czf", archive, "-C", directory, "package"]);
+      // Relative paths only: GNU tar (Git Bash) reads "C:" in an absolute Windows path as a remote host.
+      await execute("tar", ["-czf", join("..", version + ".tgz"), "package"], { cwd: directory });
       archives.set("/" + version + ".tgz", await readFile(archive));
     }
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

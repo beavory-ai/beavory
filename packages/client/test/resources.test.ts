@@ -561,12 +561,13 @@ test("a resume without an interrupt object is rejected before any request with c
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {
+test("an Agent call with both resume and recover, or neither set, is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-  const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } } as never;
-  for (const call of [() => agent.generate(both), () => agent.stream(both)])
-    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "Choose resume or recover" });
+  const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } };
+  for (const input of [both, { resume: undefined, recover: undefined }] as never[])
+    for (const call of [() => agent.generate(input), () => agent.stream(input)])
+      await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "Choose resume or recover" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 

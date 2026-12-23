@@ -107,6 +107,16 @@ it("rejects a recover that is not an object or has any other key, like Graph and
   }
 });
 
+it("rejects both resume and recover, or neither set, with Choose resume or recover", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "Choose resume or recover" });
+  const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } };
+  for (const input of [both, { resume: undefined, recover: undefined }] as never[]) {
+    await expect(agent.generate(input)).rejects.toEqual(invalid);
+    expect(() => agent.stream(input)).toThrow(invalid);
+  }
+});
+
 it("rejects a resume that is not { interrupt: { id, threadId }, value } with one message, like a malformed recover", async () => {
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });

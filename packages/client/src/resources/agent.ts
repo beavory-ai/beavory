@@ -122,7 +122,7 @@ function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "sig
 /** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core; a recover is exactly `{ threadId, streamId }`, as in core. */
 function executionInput(input: AgentInput): { input: AgentInput } | { resume: object } | { recover: object } {
   if (typeof input !== "object" || !("resume" in input || "recover" in input)) return { input };
-  if (input.resume !== undefined && input.recover !== undefined)
+  if ((input.resume === undefined) === (input.recover === undefined))
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
   if (input.resume !== undefined) {
     const resume: unknown = input.resume;

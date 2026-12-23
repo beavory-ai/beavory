@@ -456,6 +456,7 @@ export class Agent<
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
+    if (resume === undefined && recover === undefined) fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
     if ((options as AgentCallOptions).id !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");

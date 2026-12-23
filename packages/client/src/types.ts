@@ -4,7 +4,7 @@ import type {
   Instruction, Checkpoint, CheckpointInfo, HistoryDataPage, StreamRecord, TurnRecord,
   ModelAttemptRecord, ToolExecutionRecord, InterruptRecord, StoredRecord,
   ExecutionReceipt as WireExecutionReceipt, SendSignalOptions, UsageSummary,
-  MessageData, ErrorInfo, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
+  MessageData, GraphInterrupt, GraphOutcome, GraphOutcomeStatus, GraphRun, GraphRunStatus, GraphStepRecord,
 } from "./wire.js";
 import type { z } from "zod";
 import type { RequestOptions } from "./transport.js";

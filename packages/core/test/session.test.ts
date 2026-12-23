@@ -581,7 +581,7 @@ it("forks without selecting and allows suspended state to survive Session dispos
     expect(receipt.streamId).toBe(event.streamId);
     await done;
     if (false) {
-      const sessionId: string = next.id;
+      next.id satisfies string;
       // @ts-expect-error Session uses subscription
       next.stream({});
       // @ts-expect-error only Controller initializes
@@ -1184,6 +1184,7 @@ it("runs thread.prepare before a Session fork exists, and a failed prepare creat
     seen.length = 0;
     const fork = await session.thread.fork();
     await vi.waitFor(() => expect(seen).toEqual([threadHooks.prepare, threadHooks.started]));
+    expect(fork.id).not.toBe(source.id);
     expect(session.thread.getId()).toBe(source.id);
     const before = await controller.queries.listThreads();
     reject = true;

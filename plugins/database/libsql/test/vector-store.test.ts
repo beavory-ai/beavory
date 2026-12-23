@@ -1,5 +1,5 @@
 import { createTestDatabase } from "./database-fixture.js";
-import { createTestStore, insert as insertVectors, search as searchVector } from "./embedding-fixture.js";
+import { createTestStore, insert as insertVectors } from "./embedding-fixture.js";
 import { removeSqliteTestDirectory as rm } from "../../../../tests/helpers/sqlite-cleanup.js";
 import DatabaseSync from "libsql";
 import { mkdtemp } from "node:fs/promises";

@@ -3,7 +3,6 @@ import {
   stream as streamHooks,
 } from "../../src/events/type.js";
 import { expect, it } from "vitest";
-import type { HookSpec } from "../../src/events/definition.js";
 import { PluginHost } from "../../src/plugins/host.js";
 
 declare module "../../src/events/definition.js" {

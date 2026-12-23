@@ -1,7 +1,6 @@
 import { expect, it } from "vitest";
 import { queryObjects } from "node:v8";
 import { PluginHost } from "../../src/plugins/host.js";
-import type { HookSpec } from "../../src/events/definition.js";
 import type { PluginContext } from "../../src/plugins/context.js";
 
 declare module "../../src/events/definition.js" {

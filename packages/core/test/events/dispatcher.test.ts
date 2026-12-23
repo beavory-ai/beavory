@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { EventEnvelope, type HookSpec } from "../../src/events/definition.js";
+import { EventEnvelope } from "../../src/events/definition.js";
 import { PluginHost } from "../../src/plugins/host.js";
 declare module "../../src/events/definition.js" {
   interface EventMap {

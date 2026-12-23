@@ -1,5 +1,4 @@
 import { text } from "../../src/events/type.js";
-import { message as messageHooks } from "../../src/events/type.js";
 import { z } from "zod";
 import { expectTypeOf, it } from "vitest";
 

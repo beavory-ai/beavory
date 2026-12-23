@@ -1,11 +1,10 @@
 import { text } from "../src/events/type.js";
-import { tool as toolHooks, message as messageHooks, provider, model } from "../src/index.js";
+import { tool as toolHooks, provider, model } from "../src/index.js";
 import { it, expect } from "vitest";
 import {
   Agent,
   Controller,
   type Plugin,
-  type HookSpec,
   type Stream,
   type StreamEvent,
 } from "../src/index.js";

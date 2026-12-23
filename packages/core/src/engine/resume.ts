@@ -16,7 +16,7 @@ import {
 import { LEASE_TTL_MS } from "../state/threads.js";
 import { planRecovery } from "./recovery.js";
 import { recoverTools } from "./tool-executor.js";
-import { TessarError, fail } from "../errors.js";
+import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import { checkJson, DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
 import type { Tool } from "../tools/tool.js";

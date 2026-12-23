@@ -1,4 +1,4 @@
-import { createTestStore, insert as insertVectors, search as searchVector } from "./embedding-fixture.js";
+import { createTestStore, insert as insertVectors } from "./embedding-fixture.js";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

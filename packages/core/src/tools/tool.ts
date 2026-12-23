@@ -3,7 +3,6 @@ import { fail, requireId } from "../errors.js";
 import {
   assertJson,
   hasUnstorableText,
-  immutable,
   type JsonObject,
   type JsonValue,
 } from "../helpers/json.js";

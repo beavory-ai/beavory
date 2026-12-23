@@ -1,4 +1,4 @@
-import { tool, type PluginContext, type Tool } from "@tessar/core";
+import { tool, type PluginContext } from "@tessar/core";
 import type { TraceRuntime } from "./trace.js";
 
 /** Records tool arguments, results, errors and parent Turn relationships. */

@@ -7,7 +7,7 @@ it("looks up a committed publish after lost acknowledgement instead of publishin
   const publish = backend.commits.publish;
   let publications = 0;
   backend.commits.publish = async (request) => {
-    const result = await publish(request);
+    await publish(request);
     publications++;
     throw Error("lost acknowledgement");
   };

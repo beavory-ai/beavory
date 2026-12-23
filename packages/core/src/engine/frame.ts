@@ -8,7 +8,6 @@ import type { ModelAdapter, ModelRef } from "../models/contract.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import {
   PluginStateAccess,
-  type PluginStateDefinition,
 } from "../state/plugin-state.js";
 import type { Lease } from "../state/storage-ports.js";
 import type { Checkpoint, ExecutionOutput, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
@@ -148,8 +147,8 @@ export async function loadRecords(
     do {
       const page = await execution.runtime.backend.executions.page(
         kind, threadId, {
-          streamId, limit: 100, ...(cursor ? { cursor } : {}), ...(atCheckpointId ? { atCheckpointId } : {}),
-        },
+        streamId, limit: 100, ...(cursor ? { cursor } : {}), ...(atCheckpointId ? { atCheckpointId } : {}),
+      },
       );
       for (const row of page.items)
         records.set(kind + ":" + row.id, {

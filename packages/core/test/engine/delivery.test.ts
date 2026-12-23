@@ -1,7 +1,6 @@
 import { start, delta, end } from "../part-fixture.js";
 import { text } from "../../src/events/type.js";
 import {
-  message as messageHooks,
   stream as streamHooks,
   turn as turnHooks,
   stateChanged,

@@ -54,12 +54,16 @@ and remove only those schemas. Database tests explicitly skip without the URL;
 they require a real PostgreSQL server and schema creation privileges.
 
 Tables and indexes have plain names inside the configured schema, for example
-`threads`, `sessions` and the index `threads_page`.
+`threads`, `sessions` and the index `threads_page`. The schema may already hold tables
+of your own, as `public` does. State, graph and vector storage each check their names
+before creating anything: either all of their tables exist with Tessar's columns, or
+none does. When one of your tables, views, indexes, sequences or types has a needed
+name, or one of Tessar's tables is missing, opening fails with `InvalidConfiguration`,
+names it and changes nothing. Set `schema` to give Tessar a schema of its own.
 
 The physical schema is versioned in `schema_metadata` (version 1). Initialization
-is serialized by an advisory lock. Existing unversioned tables
-are adopted without resetting data; unsupported versions fail before
-application-table DDL. Each backend versions its own physical layout independently
+is serialized by an advisory lock per schema, shared by state, graph and vector
+storage. An unsupported version fails with `InvalidConfiguration` and changes nothing. Each backend versions its own physical layout independently
 of the Tessar state contracts and npm package versions.
 
 Source responsibilities match the libSQL and MongoDB adapters: `database.ts`
@@ -73,7 +77,7 @@ Use the typed `createRecords(backend.records)` facade for independent JSON entri
 described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
 Controller initialization. One
 `records` table in the configured schema stores these entries separately
-from checkpoints. Initialization adds the table/indexes to existing stores.
+from checkpoints.
 See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 Core rejects U+0000 and lone Unicode surrogates in record data, as in all other

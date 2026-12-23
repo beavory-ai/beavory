@@ -41,6 +41,7 @@ import {
 import { guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
+  INVALID_CONFIGURATION: "InvalidConfiguration",
   COMMIT_CONFLICT: "CommitConflict",
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
@@ -75,7 +76,7 @@ export async function createPostgresqlBackend(
     );
   const checkKind = (kind: RecordKind) => {
     if (!recordTables.includes(kind))
-      fail("InvalidConfiguration", "Unknown record kind");
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
   };
   const records = async <K extends RecordKind>(
     client: PoolClient,
@@ -185,7 +186,7 @@ export async function createPostgresqlBackend(
           async (client) => {
             if (!["agent", "session"].includes(state.ownerType))
               fail(
-                "InvalidConfiguration",
+                ERROR_CODE.INVALID_CONFIGURATION,
                 "Execution state must use checkpoints",
               );
             const key = ownerKey(state),

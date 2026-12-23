@@ -1,7 +1,8 @@
-import { storageTransaction } from "./transaction.js";
-import { fail } from "@tessar/core";
 import type { PoolClient } from "pg";
+import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
+import { storageTransaction } from "./transaction.js";
+
 export const recordTables = [
   "streams",
   "turns",
@@ -10,127 +11,255 @@ export const recordTables = [
   "interrupts",
 ] as const;
 
+const INVALID_CONFIGURATION = "InvalidConfiguration";
+const SCHEMA_VERSION = 1;
+/** Every storage kind creates the PostgreSQL schema, so all of them open under one lock. */
+export const INITIALIZE_LOCK = "initialize";
+/** The catalog's names of the types that are written differently in a column. */
+const CATALOG_TYPE: Record<string, string> = { integer: "int4", bigint: "int8", bigserial: "int8", boolean: "bool" };
+/** `pg_class.relkind`, and `type` for a type without a relation. */
+const KIND_NAME: Record<string, string> = {
+  r: "table", p: "partitioned table", f: "foreign table", v: "view", m: "materialized view",
+  i: "index", I: "partitioned index", S: "sequence", c: "composite type", type: "type",
+};
+const TABLE_KIND = "r";
+const INDEX_KIND = "i";
+
+interface Table {
+  name: string;
+  /** Each starts with the column's name and type: they decide whether an existing table is Tessar's. */
+  columns: readonly string[];
+  constraints?: readonly string[];
+  /** Named `<table>_<name>`. One without `on` is created later, but its name must be free from the start. */
+  indexes?: readonly { name: string; unique?: true; on?: string }[];
+}
+
 export async function initializeSchema(db: Database): Promise<void> {
-  const { table, schema } = db;
-  await storageTransaction(db,
-    async (client) => {
-      // Reject future versions before touching application tables or indexes.
-      const metadata = await client.query(
-        "SELECT to_regclass($1) AS relation",
-        [table("schema_metadata")],
-      );
-      if (metadata.rows[0].relation) {
-        const { rows } = await client.query(
-          `SELECT id,version FROM ${table("schema_metadata")}`,
-        );
-        if (
-          rows.length !== 1 ||
-          rows[0].id !== "postgresql" ||
-          rows[0].version !== 1
-        )
-          fail("InvalidConfiguration", "Unsupported PostgreSQL schema version");
-      }
-      await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
-      await client.query(`
-    CREATE TABLE IF NOT EXISTS ${table("threads")}(id TEXT PRIMARY KEY,body JSONB NOT NULL,created_at TEXT COLLATE "C" NOT NULL,deleted BOOLEAN NOT NULL);
-    CREATE TABLE IF NOT EXISTS ${table("checkpoints")}(id TEXT COLLATE "C" PRIMARY KEY,thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id) DEFERRABLE INITIALLY DEFERRED,revision INTEGER NOT NULL,created_at TEXT COLLATE "C" NOT NULL,cause TEXT NOT NULL,message_count INTEGER NOT NULL,forkable BOOLEAN NOT NULL,unsafe_reason TEXT,body JSONB NOT NULL,UNIQUE(thread_id,revision));
-    CREATE INDEX IF NOT EXISTS checkpoints_page ON ${table("checkpoints")}(thread_id,created_at,id);
-    CREATE INDEX IF NOT EXISTS threads_page ON ${table("threads")}(deleted,created_at,id COLLATE "C");
-    CREATE INDEX IF NOT EXISTS threads_parent ON ${table("threads")}((body->>'parentThreadId'));
-    CREATE INDEX IF NOT EXISTS threads_source ON ${table("threads")}((body->>'sourceCheckpointId'));
-    CREATE INDEX IF NOT EXISTS threads_scope ON ${table("threads")} USING GIN ((body->'scope'));
-    CREATE TABLE IF NOT EXISTS ${table("staging")}(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL,body JSONB NOT NULL,fingerprint TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS staging_thread ON ${table("staging")}(thread_id);
-    CREATE TABLE IF NOT EXISTS ${table("commits")}(id TEXT PRIMARY KEY,thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id),body JSONB NOT NULL,fingerprint TEXT NOT NULL);
-    CREATE INDEX IF NOT EXISTS commits_thread ON ${table("commits")}(thread_id);
-    CREATE TABLE IF NOT EXISTS ${table("leases")}(thread_id TEXT PRIMARY KEY,owner_token TEXT NOT NULL,fencing_token BIGINT NOT NULL,expires_at TIMESTAMPTZ NOT NULL);
-    CREATE TABLE IF NOT EXISTS ${table("owned_states")}(owner_key TEXT PRIMARY KEY,revision INTEGER NOT NULL,body JSONB NOT NULL);
-    CREATE TABLE IF NOT EXISTS ${table("records")}(namespace TEXT COLLATE "C" NOT NULL,id TEXT COLLATE "C" NOT NULL,created_at TEXT COLLATE "C" NOT NULL,body JSONB NOT NULL,PRIMARY KEY(namespace,id));
-    CREATE INDEX IF NOT EXISTS records_page ON ${table("records")}(namespace,created_at,id);
-    CREATE INDEX IF NOT EXISTS records_scope ON ${table("records")} USING GIN ((body->'scope'));
-    CREATE TABLE IF NOT EXISTS ${table("sessions")}(id TEXT PRIMARY KEY,agent_id TEXT NOT NULL,selected_thread_id TEXT REFERENCES ${table("threads")}(id),revision INTEGER NOT NULL,created_at TEXT COLLATE "C" NOT NULL,updated_at TEXT NOT NULL,body JSONB NOT NULL);
-    CREATE INDEX IF NOT EXISTS sessions_page ON ${table("sessions")}(agent_id,created_at,id COLLATE "C");
-    CREATE INDEX IF NOT EXISTS sessions_thread ON ${table("sessions")}(selected_thread_id);
-    CREATE INDEX IF NOT EXISTS sessions_scope ON ${table("sessions")} USING GIN ((body->'scope'));
-  `);
-      for (const name of ["messages", ...recordTables])
-        await client.query(`
-    CREATE TABLE IF NOT EXISTS ${table(name)}(thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id) DEFERRABLE INITIALLY DEFERRED,id TEXT COLLATE "C" NOT NULL,from_revision INTEGER NOT NULL,to_revision INTEGER,position INTEGER,stream_id TEXT,turn_id TEXT,status TEXT,sort_date TEXT COLLATE "C" NOT NULL,body JSONB NOT NULL,PRIMARY KEY(thread_id,id,from_revision),CHECK(to_revision IS NULL OR to_revision>from_revision));
-    CREATE UNIQUE INDEX IF NOT EXISTS ${name}_current ON ${table(name)}(thread_id,id) WHERE to_revision IS NULL;
-    CREATE INDEX IF NOT EXISTS ${name}_page ON ${table(name)}(thread_id,sort_date,id,from_revision);
-    CREATE INDEX IF NOT EXISTS ${name}_stream ON ${table(name)}(thread_id,stream_id,sort_date,id);
-    CREATE INDEX IF NOT EXISTS ${name}_turn ON ${table(name)}(thread_id,turn_id,sort_date,id);
-  `);
-      // executions.get(kind, id) without a Thread looks records up by ID alone.
-      for (const name of recordTables)
-        await client.query(
-          `CREATE INDEX IF NOT EXISTS ${name}_id ON ${table(name)}(id) WHERE to_revision IS NULL`,
-        );
-      await client.query(
-        `CREATE INDEX IF NOT EXISTS messages_history ON ${table("messages")}(thread_id,position,from_revision)`,
-      );
-      await client.query(
-        `CREATE TABLE IF NOT EXISTS ${table("schema_metadata")}(id TEXT PRIMARY KEY CHECK(id='postgresql'),version INTEGER NOT NULL)`,
-      );
-      await client.query(
-        `INSERT INTO ${table("schema_metadata")}(id,version) VALUES('postgresql',1) ON CONFLICT(id) DO NOTHING`,
-      );
+  const metadata = db.table("schema_metadata");
+  await storageTransaction(db, async (client) => {
+    await createTables(client, db, stateTables(db));
+    const { rows } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
+    if (rows[0] && rows[0].version !== SCHEMA_VERSION)
+      fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Tessar's, set the schema option`);
+    await client.query(`INSERT INTO ${metadata}(id,version) VALUES('postgresql',$1) ON CONFLICT(id) DO NOTHING`, [SCHEMA_VERSION]);
+  }, [INITIALIZE_LOCK]);
+}
+
+/** Creates what is missing, once every name is known to be free or already Tessar's. Runs inside the opening transaction. */
+async function createTables(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
+  assertNames(db, await readObjects(client, db, tables), tables);
+  await createMissing(client, db, tables);
+}
+
+async function createMissing(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
+  await client.query([
+    `CREATE SCHEMA IF NOT EXISTS "${db.schema}"`,
+    ...tables.flatMap(({ name, columns, constraints = [], indexes = [] }) => [
+      `CREATE TABLE IF NOT EXISTS ${db.table(name)}(${[...columns, ...constraints].join(",")})`,
+      ...indexes.filter(({ on }) => on).map((index) =>
+        `CREATE ${index.unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS "${name}_${index.name}" ON ${db.table(name)}${index.on}`),
+    ]),
+  ].join(";\n"));
+}
+
+interface DatabaseObject { name: string; kind: string; indexed: string | null; columns: string[] | null }
+
+/**
+ * What holds the names `tables` need: relations of every kind share one name space per schema, and a table also needs
+ * the type of its name. PostgreSQL moves an array type out of the way itself.
+ */
+async function readObjects(client: PoolClient, db: Database, tables: readonly Table[]): Promise<Map<string, DatabaseObject>> {
+  const names = tables.map(({ name }) => name);
+  const { rows } = await client.query(`SELECT c.relname::text AS name,c.relkind::text AS kind,
+      (SELECT t.relname::text FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class t ON t.oid=i.indrelid WHERE i.indexrelid=c.oid) AS indexed,
+      (SELECT array_agg(a.attname||' '||t.typname ORDER BY a.attnum) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_type t ON t.oid=a.atttypid
+        WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped) AS columns
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname=ANY($2::text[])
+    UNION ALL SELECT t.typname::text,'type',NULL,NULL
+    FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid=t.typnamespace WHERE n.nspname=$1 AND t.typname=ANY($3::text[])
+      AND t.typrelid=0 AND NOT EXISTS(SELECT 1 FROM pg_catalog.pg_type e WHERE e.oid=t.typelem AND e.typarray=t.oid)`,
+    [db.schema, [...names, ...tables.flatMap(({ name, indexes = [] }) => indexes.map((index) => `${name}_${index.name}`))], names]);
+  return new Map((rows as DatabaseObject[]).map((row) => [row.name, row]));
+}
+
+function taken(db: Database, { kind, name }: DatabaseObject, reason = "that Tessar did not create"): never {
+  fail(INVALID_CONFIGURATION, `The PostgreSQL schema "${db.schema}" already has a ${KIND_NAME[kind] ?? "relation"} "${name}" ${reason}; set the schema option to give Tessar's tables a schema of their own`);
+}
+
+/**
+ * The schema can be the application's, so a name can be taken. One transaction creates all `tables`, so they are Tessar's
+ * only when every one exists with its columns; a single table that looks right can be the application's.
+ */
+function assertNames(db: Database, objects: Map<string, DatabaseObject>, tables: readonly Table[]): void {
+  for (const { name, columns, indexes = [] } of tables) {
+    const object = objects.get(name);
+    if (object && !(object.kind === TABLE_KIND && object.columns?.join() === columns.map(catalogColumn).join())) taken(db, object);
+    for (const index of indexes) {
+      const existing = objects.get(`${name}_${index.name}`);
+      if (existing && !(existing.kind === INDEX_KIND && existing.indexed === name)) taken(db, existing);
+    }
+  }
+  const present = tables.flatMap(({ name }) => objects.get(name) ?? []);
+  const missing = tables.find(({ name }) => !objects.has(name));
+  if (present[0] && missing) taken(db, present[0], `without "${missing.name}", which Tessar creates with it`);
+}
+
+/** A column's name and type as the catalog has them, without the schema of an extension's type. */
+function catalogColumn(column: string): string {
+  const [, name, type] = /^(\w+) (?:"(?:[^"]|"")*"\.)?(\w+)/.exec(column)!;
+  return `${name} ${CATALOG_TYPE[type!.toLowerCase()] ?? type!.toLowerCase()}`;
+}
+
+function stateTables({ table }: Database): Table[] {
+  const versioned = (name: string, indexes: Table["indexes"] = []): Table => ({
+    name,
+    columns: [
+      `thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id) DEFERRABLE INITIALLY DEFERRED`, `id TEXT COLLATE "C" NOT NULL`,
+      "from_revision INTEGER NOT NULL", "to_revision INTEGER", "position INTEGER",
+      "stream_id TEXT", "turn_id TEXT", "status TEXT", `sort_date TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL",
+    ],
+    constraints: ["PRIMARY KEY(thread_id,id,from_revision)", "CHECK(to_revision IS NULL OR to_revision>from_revision)"],
+    indexes: [
+      { name: "current", unique: true, on: "(thread_id,id) WHERE to_revision IS NULL" },
+      { name: "page", on: "(thread_id,sort_date,id,from_revision)" },
+      { name: "stream", on: "(thread_id,stream_id,sort_date,id)" },
+      { name: "turn", on: "(thread_id,turn_id,sort_date,id)" },
+      ...indexes,
+    ],
+  });
+  return [
+    { name: "schema_metadata", columns: ["id TEXT PRIMARY KEY CHECK(id='postgresql')", "version INTEGER NOT NULL"] },
+    {
+      name: "threads",
+      columns: ["id TEXT PRIMARY KEY", "body JSONB NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "deleted BOOLEAN NOT NULL"],
+      indexes: [
+        { name: "page", on: `(deleted,created_at,id COLLATE "C")` },
+        { name: "parent", on: "((body->>'parentThreadId'))" },
+        { name: "source", on: "((body->>'sourceCheckpointId'))" },
+        { name: "scope", on: " USING GIN ((body->'scope'))" },
+      ],
     },
-    ["initialize"],
-  );
+    {
+      name: "checkpoints",
+      columns: [
+        `id TEXT COLLATE "C" PRIMARY KEY`, `thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id) DEFERRABLE INITIALLY DEFERRED`,
+        "revision INTEGER NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "cause TEXT NOT NULL", "message_count INTEGER NOT NULL",
+        "forkable BOOLEAN NOT NULL", "unsafe_reason TEXT", "body JSONB NOT NULL",
+      ],
+      constraints: ["UNIQUE(thread_id,revision)"],
+      indexes: [{ name: "page", on: "(thread_id,created_at,id)" }],
+    },
+    {
+      name: "staging",
+      columns: ["id TEXT PRIMARY KEY", "thread_id TEXT NOT NULL", "body JSONB NOT NULL", "fingerprint TEXT NOT NULL"],
+      indexes: [{ name: "thread", on: "(thread_id)" }],
+    },
+    {
+      name: "commits",
+      columns: ["id TEXT PRIMARY KEY", `thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id)`, "body JSONB NOT NULL", "fingerprint TEXT NOT NULL"],
+      indexes: [{ name: "thread", on: "(thread_id)" }],
+    },
+    { name: "leases", columns: ["thread_id TEXT PRIMARY KEY", "owner_token TEXT NOT NULL", "fencing_token BIGINT NOT NULL", "expires_at TIMESTAMPTZ NOT NULL"] },
+    { name: "owned_states", columns: ["owner_key TEXT PRIMARY KEY", "revision INTEGER NOT NULL", "body JSONB NOT NULL"] },
+    {
+      name: "records",
+      columns: [`namespace TEXT COLLATE "C" NOT NULL`, `id TEXT COLLATE "C" NOT NULL`, `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL"],
+      constraints: ["PRIMARY KEY(namespace,id)"],
+      indexes: [{ name: "page", on: "(namespace,created_at,id)" }, { name: "scope", on: " USING GIN ((body->'scope'))" }],
+    },
+    {
+      name: "sessions",
+      columns: [
+        "id TEXT PRIMARY KEY", "agent_id TEXT NOT NULL", `selected_thread_id TEXT REFERENCES ${table("threads")}(id)`,
+        "revision INTEGER NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "updated_at TEXT NOT NULL", "body JSONB NOT NULL",
+      ],
+      indexes: [
+        { name: "page", on: `(agent_id,created_at,id COLLATE "C")` },
+        { name: "thread", on: "(selected_thread_id)" },
+        { name: "scope", on: " USING GIN ((body->'scope'))" },
+      ],
+    },
+    versioned("messages", [{ name: "history", on: "(thread_id,position,from_revision)" }]),
+    // executions.get(kind, id) without a Thread looks records up by ID alone.
+    ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),
+  ];
 }
 
 export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const;
 
 /** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<void> {
-  const { table, schema } = db;
-  const runs = table(GRAPH_TABLE.RUNS), steps = table(GRAPH_TABLE.STEPS);
-  // Same lock as initializeSchema: both create the PostgreSQL schema.
-  await storageTransaction(db, async (client) => {
-    await client.query(`CREATE SCHEMA IF NOT EXISTS "${schema}"`);
-    await client.query(`
-    CREATE TABLE IF NOT EXISTS ${runs}(graph_id TEXT COLLATE "C" NOT NULL,run_id TEXT COLLATE "C" NOT NULL,status TEXT NOT NULL,version INTEGER NOT NULL,created_at TEXT COLLATE "C" NOT NULL,body JSONB NOT NULL,PRIMARY KEY(graph_id,run_id));
-    CREATE INDEX IF NOT EXISTS ${GRAPH_TABLE.RUNS}_page ON ${runs}(graph_id,created_at,run_id);
-    CREATE INDEX IF NOT EXISTS ${GRAPH_TABLE.RUNS}_status ON ${runs}(graph_id,status,created_at,run_id);
-    CREATE INDEX IF NOT EXISTS ${GRAPH_TABLE.RUNS}_scope ON ${runs} USING GIN ((body->'scope'));
-    CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT COLLATE "C" NOT NULL,run_id TEXT COLLATE "C" NOT NULL,step_index INTEGER NOT NULL,body JSONB NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
-  `);
-  }, ["initialize"]);
+  await storageTransaction(db, (client) => createTables(client, db, [
+    {
+      name: GRAPH_TABLE.RUNS,
+      columns: [
+        `graph_id TEXT COLLATE "C" NOT NULL`, `run_id TEXT COLLATE "C" NOT NULL`, "status TEXT NOT NULL", "version INTEGER NOT NULL",
+        `created_at TEXT COLLATE "C" NOT NULL`, "body JSONB NOT NULL",
+      ],
+      constraints: ["PRIMARY KEY(graph_id,run_id)"],
+      indexes: [
+        { name: "page", on: "(graph_id,created_at,run_id)" },
+        { name: "status", on: "(graph_id,status,created_at,run_id)" },
+        { name: "scope", on: " USING GIN ((body->'scope'))" },
+      ],
+    },
+    {
+      name: GRAPH_TABLE.STEPS,
+      columns: [`graph_id TEXT COLLATE "C" NOT NULL`, `run_id TEXT COLLATE "C" NOT NULL`, "step_index INTEGER NOT NULL", "body JSONB NOT NULL"],
+      constraints: ["PRIMARY KEY(graph_id,run_id,step_index)"],
+    },
+  ]), [INITIALIZE_LOCK]);
 }
 
 export function quote(value: string): string { return '"' + value.replaceAll('"', '""') + '"'; }
 
-/** SQL names of one vector collection. `name` is the unquoted index name prefix; the others are quoted identifiers. */
-export interface VectorNames {
-  schema: string;
-  collections: string;
-  table: string;
-  name: string;
-  /** Schema of the vector extension. */
-  vectorSchema: string;
-}
+/** One vector collection: its name, its data table, and the quoted schema of the vector extension. */
+export interface VectorCollection { collection: string; table: string; vectorSchema: string }
 
-/** The collections table and one collection's data table; the vector store runs it inside its schema transaction. */
-export async function initializeVectorSchema(client: PoolClient, names: VectorNames): Promise<void> {
-  await client.query(`CREATE SCHEMA IF NOT EXISTS ${names.schema}`);
-  await client.query(`CREATE TABLE IF NOT EXISTS ${names.collections} (name text PRIMARY KEY,model jsonb NOT NULL,dimensions integer CHECK(dimensions>0))`);
-  await client.query(`CREATE TABLE IF NOT EXISTS ${names.table} (
-          sequence bigserial PRIMARY KEY,id text NOT NULL UNIQUE,created_at text NOT NULL,
-          content jsonb NOT NULL,vector jsonb NOT NULL,embedding ${names.vectorSchema}.vector NOT NULL,
-          search_text text GENERATED ALWAYS AS (content->>'text') STORED)`);
-  await client.query(`CREATE INDEX IF NOT EXISTS ${quote(names.name + "_native")} ON ${names.table}
-          USING gin (to_tsvector('simple'::regconfig,search_text))`);
+const VECTOR_COLLECTIONS = "vector_collections";
+const VECTOR_INDEX = { NATIVE: "native", COSINE: "cos", BM25: "bm25" } as const;
+const collectionsTable: Table = {
+  name: VECTOR_COLLECTIONS,
+  columns: ["name TEXT PRIMARY KEY", "model JSONB NOT NULL", "dimensions INTEGER CHECK(dimensions>0)"],
+};
+const dataTable = ({ table, vectorSchema }: VectorCollection): Table => ({
+  name: table,
+  columns: [
+    "sequence BIGSERIAL PRIMARY KEY", "id TEXT NOT NULL UNIQUE", "created_at TEXT NOT NULL", "content JSONB NOT NULL", "vector JSONB NOT NULL",
+    `embedding ${vectorSchema}.vector NOT NULL`, "search_text TEXT GENERATED ALWAYS AS (content->>'text') STORED",
+  ],
+  indexes: [
+    { name: VECTOR_INDEX.NATIVE, on: " USING gin (to_tsvector('simple'::regconfig,search_text))" },
+    { name: VECTOR_INDEX.COSINE },
+    { name: VECTOR_INDEX.BM25 },
+  ],
+});
+
+/** The collections table and one collection's data table; the vector store runs it inside its opening transaction. */
+export async function initializeVectorSchema(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
+  const data = dataTable(vectors), objects = await readObjects(client, db, [collectionsTable, data]);
+  assertNames(db, objects, [collectionsTable]);
+  assertNames(db, objects, [data]);
+  // The store adds the collection's row in the transaction that creates its table, so one without the other is not Tessar's.
+  const collections = objects.get(VECTOR_COLLECTIONS), existing = objects.get(data.name);
+  const saved = collections && (await client.query(`SELECT 1 FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [vectors.collection])).rows[0];
+  if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Tessar adds with it`);
+  if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Tessar creates with it`);
+  await createMissing(client, db, [collectionsTable, data]);
 }
 
 /** Fixes the embedding column to the first insert's dimensions and adds the cosine HNSW index. */
-export async function createVectorIndex(client: PoolClient, names: VectorNames, dimensions: number): Promise<void> {
-  await client.query(`ALTER TABLE ${names.table} ALTER COLUMN embedding TYPE ${names.vectorSchema}.vector(${dimensions})`);
-  await client.query(`CREATE INDEX ${quote(names.name + "_cos")} ON ${names.table} USING hnsw (embedding ${names.vectorSchema}.vector_cosine_ops)`);
+export async function createVectorIndex(client: PoolClient, db: Database, vectors: VectorCollection, dimensions: number): Promise<void> {
+  const table = db.table(vectors.table), data = dataTable(vectors);
+  assertNames(db, await readObjects(client, db, [data]), [data]);
+  await client.query(`ALTER TABLE ${table} ALTER COLUMN embedding TYPE ${vectors.vectorSchema}.vector(${dimensions})`);
+  await client.query(`CREATE INDEX "${vectors.table}_${VECTOR_INDEX.COSINE}" ON ${table} USING hnsw (embedding ${vectors.vectorSchema}.vector_cosine_ops)`);
 }
 
 /** The pg_search BM25 index for searchText. */
-export async function createTextIndex(client: PoolClient, names: VectorNames): Promise<void> {
-  await client.query(`CREATE INDEX IF NOT EXISTS ${quote(names.name + "_bm25")} ON ${names.table}
+export async function createTextIndex(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
+  const data = dataTable(vectors);
+  assertNames(db, await readObjects(client, db, [data]), [data]);
+  await client.query(`CREATE INDEX IF NOT EXISTS "${vectors.table}_${VECTOR_INDEX.BM25}" ON ${db.table(vectors.table)}
         USING bm25 (sequence,search_text) WITH (key_field='sequence')`);
 }

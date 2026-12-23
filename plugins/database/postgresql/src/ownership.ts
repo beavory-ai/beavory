@@ -3,6 +3,8 @@ import type { PoolClient } from "pg";
 import { fail, immutable, type Lease, type OwnershipPort } from "@tessar/core";
 import type { Database } from "./database.js";
 
+const INVALID_CONFIGURATION = "InvalidConfiguration";
+
 export async function assertOwnership(
   db: Database,
   client: PoolClient,
@@ -25,7 +27,7 @@ export function createOwnership(db: Database): OwnershipPort {
   });
   const validTtl = (ttl: number) => {
     if (!Number.isFinite(ttl) || ttl <= 0)
-      fail("InvalidConfiguration", "Invalid lease duration");
+      fail(INVALID_CONFIGURATION, "Invalid lease duration");
   };
   return {
     acquire: async (request) => {

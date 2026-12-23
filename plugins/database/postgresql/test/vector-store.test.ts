@@ -16,7 +16,6 @@ function fixture() {
     if (sql.includes("FROM pg_extension")) return { rows: [{ schema: "extensions" }], rowCount: 1 };
     if (sql.includes("SELECT model,dimensions")) return { rows: [{ model, dimensions }], rowCount: 1 };
     if (sql.includes("SELECT dimensions")) return { rows: [{ dimensions }], rowCount: 1 };
-    if (sql.includes("SELECT to_regclass")) return { rows: [{ relation: null }], rowCount: 1 };
     if (sql.startsWith("UPDATE") && sql.includes("SET dimensions")) dimensions = values![0] as number;
     if (sql.includes("jsonb_to_recordset")) { rows = true; return { rows: [], rowCount: JSON.parse(values![0] as string).length }; }
     if (sql.includes("SELECT 1 AS present")) return { rows: rows ? [{ present: 1 }] : [], rowCount: rows ? 1 : 0 };

@@ -1,6 +1,6 @@
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorNames } from "./schema.js";
+import { createTextIndex, createVectorIndex, INITIALIZE_LOCK, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
@@ -12,7 +12,7 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, ragError, top,
 } from "./vector-validation.js";
 import { DISPOSED } from "./closed.js";
 /** pgvector's default `hnsw.ef_search`; its maximum, 1000, equals the largest topK (pgvector src/hnsw.h). */
@@ -33,8 +33,9 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;
-  readonly #table: string;
+  /** The data table's plain name, and its quoted one with the schema. */
   readonly #name: string;
+  readonly #table: string;
   readonly #collections: string;
   readonly #metadataSchema?: z.ZodType<Metadata, MetadataInput>;
   #vectorSchema = "";
@@ -94,7 +95,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
       const width = vectors[0]!.length;
       if (dimensions !== null && dimensions !== width) invalid("Embedding dimensions do not match the collection");
       if (dimensions === null) {
-        await createVectorIndex(client, this.#names(), width);
+        await createVectorIndex(client, this.#db, this.#vectors(), width).catch(error => { throw ragError(error); });
         await client.query(`UPDATE ${this.#collections} SET dimensions=$1 WHERE name=$2`, [width, this.#collection]);
       }
       await client.query(`INSERT INTO ${this.#table}(id,created_at,content,vector,embedding)
@@ -193,7 +194,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
         WHERE e.extname='pg_search' AND o.oprname='|||' LIMIT 1`);
       if (!operator.rows.length) invalid("pg_search must provide its text match disjunction operator", INVALID_CONFIGURATION);
       this.#bm25OperatorSchema = quote(operator.rows[0].schema);
-      await createTextIndex(client, this.#names());
+      await createTextIndex(client, this.#db, this.#vectors()).catch(error => { throw ragError(error); });
     }, true).catch(error => { this.#bm25Initializing = undefined; throw error; });
     await this.#bm25Initializing;
     return this.#transaction(async client => (await client.query(`SELECT id,created_at,content,pdb.score(sequence) AS score
@@ -253,7 +254,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
         this.#vectorSchema = quote(extension.rows[0].schema);
         // Schema, then claim the name, then compare: all in one transaction, so a model mismatch rolls back and
         // leaves no tables, row or indexes behind for a collection this store does not own.
-        await initializeVectorSchema(client, this.#names());
+        await initializeVectorSchema(client, this.#db, this.#vectors()).catch(error => { throw ragError(error); });
         await client.query(`INSERT INTO ${this.#collections}(name,model) VALUES($1,$2::jsonb) ON CONFLICT(name) DO NOTHING`, [this.#collection, canonicalJson(this.#model)]);
         const saved = await client.query(`SELECT model,dimensions FROM ${this.#collections} WHERE name=$1`, [this.#collection]);
         if (canonicalJson(saved.rows[0]?.model) !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
@@ -263,18 +264,18 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     this.#assertOpen();
   }
 
-  #names(): VectorNames {
-    return { schema: quote(this.#db.schema), collections: this.#collections, table: this.#table, name: this.#name, vectorSchema: this.#vectorSchema };
+  #vectors(): VectorCollection {
+    return { collection: this.#collection, table: this.#name, vectorSchema: this.#vectorSchema };
   }
 
   async #transaction<T>(action: (client: PoolClient) => Promise<T>, lock = false, initialize = false): Promise<T> {
     this.#assertOpen();
-    // Schema creation is shared across collections; writes lock only their collection.
+    // Every storage kind and collection creates the schema under one lock; writes lock only their collection.
     return transaction(this.#db, client => {
       this.#assertOpen();
       return action(client);
     }, lock || initialize ? [
-      ...(initialize ? ["vector-schema"] : []),
+      ...(initialize ? [INITIALIZE_LOCK] : []),
       ...(lock ? ["vector:" + this.#collection] : []),
     ] : undefined);
   }

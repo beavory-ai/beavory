@@ -100,15 +100,13 @@ describe.skipIf(!connectionString)(
       "PostgreSQL storage conformance",
       async () => (await fixture()).backend,
     );
-    it("adds independent records to existing schemas and retains them across connections", async () => {
+    it("retains independent records across connections", async () => {
       const f = await fixture();
-      await f.admin.query(`DROP TABLE "${f.schema}".records`);
-      const reopened = await f.connect();
-      const record = await reopened.records.append({ namespace: "audit", data: { answer: "allow" } });
+      const record = await f.backend.records.append({ namespace: "audit", data: { answer: "allow" } });
       const other = await f.connect();
       expect(await other.records.get("audit", record.id)).toEqual(record);
       const results = await Promise.allSettled([
-        reopened.records.append({ namespace: "race", id: "one", data: 1 }),
+        f.backend.records.append({ namespace: "race", id: "one", data: 1 }),
         other.records.append({ namespace: "race", id: "one", data: 2 }),
       ]);
       expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
@@ -166,33 +164,6 @@ describe.skipIf(!connectionString)(
         expect(definition(`${kind}_id`)).toMatch(/\(id\) WHERE \(to_revision IS NULL\)/);
       for (const table of ["threads", "sessions"])
         expect(definition(`${table}_scope`)).toMatch(/USING gin \(+body -> 'scope'::text\)+/);
-    });
-
-    it("adopts the previously unversioned schema without changing committed data", async () => {
-      const f = await fixture(),
-        batch = initialBatch();
-      const lease = await f.backend.ownership.acquire({
-        threadId: batch.threadId,
-        ownerToken: "owner",
-        ttlMs: 60000,
-      });
-      await new CommitCoordinator(f.backend).commit(batch, lease);
-      await f.backend.close();
-      await f.admin.query(`DROP TABLE "${f.schema}".schema_metadata`);
-      const reopened = await f.connect();
-      expect(await reopened.checkpoints.get(batch.checkpoint.id)).toEqual(
-        batch.checkpoint,
-      );
-      expect(
-        (
-          await f.admin.query(
-            `SELECT version FROM "${f.schema}".schema_metadata`,
-          )
-        ).rows,
-      ).toEqual([{ version: 1 }]);
-      expect(await reopened.commits.lookupCommit(batch.commitId)).toMatchObject(
-        { revision: 1 },
-      );
     });
 
     it("rejects future versions before repairing indexes and preserves existing data", async () => {

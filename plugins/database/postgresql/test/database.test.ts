@@ -5,7 +5,7 @@ import { openDatabase } from "../src/database.js";
 import { createPostgresqlBackend } from "../src/index.js";
 
 function borrowedPool() {
-  const query = vi.fn().mockResolvedValue({ rows: [{ relation: null }] });
+  const query = vi.fn().mockResolvedValue({ rows: [] });
   const release = vi.fn();
   const client = { query, release } as unknown as PoolClient;
   const connect = vi.fn().mockResolvedValue(client);
@@ -63,7 +63,7 @@ it("releases the initialization client without closing the pool on failure", asy
   const f = borrowedPool();
   const error = Error("initialization failed");
   f.query.mockImplementation(async (sql: string) => {
-    if (sql.startsWith("SELECT to_regclass")) throw error;
+    if (sql.includes("pg_class")) throw error;
     return { rows: [] };
   });
   await expect(createPostgresqlBackend({ pool: f.pool })).rejects.toBe(error);

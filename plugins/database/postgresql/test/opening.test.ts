@@ -12,6 +12,11 @@ const DDL = /\b(CREATE|ALTER|DROP)\b/;
 const WRITERS = 4;
 const COMMITS_PER_WRITER = 100;
 const OPENS = 100;
+const REPAIRS = 10;
+/** Of four tables that one commit writes. */
+const DROPPED_INDEXES = ["checkpoints_page", "commits_thread", "messages_history", "threads_page"];
+/** Makes an open that waits for a lock fail instead of hang. */
+const LOCK_TIMEOUT = "-c lock_timeout=3000";
 const { newPool, newSchema } = testDatabase();
 const embedding = {
   ref: { providerId: "fixture", modelId: "model" },
@@ -19,7 +24,7 @@ const embedding = {
   embedQuery: async () => [1, 0],
 };
 const content = { text: "text", format: "text" as const, metadata: {} };
-const vectors = (pool: Pool, schema: string) => new PostgresqlVectorStore({ pool, schema, embedding });
+const vectors = (pool: Pool, schema: string, collection?: string) => new PostgresqlVectorStore({ pool, schema, embedding, collection });
 const open = {
   state: (pool: Pool, schema: string): Promise<unknown> => createPostgresqlBackend({ pool, schema }),
   graph: (pool: Pool, schema: string): Promise<unknown> => createPostgresqlGraphStore({ pool, schema }),
@@ -55,14 +60,14 @@ function interrupted(pool: Pool, matches: RegExp, before: (send: () => Promise<u
 }
 
 describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_TEST_POSTGRES_URL)", () => {
-  it.each(["state", "graph", "vector"] as const)("sends no DDL when %s storage opens on its own tables", async (kind) => {
+  it.each(["state", "graph", "vector"] as const)("sends no DDL and takes no lock when %s storage opens on its own tables", async (kind) => {
     const pool = newPool(), schema = newSchema(), log: string[] = [];
     await open[kind](pool, schema);
     if (kind === "vector") await vectors(pool, schema).insert([content]);
     const logging = interceptPool(pool, (send, sql) => { log.push(sql); return send(); });
     await open[kind](logging, schema);
+    expect(log.filter((sql) => /INSERT|pg_advisory/.test(sql))).toEqual([]);
     if (kind === "vector") await vectors(logging, schema).insert([content]);
-    if (kind === "state") expect(log.filter((sql) => sql.includes("INSERT"))).toEqual([]);
     expect(log.length).toBeGreaterThan(0);
     expect(log.filter((sql) => DDL.test(sql))).toEqual([]);
   });
@@ -87,6 +92,49 @@ describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_
     ]);
     expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
   }, 60000);
+
+  it("creates missing indexes of several tables while others commit, with no error on either side", async () => {
+    const pool = newPool(), schema = newSchema(), openers = [newPool(), newPool()];
+    await open.state(pool, schema);
+    const repairing = async () => {
+      for (let index = 0; index < REPAIRS; index++) {
+        for (const name of DROPPED_INDEXES) await pool.query(`DROP INDEX "${schema}".${name}`);
+        await Promise.all(openers.map((opener) => open.state(opener, schema)));
+        const { rows } = await pool.query("SELECT 1 FROM pg_indexes WHERE schemaname=$1 AND indexname=ANY($2)", [schema, DROPPED_INDEXES]);
+        expect(rows).toHaveLength(DROPPED_INDEXES.length);
+      }
+    };
+    const results = await Promise.allSettled([
+      repairing(), ...Array.from({ length: WRITERS }, (_, index) => write(pool, schema, `t${index}`, COMMITS_PER_WRITER)),
+    ]);
+    expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
+  }, 60000);
+
+  it.each(["state", "graph", "vector"] as const)("opens complete %s storage in a read-only session", async (kind) => {
+    const pool = newPool(), schema = newSchema(), readOnly = newPool({ options: "-c default_transaction_read_only=on" });
+    await open[kind](pool, schema);
+    await open[kind](readOnly, schema);
+    await expect(open[kind](readOnly, newSchema())).rejects.toMatchObject({ code: "25006" });
+  });
+
+  it("opens while a long insert holds the lock of a collection", async () => {
+    const pool = newPool(), schema = newSchema(), opener = newPool({ options: LOCK_TIMEOUT });
+    for (const kind of ["state", "graph", "vector"] as const) await open[kind](pool, schema);
+    const inserting = await pool.connect();
+    try {
+      await inserting.query("BEGIN");
+      await inserting.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`${schema}:vector:default`]);
+      const results = await Promise.allSettled([
+        vectors(opener, schema).info(), open.state(opener, schema), open.graph(opener, schema),
+        // Creating another collection needs the lock of all openings, which nobody holds.
+        vectors(opener, schema, "other").info(),
+      ]);
+      expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
+    } finally {
+      await inserting.query("ROLLBACK");
+      inserting.release();
+    }
+  });
 
   it("opens existing tables for a role that may use them but not create or own any", async ({ skip }) => {
     const pool = newPool(), schema = newSchema(), role = "tessar_test_role_" + randomUUID().replaceAll("-", "");
@@ -143,6 +191,8 @@ describe.skipIf(!connectionString)("opening PostgreSQL storage (requires TESSAR_
           await migration.query("COMMIT");
           return await creating;
         } finally {
+          // Ends the transaction if the test failed before COMMIT: what waits for it would hang.
+          await migration.query("ROLLBACK");
           migration.release();
         }
       });

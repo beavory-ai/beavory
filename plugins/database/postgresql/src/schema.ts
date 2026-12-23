@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { fail } from "@tessar/core";
+import { canonicalJson, fail, type ModelRef } from "@tessar/core";
 import type { Database } from "./database.js";
 import { retryTakenNames, transaction } from "./transaction.js";
 
@@ -15,7 +15,7 @@ export const MESSAGES = "messages";
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
 /** Every storage kind creates the PostgreSQL schema, so all of them open under one lock. */
-export const INITIALIZE_LOCK = "initialize";
+const INITIALIZE_LOCK = "initialize";
 /** The catalog's names of the types that are written differently in a column. */
 const CATALOG_TYPE: Record<string, string> = { integer: "int4", bigint: "int8", bigserial: "int8", boolean: "bool" };
 /** `pg_class.relkind`, and `type` for a type without a relation. */
@@ -26,48 +26,75 @@ const KIND_NAME: Record<string, string> = {
 const TABLE_KIND = "r";
 const INDEX_KIND = "i";
 
+interface Index { name: string; unique?: true; on?: string }
+
 interface Table {
   name: string;
   /** Each starts with the column's name and type: they decide whether an existing table is Tessar's. */
   columns: readonly string[];
   constraints?: readonly string[];
   /** Named `<table>_<name>`. One without `on` is created later, but its name must be free from the start. */
-  indexes?: readonly { name: string; unique?: true; on?: string }[];
+  indexes?: readonly Index[];
 }
 
 export async function initializeSchema(db: Database): Promise<void> {
   const metadata = db.table("schema_metadata");
-  await retryTakenNames(() => transaction(db, async (client) => {
-    await createTables(client, db, stateTables(db));
-    const { rows } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
-    if (rows[0] && rows[0].version !== SCHEMA_VERSION)
+  const saveVersion: Step = (client) => client.query(`INSERT INTO ${metadata}(id,version) VALUES('postgresql',$1)`, [SCHEMA_VERSION]);
+  await openStorage(db, async (client) => {
+    const tables = stateTables(db), objects = await readObjects(client, db, tables);
+    assertNames(db, objects, tables);
+    if (!objects.size) return [async (client) => { await createTables(client, db, tables); await saveVersion(client); }];
+    const { rows: [saved] } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
+    if (saved && saved.version !== SCHEMA_VERSION)
       fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Tessar's, set the schema option`);
-    if (!rows[0]) await client.query(`INSERT INTO ${metadata}(id,version) VALUES('postgresql',$1)`, [SCHEMA_VERSION]);
-  }, [INITIALIZE_LOCK]));
+    return [...(saved ? [] : [saveVersion]), ...missingIndexes(db, tables, objects)];
+  });
 }
 
-/** Creates what is missing, once every name is known to be free or already Tessar's. Runs inside the opening transaction. */
-async function createTables(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
-  const objects = await readObjects(client, db, tables);
-  assertNames(db, objects, tables);
-  await createMissing(client, db, tables, objects);
+/** Creates one missing part of a storage, in a transaction of its own. */
+type Step = (client: PoolClient) => Promise<unknown>;
+
+/**
+ * Opens one kind of storage. `inspect` checks the names, refuses what is not Tessar's and returns a step for each missing part.
+ * Complete storage is only read, without a lock. Otherwise every step runs under the lock all openings share, after a new
+ * inspection, because another opening may have done it. That lock is never held together with the lock of a vector collection.
+ */
+async function openStorage(db: Database, inspect: (client: PoolClient) => Promise<Step[]>): Promise<void> {
+  await retryTakenNames(async () => {
+    let missing = await transaction(db, inspect);
+    while (missing.length)
+      missing = await transaction(db, async (client) => {
+        const [step, ...rest] = await inspect(client);
+        await step?.(client);
+        return rest;
+      }, [INITIALIZE_LOCK]);
+  });
 }
 
 /**
- * Sends DDL only for what `objects` lacks. `IF NOT EXISTS` would lock an existing table against the commits that write it,
- * need its ownership, and accept one the application created since the check.
+ * Creates tables that do not exist, all with their indexes or none. `IF NOT EXISTS` would accept a table the application
+ * created since the check.
  */
-async function createMissing(client: PoolClient, db: Database, tables: readonly Table[], objects: Map<string, DatabaseObject>): Promise<void> {
-  const statements = tables.flatMap(({ name, columns, constraints = [], indexes = [] }) => [
-    ...(objects.has(name) ? [] : [`CREATE TABLE ${db.table(name)}(${[...columns, ...constraints].join(",")})`]),
-    ...indexes.filter((index) => index.on && !objects.has(`${name}_${index.name}`)).map((index) =>
-      `CREATE ${index.unique ? "UNIQUE " : ""}INDEX "${name}_${index.name}" ON ${db.table(name)}${index.on}`),
-  ]);
-  if (!statements.length) return;
+async function createTables(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
   const { rows } = await client.query("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1", [db.schema]);
-  if (!rows.length) statements.unshift(`CREATE SCHEMA "${db.schema}"`);
-  await client.query(statements.join(";\n"));
+  await client.query([
+    ...(rows.length ? [] : [`CREATE SCHEMA "${db.schema}"`]),
+    ...tables.flatMap((table) => [
+      `CREATE TABLE ${db.table(table.name)}(${[...table.columns, ...table.constraints ?? []].join(",")})`,
+      ...(table.indexes ?? []).filter(({ on }) => on).map((index) => createIndex(db, table, index)),
+    ]),
+  ].join(";\n"));
 }
+
+/** A step for each index an existing table lacks: locking several tables in one transaction deadlocks with commits. */
+function missingIndexes(db: Database, tables: readonly Table[], objects: Map<string, DatabaseObject>): Step[] {
+  return tables.flatMap((table) => (table.indexes ?? [])
+    .filter(({ name, on }) => on && !objects.has(`${table.name}_${name}`))
+    .map((index): Step => (client) => client.query(createIndex(db, table, index))));
+}
+
+const createIndex = (db: Database, { name }: Table, index: Index) =>
+  `CREATE ${index.unique ? "UNIQUE " : ""}INDEX "${name}_${index.name}" ON ${db.table(name)}${index.on}`;
 
 interface DatabaseObject { name: string; kind: string; indexed: string | null; columns: string[] | null }
 
@@ -195,7 +222,7 @@ export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const
 
 /** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<void> {
-  await retryTakenNames(() => transaction(db, (client) => createTables(client, db, [
+  const tables: Table[] = [
     {
       name: GRAPH_TABLE.RUNS,
       columns: [
@@ -214,7 +241,12 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
       columns: [`graph_id TEXT COLLATE "C" NOT NULL`, `run_id TEXT COLLATE "C" NOT NULL`, "step_index INTEGER NOT NULL", "body JSONB NOT NULL"],
       constraints: ["PRIMARY KEY(graph_id,run_id,step_index)"],
     },
-  ]), [INITIALIZE_LOCK]));
+  ];
+  await openStorage(db, async (client) => {
+    const objects = await readObjects(client, db, tables);
+    assertNames(db, objects, tables);
+    return objects.size ? missingIndexes(db, tables, objects) : [(client) => createTables(client, db, tables)];
+  });
 }
 
 export function quote(value: string): string { return '"' + value.replaceAll('"', '""') + '"'; }
@@ -241,17 +273,32 @@ const dataTable = ({ table, vectorSchema }: VectorCollection): Table => ({
   ],
 });
 
-/** The collections table and one collection's data table; the vector store runs it inside its opening transaction. */
-export async function initializeVectorSchema(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
-  const data = dataTable(vectors), objects = await readObjects(client, db, [collectionsTable, data]);
-  assertNames(db, objects, [collectionsTable]);
-  assertNames(db, objects, [data]);
-  // The store adds the collection's row in the transaction that creates its table, so one without the other is not Tessar's.
-  const collections = objects.get(VECTOR_COLLECTIONS), existing = objects.get(data.name);
-  const saved = collections && (await client.query(`SELECT 1 FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [vectors.collection])).rows[0];
-  if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Tessar adds with it`);
-  if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Tessar creates with it`);
-  await createMissing(client, db, [collectionsTable, data], objects);
+/**
+ * Opens the collections table and one collection's data table for the embedding model, and returns the quoted schema of the
+ * vector extension.
+ */
+export async function initializeVectorSchema(db: Database, { collection, table }: Omit<VectorCollection, "vectorSchema">, model: ModelRef): Promise<string> {
+  let vectorSchema = "";
+  await openStorage(db, async (client) => {
+    const extension = await client.query("SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'");
+    if (!extension.rows.length) fail(INVALID_CONFIGURATION, "PostgreSQL vector store requires the vector extension");
+    vectorSchema = quote(extension.rows[0].schema);
+    const data = dataTable({ collection, table, vectorSchema }), objects = await readObjects(client, db, [collectionsTable, data]);
+    assertNames(db, objects, [collectionsTable]);
+    assertNames(db, objects, [data]);
+    const collections = objects.get(VECTOR_COLLECTIONS), existing = objects.get(data.name);
+    const saved = collections && (await client.query(`SELECT model FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [collection])).rows[0];
+    // One step creates a collection's row and its table, so one without the other is not Tessar's.
+    if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Tessar adds with it`);
+    if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Tessar creates with it`);
+    if (saved && canonicalJson(saved.model) !== canonicalJson(model)) fail(INVALID_CONFIGURATION, "Existing collection has a different embedding model");
+    if (existing) return missingIndexes(db, [collectionsTable, data], objects);
+    return [async (client) => {
+      await createTables(client, db, collections ? [data] : [collectionsTable, data]);
+      await client.query(`INSERT INTO ${db.table(VECTOR_COLLECTIONS)}(name,model) VALUES($1,$2::jsonb)`, [collection, canonicalJson(model)]);
+    }];
+  });
+  return vectorSchema;
 }
 
 /** Fixes the embedding column to the first insert's dimensions and adds the cosine HNSW index. */

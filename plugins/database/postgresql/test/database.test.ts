@@ -18,7 +18,8 @@ function borrowedPool() {
 it("borrows and releases a client on commit and leaves the pool open after repeated close", async () => {
   const f = borrowedPool();
   const backend = await createPostgresqlBackend({ pool: f.pool });
-  expect(f.release).toHaveBeenCalledOnce();
+  // One transaction checks what exists, one creates it.
+  expect(f.release).toHaveBeenCalledTimes(2);
   expect(f.query).toHaveBeenLastCalledWith("COMMIT");
   await backend.close();
   await backend.close();
@@ -27,8 +28,8 @@ it("borrows and releases a client on commit and leaves the pool open after repea
   const reopened = await createPostgresqlBackend({ pool: f.pool });
   f.query.mockResolvedValue({ rows: [] });
   await reopened.checkpoints.get("missing");
-  expect(f.connect).toHaveBeenCalledTimes(3);
-  expect(f.release).toHaveBeenCalledTimes(3);
+  expect(f.connect).toHaveBeenCalledTimes(5);
+  expect(f.release).toHaveBeenCalledTimes(5);
 });
 
 it("runs single-statement reads on the pool without borrowing a transaction client", async () => {
@@ -39,7 +40,8 @@ it("runs single-statement reads on the pool without borrowing a transaction clie
   await backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" });
   await backend.commits.lookupCommit("missing");
   expect(f.poolQuery).toHaveBeenCalledTimes(4);
-  expect(f.connect).toHaveBeenCalledOnce();
+  // Only opening took clients: one to check, one to create.
+  expect(f.connect).toHaveBeenCalledTimes(2);
 });
 
 it("releases a client on rollback and preserves the driver's error when rollback fails", async () => {
@@ -144,6 +146,6 @@ it("maps duplicate state writes through backend callers and releases the client"
     ownerType: "agent", ownerId: "agent", pluginId: "plugin", namespace: "test", revision: 1, version: 1, data: {},
   }, 0)).rejects.toMatchObject({ code: "CommitConflict" });
   expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
-  expect(f.release).toHaveBeenCalledTimes(2);
+  expect(f.release).toHaveBeenCalledTimes(3);
   expect(f.end).not.toHaveBeenCalled();
 });

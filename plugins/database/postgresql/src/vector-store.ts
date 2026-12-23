@@ -1,6 +1,6 @@
 import { openDatabase, type Database } from "./database.js";
 import { retryTakenNames, transaction } from "./transaction.js";
-import { createTextIndex, createVectorIndex, INITIALIZE_LOCK, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
+import { createTextIndex, createVectorIndex, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
@@ -248,17 +248,9 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   async #init(): Promise<void> {
     this.#assertOpen();
     if (!this.#initializing) {
-      this.#initializing = retryTakenNames(() => this.#transaction(async client => {
-        const extension = await client.query("SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'");
-        if (!extension.rows.length) invalid("PostgreSQL vector store requires the vector extension", INVALID_CONFIGURATION);
-        this.#vectorSchema = quote(extension.rows[0].schema);
-        // Schema, then claim the name, then compare: all in one transaction, so a model mismatch rolls back and
-        // leaves no tables, row or indexes behind for a collection this store does not own.
-        await initializeVectorSchema(client, this.#db, this.#vectors()).catch(error => { throw ragError(error); });
-        await client.query(`INSERT INTO ${this.#collections}(name,model) VALUES($1,$2::jsonb) ON CONFLICT(name) DO NOTHING`, [this.#collection, canonicalJson(this.#model)]);
-        const saved = await client.query(`SELECT model,dimensions FROM ${this.#collections} WHERE name=$1`, [this.#collection]);
-        if (canonicalJson(saved.rows[0]?.model) !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
-      }, true, true)).catch(error => { this.#initializing = undefined; throw error; });
+      this.#initializing = initializeVectorSchema(this.#db, { collection: this.#collection, table: this.#name }, this.#model)
+        .then(vectorSchema => { this.#vectorSchema = vectorSchema; })
+        .catch(error => { this.#initializing = undefined; throw ragError(error); });
     }
     await this.#initializing;
     this.#assertOpen();
@@ -268,16 +260,13 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     return { collection: this.#collection, table: this.#name, vectorSchema: this.#vectorSchema };
   }
 
-  async #transaction<T>(action: (client: PoolClient) => Promise<T>, lock = false, initialize = false): Promise<T> {
+  async #transaction<T>(action: (client: PoolClient) => Promise<T>, lock = false): Promise<T> {
     this.#assertOpen();
-    // Every storage kind and collection creates the schema under one lock; writes lock only their collection.
+    // Writes lock their collection.
     return transaction(this.#db, client => {
       this.#assertOpen();
       return action(client);
-    }, lock || initialize ? [
-      ...(initialize ? [INITIALIZE_LOCK] : []),
-      ...(lock ? ["vector:" + this.#collection] : []),
-    ] : undefined);
+    }, lock ? ["vector:" + this.#collection] : undefined);
   }
 }
 

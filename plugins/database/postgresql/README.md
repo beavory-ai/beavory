@@ -66,9 +66,10 @@ none does. When one of your tables, views, indexes, sequences or types has a nee
 name, or one of Tessar's tables is missing, opening fails with `InvalidConfiguration`,
 names it and changes nothing. Set `schema` to give Tessar a schema of its own.
 
-The physical schema is versioned in `schema_metadata` (version 1). Initialization
-is serialized by an advisory lock per schema, shared by state, graph and vector
-storage. An unsupported version fails with `InvalidConfiguration` and changes nothing. Each backend versions its own physical layout independently
+The physical schema is versioned in `schema_metadata` (version 1). Creating what is
+missing is serialized by an advisory lock per schema, shared by state, graph and vector
+storage; opening complete storage takes no such lock and works in a read-only session.
+An unsupported version fails with `InvalidConfiguration` and changes nothing. Each backend versions its own physical layout independently
 of the Tessar state contracts and npm package versions.
 
 Source responsibilities match the libSQL and MongoDB adapters: `database.ts`

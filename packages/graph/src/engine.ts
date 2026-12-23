@@ -2,7 +2,7 @@ import { z } from "zod";
 import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import {
-  GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
+  GRAPH_EVENT, GRAPH_OUTCOME_STATUS, GRAPH_STOP_REASON, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
 } from "./events.js";
 import type { GraphDefinition, NodeContext } from "./graph.js";
 import { interruptionKey, Suspend } from "./interruption.js";
@@ -134,7 +134,7 @@ export async function* execute(
   let pending = resumed;
   const { signal } = options;
   // The limit stops the run as a limit stops an Agent: `stopped`, not a failure, a resumed step past it included.
-  const stopped = { status: GRAPH_OUTCOME_STATUS.STOPPED, reason: GRAPH_ERROR_CODE.STEP_LIMIT } as const;
+  const stopped = { status: GRAPH_OUTCOME_STATUS.STOPPED, reason: GRAPH_STOP_REASON.STEP_LIMIT } as const;
   while (true) {
     signal?.throwIfAborted();
     let settled: Settled[];

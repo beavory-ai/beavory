@@ -22,6 +22,8 @@ export const GRAPH_OUTCOME_STATUS = {
   CANCELLED: "cancelled",
 } as const;
 export type GraphOutcomeStatus = (typeof GRAPH_OUTCOME_STATUS)[keyof typeof GRAPH_OUTCOME_STATUS];
+/** Why a `stopped` run stopped, as an Agent's `MaxTurns`: a stop reason, not an error code. */
+export const GRAPH_STOP_REASON = { STEP_LIMIT: "GraphStepLimit" } as const;
 
 /** A step as `GraphStore.step` records it. `U` is the update type: for an `append` field an update may be one item, not the stored array. */
 export interface StepEntry<S, U = Record<string, unknown>> {

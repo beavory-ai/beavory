@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { DEFAULT_CANCEL_REASON } from "@tessar/core";
-import { append, END, Graph, last, MemoryGraphStore, reduce } from "../src/index.js";
+import { append, END, Graph, GRAPH_ERROR_CODE, GRAPH_STOP_REASON, last, MemoryGraphStore, reduce } from "../src/index.js";
 import { outcomeError } from "../src/engine.js";
 
 const deferred = <T = void>() => {
@@ -114,6 +114,9 @@ describe("superstep engine", () => {
     const store = new MemoryGraphStore();
     await graph.run({}, { maxSteps: 3, store, runId: "r1" });
     expect(await store.get("g", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", state: { c: 3 }, error: null, leaseExpiresAt: null });
+    // A stop reason, as an Agent's MaxTurns, not an error code.
+    expect(GRAPH_STOP_REASON).toEqual({ STEP_LIMIT: "GraphStepLimit" });
+    expect(Object.values(GRAPH_ERROR_CODE)).not.toContain("GraphStepLimit");
   });
 
   it("a failing node aborts its siblings", async () => {

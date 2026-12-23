@@ -3,7 +3,7 @@ import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
 import { CHECKPOINT_VERSION } from "../engine.js";
 import { GRAPH_RUN_LEASE_MS } from "../run-state.js";
-import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
+import { GRAPH_STOP_REASON, type GraphCheckpoint, type GraphInterrupt, type StepEntry } from "../events.js";
 import type { CreateGraphRun, GraphRunOutcome, GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
@@ -115,7 +115,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(retried).toMatchObject({ status: "running", version: failed.version + 1, state: { v: 0 }, reason: null, error: null, leaseExpiresAt: leaseFromNow() });
       expect(await store.get(GRAPH, doomed.runId)).toEqual(retried);
       for (const ended of [
-        { status: "completed", state: {} }, { status: "cancelled", reason: "stop" }, { status: "stopped", reason: "GraphStepLimit" },
+        { status: "completed", state: {} }, { status: "cancelled", reason: "stop" }, { status: "stopped", reason: GRAPH_STOP_REASON.STEP_LIMIT },
       ] as const) {
         const other = await store.create({ graphId: GRAPH, input: null });
         const finished = await store.finish(GRAPH, other.runId, other.version, ended);
@@ -190,7 +190,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       for (const [outcome, stored] of [
         [{ status: "failed", error: ERROR }, { status: "failed", reason: ERROR.code, error: ERROR }],
         [{ status: "cancelled", reason: "user left" }, { status: "cancelled", reason: "user left", error: null }],
-        [{ status: "stopped", reason: "GraphStepLimit" }, { status: "stopped", reason: "GraphStepLimit", error: null }],
+        [{ status: "stopped", reason: GRAPH_STOP_REASON.STEP_LIMIT }, { status: "stopped", reason: GRAPH_STOP_REASON.STEP_LIMIT, error: null }],
       ] as const) {
         const run = await store.create({ graphId: GRAPH, input: null });
         const stepped = await store.step(GRAPH, run.runId, run.version, step(0));

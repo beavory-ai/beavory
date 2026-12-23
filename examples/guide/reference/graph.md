@@ -289,7 +289,7 @@ What `run()` resolves with, and the `outcome` of the last event of `stream()`:
 | `startedAt` | `string` | ISO time. A stored run's `createdAt`. |
 | `endedAt` | `string \| null` | ISO time; `null` while suspended. |
 
-`GRAPH_OUTCOME_STATUS` holds the statuses (`COMPLETED`, `SUSPENDED`, `STOPPED`, `FAILED`, `CANCELLED`), typed `GraphOutcomeStatus`.
+`GRAPH_OUTCOME_STATUS` holds the statuses (`COMPLETED`, `SUSPENDED`, `STOPPED`, `FAILED`, `CANCELLED`), typed `GraphOutcomeStatus`. `GRAPH_STOP_REASON.STEP_LIMIT` (`"GraphStepLimit"`) is a stopped run's `reason`: a stop reason, as an Agent's `MaxTurns`, not an error code.
 
 ### What rejects
 
@@ -359,7 +359,7 @@ A node reads a frozen snapshot of the state and returns the fields it changes, n
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `signal` | `AbortSignal` | Aborts when the run's `signal` aborts, a sibling node fails or the consumer stops reading. Pass it to Agent calls. |
+| `signal` | `AbortSignal` | Aborts when the run's `signal` aborts, a sibling node fails or another writer recovered the run. A consumer that stops reading does not abort it. Pass it to Agent calls. |
 | `step` | `number` | The step index, from 0. |
 | `context` | the `contextSchema` output, or `null` | The run's parsed context; `null` without a `contextSchema`. |
 | `progress(value)` | `(value) => void` | Yields a `node.progress` right away with `value` parsed by the node's `progressSchema`, or any JSON value without one. Calls after the node settles are ignored. |
@@ -632,7 +632,6 @@ Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_E
 | `UNKNOWN_NODE` | `GraphUnknownNode` | A route returns a target outside its `targets`. |
 | `STATE_CONFLICT` | `GraphStateConflict` | Two nodes write the same `last()` field in one step. `details` has `field` and `nodes`. |
 | `JOIN_INCOMPLETE` | `GraphJoinIncomplete` | The run ends while a fan-in still waits for some of its sources. |
-| `STEP_LIMIT` | `GraphStepLimit` | The `reason` of a run that ended `stopped` at `maxSteps`, a resume or recover whose next step is outside `maxSteps` included. Never thrown. |
 | `NODE_FAILED` | `GraphNodeFailed` | A node, a route (`details.phase: "route"`), a `reduce()` function (`details.phase: "merge"`) or a `resolve` throws. The original error is `cause`. |
 | `RUN_NOT_FOUND` | `GraphRunNotFound` | A resume, a recover or a store method names a run that does not exist in scope. |
 | `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status (such as a recover of a completed, stopped or cancelled run), a live lease on recover, a second concurrent resume or recover, or a writer whose run another writer recovered. |

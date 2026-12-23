@@ -28,7 +28,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   expect(resolve(root, "..")).toBe(temporaryRoot);
-  await rm(root, { recursive: true, force: true });
+  // Windows can hold the directory briefly after a killed command exits.
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 let calls = 0;

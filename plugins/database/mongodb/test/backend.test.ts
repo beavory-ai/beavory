@@ -54,6 +54,8 @@ afterEach(async () => {
     await client.close();
   }
 });
+/** Each conformance case opens a fresh database and builds its schema, which other DDL on the same server slows. */
+const CONFORMANCE_CASE_TIMEOUT_MS = 60_000;
 const suite = uri ? describe : describe.skip;
 suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
   beforeAll(async () => {
@@ -64,10 +66,12 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       await client.close();
     }
   }, 10000);
-  storageConformance(
-    "shared storage contract",
-    async () => (await fixture()).backend,
-  );
+  describe("conformance", { timeout: CONFORMANCE_CASE_TIMEOUT_MS }, () => {
+    storageConformance(
+      "shared storage contract",
+      async () => (await fixture()).backend,
+    );
+  });
 
   it("rejects a state collection with non-simple collation", async () => {
     const { databaseName, open } = await fixture();

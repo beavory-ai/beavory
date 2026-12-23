@@ -1,4 +1,4 @@
-import { MongoServerError, type Collection, type Document } from "mongodb";
+import { MongoServerError, type Collection, type Document, type IndexDescription } from "mongodb";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
 import { SIMPLE_COLLATION, type Row } from "./queries.js";
@@ -42,63 +42,40 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     commits = db.collection<Row>(`${prefix}tessar_commits`),
     staging = db.collection<Row>(`${prefix}tessar_staging`),
     pieces = db.collection<Row>(`${prefix}tessar_staging_pieces`);
-  // Create every collection before entering transactions (including otherwise unindexed ones).
-  for (const collection of [
-    threads,
-    checkpoints,
-    versions,
-    sessions,
-    owned,
-    records,
-    leases,
-    commits,
-    staging,
-    pieces,
-  ]) {
-    await createCollection(db, collection.collectionName);
-  }
-  await threads.createIndex({ deleted: 1, sortDate: 1, id: 1 });
-  await threads.createIndex({
-    scopeTokens: 1,
-    deleted: 1,
-    sortDate: 1,
-    id: 1,
-  });
-  await threads.createIndex({ parentThreadId: 1 });
-  await threads.createIndex({ sourceCheckpointId: 1 });
-  await checkpoints.createIndex({ threadId: 1, revision: 1 }, { unique: true });
-  await checkpoints.createIndex({ threadId: 1, sortDate: 1, id: 1 });
-  await versions.createIndex(
-    { threadId: 1, kind: 1, id: 1, fromRevision: 1 },
-    { unique: true },
-  );
-  await versions.createIndex({
-    threadId: 1,
-    kind: 1,
-    toRevision: 1,
-    position: 1,
-  });
-  await versions.createIndex({ threadId: 1, kind: 1, sortDate: 1, id: 1 });
-  await versions.createIndex({ kind: 1, id: 1, toRevision: 1 });
-  await sessions.createIndex({
-    agentId: 1,
-    scopeTokens: 1,
-    sortDate: 1,
-    id: 1,
-  });
-  await sessions.createIndex({ agentId: 1, sortDate: 1, id: 1 });
-  await sessions.createIndex({ selectedThreadId: 1 });
-  await records.createIndex({ namespace: 1, sortDate: 1, id: 1 });
-  await records.createIndex({
-    namespace: 1,
-    scopeTokens: 1,
-    sortDate: 1,
-    id: 1,
-  });
-  await commits.createIndex({ threadId: 1 });
-  await staging.createIndex({ threadId: 1 });
-  await pieces.createIndex({ commitId: 1, kind: 1, position: 1 });
-  await pieces.createIndex({ threadId: 1 });
+  // Create every collection before entering transactions (including otherwise unindexed ones), each with its indexes
+  // in one createIndexes call, and the collections in parallel: sequential DDL made opening slow.
+  await Promise.all([
+    createIndexed(db, threads, [
+      { key: { deleted: 1, sortDate: 1, id: 1 } },
+      { key: { scopeTokens: 1, deleted: 1, sortDate: 1, id: 1 } },
+      { key: { parentThreadId: 1 } },
+      { key: { sourceCheckpointId: 1 } },
+    ]),
+    createIndexed(db, checkpoints, [
+      { key: { threadId: 1, revision: 1 }, unique: true },
+      { key: { threadId: 1, sortDate: 1, id: 1 } },
+    ]),
+    createIndexed(db, versions, [
+      { key: { threadId: 1, kind: 1, id: 1, fromRevision: 1 }, unique: true },
+      { key: { threadId: 1, kind: 1, toRevision: 1, position: 1 } },
+      { key: { threadId: 1, kind: 1, sortDate: 1, id: 1 } },
+      { key: { kind: 1, id: 1, toRevision: 1 } },
+    ]),
+    createIndexed(db, sessions, [
+      { key: { agentId: 1, scopeTokens: 1, sortDate: 1, id: 1 } },
+      { key: { agentId: 1, sortDate: 1, id: 1 } },
+      { key: { selectedThreadId: 1 } },
+    ]),
+    createIndexed(db, owned, []),
+    createIndexed(db, records, [
+      { key: { namespace: 1, sortDate: 1, id: 1 } },
+      { key: { namespace: 1, scopeTokens: 1, sortDate: 1, id: 1 } },
+    ]),
+    createIndexed(db, leases, []),
+    createIndexed(db, commits, [{ key: { threadId: 1 } }]),
+    createIndexed(db, staging, [{ key: { threadId: 1 } }]),
+    createIndexed(db, pieces, [{ key: { commitId: 1, kind: 1, position: 1 } }, { key: { threadId: 1 } }]),
+  ]);
   await metadata.updateOne(
     { _id: "schema" },
     { $setOnInsert: { version: 1 } },
@@ -132,6 +109,14 @@ async function createCollection(db: Database["database"], name: string): Promise
     fail(INVALID_CONFIGURATION, `${name} must use the simple collation, not ${locale}`);
 }
 
+/** Creates `collection` as createCollection() does, then its indexes in one call. */
+async function createIndexed(
+  db: Database["database"], collection: Collection<Row>, indexes: IndexDescription[],
+): Promise<void> {
+  await createCollection(db, collection.collectionName);
+  if (indexes.length > 0) await collection.createIndexes(indexes);
+}
+
 /** Graph run collections; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema({ database: db, prefix }: Database): Promise<{ runs: Collection<Row>; steps: Collection<Row> }> {
   const hello = await db.command({ hello: 1 });
@@ -139,13 +124,14 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
     fail(INVALID_CONFIGURATION, "MongoDB storage requires a replica set or sharded deployment supporting transactions");
   const runs = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.RUNS}`),
     steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
-  for (const collection of [runs, steps]) {
-    await createCollection(db, collection.collectionName);
-  }
-  await runs.createIndex({ graphId: 1, sortDate: -1, runId: -1 });
-  await runs.createIndex({ graphId: 1, status: 1, sortDate: -1, runId: -1 });
-  await runs.createIndex({ graphId: 1, scopeTokens: 1, sortDate: -1, runId: -1 });
-  await steps.createIndex({ graphId: 1, runId: 1, index: 1 });
+  await Promise.all([
+    createIndexed(db, runs, [
+      { key: { graphId: 1, sortDate: -1, runId: -1 } },
+      { key: { graphId: 1, status: 1, sortDate: -1, runId: -1 } },
+      { key: { graphId: 1, scopeTokens: 1, sortDate: -1, runId: -1 } },
+    ]),
+    createIndexed(db, steps, [{ key: { graphId: 1, runId: 1, index: 1 } }]),
+  ]);
   return { runs, steps };
 }
 

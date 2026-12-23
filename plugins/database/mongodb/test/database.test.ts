@@ -28,6 +28,7 @@ function database() {
         collections.set(name, {
           collectionName: name,
           createIndex: vi.fn().mockResolvedValue(undefined),
+          createIndexes: vi.fn().mockResolvedValue([]),
           findOne: vi.fn(async ({ _id }: { _id: string }) => data.get(_id) ?? null),
           updateOne: vi.fn(async ({ _id }: { _id: string }, update: any) => {
             if (!data.has(_id)) data.set(_id, { _id, ...update.$setOnInsert });
@@ -123,6 +124,7 @@ describe("borrowed MongoDB database", () => {
     await createMongoDBBackend({ database: db, namespace: "agent_state" });
     expect(rows.get("application")!.get("settings")).toEqual({ theme: "dark" });
     expect(application.createIndex).not.toHaveBeenCalled();
+    expect(application.createIndexes).not.toHaveBeenCalled();
   });
 
   it("leaves the client open after collection creation fails", async () => {

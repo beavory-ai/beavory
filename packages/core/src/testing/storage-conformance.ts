@@ -8,7 +8,7 @@ import { randomIds } from "../helpers/json.js";
 import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
 import { MessageCodec } from "../messages/codec.js";
-import { AssistantMessage, HumanMessage, type MessageData } from "../messages/message.js";
+import { AssistantMessage, HumanMessage, ToolMessage, type MessageData } from "../messages/message.js";
 import { defineTool } from "../tools/tool.js";
 import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
@@ -715,6 +715,36 @@ export function storageConformance(
           }
         }
         expect((await backend.checkpoints.list("t1")).map((cp) => cp.state.messages)).toEqual(expected.map(([, history]) => history));
+      } finally { await backend.close(); }
+    });
+    it("lists which checkpoints can be forked as the history grows and is cut", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const ask = human("ask", "m1");
+        const calls = MessageCodec.encode(new AssistantMessage(["one", "two"].map((toolCallId) =>
+          ({ type: "tool-call" as const, toolName: "lookup", toolCallId, arguments: {} })), { id: "m2" }));
+        const result = (toolCallId: string) => MessageCodec.encode(new ToolMessage("found", { id: "m-" + toolCallId, toolCallId }));
+        // Each history change, and whether every tool call is answered after it.
+        const changes: [CommitBatch["messages"], boolean][] = [
+          [{ keep: 0, append: [ask, calls] }, false],
+          [{ keep: 2, append: [result("one")] }, false],
+          [{ keep: 3, append: [] }, false],
+          [{ keep: 3, append: [result("two")] }, true],
+          [{ keep: 3, append: [] }, false],
+          [{ keep: 1, append: [] }, true],
+          [{ keep: 1, append: [calls, result("two"), result("one")] }, true],
+          [{ keep: 2, append: [result("one")] }, false],
+          [{ keep: 0, append: [ask] }, true],
+        ];
+        let batch: CommitBatch | undefined;
+        for (const [index, [messages]] of changes.entries()) {
+          batch = batch ? nextBatch(batch, String(index), messages) : { ...initialBatch(), messages };
+          await backend.commits.commit(batch, lease);
+        }
+        const { items } = await backend.checkpoints.page("t1", {});
+        expect(items.toSorted((a, b) => a.revision - b.revision).map(({ forkable, unsafeReason }) => ({ forkable, unsafeReason })))
+          .toEqual(changes.map(([, forkable]) => ({ forkable, unsafeReason: forkable ? null : "UnresolvedToolCalls" })));
       } finally { await backend.close(); }
     });
     it("preserves fencing counters through purge and cannot revive an old same-owner lease", async () => {

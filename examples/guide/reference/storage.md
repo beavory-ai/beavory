@@ -128,6 +128,7 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 - It throws `CommitConflict` if the commit ID was used for other content, the head moved, the Thread is soft-deleted (also at the right revision), the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
 - It throws `ThreadNotFound` if a fork's source Thread is gone or soft-deleted, or if the source checkpoint is missing or belongs to another Thread.
 - Soft-deleting a Thread clears it from Sessions that select it.
+- `CheckpointInfo.forkable` depends on the tool calls the whole history leaves open, and a batch holds only the change. Store the open calls with each checkpoint and derive the next ones from the parent's, the removed and the appended messages, or run `checkpointSafety()` when you list checkpoints.
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
 
@@ -171,7 +172,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, refused commits that write nothing, a fingerprint over the whole batch, a backend that validates by itself, the history read back from each change, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, refused commits that write nothing, a fingerprint over the whole batch, a backend that validates by itself, the history read back from each change, which checkpoints can be forked, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 

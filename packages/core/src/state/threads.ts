@@ -22,7 +22,7 @@ import type {
 import type { StorageBackend } from "./storage-ports.js";
 import { CommitCoordinator, canonicalJson } from "./commit.js";
 import { normalizeScope } from "./scope.js";
-import { LEASE_TTL_MS } from "./lease.js";
+import { LEASE_TTL_MS } from "../engine/frame.js";
 import { StateQueries } from "./queries.js";
 
 const REGISTRATION_CONFLICT = "RegistrationConflict";

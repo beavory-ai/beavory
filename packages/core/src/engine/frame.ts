@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Agent } from "../agent.js";
 import type { ExecutionRuntime } from "./runtime.js";
-import { errorInfo, type ErrorInfo } from "../errors.js";
+import { errorInfo, TessarError, type ErrorInfo } from "../errors.js";
 import type { JsonObject, JsonValue } from "../helpers/json.js";
 import type { MessageData } from "../messages/message.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
@@ -21,8 +21,17 @@ import type {
   SessionHookHandle,
   ThreadHookHandle,
 } from "../plugins/context.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../state/lease.js";
 import { stream as streamHooks } from "../events/type.js";
+
+/** How long a thread lease lasts before another owner may take it over. */
+export const LEASE_TTL_MS = 30_000;
+/** How often an active execution renews its lease; well inside LEASE_TTL_MS. */
+export const LEASE_RENEW_INTERVAL_MS = 10_000;
+/** A renew that failed while the execution still owns the thread is retried this soon. */
+const LEASE_RETRY_MS = 2_000;
+/** An execution that could not renew stops this long before its lease expires, so a new owner never runs beside it. */
+const LEASE_MARGIN_MS = 5_000;
+const OWNERSHIP_LOST = "OwnershipLost";
 
 export const INITIAL_STREAM_CURSOR: HandlerCursor = {
   eventId: streamHooks.before,
@@ -71,7 +80,8 @@ export interface ExecutionFrame {
   turnStartedAt?: number;
   effectLocks?: Map<string, Promise<unknown>>;
   commitQueue?: Promise<void>;
-  heartbeat?: ReturnType<typeof setInterval>;
+  /** Stops renewing the lease; set once watchLease started. */
+  stopHeartbeat?: () => void;
   ownershipError?: ErrorInfo;
   cancelReason?: string;
   /** Hook dispatches in flight: an abort requested from one cannot wait for the execution to end. */
@@ -227,25 +237,66 @@ export function createFrame(
   return frame;
 }
 
+/**
+ * Renews the execution's lease every LEASE_RENEW_INTERVAL_MS, one renew at a time. A renew that fails because another
+ * owner took the thread aborts the execution with OwnershipLost at once; any other failure is retried every
+ * LEASE_RETRY_MS, and the execution aborts only when no renew succeeded by LEASE_MARGIN_MS before its lease expires.
+ */
 export function watchLease(
   execution: ExecutionContext,
   frame: ExecutionFrame,
 ): void {
-  if (frame.heartbeat) return;
-  frame.heartbeat = setInterval(() => {
-    void execution.runtime.backend.ownership.renew(frame.lease, LEASE_TTL_MS).then(
+  if (frame.stopHeartbeat) return;
+  const { backend } = execution.runtime;
+  let stopped = false;
+  let next: ReturnType<typeof setTimeout> | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let renewError: unknown;
+  const stop = () => {
+    stopped = true;
+    clearTimeout(next);
+    clearTimeout(deadline);
+  };
+  const lose = (error: unknown) => {
+    stop();
+    frame.ownershipError = errorInfo(error, { source: "storage", backendId: backend.id });
+    frame.sink.controller.abort(OWNERSHIP_LOST);
+  };
+  // Counted on this process's clock from when the acquire or renew was sent, so it never runs past the stored expiry.
+  // shortcut: the acquire's time is taken as when watching started, a few storage reads later; LEASE_MARGIN_MS covers them.
+  const watchExpiry = (sentAt: number) => {
+    clearTimeout(deadline);
+    deadline = setTimeout(
+      () => lose(renewError ?? new TessarError(OWNERSHIP_LOST, "Lease could not be renewed before it expired")),
+      sentAt + LEASE_TTL_MS - LEASE_MARGIN_MS - Date.now(),
+    );
+    deadline.unref?.();
+  };
+  const schedule = (delay: number) => {
+    next = setTimeout(renew, delay);
+    next.unref?.();
+  };
+  const renew = () => {
+    const sentAt = Date.now();
+    backend.ownership.renew(frame.lease, LEASE_TTL_MS).then(
       (lease) => {
+        if (stopped) return;
         frame.lease = lease;
+        renewError = undefined;
+        watchExpiry(sentAt);
+        schedule(LEASE_RENEW_INTERVAL_MS);
       },
-      (error) => {
-        frame.ownershipError = errorInfo(error, {
-          source: "storage",
-          backendId: execution.runtime.backend.id,
-        });
-        frame.sink.controller.abort("OwnershipLost");
+      (error: unknown) => {
+        if (stopped) return;
+        if (TessarError.isInstance(error) && error.code === OWNERSHIP_LOST) return lose(error);
+        renewError = error;
+        schedule(LEASE_RETRY_MS);
       },
     );
-  }, LEASE_RENEW_INTERVAL_MS);
+  };
+  frame.stopHeartbeat = stop;
+  watchExpiry(Date.now());
+  schedule(LEASE_RENEW_INTERVAL_MS);
 }
 
 /** Account only observed attachment time; a crashed open segment is incomplete. */

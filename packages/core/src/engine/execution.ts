@@ -26,6 +26,7 @@ import {
   type DeliveryTarget,
 } from "./delivery.js";
 import {
+  LEASE_TTL_MS,
   createFrame,
   INITIAL_STREAM_CURSOR,
   watchLease,
@@ -46,7 +47,6 @@ import {
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
 import { structuredOutputMode } from "./output.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
 import { DEFAULT_CANCEL_REASON } from "./abort.js";
 
 const ERROR_CODE = {
@@ -366,7 +366,7 @@ export async function execute(
     if (frame) {
       if (TERMINAL_STREAM_STATUSES.includes(frame.stream.status) || !frame.admitted)
         execution.pendingModels.delete(frame.request.threadId);
-      if (frame.heartbeat) clearInterval(frame.heartbeat);
+      frame.stopHeartbeat?.();
       execution.active.delete(frame.stream.id);
       try {
         await detachSignals(frame, () =>
@@ -459,7 +459,7 @@ export async function cancel(
     execution.pendingModels.delete(threadId);
   } finally {
     if (frame) {
-      if (frame.heartbeat) clearInterval(frame.heartbeat);
+      frame.stopHeartbeat?.();
       await detachSignals(frame, () =>
         execution.runtime.backend.ownership.release(frame!.lease),
       );

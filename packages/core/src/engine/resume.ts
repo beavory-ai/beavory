@@ -5,6 +5,7 @@ import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as 
 import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
+  LEASE_TTL_MS,
   createFrame,
   INITIAL_STREAM_CURSOR,
   loadRecords,
@@ -27,7 +28,6 @@ import { bindSignals } from "./signal-delivery.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
 import { ExecutionPhase, type Checkpoint, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
 const TERMINAL_CAUSE = "Terminal";
@@ -330,7 +330,7 @@ export async function prepareRecovery(
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {
-    if (frame.heartbeat) clearInterval(frame.heartbeat);
+    frame.stopHeartbeat?.();
     await execution.runtime.backend.ownership.release(frame.lease);
     // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
     // agent.abort() and signals find it. Without the frame, whose lease is gone: signals take their own lease.

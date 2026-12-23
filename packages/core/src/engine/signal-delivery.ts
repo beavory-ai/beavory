@@ -7,13 +7,13 @@ import type {
   ExecutionFrame,
   ExecutionRequest,
 } from "./frame.js";
+import { LEASE_TTL_MS } from "./frame.js";
 import type { ExecutionRuntime } from "./runtime.js";
 import { CommitCoordinator } from "../state/commit.js";
 import type { Scope } from "../state/schema.js";
 import type { StreamStatus } from "../trace/records.js";
 import { normalizeScope } from "../state/scope.js";
 import { InputCapacity } from "../helpers/input-capacity.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
 
 const ALREADY_TERMINAL = "AlreadyTerminal";
 

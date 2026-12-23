@@ -7,7 +7,7 @@ import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
+import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/engine/frame.js";
 import { Agent, Controller, defineInterruption } from "../../src/index.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 
@@ -218,7 +218,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
   let effects = 0;
   let time = Date.now();
   const backend = createMemoryBackend({ clock: { now: () => new Date(time).toISOString() } });
-  if (outcome === "slow") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  if (outcome === "slow") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const harness = await MockRuntime.create({
     backend,
     limits: { maxToolCalls: 1 },

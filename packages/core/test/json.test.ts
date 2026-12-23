@@ -39,16 +39,12 @@ it("does not trust a non-JSON value returned by an array accessor during cloning
   const input = Object.defineProperty([], "0", {
     enumerable: true, get: () => ++reads === 1 ? 0 : new Date(0),
   });
-  let snapshot: unknown;
-  try { snapshot = immutable(input); } catch { return; }
-  expect(() => assertJson(snapshot)).not.toThrow();
+  expect(() => immutable(input)).toThrow(expect.objectContaining({ code: "InvalidData" }));
 });
 
 it("does not trust array indices that structuredClone turns into holes", () => {
   const input = Object.defineProperty([], "0", { value: 1, enumerable: false });
-  let snapshot: unknown;
-  try { snapshot = immutable(input); } catch { return; }
-  expect(() => assertJson(snapshot)).not.toThrow();
+  expect(() => immutable(input)).toThrow(expect.objectContaining({ code: "InvalidData" }));
 });
 
 it("validates the detached graph when source inspection changes earlier properties", () => {
@@ -57,8 +53,8 @@ it("validates the detached graph when source inspection changes earlier properti
     enumerable: false,
     value: new Proxy({}, { ownKeys() { input.value = new Date(0); return []; } }),
   });
-  let snapshot: unknown;
-  try { snapshot = immutable(input); } catch { return; }
+  const snapshot = immutable(input);
+  expect(snapshot.value).toBe(0);
   expect(() => assertJson(snapshot)).not.toThrow();
 });
 
@@ -130,4 +126,45 @@ it("never proves a parent of an unproven slow-path child", () => {
   expect(jsonSnapshots.has(snapshot)).toBe(false);
   expect(jsonSnapshots.has(snapshot.nested)).toBe(false);
   expect(immutable(snapshot).nested.values.extra).not.toBe(snapshot.nested.values.extra);
+});
+
+it("copies keys named like inherited read-only properties", () => {
+  Object.defineProperty(Object.prototype, "tessarReadOnly", { value: 1, writable: false, configurable: true });
+  try {
+    const snapshot = immutable({ tessarReadOnly: "own" });
+    expect(Object.hasOwn(snapshot, "tessarReadOnly")).toBe(true);
+    expect(snapshot.tessarReadOnly).toBe("own");
+  } finally { delete (Object.prototype as Record<string, unknown>).tessarReadOnly; }
+});
+
+it("rejects a key that disappears during the walk with InvalidData", () => {
+  expect(() => immutable(new Proxy({}, { ownKeys: () => ["x"] }))).toThrow(expect.objectContaining({ code: "InvalidData" }));
+  const input: Record<string, unknown> = {};
+  Object.defineProperty(input, "first", {
+    enumerable: true, value: new Proxy({}, {
+      ownKeys() { delete input.second; return []; },
+    })
+  });
+  input.second = 1;
+  expect(() => immutable(input)).toThrow(expect.objectContaining({ code: "InvalidData" }));
+});
+
+it("accepts proxies of plain data as detached, frozen, proven copies", () => {
+  const object = new Proxy({ a: [1, { b: 2 }] }, {});
+  const array = new Proxy([1, { c: 3 }], {});
+  for (const input of [object, array]) {
+    const snapshot = immutable(input);
+    expect(snapshot).not.toBe(input);
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(jsonSnapshots.has(snapshot)).toBe(true);
+    expect(snapshot).toEqual(JSON.parse(JSON.stringify(input)));
+  }
+});
+
+it("rejects a cycle in wide data quickly", () => {
+  const cyclic: Record<string, unknown> = { big: Array.from({ length: 20000 }, () => ({ n: 1 })) };
+  cyclic.self = cyclic;
+  const started = performance.now();
+  expect(() => immutable(cyclic)).toThrow(expect.objectContaining({ code: "InvalidData" }));
+  expect(performance.now() - started).toBeLessThan(250);
 });

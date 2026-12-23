@@ -61,13 +61,9 @@ export function assertStorableJson(value: unknown): asserts value is JsonValue {
 export function deepFreeze<T>(value: T): Readonly<T> {
   return freezeSnapshot(value, false);
 }
-// Ancestors are only searched past this depth: a cycle must revisit an ancestor, so it is still found.
-const CYCLE_CHECK_DEPTH = 32;
-const PROTO_KEY = "__proto__";
-
-/** Validates, copies, freezes and proves one JSON graph in a single walk. Each source value is read once. */
+/** Validates, copies, freezes and proves one JSON graph in a single walk. Plain data is read once per value; arrays that are not plain indexed data take the three-step path. */
 export function immutable<T>(value: T): Readonly<T> {
-  return snapshotOf(value, 0, []) as Readonly<T>;
+  return snapshotOf(value, []) as Readonly<T>;
 }
 
 // An array that is not plain indexed data (extra keys, holes, accessors, hidden elements) keeps the three-step path.
@@ -78,12 +74,12 @@ function snapshotSlow(value: object): unknown {
   return freezeSnapshot(copy, true);
 }
 
-function snapshotOf(value: unknown, depth: number, ancestors: object[]): unknown {
+function snapshotOf(value: unknown, ancestors: object[]): unknown {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "object") fail(INVALID_DATA, "Value is not serializable JSON");
   if (jsonSnapshots.has(value)) return value;
-  if (depth >= CYCLE_CHECK_DEPTH && ancestors.includes(value))
+  if (ancestors.includes(value))
     fail(INVALID_DATA, "Value is not serializable JSON");
   if (Array.isArray(value)) {
     const length = value.length;
@@ -97,7 +93,7 @@ function snapshotOf(value: unknown, depth: number, ancestors: object[]): unknown
         ancestors.pop();
         return snapshotSlow(value);
       }
-      const item = snapshotOf(descriptor.value, depth + 1, ancestors);
+      const item = snapshotOf(descriptor.value, ancestors);
       copy[index] = item;
       if (proven && item !== null && typeof item === "object") proven = jsonSnapshots.has(item);
     }
@@ -114,12 +110,13 @@ function snapshotOf(value: unknown, depth: number, ancestors: object[]): unknown
   ancestors.push(value);
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key === "symbol") fail(INVALID_DATA, "Symbol keys are not JSON");
-    const descriptor = Object.getOwnPropertyDescriptor(value, key)!;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor) fail(INVALID_DATA, "Value changed while it was read");
     if (!("value" in descriptor)) fail(INVALID_DATA, "Accessors are not JSON data");
-    const item = snapshotOf(descriptor.value, depth + 1, ancestors);
+    const item = snapshotOf(descriptor.value, ancestors);
     if (!descriptor.enumerable) continue; // validated, but left out of the copy like structuredClone
     if (proven && item !== null && typeof item === "object") proven = jsonSnapshots.has(item);
-    if (key === PROTO_KEY) Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true });
+    if (key in copy) Object.defineProperty(copy, key, { value: item, enumerable: true, writable: true, configurable: true });
     else copy[key] = item;
   }
   ancestors.pop();

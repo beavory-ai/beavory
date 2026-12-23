@@ -725,8 +725,9 @@ it("resumes with { interrupt, value } and aborts with { reason }", async () => {
     expect(resumed).toEqual(receipt);
     await blocker.running;
     expect(provider.calls[0]!.model.modelId).toBe("resumed-model");
-    await session.abort({ reason: "Esc" });
-    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "Esc" });
+    // An empty reason records the default, as agent.abort and a signal aborted with one do.
+    await session.abort({ reason: "" });
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   } finally { blocker.release("late"); await controller.dispose(); }
 });
 

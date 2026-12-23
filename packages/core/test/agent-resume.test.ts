@@ -539,7 +539,7 @@ it("releases a waiting standalone runtime after direct cancellation", async () =
   }
 });
 
-it("agent.abort cancels a running tool with its reason like session.abort", async () => {
+it.each([["Esc", "Esc"], ["", "Cancelled"]])("agent.abort cancels a running tool with its reason like session.abort (%j records %j)", async (reason, recorded) => {
   const running = Promise.withResolvers<void>();
   const toolReturn = Promise.withResolvers<string>();
   const cancels: string[] = [];
@@ -567,10 +567,11 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     const stream = agent.stream("write");
     const done = collect(stream);
     await running.promise;
-    await agent.abort(stream.id!, { reason: "Esc" });
+    await agent.abort(stream.id!, { reason });
     const end = (await done).find(event => event.type === events.end)!;
-    expect(end.payload.status).toBe("cancelled");
-    expect(cancels).toEqual(["Esc"]);
+    expect(end.payload).toMatchObject({ status: "cancelled", reason: recorded });
+    // An empty reason records the default, as a signal aborted with one does.
+    expect(cancels).toEqual([recorded]);
     expect((await controller.queries.requireThread(stream.threadId!)).activeStreamId).toBeNull();
   } finally { toolReturn.resolve("late"); await controller.dispose(); }
 });

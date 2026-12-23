@@ -65,7 +65,7 @@ import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
 import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
-import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { cancelReasonOf } from "./engine/abort.js";
 import { admitContext } from "./engine/execution-context.js";
 import { requireSchema } from "./helpers/schema-data.js";
 import { retryPosition } from "./engine/resume.js";
@@ -1020,8 +1020,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.check();
     return this.agent.sendSignal({ ...options, threadId: this.selected(), scope: this.scope() });
   }
-  async abort({ reason = DEFAULT_CANCEL_REASON }: { reason?: string } = {}): Promise<void> {
+  async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
+    // An empty reason records the default, as a signal aborted with one does.
+    const reason = cancelReasonOf(options.reason);
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;

@@ -310,10 +310,32 @@ test("explicit Session abort is separate from disconnect", async () => {
   await session.thread.create();
   await session.followUp("work");
   await expect.poll(() => model.calls.length).toBe(1);
-  await session.abort({ reason: "stop" });
+  // An empty reason records the default, as in core.
+  await session.abort({ reason: "" });
   await expect.poll(async () => (await session.state.get()).status).not.toBe("running");
+  expect(await session.state.get()).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   expect([await session.queue.count(), await session.queue.isEmpty()]).toEqual([0, true]);
   await expect(session.model.setEffort("unknown")).rejects.toBeInstanceOf(TessarClientError);
+});
+
+test("an Agent abort or a signal with an empty reason records the default reason, as in core", async () => {
+  const hold = new Promise<void>(() => { });
+  const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }]);
+  const host = await start({ controllers: [new Controller({ id: "empty", agent: new Agent({ id: "empty-reason", model }) })] }); server = host.server;
+  const agent = new TessarClient({ baseURL: host.url }).getAgent("empty-reason");
+  const stream = await agent.stream("one");
+  const iterator = stream[Symbol.asyncIterator]();
+  await iterator.next();
+  await expect.poll(() => model.calls.length).toBe(1);
+  await agent.abort(stream.id!, { reason: "" });
+  let final = (await iterator.next()).value as StateEvent;
+  for (let next = await iterator.next(); !next.done; next = await iterator.next()) final = next.value;
+  expect(final.payload.state).toMatchObject({ status: "cancelled", reason: "Cancelled" });
+  const signal = new AbortController();
+  const generating = agent.generate("two", { signal: signal.signal });
+  await expect.poll(() => model.calls.length).toBe(2);
+  signal.abort("");
+  expect(await generating).toMatchObject({ status: "cancelled", reason: "Cancelled" });
 });
 
 test("aborting a call's signal cancels the server execution and the call ends with the cancelled outcome, as in core; leaving a loop only detaches", async () => {

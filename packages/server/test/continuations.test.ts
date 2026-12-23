@@ -90,8 +90,9 @@ test("a continuation stream can be aborted through the abort route", async () =>
     const streaming = await post(path + "/stream", { resume: { interrupt: { id: suspended.interrupt.id, threadId: suspended.threadId }, value: "yes" } });
     expect(streaming.status).toBe(200);
     await expect.poll(() => model.calls.length).toBe(2);
-    expect((await post(path + "/streams/" + suspended.streamId + "/abort", { reason: "stop" })).status).toBe(204);
-    expect(frames(await streaming.text()).at(-1)!.payload.state.status).toBe("cancelled");
+    // An empty reason records the default, as in core and for a graph run.
+    expect((await post(path + "/streams/" + suspended.streamId + "/abort", { reason: "" })).status).toBe(204);
+    expect(frames(await streaming.text()).at(-1)!.payload.state).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   } finally { gate.resolve(); }
 });
 

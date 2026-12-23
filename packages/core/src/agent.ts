@@ -498,7 +498,9 @@ export class Agent<
     // The engine stores records; the Agent's types say which ones its tools, interruptions and outputSchema produce.
     return this.outcomes.get(stream as Stream)! as Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>>;
   }
-  async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
+  async abort(streamId: string, { reason: given, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
+    // An empty reason records the default, as a signal aborted with one does.
+    const reason = cancelReasonOf(given);
     const box = findSignalTarget(this, { streamId });
     if (!box) await this.notAbortable(streamId, scope);
     if (!box || box.sessionOwned || (scope !== undefined && box.scope !== undefined && !matchesScope(box.scope, scope)))

@@ -179,7 +179,7 @@ The crashed process's lease on the Thread lasts up to 30 seconds. Until it expir
 abort(options?: { reason?: string }): Promise<void>
 ```
 
-Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`. Resolves once the cancellation is stored, like `agent.abort()`; an abort that arrives while one of the execution's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the commit. Does nothing if the Thread has no active execution.
+Cancels the running or suspended execution on the selected Thread, frees the Thread and discards queued input. `reason` defaults to `"Cancelled"`, and an empty `reason` records it too, as for `agent.abort()`. Resolves once the cancellation is stored, like `agent.abort()`; an abort that arrives while one of the execution's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the commit. Does nothing if the Thread has no active execution.
 
 ### isIdle()
 

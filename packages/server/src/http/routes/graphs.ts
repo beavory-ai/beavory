@@ -1,5 +1,5 @@
 import { DEFAULT_CANCEL_REASON, errorInfo, systemClock, type JsonObject } from "@tessar/core";
-import type { GraphEvent, GraphOutcome, GraphRun } from "@tessar/graph";
+import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
   bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
@@ -19,10 +19,10 @@ const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
 /**
  * `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume or recover names its run in
- * `resume.runId` or `recover.runId`.
+ * `resume.runId` or `recover.runId`. `parity.types.test.ts` checks both lists are complete.
  */
-const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const;
-const GRAPH_RESUME_OPTION_FIELDS = ["maxSteps", "scope", "context"] as const;
+export const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const satisfies readonly (keyof GraphCallOptions)[];
+export const GRAPH_RESUME_OPTION_FIELDS = ["maxSteps", "scope", "context"] as const satisfies readonly (keyof GraphCallOptions)[];
 const GRAPH_INPUTS = ["input", "resume", "recover"] as const;
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;

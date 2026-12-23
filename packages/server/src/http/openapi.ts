@@ -136,7 +136,7 @@ export function openapiDocument(routes: readonly { path: string; method: string 
     if (route.method === "GET") {
       const paged = success(route.path, route.method).schema?.$ref === "#/components/schemas/Page";
       const query = [...(paged ? ["limit", "cursor"] : []),
-      ...(/\/api\/agents\/:agentId\/(sessions(?:\/:sessionId(?:\/(?:queue|models?|state(?:\/stream)?))?)?|records\/:namespace(?:\/:recordId)?)$/.test(route.path) ? ["scope"] : []),
+      ...(/\/api\/agents\/:agentId\/(sessions(?:\/:sessionId(?:\/(?:queue|models?|state(?:\/stream)?|threads(?:\/.+)?))?)?|records\/:namespace(?:\/:recordId)?)$/.test(route.path) ? ["scope"] : []),
       ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) ? ["scope"] : []),
       ...(route.path === "/api/graphs/:graphId/runs" ? ["status"] : []),
       ...(route.path.endsWith("/history") ? ["atCheckpointId"] : []),

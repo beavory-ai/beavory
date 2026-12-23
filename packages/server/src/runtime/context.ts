@@ -7,6 +7,7 @@ import { ThreadStateHub } from "./thread-state-hub.js";
 import { ObserverPlugin } from "./observer-plugin.js";
 
 const contexts = new WeakMap<Tessar, RuntimeContext>();
+const SHUT_DOWN_MESSAGE = "Tessar is shut down";
 
 export class RuntimeContext {
   readonly registry: RuntimeRegistry;
@@ -41,16 +42,16 @@ export class RuntimeContext {
     }
   }
   async ready(): Promise<void> {
-    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down");
+    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
     await this.initialization;
-    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down");
+    if (this.closing) throw new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE);
   }
   /**
    * Runs the graph run `graphId`/`runId` with a signal that shutdown or `abortGraphRun()` aborts, and keeps it until it
    * settles. `run` calls `started` once the run has started (`graph.started`).
    */
   track<T>(graphId: string, runId: string, run: (signal: AbortSignal, started: () => void) => Promise<T>): Promise<T> {
-    if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
+    if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE));
     const key = graphRunKey(graphId, runId);
     const started = Promise.withResolvers<boolean>(), settled = Promise.withResolvers<void>();
     const active = { controller: new AbortController(), started: started.promise, settled: settled.promise };
@@ -85,7 +86,8 @@ export class RuntimeContext {
   shutdown(): Promise<void> {
     this.closing = true;
     return this.disposal ??= (async () => {
-      this.graphShutdown.abort(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, "Tessar is shut down"));
+      // A string reason, so a cancelled run records it as its message, as an Agent does.
+      this.graphShutdown.abort(SHUT_DOWN_MESSAGE);
       await Promise.allSettled(this.graphRuns);
       await this.initialization.catch(() => { });
       this.hub.close();

@@ -80,9 +80,11 @@ export interface ForkOptions extends ThreadTarget {
   metadata?: JsonObject;
 }
 export interface PageOptions extends RequestOptions { limit?: number; cursor?: string }
+/** `scope` filters the read like a list's: an item outside it answers 404. */
+export interface ScopedRequestOptions extends RequestOptions { scope?: Scope }
 export interface ScopedPageOptions extends PageOptions { scope?: Scope }
-export interface ExecutionListOptions<S extends string = string> extends PageOptions { status?: S }
-export interface HistoryOptions extends PageOptions { atCheckpointId?: string }
+export interface ExecutionListOptions<S extends string = string> extends ScopedPageOptions { status?: S }
+export interface HistoryOptions extends ScopedPageOptions { atCheckpointId?: string }
 export interface AbortOptions extends RequestOptions { reason?: string }
 /** Pass the state's `interrupt` as is; only its `id` is sent. */
 export type ResumeInput<A extends AgentTypes = UntypedAgent> = AnswerTo<A["answer"]>;

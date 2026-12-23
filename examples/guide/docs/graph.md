@@ -926,7 +926,7 @@ for await (const event of events) {
 - **The stream names its run first.** `POST .../stream` answers with a `tessar-run-id` header before any event, so a client knows the run before it reads; `@tessar/client` exposes it as `events.runId`.
 - **Context is a call option.** Pass it in `options.context`; the graph's `contextSchema` parses it, and the run stores it for its resumes.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404, so `@tessar/client` retries it. `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
+- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404, so `@tessar/client` retries it. `tessar.shutdown()` cancels runs still in progress with the reason `Tessar is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
 
 ## Run graphs from the CLI
 

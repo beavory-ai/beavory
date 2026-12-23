@@ -1,7 +1,9 @@
 import { expectTypeOf, test } from "vitest";
 import type { AgentCallOptions, SendSignalOptions, Session, SessionCallOptions, SessionOptions } from "@tessar/core";
+import type { GraphCallOptions } from "@tessar/graph";
 import { AGENT_CALL_OPTION_FIELDS, SESSION_CALL_OPTION_FIELDS } from "../src/http/protocol.js";
 import { AGENT_SIGNAL_FIELDS } from "../src/http/routes/agents.js";
+import { GRAPH_CALL_OPTION_FIELDS, GRAPH_RESUME_OPTION_FIELDS } from "../src/http/routes/graphs.js";
 import { SESSION_CREATE_FIELDS, SESSION_SIGNAL_FIELDS } from "../src/http/routes/sessions.js";
 
 /** Every key of every member of a union. */
@@ -16,4 +18,7 @@ test("the server's accepted body keys are core's", () => {
   expectTypeOf<(typeof AGENT_SIGNAL_FIELDS)[number]>().toEqualTypeOf<KeysOf<SendSignalOptions>>();
   expectTypeOf<(typeof SESSION_SIGNAL_FIELDS)[number]>().toEqualTypeOf<KeysOf<Parameters<Session["sendSignal"]>[0]>>();
   expectTypeOf<(typeof SESSION_CREATE_FIELDS)[number]>().toEqualTypeOf<keyof SessionOptions>();
+  // The server passes the store and the request's signal; a resume or recover names its run in the body, not in runId.
+  expectTypeOf<(typeof GRAPH_CALL_OPTION_FIELDS)[number]>().toEqualTypeOf<Exclude<keyof GraphCallOptions, "store" | "signal">>();
+  expectTypeOf<(typeof GRAPH_RESUME_OPTION_FIELDS)[number]>().toEqualTypeOf<Exclude<keyof GraphCallOptions, "store" | "signal" | "runId">>();
 });

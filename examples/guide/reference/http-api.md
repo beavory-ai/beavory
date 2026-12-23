@@ -54,7 +54,7 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 | --- | --- | --- | --- |
 | POST | `/api/agents/:agentId/sessions` | 201 | Body `{ id?, scope?, metadata?, model?, threadId? }`. `model` is a model id or `{ providerId, modelId, connectionId? }`, as in core `createSession()`. |
 | GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
-| GET | `.../sessions/:sessionId` | 200 | Session descriptor. Query `scope`, as on every Session read below. |
+| GET | `.../sessions/:sessionId` | 200 | Session descriptor. Query `scope`, as on every Session and Thread read. |
 | POST | `.../sessions/:sessionId/dispose` | 204 | |
 | POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input, options? }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
 | POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interrupt: { id }, value, options? }`. Answers `{ streamId, threadId }`. |
@@ -75,7 +75,7 @@ Open `state/stream` before sending input: `follow-up` answers with a receipt, an
 
 ## Threads
 
-All paths start with `/api/agents/:agentId/sessions/:sessionId`.
+All paths start with `/api/agents/:agentId/sessions/:sessionId`. Every GET also takes query `scope`, which filters the Session like the [Session reads](#sessions).
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |

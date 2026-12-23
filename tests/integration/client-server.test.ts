@@ -186,6 +186,21 @@ test("client retries a failed Session execution with recover over HTTP", async (
   await expect(session.recover({ streamId: first.streamId })).rejects.toMatchObject({ status: 409, remote: { code: "AlreadyTerminal" } });
 });
 
+test("client Session and Thread reads take a scope: a Session outside it is 404, as core getSession({ scope }) finds none", async () => {
+  const host = await start({ controllers: [new Controller({ id: "scoped", agent: new Agent({ id: "scoped-agent", model: new MockModel([]) }) })] }); server = host.server;
+  const session = await new TessarClient({ baseURL: host.url }).getAgent("scoped-agent").sessions.create({ scope: { team: "a" } });
+  const thread = await session.thread.create();
+  const [mine, other] = [{ scope: { team: "a" } }, { scope: { team: "b" } }];
+  expect(await session.info(mine)).toMatchObject({ id: session.id, scope: { team: "a" } });
+  expect(await thread.info(mine)).toMatchObject({ id: thread.id });
+  const reads = [
+    () => session.info(other), () => session.queue.count(other), () => session.model.info(other), () => session.model.list(other),
+    () => session.state.get(other), () => session.state.stream(other), () => session.thread.list(other),
+    () => thread.info(other), () => thread.snapshot(other), () => thread.getHistory(other), () => thread.listStreams(other),
+  ];
+  for (const read of reads) await expect(read()).rejects.toMatchObject({ status: 404 });
+});
+
 test("disconnect and cancellation before iteration do not abort execution; viewers and selections stay independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });

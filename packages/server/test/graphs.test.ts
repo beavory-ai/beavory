@@ -54,7 +54,8 @@ describe("graph registration", () => {
     await running;
     await tessar.shutdown();
     const [stored] = (await store.list({ graphId: "slow" })).items;
-    expect(stored).toMatchObject({ status: "cancelled" });
+    // Like an Agent cancelled with a string reason, the run records why it stopped.
+    expect(stored).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "Tessar is shut down" } });
     expect(close).not.toHaveBeenCalled();
     await run;
     await expect(runtimeFor(tessar).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });

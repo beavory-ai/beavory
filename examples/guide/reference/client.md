@@ -101,7 +101,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 - `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId, streamId? }`; pass the outcome's `interrupt` as is. Only `id` and `threadId` are sent; `streamId` lets an aborted `signal` abort the resumed run.
 - `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
 
-`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover`, or a `recover` with any key besides `threadId` and `streamId`, rejects with `TessarClientError` `InvalidConfiguration` before any request, as in core. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover`, or a `recover` that is not an object or has any key besides `threadId` and `streamId`, rejects with `TessarClientError` `InvalidConfiguration` before any request, as in core. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 #### Cancellation
 
@@ -156,23 +156,23 @@ Returned by `agent.sessions.create()` or `agent.sessions.get(id)`. Routes below 
 
 | Method | Returns | Route |
 | --- | --- | --- |
-| `info(options?: RequestOptions)` | `Promise<SessionInfo>` | `GET` |
+| `info(options?: ScopedRequestOptions)` | `Promise<SessionInfo>` | `GET` |
 | `dispose(options?: RequestOptions)` | `Promise<void>` | `POST /dispose` |
 | `followUp(input: Input, ...[options]: CallArguments<SessionCallOptions>)` | `Promise<ExecutionReceipt>` | `POST /follow-up` |
 | `resume(input: ResumeInput, options?: SessionContinuationOptions)` | `Promise<ExecutionReceipt>` | `POST /resume` |
 | `recover(input: RecoverInput, options?: SessionContinuationOptions)` | `Promise<ExecutionReceipt>` | `POST /recover` |
 | `sendSignal(input: SessionSignalInput, options?: RequestOptions)` | `Promise<void>` | `POST /signals` |
 | `abort(options?: AbortOptions)` | `Promise<void>` | `POST /abort` |
-| `queue.count(options?: RequestOptions)` | `Promise<number>` | `GET /queue` |
-| `queue.isEmpty(options?: RequestOptions)` | `Promise<boolean>` | `GET /queue` |
-| `model.info(options?: RequestOptions)` | `Promise<ModelInfo>` | `GET /model` |
-| `model.list(options?: RequestOptions)` | `Promise<readonly ModelInfo[]>` | `GET /models` |
+| `queue.count(options?: ScopedRequestOptions)` | `Promise<number>` | `GET /queue` |
+| `queue.isEmpty(options?: ScopedRequestOptions)` | `Promise<boolean>` | `GET /queue` |
+| `model.info(options?: ScopedRequestOptions)` | `Promise<ModelInfo>` | `GET /model` |
+| `model.list(options?: ScopedRequestOptions)` | `Promise<readonly ModelInfo[]>` | `GET /models` |
 | `model.switch(model: string \| ModelRef, options?: RequestOptions & { modelOptions?: JsonObject })` | `Promise<void>` | `PUT /model` |
 | `model.setEffort(level: string, options?: RequestOptions)` | `Promise<void>` | `PUT /model/effort` |
-| `state.get(options?: RequestOptions)` | `Promise<State>` | `GET /state` |
-| `state.stream(options?: RequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
+| `state.get(options?: ScopedRequestOptions)` | `Promise<State>` | `GET /state` |
+| `state.stream(options?: ScopedRequestOptions)` | `Promise<StateStream>` | `GET /state/stream` (SSE) |
 
-`followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }`; both return `{ streamId, threadId }`. `SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Aborting the `signal` of `followUp()`, `resume()` or `recover()` cancels that call's execution, as a core call signal does, also after the call returned: the client sends `POST /abort` with `{ reason, streamId }`, the reason when it is a string and the receipt's `streamId`. A queued input is discarded with cause `cancelled`, a running execution is cancelled, and the rest of the queue stays. Aborted before the receipt, the request stays open and the abort is sent once the receipt arrives; the call resolves with the receipt at once, as in core, and the cancellation is stored in the background. Without one after 30 seconds, the request closes and the call rejects with the signal's reason. A refused abort, such as 404 `StreamNotFound` once the execution ended, is ignored. Each call's listener is removed when the signal aborts, which sends that call's abort once, or when the call fails before a receipt; it stays until then, because the client cannot see the execution end. Pass one signal per call, as with `fetch`: a signal reused across calls holds one listener per call and sends one abort per call. A signal that is already aborted rejects with its reason before any request. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
+`ScopedRequestOptions` is `RequestOptions` with `scope`. On every read, a Session and its Threads included, `scope` filters the Session like core `getSession(id, { scope })`: a Session outside it answers 404, and with `auth` a scope that conflicts with the user's answers 403. `followUp()` queues input and returns `{ streamId, threadId }`, not the answer; `streamId` is the id the input's run will have; the server answers 429 `InputQueueFull` when the queue is full. `resume()` takes `{ interrupt: { id }, value }`, so the state's `interrupt` can be passed as is, and `recover()` takes `{ streamId }` (anything but an object rejects with `InvalidConfiguration` before any request); both return `{ streamId, threadId }`. `SessionContinuationOptions` is `ExecutionOptions` without `id` and `scope`, which the Session owns: `model`, `modelOptions`, `context`, `limits`, `outputSchema` and `signal`. `SessionCallOptions` is the same, with `context` required when a [registered](#register) Agent's `contextSchema` has a required key. `sendSignal()` signals the selected Thread like core `session.sendSignal()`; `SessionSignalInput` is `{ content, persist?, tagName?, attributes?, metadata? }`, and the server answers 409 `ThreadNotSelected` without a selected Thread. `recover()` also retries a `"failed"` execution, for a retry button; see [Retry a failed execution](../docs/executions.md#retry-a-failed-execution). `model.switch()` reads a string like core `session.model.switch()`: an id from `model.list()`, or a model ID on the current provider; `modelOptions` apply over the model's defaults. Aborting the `signal` of `followUp()`, `resume()` or `recover()` cancels that call's execution, as a core call signal does, also after the call returned: the client sends `POST /abort` with `{ reason, streamId }`, the reason when it is a string and the receipt's `streamId`. A queued input is discarded with cause `cancelled`, a running execution is cancelled, and the rest of the queue stays. Aborted before the receipt, the request stays open and the abort is sent once the receipt arrives; the call resolves with the receipt at once, as in core, and the cancellation is stored in the background. Without one after 30 seconds, the request closes and the call rejects with the signal's reason. A refused abort, such as 404 `StreamNotFound` once the execution ended, is ignored. Each call's listener is removed when the signal aborts, which sends that call's abort once, or when the call fails before a receipt; it stays until then, because the client cannot see the execution end. Pass one signal per call, as with `fetch`: a signal reused across calls holds one listener per call and sends one abort per call. A signal that is already aborted rejects with its reason before any request. Open `state.stream()` before you submit input. The state stream stays open between runs, so a terminal status is not its end. Its `signal` only closes it; its `abort()` calls `session.abort()`.
 
 ### thread
 
@@ -182,7 +182,7 @@ Routes: [Threads](http-api.md#threads), below the Session path.
 | --- | --- | --- |
 | `thread.get(id: string)` | `ThreadClient` | none |
 | `thread.create(options?: CreateThreadOptions)` | `Promise<ThreadClient>` | `POST /threads` |
-| `thread.list(options?: PageOptions)` | `Promise<Page<ThreadData>>` | `GET /threads` |
+| `thread.list(options?: ScopedPageOptions)` | `Promise<Page<ThreadData>>` | `GET /threads` |
 | `thread.switch(id: string, options?: RequestOptions)` | `Promise<ThreadClient>` | `PUT /thread` |
 | `thread.rename(title: string, options: ThreadTarget)` | `Promise<void>` | `PATCH /threads/:threadId` |
 | `thread.fork(options: ForkOptions)` | `Promise<ThreadClient>` | `POST /threads/:threadId/fork` |
@@ -197,20 +197,20 @@ Returned by `session.thread.get(id)`, `create()`, `switch()` and `fork()`. Route
 
 | Method | Returns | Route |
 | --- | --- | --- |
-| `info(options?: RequestOptions)` | `Promise<ThreadDescriptor>` | `GET` |
-| `snapshot(options?: RequestOptions)` | `Promise<SnapshotData>` | `GET /snapshot` |
+| `info(options?: ScopedRequestOptions)` | `Promise<ThreadDescriptor>` | `GET` |
+| `snapshot(options?: ScopedRequestOptions)` | `Promise<SnapshotData>` | `GET /snapshot` |
 | `getHistory(options?: HistoryOptions)` | `Promise<HistoryPage>` | `GET /history` |
-| `listCheckpoints(options?: PageOptions)` | `Promise<Page<CheckpointSummary>>` | `GET /checkpoints` |
-| `getCheckpoint(id: string, options?: RequestOptions)` | `Promise<CheckpointData>` | `GET /checkpoints/:checkpointId` |
+| `listCheckpoints(options?: ScopedPageOptions)` | `Promise<Page<CheckpointSummary>>` | `GET /checkpoints` |
+| `getCheckpoint(id: string, options?: ScopedRequestOptions)` | `Promise<CheckpointData>` | `GET /checkpoints/:checkpointId` |
 | `listStreams(options?: ExecutionListOptions)` | `Promise<Page<StreamData>>` | `GET /streams` |
-| `getStream(id: string, options?: RequestOptions)` | `Promise<StreamData>` | `GET /streams/:streamId` |
+| `getStream(id: string, options?: ScopedRequestOptions)` | `Promise<StreamData>` | `GET /streams/:streamId` |
 | `listTurns(options?: ExecutionListOptions)` | `Promise<Page<TurnData>>` | `GET /turns` |
 | `listModelAttempts(options?: ExecutionListOptions)` | `Promise<Page<ModelAttemptData>>` | `GET /model-attempts` |
 | `listToolExecutions(options?: ExecutionListOptions)` | `Promise<Page<ToolExecutionData>>` | `GET /tool-executions` |
 | `listInterrupts(options?: ExecutionListOptions)` | `Promise<Page<InterruptData>>` | `GET /interrupts` |
-| `getInterrupt(id: string, options?: RequestOptions)` | `Promise<InterruptData>` | `GET /interrupts/:interruptId` |
+| `getInterrupt(id: string, options?: ScopedRequestOptions)` | `Promise<InterruptData>` | `GET /interrupts/:interruptId` |
 
-`HistoryOptions` adds `atCheckpointId` to `PageOptions`; `HistoryPage` adds the `checkpointId` and `revision` it was read at. `ExecutionListOptions` adds a `status` filter.
+Every read takes `scope`, which filters the Session the Thread is read through, as on [SessionClient](#sessionclient). `HistoryOptions` adds `atCheckpointId` to `ScopedPageOptions`; `HistoryPage` adds the `checkpointId` and `revision` it was read at. `ExecutionListOptions` adds a `status` filter.
 
 ## GraphClient
 
@@ -333,7 +333,7 @@ All exported types are JSON shapes of what the server sends; dates are ISO strin
 
 | Group | Types |
 | --- | --- |
-| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `CallArguments`, `SessionCallOptions`, `SessionContinuationOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphCallOptionsFor`, `GraphAbortOptions`, `GraphRunsOptions` |
+| Options | `TessarClientOptions`, `RequestOptions`, `ExecutionOptions`, `ExecutionOptionsFor`, `CallArguments`, `SessionCallOptions`, `SessionContinuationOptions`, `SessionOptions`, `CreateThreadOptions`, `ThreadTarget`, `ForkOptions`, `PageOptions`, `ScopedRequestOptions`, `ScopedPageOptions`, `ExecutionListOptions`, `HistoryOptions`, `AbortOptions`, `RecordsOptions`, `GraphRunOptions`, `GraphCallOptions`, `GraphCallOptionsFor`, `GraphAbortOptions`, `GraphRunsOptions` |
 | Inputs | `Input` (text, a message or messages), `AgentInput`, `ResumeTarget`, `RecoverTarget`, `ResumeInput`, `RecoverInput`, `SignalInput`, `SessionSignalInput`, `AppendRecordInput`, `GraphInput`, `GraphAnswerInput` |
 | Agents and sessions | `AgentInfo`, `ToolInfo`, `GenerateResult`, `SessionInfo`, `SessionData`, `ModelInfo`, `ExecutionReceipt`, `State`, `StateEvent` |
 | Threads | `ThreadDescriptor`, `ThreadData`, `SnapshotData`, `CheckpointData`, `CheckpointSummary`, `HistoryPage`, `StreamData`, `TurnData`, `ModelAttemptData`, `ToolExecutionData`, `InterruptData`, `RecordData` |

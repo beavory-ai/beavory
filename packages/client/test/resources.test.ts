@@ -89,6 +89,34 @@ test("handles are local and all runtime methods map to the existing routes", asy
   expect((await session.thread.switch("t")).id).toBe("created");
 });
 
+test("Session and Thread reads send scope as the JSON scope query, as records.get does", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ count: 0, isEmpty: true, items: [], nextCursor: null }));
+  const session = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a").sessions.get("s");
+  const thread = session.thread.get("t");
+  const scope = { team: "a" }, q = "scope=" + encodeURIComponent(JSON.stringify(scope));
+  const S = "/api/agents/a/sessions/s", T = S + "/threads/t";
+  const cases: [() => Promise<unknown>, string][] = [
+    [() => session.info({ scope }), S], [() => session.queue.count({ scope }), S + "/queue"], [() => session.queue.isEmpty({ scope }), S + "/queue"],
+    [() => session.model.info({ scope }), S + "/model"], [() => session.model.list({ scope }), S + "/models"],
+    [() => session.state.get({ scope }), S + "/state"], [() => session.thread.list({ scope, limit: 2 }), S + "/threads?" + q + "&limit=2"],
+    [() => thread.info({ scope }), T], [() => thread.snapshot({ scope }), T + "/snapshot"],
+    [() => thread.getHistory({ scope }), T + "/history"], [() => thread.listCheckpoints({ scope }), T + "/checkpoints"],
+    [() => thread.getCheckpoint("cp", { scope }), T + "/checkpoints/cp"], [() => thread.getStream("run", { scope }), T + "/streams/run"],
+    [() => thread.getInterrupt("i", { scope }), T + "/interrupts/i"], [() => thread.listStreams({ scope, status: "failed" }), T + "/streams?" + q + "&status=failed"],
+    [() => thread.listTurns({ scope }), T + "/turns"], [() => thread.listModelAttempts({ scope }), T + "/model-attempts"],
+    [() => thread.listToolExecutions({ scope }), T + "/tool-executions"], [() => thread.listInterrupts({ scope }), T + "/interrupts"],
+  ];
+  for (const [call, path] of cases) {
+    fetcher.mockClear();
+    await call();
+    expect(String(fetcher.mock.calls[0]![0]), path).toBe("http://test" + path + (path.includes("?") ? "" : "?" + q));
+  }
+  fetcher.mockResolvedValueOnce(new Response("", { headers: { "content-type": "text/event-stream" } }));
+  const stream = await session.state.stream({ scope });
+  expect(String(fetcher.mock.calls.at(-1)![0])).toBe("http://test" + S + "/state/stream?" + q);
+  for await (const _event of stream);
+});
+
 test("graph handles are local and map to the graph routes", async () => {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ runId: "r", items: [], nextCursor: "next" }));
   const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
@@ -504,12 +532,18 @@ test("a graph recover with any other key is rejected before any request, as in c
   expect(fetcher).not.toHaveBeenCalled();
 });
 
-test("an Agent recover with any other key is rejected before any request, as in core", async () => {
+test("an Agent recover that is not exactly { threadId, streamId } is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-  const input = { recover: { threadId: "t", streamId: "s", extra: 1 } } as never;
-  for (const call of [() => agent.generate(input), () => agent.stream(input)])
-    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+  for (const recover of [{ threadId: "t", streamId: "s", extra: 1 }, null, "s", [], 1]) {
+    const input = { recover } as never;
+    for (const call of [() => agent.generate(input), () => agent.stream(input)])
+      await expect(call(), JSON.stringify(recover)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+  }
+  // A Session recover names only its stream; a target that is not an object is rejected the same way.
+  const session = agent.sessions.get("s");
+  for (const input of [null, "s", [], 1] as never[])
+    await expect(session.recover(input), JSON.stringify(input)).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes { streamId }" });
   expect(fetcher).not.toHaveBeenCalled();
 });
 

@@ -41,9 +41,14 @@ export function scoped(boundary: Scope | undefined, requested?: Scope): Scope | 
     throw new TessarServerError(SERVER_ERROR_CODE.FORBIDDEN, "Scope conflicts with authenticated identity");
   return normalizeScope({ ...extra, ...boundary });
 }
-/** The scope of a GET route for one item that takes only `?scope`: a filter within the authenticated scope, as on lists. */
+/** A GET route's query: `scope` is a filter within the authenticated scope, as on lists; `fields` are the route's own. */
+export function readQuery(c: EndpointRequest, fields: readonly string[] = []): { scope: Scope | undefined; query: Record<string, any> } {
+  const { scope, ...rest } = query(c, [...fields, "scope"]);
+  return { scope: scoped(c.scope, scope), query: rest };
+}
+/** The scope of a GET route that takes only `?scope`. */
 export function readScope(c: EndpointRequest): Scope | undefined {
-  return scoped(c.scope, query(c, ["scope"]).scope);
+  return readQuery(c).scope;
 }
 export function visible(scope: Scope, boundary?: Scope): boolean {
   return boundary === undefined || matchesScope(scope, boundary);

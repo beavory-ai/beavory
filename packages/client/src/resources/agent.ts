@@ -8,7 +8,7 @@ import { parseOutput, wireOptions } from "../output.js";
 import type { z } from "zod";
 import type { Scope } from "../wire.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
-import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
+import type { AgentInfo, ToolInfo, AgentInput, RecoverTarget, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
 /** What the abort route answers until the call's request reaches core and registers the execution. */
 const NOT_REGISTERED = ["StreamNotFound"] as const;
@@ -128,8 +128,9 @@ function executionInput(input: AgentInput): { input: AgentInput } | { resume: ob
     const { interrupt: { id, threadId }, value } = input.resume;
     return { resume: { interrupt: { id, threadId }, value } };
   }
-  const { threadId, streamId, ...rest } = input.recover!;
-  if (Object.keys(rest).length)
+  const recover: unknown = input.recover;
+  if (!recover || typeof recover !== "object" || Array.isArray(recover) || Object.keys(recover).some(key => key !== "threadId" && key !== "streamId"))
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
+  const { threadId, streamId } = recover as RecoverTarget;
   return { recover: { threadId, streamId } };
 }

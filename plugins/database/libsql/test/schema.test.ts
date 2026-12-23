@@ -51,7 +51,7 @@ it("indexes record lookups by ID and what purge and commit filter on", async () 
     expect(plan("SELECT body FROM streams WHERE thread_id='t' AND id='s' AND to_revision IS NULL"))
       .toMatch(/USING INDEX streams_current \(thread_id=\? AND id=\?\)/);
     expect(plan("UPDATE messages SET to_revision=2 WHERE thread_id='t' AND position>=1 AND to_revision IS NULL"))
-      .toMatch(/USING INDEX messages_history \(thread_id=\? AND position>\?\)/);
+      .toMatch(/USING INDEX messages_position \(thread_id=\? AND position>\?\)/);
   } finally {
     db.close();
   }

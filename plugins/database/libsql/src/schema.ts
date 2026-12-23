@@ -146,6 +146,8 @@ function stateTables(prefix: string): Table[] {
     },
     versioned("messages", [
       { name: "history", on: "(thread_id,position,from_revision)" },
+      // Closing the messages after the kept ones must not read those closed before.
+      { name: "position", on: "(thread_id,position) WHERE to_revision IS NULL" },
     ]),
     // executions.get(kind, id) without a Thread looks records up by ID alone.
     ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),

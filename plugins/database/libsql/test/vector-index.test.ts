@@ -4,7 +4,8 @@ import { DatabaseSync as NativeDatabase } from "node:sqlite";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { LibsqlVectorStore } from "../src/vector.js";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 
 async function fixture() {
@@ -113,4 +114,20 @@ it("rolls back native index deletion if deleting the stored record fails", async
       expect((await store.searchText("keep")).map(r => r.id)).toEqual([id]);
     }
   } finally { inspect.close(); await store.close(); }
+});
+
+it("checks for taken names only until the collection has its index", async () => {
+  const database = new Database(await fixture());
+  const prepare = vi.spyOn(database, "prepare");
+  const store = new LibsqlVectorStore({ database, embedding: { ref: { providerId: "fixture", modelId: "model" }, embedDocuments: async () => [[1, 0]], embedQuery: async () => [1, 0] } });
+  /** How many statements of one insert read `sqlite_master` other than for the one table. */
+  const searches = async () => {
+    prepare.mockClear();
+    await store.insert([content("text")]);
+    return prepare.mock.calls.filter(([sql]) => sql.includes("sqlite_master") && !/AND name=\?$/.test(sql)).length;
+  };
+  try {
+    expect(await searches()).toBe(1);
+    expect(await searches()).toBe(0);
+  } finally { database.close(); }
 });

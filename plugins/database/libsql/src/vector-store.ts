@@ -73,8 +73,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
         invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
       this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_models(name,model) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
         .run(this.#collection, canonicalJson(this.#model));
-      if (dimensions !== null) this.#ensureIndex(dimensions);
-      else rag(() => hasVectorIndex(this.#db, this.#indexTable));
+      if (!rag(() => hasVectorIndex(this.#db, this.#indexTable)) && dimensions !== null) this.#createIndex(dimensions);
       if (!rag(() => hasTextIndex(this.#db, this.#textTable))) {
         createTextIndex(this.#db, this.#textTable);
         this.#db.prepare(`INSERT INTO "${this.#textTable}"(rowid,text)
@@ -256,15 +255,20 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
   }
 
   #ensureIndex(dimensions: number): void {
+    // Saved dimensions mean that Tessar created the table: an exact lookup is enough, where the full check reads more under the write lock.
+    const created = this.#dimensions() !== null
+      && this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#indexTable);
     this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_collections(name,dimensions) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
       .run(this.#collection, dimensions);
     const expected = this.#dimensions();
     if (expected !== dimensions) invalid("Embedding dimensions do not match the collection");
-    if (!rag(() => hasVectorIndex(this.#db, this.#indexTable))) {
-      createVectorIndex(this.#db, this.#indexTable, dimensions);
-      this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding)
-        SELECT sequence,vector32(vector) FROM ${this.#db.prefix}vectors WHERE collection=?`).run(this.#collection);
-    }
+    if (!created && !rag(() => hasVectorIndex(this.#db, this.#indexTable))) this.#createIndex(dimensions);
+  }
+
+  #createIndex(dimensions: number): void {
+    createVectorIndex(this.#db, this.#indexTable, dimensions);
+    this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding)
+      SELECT sequence,vector32(vector) FROM ${this.#db.prefix}vectors WHERE collection=?`).run(this.#collection);
   }
 
 }

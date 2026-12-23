@@ -6,6 +6,9 @@ export { recordTables };
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
+// What libSQL and FTS5 create beside a vector index and a text table.
+const VECTOR_INDEX_SUFFIXES = ["_shadow", "_shadow_idx"] as const;
+const TEXT_TABLE_SUFFIXES = ["_data", "_idx", "_content", "_docsize", "_config"] as const;
 const TEXT_TABLE = /^CREATE VIRTUAL TABLE .* USING fts5\(text\)$/s;
 
 interface Table {
@@ -41,14 +44,15 @@ function createTables(db: Database, tables: readonly Table[]): void {
 interface DatabaseObject { key: string; type: string; name: string; tbl_name: string; sql: string }
 
 /**
- * The tables, views and indexes whose names begin with `start`, by lower-case name: they share one case-insensitive name
- * space. A temporary table comes last, because it hides a stored one of the same name.
+ * The tables, views and indexes under the lower-case `names`: they share one case-insensitive name space. A temporary table
+ * comes last, because it hides a stored one of the same name.
  */
-function readObjects(db: Database, start: string): Map<string, DatabaseObject> {
+function readObjects(db: Database, names: readonly string[]): Map<string, DatabaseObject> {
   const rows = db.prepare(`SELECT lower(name) AS key,type,name,tbl_name,sql FROM sqlite_master
-    WHERE type IN ('table','view','index') AND substr(lower(name),1,length(?))=?
+    WHERE type IN ('table','view','index') AND name COLLATE NOCASE IN (SELECT value FROM json_each(?))
     UNION ALL SELECT lower(name),'temporary '||type,name,tbl_name,sql FROM sqlite_temp_master
-    WHERE type IN ('table','view') AND substr(lower(name),1,length(?))=?`).all(start, start, start, start) as DatabaseObject[];
+    WHERE type IN ('table','view') AND name COLLATE NOCASE IN (SELECT value FROM json_each(?))`)
+    .all(JSON.stringify(names), JSON.stringify(names)) as DatabaseObject[];
   return new Map(rows.map((row) => [row.key, row]));
 }
 
@@ -64,7 +68,8 @@ const isIndexOn = (object: DatabaseObject | undefined, table: string) =>
  * only when every one exists with its columns; a single table that looks right can be the application's.
  */
 function assertNames(db: Database, tables: readonly Table[]): void {
-  const objects = readObjects(db, db.prefix);
+  const objects = readObjects(db, tables.flatMap(({ name, indexes = [] }) =>
+    [db.prefix + name, ...indexes.map((index) => `${db.prefix}${name}_${index.name}`)]));
   for (const { name, columns, indexes = [] } of tables) {
     const table = db.prefix + name, object = objects.get(table);
     if (object && !(object.type === "table" && readColumns(db, table).join() === columns.map((column) => column.split(" ", 2).join(" ")).join()))
@@ -191,20 +196,18 @@ export function initializeVectorSchema(db: Database): void {
 
 /** Whether the collection's vector table exists, with vectors of any size. It is Tessar's only together with its index. */
 export function hasVectorIndex(db: Database, table: string): boolean {
-  const objects = readObjects(db, table), index = `${table}_idx`;
+  const index = `${table}_idx`;
+  const objects = readObjects(db, [table, index, ...VECTOR_INDEX_SUFFIXES.map((suffix) => index + suffix)]);
   if (objects.get(table)?.type === "table" && isIndexOn(objects.get(index), table)
     && /^record_sequence INTEGER,embedding F32_BLOB\(\d+\)$/.test(readColumns(db, table).join())) return true;
-  // libSQL keeps the index in tables named after it.
-  const object = [...objects.values()].find(({ key }) => key === table || key.startsWith(index));
-  if (object) taken(object);
+  for (const object of objects.values()) taken(object);
   return false;
 }
 
 /** Whether the collection's FTS5 table exists. */
 export function hasTextIndex(db: Database, table: string): boolean {
-  const objects = readObjects(db, table), text = objects.get(table);
+  const objects = readObjects(db, [table, ...TEXT_TABLE_SUFFIXES.map((suffix) => table + suffix)]), text = objects.get(table);
   if (text?.type === "table" && TEXT_TABLE.test(text.sql)) return true;
-  // FTS5 keeps its data in tables named after this one.
   for (const object of objects.values()) taken(object);
   return false;
 }

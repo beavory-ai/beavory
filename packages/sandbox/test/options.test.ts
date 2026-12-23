@@ -48,6 +48,8 @@ it("keeps the accepted forms", () => {
   // Valid internationalised names keep a zero-width non-joiner (Persian) and ß.
   expect(domainList(["\u0645\u06cc\u200c\u0631\u0648.ir", "fa\u00df.de", "BÜCHER.de"], "allowedDomains"))
     .toEqual(["xn--wgb3bk04c632h.ir", "xn--fa-hia.de", "xn--bcher-kva.de"]);
+  // A name written decomposed (u + combining diaeresis, as macOS often gives it) is the same host as its composed form.
+  expect(domainList(["bu\u0308cher.de", "*.BU\u0308CHER.de"], "allowedDomains")).toEqual(["xn--bcher-kva.de", "*.xn--bcher-kva.de"]);
 });
 
 it("lowercases host names and keeps a leading *. wildcard", () => {

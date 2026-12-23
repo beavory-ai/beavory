@@ -46,9 +46,10 @@ export function domainList(value: unknown, name: string): readonly string[] {
     const literal = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
     // The parser decodes `%`, drops whitespace and some format characters, and maps others (fullwidth letters,
     // ideographic dots, ligatures), so a name is kept only when it reads back as written: as given, or as its Unicode
-    // form. A wildcard over an address would match names the URL parser rejects, so nothing. IPv4 only as a dotted quad:
-    // the parser also reads shorthand (0, 1.2.3, 0x7f.1, leading zeros), which would silently allow another address.
-    const lower = raw.toLowerCase();
+    // form, composed (NFC): a decomposed ü is the same host. A wildcard over an address would match names the URL
+    // parser rejects, so nothing. IPv4 only as a dotted quad: the parser also reads shorthand (0, 1.2.3, 0x7f.1,
+    // leading zeros), which would silently allow another address.
+    const lower = raw.normalize("NFC").toLowerCase();
     const valid = address
       ? !wildcard && (isIP(host) === IPV4 ? host === raw : isIP(literal) === IPV6)
       : (host === lower || domainToUnicode(host) === lower)

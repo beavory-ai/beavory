@@ -111,7 +111,8 @@ the sandbox.
   `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`):
   `*`, `*.`, a URL or a port, a `*.` before an IP address, more than 253
   characters, and entries the proxy would read as another host. A name must
-  read back as written, as given or as its Unicode form, so `%`
+  read back as written, as given or as its Unicode form, compared in Unicode
+  NFC (a decomposed `ü` counts as the composed one), so `%`
   (`ex%61mple.com`), whitespace, dropped characters such as a soft hyphen, and
   mapped ones such as fullwidth letters (`ｅxample.com`), ideographic dots
   (`example。com`) or ligatures (`ﬁle.com`) are rejected, while valid

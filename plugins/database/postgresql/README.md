@@ -34,7 +34,9 @@ connection strings, TLS, and other native driver settings when creating the pool
 `pg` and its TypeScript declarations are optional peers installed by your application.
 
 The configured role needs permission to create the schema, tables, and indexes,
-and to read and write them. Schema names must match `[a-zA-Z_][a-zA-Z0-9_]{0,62}`.
+and to read and write them. Opening creates only what is missing and otherwise sends
+no DDL, so it does not block running commits, and a role that may only use the tables
+can open storage that another role created. Schema names must match `[a-zA-Z_][a-zA-Z0-9_]{0,62}`.
 Use a separate schema per application or environment. Existing application tables
 outside that schema are untouched. All backend instances for the same store must
 use the same database and schema.

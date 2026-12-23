@@ -4,6 +4,10 @@ import type { Database } from "./database.js";
 
 const COMMIT_CONFLICT = "CommitConflict";
 const UNIQUE_VIOLATION = "23505";
+/** A unique violation in the catalogs, or a table, index, type or schema that exists. */
+const NAME_TAKEN: readonly (string | undefined)[] = [UNIQUE_VIOLATION, "42P07", "42710", "42P06"];
+/** The first two can meet a new schema and then a new table; a third needs yet another writer. */
+const NAME_ATTEMPTS = 3;
 export const KEY_EXISTS = "Storage key already exists";
 
 export async function transaction<T>(
@@ -52,6 +56,19 @@ export async function storageTransaction<T>(
     if (isUniqueViolation(error)) fail(COMMIT_CONFLICT, KEY_EXISTS);
     throw error;
   }
+}
+
+/**
+ * Runs a transaction that checks names and then creates them. When someone else created one in between, a new run sees it:
+ * it then refuses the name or finds Tessar's own tables complete.
+ */
+export async function retryTakenNames<T>(run: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++)
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt === NAME_ATTEMPTS || !NAME_TAKEN.includes((error as { code?: string } | null)?.code)) throw error;
+    }
 }
 
 export const isUniqueViolation = (error: unknown): boolean =>

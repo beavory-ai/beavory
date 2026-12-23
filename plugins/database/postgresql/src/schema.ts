@@ -1,7 +1,7 @@
 import type { PoolClient } from "pg";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
-import { storageTransaction } from "./transaction.js";
+import { retryTakenNames, transaction } from "./transaction.js";
 
 export const recordTables = [
   "streams",
@@ -10,6 +10,7 @@ export const recordTables = [
   "tool_executions",
   "interrupts",
 ] as const;
+export const MESSAGES = "messages";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
@@ -36,30 +37,36 @@ interface Table {
 
 export async function initializeSchema(db: Database): Promise<void> {
   const metadata = db.table("schema_metadata");
-  await storageTransaction(db, async (client) => {
+  await retryTakenNames(() => transaction(db, async (client) => {
     await createTables(client, db, stateTables(db));
     const { rows } = await client.query(`SELECT version FROM ${metadata} WHERE id='postgresql'`);
     if (rows[0] && rows[0].version !== SCHEMA_VERSION)
       fail(INVALID_CONFIGURATION, `Unsupported PostgreSQL schema version in table "schema_metadata" of the schema "${db.schema}"; if the table is not Tessar's, set the schema option`);
-    await client.query(`INSERT INTO ${metadata}(id,version) VALUES('postgresql',$1) ON CONFLICT(id) DO NOTHING`, [SCHEMA_VERSION]);
-  }, [INITIALIZE_LOCK]);
+    if (!rows[0]) await client.query(`INSERT INTO ${metadata}(id,version) VALUES('postgresql',$1)`, [SCHEMA_VERSION]);
+  }, [INITIALIZE_LOCK]));
 }
 
 /** Creates what is missing, once every name is known to be free or already Tessar's. Runs inside the opening transaction. */
 async function createTables(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
-  assertNames(db, await readObjects(client, db, tables), tables);
-  await createMissing(client, db, tables);
+  const objects = await readObjects(client, db, tables);
+  assertNames(db, objects, tables);
+  await createMissing(client, db, tables, objects);
 }
 
-async function createMissing(client: PoolClient, db: Database, tables: readonly Table[]): Promise<void> {
-  await client.query([
-    `CREATE SCHEMA IF NOT EXISTS "${db.schema}"`,
-    ...tables.flatMap(({ name, columns, constraints = [], indexes = [] }) => [
-      `CREATE TABLE IF NOT EXISTS ${db.table(name)}(${[...columns, ...constraints].join(",")})`,
-      ...indexes.filter(({ on }) => on).map((index) =>
-        `CREATE ${index.unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS "${name}_${index.name}" ON ${db.table(name)}${index.on}`),
-    ]),
-  ].join(";\n"));
+/**
+ * Sends DDL only for what `objects` lacks. `IF NOT EXISTS` would lock an existing table against the commits that write it,
+ * need its ownership, and accept one the application created since the check.
+ */
+async function createMissing(client: PoolClient, db: Database, tables: readonly Table[], objects: Map<string, DatabaseObject>): Promise<void> {
+  const statements = tables.flatMap(({ name, columns, constraints = [], indexes = [] }) => [
+    ...(objects.has(name) ? [] : [`CREATE TABLE ${db.table(name)}(${[...columns, ...constraints].join(",")})`]),
+    ...indexes.filter((index) => index.on && !objects.has(`${name}_${index.name}`)).map((index) =>
+      `CREATE ${index.unique ? "UNIQUE " : ""}INDEX "${name}_${index.name}" ON ${db.table(name)}${index.on}`),
+  ]);
+  if (!statements.length) return;
+  const { rows } = await client.query("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1", [db.schema]);
+  if (!rows.length) statements.unshift(`CREATE SCHEMA "${db.schema}"`);
+  await client.query(statements.join(";\n"));
 }
 
 interface DatabaseObject { name: string; kind: string; indexed: string | null; columns: string[] | null }
@@ -174,7 +181,7 @@ function stateTables({ table }: Database): Table[] {
         { name: "scope", on: " USING GIN ((body->'scope'))" },
       ],
     },
-    versioned("messages", [
+    versioned(MESSAGES, [
       { name: "history", on: "(thread_id,position,from_revision)" },
       // Closing the messages after the kept ones must not read those closed before.
       { name: "position", on: "(thread_id,position) WHERE to_revision IS NULL" },
@@ -188,7 +195,7 @@ export const GRAPH_TABLE = { RUNS: "graph_runs", STEPS: "graph_steps" } as const
 
 /** Graph run tables; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<void> {
-  await storageTransaction(db, (client) => createTables(client, db, [
+  await retryTakenNames(() => transaction(db, (client) => createTables(client, db, [
     {
       name: GRAPH_TABLE.RUNS,
       columns: [
@@ -207,7 +214,7 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
       columns: [`graph_id TEXT COLLATE "C" NOT NULL`, `run_id TEXT COLLATE "C" NOT NULL`, "step_index INTEGER NOT NULL", "body JSONB NOT NULL"],
       constraints: ["PRIMARY KEY(graph_id,run_id,step_index)"],
     },
-  ]), [INITIALIZE_LOCK]);
+  ]), [INITIALIZE_LOCK]));
 }
 
 export function quote(value: string): string { return '"' + value.replaceAll('"', '""') + '"'; }
@@ -244,7 +251,7 @@ export async function initializeVectorSchema(client: PoolClient, db: Database, v
   const saved = collections && (await client.query(`SELECT 1 FROM ${db.table(VECTOR_COLLECTIONS)} WHERE name=$1`, [vectors.collection])).rows[0];
   if (existing && !saved) taken(db, existing, `without its row in "${VECTOR_COLLECTIONS}", which Tessar adds with it`);
   if (saved && !existing) taken(db, collections!, `with this collection but without "${data.name}", which Tessar creates with it`);
-  await createMissing(client, db, [collectionsTable, data]);
+  await createMissing(client, db, [collectionsTable, data], objects);
 }
 
 /** Fixes the embedding column to the first insert's dimensions and adds the cosine HNSW index. */
@@ -255,10 +262,10 @@ export async function createVectorIndex(client: PoolClient, db: Database, vector
   await client.query(`CREATE INDEX "${vectors.table}_${VECTOR_INDEX.COSINE}" ON ${table} USING hnsw (embedding ${vectors.vectorSchema}.vector_cosine_ops)`);
 }
 
-/** The pg_search BM25 index for searchText. */
+/** The pg_search BM25 index for searchText, unless the collection has it. */
 export async function createTextIndex(client: PoolClient, db: Database, vectors: VectorCollection): Promise<void> {
-  const data = dataTable(vectors);
-  assertNames(db, await readObjects(client, db, [data]), [data]);
-  await client.query(`CREATE INDEX IF NOT EXISTS "${vectors.table}_${VECTOR_INDEX.BM25}" ON ${db.table(vectors.table)}
+  const data = dataTable(vectors), name = `${vectors.table}_${VECTOR_INDEX.BM25}`, objects = await readObjects(client, db, [data]);
+  assertNames(db, objects, [data]);
+  if (!objects.has(name)) await client.query(`CREATE INDEX "${name}" ON ${db.table(vectors.table)}
         USING bm25 (sequence,search_text) WITH (key_field='sequence')`);
 }

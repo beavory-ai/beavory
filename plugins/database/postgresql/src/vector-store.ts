@@ -1,5 +1,5 @@
 import { openDatabase, type Database } from "./database.js";
-import { transaction } from "./transaction.js";
+import { retryTakenNames, transaction } from "./transaction.js";
 import { createTextIndex, createVectorIndex, INITIALIZE_LOCK, initializeVectorSchema, quote, type VectorCollection } from "./schema.js";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
@@ -90,7 +90,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     const rows = contents.map((content, index) => ({
       id: randomUUID(), created_at: new Date().toISOString(), content, vector: vectors[index],
     }));
-    await this.#transaction(async client => {
+    await retryTakenNames(() => this.#transaction(async client => {
       const dimensions = await this.#dimensions(client);
       const width = vectors[0]!.length;
       if (dimensions !== null && dimensions !== width) invalid("Embedding dimensions do not match the collection");
@@ -102,7 +102,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
         SELECT id,created_at,content,vector,vector::text::${this.#vectorSchema}.vector
         FROM ROWS FROM (jsonb_to_recordset($1::jsonb) AS (id text,created_at text,content jsonb,vector jsonb)) WITH ORDINALITY AS r
         ORDER BY ordinality`, [JSON.stringify(rows)]);
-    }, true);
+    }, true));
     return rows.map(row => row.id);
   }
 
@@ -184,7 +184,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     this.#assertOpen();
     const { topK, where } = textOptions(query, options);
     await this.#init();
-    if (!this.#bm25Initializing) this.#bm25Initializing = this.#transaction(async client => {
+    if (!this.#bm25Initializing) this.#bm25Initializing = retryTakenNames(() => this.#transaction(async client => {
       const extension = await client.query("SELECT 1 FROM pg_extension WHERE extname='pg_search'");
       if (!extension.rows.length) invalid("searchText requires the pg_search extension", INVALID_CONFIGURATION);
       const operator = await client.query(`SELECT n.nspname AS schema FROM pg_operator o
@@ -195,7 +195,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
       if (!operator.rows.length) invalid("pg_search must provide its text match disjunction operator", INVALID_CONFIGURATION);
       this.#bm25OperatorSchema = quote(operator.rows[0].schema);
       await createTextIndex(client, this.#db, this.#vectors()).catch(error => { throw ragError(error); });
-    }, true).catch(error => { this.#bm25Initializing = undefined; throw error; });
+    }, true)).catch(error => { this.#bm25Initializing = undefined; throw error; });
     await this.#bm25Initializing;
     return this.#transaction(async client => (await client.query(`SELECT id,created_at,content,pdb.score(sequence) AS score
       FROM ${this.#table} WHERE search_text OPERATOR(${this.#bm25OperatorSchema}.|||) $1::text AND ${where.sql}
@@ -248,7 +248,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
   async #init(): Promise<void> {
     this.#assertOpen();
     if (!this.#initializing) {
-      this.#initializing = this.#transaction(async client => {
+      this.#initializing = retryTakenNames(() => this.#transaction(async client => {
         const extension = await client.query("SELECT n.nspname AS schema FROM pg_extension e JOIN pg_namespace n ON n.oid=e.extnamespace WHERE e.extname='vector'");
         if (!extension.rows.length) invalid("PostgreSQL vector store requires the vector extension", INVALID_CONFIGURATION);
         this.#vectorSchema = quote(extension.rows[0].schema);
@@ -258,7 +258,7 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
         await client.query(`INSERT INTO ${this.#collections}(name,model) VALUES($1,$2::jsonb) ON CONFLICT(name) DO NOTHING`, [this.#collection, canonicalJson(this.#model)]);
         const saved = await client.query(`SELECT model,dimensions FROM ${this.#collections} WHERE name=$1`, [this.#collection]);
         if (canonicalJson(saved.rows[0]?.model) !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
-      }, true, true).catch(error => { this.#initializing = undefined; throw error; });
+      }, true, true)).catch(error => { this.#initializing = undefined; throw error; });
     }
     await this.#initializing;
     this.#assertOpen();

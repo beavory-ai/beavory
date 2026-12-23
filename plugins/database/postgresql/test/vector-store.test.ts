@@ -158,6 +158,22 @@ it("returns BM25 matches without embedding and initializes its native index once
   expect(f.release).toHaveBeenCalledTimes(f.connect.mock.calls.length);
 });
 
+it("creates no BM25 index when the collection has one", async () => {
+  const f = fixture(), query = f.query.getMockImplementation()!;
+  f.query.mockImplementation(async (sql, values) => {
+    if (sql.includes("FROM pg_operator")) return { rows: [{ schema: "public" }], rowCount: 1 };
+    // The name check finds the collection's table with all of its indexes.
+    if (sql.includes("pg_class") && (values![1] as string[]).length === 4) {
+      const [table, ...indexes] = values![1] as string[];
+      const columns = ["sequence int8", "id text", "created_at text", "content jsonb", "vector jsonb", "embedding vector", "search_text text"];
+      return { rows: [{ name: table, kind: "r", indexed: null, columns }, ...indexes.map(name => ({ name, kind: "i", indexed: table, columns: null }))], rowCount: 4 };
+    }
+    return query(sql, values);
+  });
+  await new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding }).searchText("hello");
+  expect(f.query.mock.calls.filter(([sql]) => sql.includes("USING bm25"))).toEqual([]);
+});
+
 it.each(["XX000", "23505"])("preserves native %s write errors and releases the transaction client", async code => {
   const f = fixture(), failure = Object.assign(Error("write failed"), { code });
   const query = f.query.getMockImplementation()!;

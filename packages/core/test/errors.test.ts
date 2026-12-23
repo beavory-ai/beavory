@@ -212,6 +212,19 @@ it("reports a network failure as retryable, unless the error says otherwise (C7)
   const looped: { code: string; cause?: unknown } = { code: "ENOENT" };
   looped.cause = looped;
   expect(errorInfo(looped).retryable).toBe(false);
+  // A cause that throws on read, or makes a new cause on every read, is not a network failure, and never throws.
+  const throwing = new Proxy({}, { get() { throw new Error("getter boom"); } });
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  class Endless { get cause() { return new Endless(); } }
+  for (const cause of [throwing, revoked, new Endless()]) {
+    const started = Date.now();
+    expect(errorInfo(new Error("m", { cause })).retryable).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  }
+  // A network code below the depth limit is still found.
+  expect(errorInfo(Array.from({ length: 10 }).reduce<unknown>((cause) => new Error("wrap", { cause }), { code: "ECONNRESET" })).retryable)
+    .toBe(true);
   // A timeout signal's TimeoutError, as fetch rejects with when AbortSignal.timeout fires.
   expect(errorInfo(new DOMException("The operation was aborted due to timeout", "TimeoutError")).retryable).toBe(true);
   // A real fetch to a port nothing listens on.

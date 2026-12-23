@@ -20,17 +20,17 @@ const TIMEOUT_ERROR_NAME = "TimeoutError";
 
 /**
  * Whether `error`, or an error in its `cause` chain (SDKs wrap fetch's error, which wraps the socket's), is a network
- * failure or a timeout. An abort anywhere in the chain is the caller's choice, not a failure.
+ * failure or a timeout. An abort anywhere in the chain is the caller's choice, not a failure. Any object counts, not
+ * only an `Error`: a plain-object cause or an error from another realm is not `instanceof Error`.
  */
 export function isTransportFailure(error: unknown): boolean {
-  const seen = new Set<Error>();
-  while (error instanceof Error && !seen.has(error)) {
+  const seen = new Set<object>();
+  while (error !== null && typeof error === "object" && !seen.has(error)) {
     seen.add(error);
-    if (error.name === ABORT_ERROR_NAME) return false;
-    const { code } = error as Error & { code?: unknown };
-    if (error.name === TIMEOUT_ERROR_NAME || (typeof code === "string" && TRANSPORT_ERROR_CODES.has(code)))
-      return true;
-    error = error.cause;
+    const { name, code, cause } = error as { name?: unknown; code?: unknown; cause?: unknown };
+    if (name === ABORT_ERROR_NAME) return false;
+    if (name === TIMEOUT_ERROR_NAME || (typeof code === "string" && TRANSPORT_ERROR_CODES.has(code))) return true;
+    error = cause;
   }
   return false;
 }

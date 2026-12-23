@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { errorFromInfo, errorInfo, TessarError } from "../src/errors.js";
@@ -202,6 +203,15 @@ it("reports a network failure as retryable, unless the error says otherwise (C7)
     // An SDK that wraps fetch's error again, as the OpenAI SDK's APIConnectionError does.
     expect(errorInfo(Object.assign(new Error("Connection error."), { cause: network(code) })).retryable, code).toBe(true);
   }
+  // Not only Error instances: a plain object, a plain-object cause and an error from another realm.
+  expect(errorInfo({ code: "ECONNRESET" }).retryable).toBe(true);
+  expect(errorInfo(new Error("m", { cause: { code: "ECONNRESET" } })).retryable).toBe(true);
+  expect(errorInfo(runInNewContext(`Object.assign(new Error("socket"), { code: "ECONNRESET" })`)).retryable).toBe(true);
+  expect(errorInfo(new Error("m", { cause: { name: "AbortError", cause: { code: "ECONNRESET" } } })).retryable).toBe(false);
+  // A cause chain that loops ends without a match.
+  const looped: { code: string; cause?: unknown } = { code: "ENOENT" };
+  looped.cause = looped;
+  expect(errorInfo(looped).retryable).toBe(false);
   // A timeout signal's TimeoutError, as fetch rejects with when AbortSignal.timeout fires.
   expect(errorInfo(new DOMException("The operation was aborted due to timeout", "TimeoutError")).retryable).toBe(true);
   // A real fetch to a port nothing listens on.

@@ -86,7 +86,7 @@ it("opens a validated borrowed facade without database I/O", () => {
   const db = openDatabase({ pool: f.pool });
   expect(db.pool).toBe(f.pool);
   expect(db.schema).toBe("tessar");
-  expect(db.table("threads")).toBe('"tessar"."tessar_threads"');
+  expect(db.table("threads")).toBe('"tessar"."threads"');
   expect(Object.keys(db).sort()).toEqual(["pool", "schema", "table"]);
   expect(f.connect).not.toHaveBeenCalled();
   expect(f.query).not.toHaveBeenCalled();

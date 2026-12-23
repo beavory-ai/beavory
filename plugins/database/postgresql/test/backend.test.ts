@@ -102,7 +102,7 @@ describe.skipIf(!connectionString)(
     );
     it("adds independent records to existing schemas and retains them across connections", async () => {
       const f = await fixture();
-      await f.admin.query(`DROP TABLE "${f.schema}".tessar_records`);
+      await f.admin.query(`DROP TABLE "${f.schema}".records`);
       const reopened = await f.connect();
       const record = await reopened.records.append({ namespace: "audit", data: { answer: "allow" } });
       const other = await f.connect();
@@ -116,7 +116,7 @@ describe.skipIf(!connectionString)(
       for (const id of ["a", "Z"])
         await other.records.append({ namespace: "ties", id, data: id });
       await f.admin.query(
-        `UPDATE "${f.schema}".tessar_records SET created_at=$1,body=jsonb_set(body,'{createdAt}',to_jsonb($1::text)) WHERE namespace=$2`,
+        `UPDATE "${f.schema}".records SET created_at=$1,body=jsonb_set(body,'{createdAt}',to_jsonb($1::text)) WHERE namespace=$2`,
         ["2026-10-27T00:00:00.000Z", "ties"],
       );
       const first = await other.records.list({ namespace: "ties", limit: 1 });
@@ -136,7 +136,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT id,version FROM "${f.schema}".tessar_schema_metadata`,
+            `SELECT id,version FROM "${f.schema}".schema_metadata`,
           )
         ).rows,
       ).toEqual([{ id: "postgresql", version: 1 }]);
@@ -148,7 +148,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT version FROM "${f.schema}".tessar_schema_metadata`,
+            `SELECT version FROM "${f.schema}".schema_metadata`,
           )
         ).rows,
       ).toEqual([{ version: 1 }]);
@@ -163,9 +163,9 @@ describe.skipIf(!connectionString)(
       const definition = (name: string) =>
         rows.find((row) => row.indexname === name)?.indexdef;
       for (const kind of ["streams", "turns", "model_attempts", "tool_executions", "interrupts"])
-        expect(definition(`tessar_${kind}_id`)).toMatch(/\(id\) WHERE \(to_revision IS NULL\)/);
+        expect(definition(`${kind}_id`)).toMatch(/\(id\) WHERE \(to_revision IS NULL\)/);
       for (const table of ["threads", "sessions"])
-        expect(definition(`tessar_${table}_scope`)).toMatch(/USING gin \(+body -> 'scope'::text\)+/);
+        expect(definition(`${table}_scope`)).toMatch(/USING gin \(+body -> 'scope'::text\)+/);
     });
 
     it("adopts the previously unversioned schema without changing committed data", async () => {
@@ -178,7 +178,7 @@ describe.skipIf(!connectionString)(
       });
       await new CommitCoordinator(f.backend).commit(batch, lease);
       await f.backend.close();
-      await f.admin.query(`DROP TABLE "${f.schema}".tessar_schema_metadata`);
+      await f.admin.query(`DROP TABLE "${f.schema}".schema_metadata`);
       const reopened = await f.connect();
       expect(await reopened.checkpoints.get(batch.checkpoint.id)).toEqual(
         batch.checkpoint,
@@ -186,7 +186,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT version FROM "${f.schema}".tessar_schema_metadata`,
+            `SELECT version FROM "${f.schema}".schema_metadata`,
           )
         ).rows,
       ).toEqual([{ version: 1 }]);
@@ -206,7 +206,7 @@ describe.skipIf(!connectionString)(
       await new CommitCoordinator(f.backend).commit(batch, lease);
       await f.backend.close();
       await f.admin.query(
-        `UPDATE "${f.schema}".tessar_schema_metadata SET version=2; DROP INDEX "${f.schema}".tessar_messages_history`,
+        `UPDATE "${f.schema}".schema_metadata SET version=2; DROP INDEX "${f.schema}".messages_history`,
       );
       await expect(f.connect()).rejects.toMatchObject({
         code: "InvalidConfiguration",
@@ -214,26 +214,26 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query("SELECT to_regclass($1) AS name", [
-            `"${f.schema}".tessar_messages_history`,
+            `"${f.schema}".messages_history`,
           ])
         ).rows[0].name,
       ).toBeNull();
       expect(
         (
           await f.admin.query(
-            `SELECT version FROM "${f.schema}".tessar_schema_metadata`,
+            `SELECT version FROM "${f.schema}".schema_metadata`,
           )
         ).rows,
       ).toEqual([{ version: 2 }]);
       expect(
         (
           await f.admin.query(
-            `SELECT body FROM "${f.schema}".tessar_threads WHERE id=$1`,
+            `SELECT body FROM "${f.schema}".threads WHERE id=$1`,
             [batch.threadId],
           )
         ).rows[0].body.revision,
       ).toBe(1);
-      await f.admin.query(`UPDATE "${f.schema}".tessar_schema_metadata SET version=1`);
+      await f.admin.query(`UPDATE "${f.schema}".schema_metadata SET version=1`);
       const reopened = await f.connect();
       expect(await reopened.checkpoints.get(batch.checkpoint.id)).toEqual(
         batch.checkpoint,
@@ -241,7 +241,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query("SELECT to_regclass($1) AS name", [
-            `"${f.schema}".tessar_messages_history`,
+            `"${f.schema}".messages_history`,
           ])
         ).rows[0].name,
       ).not.toBeNull();
@@ -396,14 +396,14 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT count(*)::int AS n FROM "${f.schema}".tessar_messages`,
+            `SELECT count(*)::int AS n FROM "${f.schema}".messages`,
           )
         ).rows[0].n,
       ).toBe(4);
       expect(
         (
           await f.admin.query(
-            `SELECT count(*)::int AS n FROM "${f.schema}".tessar_checkpoints WHERE body->'state' ? 'messages'`,
+            `SELECT count(*)::int AS n FROM "${f.schema}".checkpoints WHERE body->'state' ? 'messages'`,
           )
         ).rows[0].n,
       ).toBe(0);
@@ -527,7 +527,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT count(*)::int AS n FROM "${f.schema}".tessar_tool_executions`,
+            `SELECT count(*)::int AS n FROM "${f.schema}".tool_executions`,
           )
         ).rows[0].n,
       ).toBe(3);
@@ -669,7 +669,7 @@ describe.skipIf(!connectionString)(
       expect(
         (
           await f.admin.query(
-            `SELECT count(*)::int AS n FROM "${f.schema}".tessar_messages`,
+            `SELECT count(*)::int AS n FROM "${f.schema}".messages`,
           )
         ).rows[0].n,
       ).toBe(0);
@@ -684,7 +684,7 @@ describe.skipIf(!connectionString)(
         ttlMs: 60000,
       });
       await f.admin.query(
-        `UPDATE "${f.schema}".tessar_leases SET expires_at=clock_timestamp()-interval '1 second' WHERE thread_id=$1`,
+        `UPDATE "${f.schema}".leases SET expires_at=clock_timestamp()-interval '1 second' WHERE thread_id=$1`,
         ["t1"],
       );
       await expect(f.backend.ownership.renew(old, 60000)).rejects.toMatchObject(
@@ -767,7 +767,7 @@ describe.skipIf(!connectionString)(
     it("rolls back a publication whose lease expires while SQL is running", async () => {
       const f = await fixture();
       await f.admin.query(
-        `CREATE FUNCTION "${f.schema}".slow_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$; CREATE TRIGGER slow_checkpoint BEFORE INSERT ON "${f.schema}".tessar_checkpoints FOR EACH ROW EXECUTE FUNCTION "${f.schema}".slow_checkpoint()`,
+        `CREATE FUNCTION "${f.schema}".slow_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$; CREATE TRIGGER slow_checkpoint BEFORE INSERT ON "${f.schema}".checkpoints FOR EACH ROW EXECUTE FUNCTION "${f.schema}".slow_checkpoint()`,
       );
       const lease = await f.backend.ownership.acquire({
         threadId: "t1",

@@ -65,8 +65,8 @@ export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, Met
     this.#embedding = options.embedding;
     this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
-    this.#name = "tessar_v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40);
-    this.#table = this.#db.table(this.#name.slice("tessar_".length));
+    this.#name = "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40);
+    this.#table = this.#db.table(this.#name);
     this.#collections = this.#db.table("vector_collections");
   }
 

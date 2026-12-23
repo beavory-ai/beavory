@@ -626,7 +626,7 @@ Applications configure, own and close native databases/pools/clients, including
 after initialization failure. Backend `close()` is a no-op for borrowed state
 connections; per-operation MongoDB sessions and PostgreSQL pool clients are still
 cleaned up. PostgreSQL defaults to schema `tessar`; `agent_state` produces
-`agent_state.tessar_threads` using native quoted schema semantics. MongoDB
+`agent_state.threads` using native quoted schema semantics. MongoDB
 namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`; libSQL requires lowercase
 ASCII `[a-z_][a-z0-9_]{0,62}` to prevent case-insensitive identifier aliases.
 Omitted namespace retains `tessar_*` names in MongoDB and plain names in libSQL;

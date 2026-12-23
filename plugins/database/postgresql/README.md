@@ -53,11 +53,11 @@ environment or ignored `.env.storage`. Tests create unique `tessar_test_*` schem
 and remove only those schemas. Database tests explicitly skip without the URL;
 they require a real PostgreSQL server and schema creation privileges.
 
-Tables and indexes use the `tessar_` prefix inside the configured schema, for
-example `tessar_threads` and `tessar_sessions`.
+Tables and indexes have plain names inside the configured schema, for example
+`threads`, `sessions` and the index `threads_page`.
 
-The physical schema is versioned in `tessar_schema_metadata` (version 1). Initialization
-is serialized by an advisory lock. Existing unversioned `tessar_*` tables
+The physical schema is versioned in `schema_metadata` (version 1). Initialization
+is serialized by an advisory lock. Existing unversioned tables
 are adopted without resetting data; unsupported versions fail before
 application-table DDL. Each backend versions its own physical layout independently
 of the Tessar state contracts and npm package versions.
@@ -72,7 +72,7 @@ wires the storage contract.
 Use the typed `createRecords(backend.records)` facade for independent JSON entries
 described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
 Controller initialization. One
-`tessar_records` table in the configured schema stores these entries separately
+`records` table in the configured schema stores these entries separately
 from checkpoints. Initialization adds the table/indexes to existing stores.
 See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
@@ -81,7 +81,7 @@ stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 
-`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

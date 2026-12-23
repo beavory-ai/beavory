@@ -18,6 +18,6 @@ export function openDatabase(options: PostgresqlStorageOptions): Database {
   const schema = options.schema === undefined ? "tessar" : options.schema;
   if (typeof schema !== "string" || !/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(schema))
     fail("InvalidConfiguration", "Invalid PostgreSQL schema name");
-  const table = (name: string) => `"${schema}"."tessar_${name}"`;
+  const table = (name: string) => `"${schema}"."${name}"`;
   return { pool: options.pool, schema, table };
 }

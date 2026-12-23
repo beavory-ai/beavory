@@ -79,7 +79,7 @@ describe.skipIf(!connectionString)("PostgreSQL vector (requires TESSAR_TEST_POST
     expect(new Date(records[0]!.createdAt).toISOString()).toBe(records[0]!.createdAt);
     expect(await store.get(ids[0]!)).toEqual(records[0]);
     expect(await store.get(randomUUID())).toBeNull();
-    const table = "tessar_v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
+    const table = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
     const indexes = await pool.query("SELECT indexdef FROM pg_indexes WHERE schemaname = $1 AND tablename = $2", [schema, table]);
     expect(indexes.rows.some((row) => /USING hnsw.*vector_cosine_ops/i.test(row.indexdef))).toBe(true);
     await store.close();

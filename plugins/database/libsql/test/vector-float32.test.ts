@@ -41,7 +41,7 @@ it("rejects invalid cosine scores from a previously damaged index", async () => 
   const store = createTestStore({ filename });
   try {
     await insert(store, { contents: [{ ...content, metadata: { tag: "match" } }], vectors: [[1, 0]] });
-    const table = "tessar_vector_data_" + createHash("sha256").update("default").digest("hex");
+    const table = "vector_data_" + createHash("sha256").update("default").digest("hex");
     const db = new Database(filename);
     try { db.exec(`UPDATE "${table}" SET embedding=vector32('[0,0]')`); }
     finally { db.close(); }

@@ -16,7 +16,7 @@ export function createRecordStore(db: Database): RecordStore {
       const value = prepareStoredRecord(options);
       const result = db
         .prepare(
-          `INSERT INTO ${db.prefix}tessar_records(namespace,id,created_at,body) VALUES(?,?,?,?) ON CONFLICT(namespace,id) DO NOTHING`,
+          `INSERT INTO ${db.prefix}records(namespace,id,created_at,body) VALUES(?,?,?,?) ON CONFLICT(namespace,id) DO NOTHING`,
         )
         .run(value.namespace, value.id, value.createdAt, canonicalJson(value));
       if (!result.changes)
@@ -29,7 +29,7 @@ export function createRecordStore(db: Database): RecordStore {
       const scope = scopePredicate(query.scope);
       const row = db
         .prepare(
-          `SELECT body FROM ${db.prefix}tessar_records WHERE namespace=? AND id=? AND ${scope.sql}`,
+          `SELECT body FROM ${db.prefix}records WHERE namespace=? AND id=? AND ${scope.sql}`,
         )
         .get(namespace, id, ...scope.values);
       return row

@@ -15,7 +15,7 @@ const GRAPH_STORE_CLOSED = "Graph store closed";
 export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   await initializeGraphSchema(db);
-  const runs = `${db.prefix}tessar_${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}tessar_${GRAPH_TABLE.STEPS}`;
+  const runs = `${db.prefix}${GRAPH_TABLE.RUNS}`, steps = `${db.prefix}${GRAPH_TABLE.STEPS}`;
   const parse = <T>(row: { body: string } | undefined): T | null => (row ? immutable(JSON.parse(row.body)) as T : null);
   const find = (graphId: string, runId: string, scope?: Scope) => {
     const where = scopePredicate(scope);

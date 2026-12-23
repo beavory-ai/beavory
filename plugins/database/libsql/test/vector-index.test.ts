@@ -21,7 +21,7 @@ function indexes(db: Database.Database) {
 }
 function search(db: Database.Database, index: { name: string; tbl_name: string }, vector: number[]) {
   return db.prepare(`SELECT r.id FROM vector_top_k(?,vector32(?),10) k
-    JOIN "${index.tbl_name}" i ON i.rowid=k.id JOIN tessar_vectors r ON r.sequence=i.record_sequence`)
+    JOIN "${index.tbl_name}" i ON i.rowid=k.id JOIN vectors r ON r.sequence=i.record_sequence`)
     .all(index.name, JSON.stringify(vector)).map(row => (row as { id: string }).id);
 }
 
@@ -81,13 +81,13 @@ it("rolls back main records when a native index write fails late", async () => {
 it("builds a missing index over existing JSON records without changing their values", async () => {
   const filename = await fixture();
   const native = new NativeDatabase(filename);
-  native.exec(`CREATE TABLE tessar_vector_collections(name TEXT PRIMARY KEY,dimensions INTEGER NOT NULL);
-    CREATE TABLE tessar_vector_models(name TEXT PRIMARY KEY,model TEXT NOT NULL);
-    INSERT INTO tessar_vector_models VALUES('default','{"providerId":"fixture","modelId":"model"}');
-    INSERT INTO tessar_vector_collections VALUES('default',2);
-    CREATE TABLE tessar_vectors(sequence INTEGER PRIMARY KEY AUTOINCREMENT,collection TEXT NOT NULL,
+  native.exec(`CREATE TABLE vector_collections(name TEXT PRIMARY KEY,dimensions INTEGER NOT NULL);
+    CREATE TABLE vector_models(name TEXT PRIMARY KEY,model TEXT NOT NULL);
+    INSERT INTO vector_models VALUES('default','{"providerId":"fixture","modelId":"model"}');
+    INSERT INTO vector_collections VALUES('default',2);
+    CREATE TABLE vectors(sequence INTEGER PRIMARY KEY AUTOINCREMENT,collection TEXT NOT NULL,
       id TEXT NOT NULL UNIQUE,created_at TEXT NOT NULL,content TEXT NOT NULL,vector TEXT NOT NULL);`);
-  native.prepare("INSERT INTO tessar_vectors(collection,id,created_at,content,vector) VALUES('default','old','2026-10-30T00:00:00.000Z',?,?)")
+  native.prepare("INSERT INTO vectors(collection,id,created_at,content,vector) VALUES('default','old','2026-10-30T00:00:00.000Z',?,?)")
     .run(JSON.stringify(content("old")), "[0.123456789012345,2]");
   native.close();
   const store = createTestStore({ filename, dimensions: 2 });
@@ -107,7 +107,7 @@ it("rolls back native index deletion if deleting the stored record fails", async
   try {
     const [id] = await insertVectors(store, { contents: [{ ...content("keep"), metadata: { group: "keep" } }], vectors: [[1, 2]] });
     const index = indexes(inspect)[0]!;
-    inspect.exec("CREATE TRIGGER reject_delete BEFORE DELETE ON tessar_vectors BEGIN SELECT RAISE(ABORT,'delete failure'); END");
+    inspect.exec("CREATE TRIGGER reject_delete BEFORE DELETE ON vectors BEGIN SELECT RAISE(ABORT,'delete failure'); END");
     for (const selector of [{ ids: [id!] }, { filter: { metadata: { group: "keep" } } }]) {
       await expect(store.delete(selector)).rejects.toThrow("delete failure");
       expect(await store.get(id!)).not.toBeNull();
@@ -120,9 +120,9 @@ it("rolls back native index deletion if deleting the stored record fails", async
 it("retains an existing node:sqlite state file when reopening with the new engine", async () => {
   const filename = await fixture();
   const native = new NativeDatabase(filename);
-  native.exec(`CREATE TABLE tessar_records(namespace TEXT NOT NULL,id TEXT NOT NULL,created_at TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(namespace,id));`);
+  native.exec(`CREATE TABLE records(namespace TEXT NOT NULL,id TEXT NOT NULL,created_at TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(namespace,id));`);
   const record = { namespace: "old", id: "kept", createdAt: "2026-10-30T00:00:00.000Z", scope: {}, data: { value: 1 } };
-  native.prepare("INSERT INTO tessar_records VALUES(?,?,?,?)").run(record.namespace, record.id, record.createdAt, JSON.stringify(record));
+  native.prepare("INSERT INTO records VALUES(?,?,?,?)").run(record.namespace, record.id, record.createdAt, JSON.stringify(record));
   native.close();
   const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
   try { expect(await backend.records.get("old", "kept")).toEqual(record); }

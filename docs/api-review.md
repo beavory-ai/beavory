@@ -629,9 +629,10 @@ cleaned up. PostgreSQL defaults to schema `tessar`; `agent_state` produces
 `agent_state.tessar_threads` using native quoted schema semantics. MongoDB
 namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`; libSQL requires lowercase
 ASCII `[a-z_][a-z0-9_]{0,62}` to prevent case-insensitive identifier aliases.
-Omitted namespace retains `tessar_*` names; `app` produces
-`app_tessar_threads` and scopes every index and metadata object. libSQL records
-version 1 in namespaced `tessar_schema`, retains existing data, enables foreign
+Omitted namespace retains `tessar_*` names in MongoDB and plain names in libSQL;
+`app` produces `app_tessar_threads` in MongoDB and `app_threads` in libSQL, and
+scopes every index and metadata object. libSQL records version 1 in namespaced
+`schema`, retains existing data, enables foreign
 keys, and does not override `journal_mode`, `busy_timeout` or global
 `PRAGMA user_version`. Configure remote/replica options and call `sync()` on the
 native database; no Tessar sync wrapper or live remote verification is claimed.

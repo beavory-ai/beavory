@@ -43,7 +43,7 @@ it("adds the independent records schema to an existing v1 SQLite database", asyn
   const first = await createLibsqlBackend({ database: createTestDatabase(filename) });
   await first.close();
   const legacy = new DatabaseSync(filename);
-  legacy.exec("DROP TABLE IF EXISTS tessar_records");
+  legacy.exec("DROP TABLE IF EXISTS records");
   legacy.close();
   const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
   try {

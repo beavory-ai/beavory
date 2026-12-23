@@ -163,10 +163,10 @@ it("accepts omitted or explicitly undefined optional connection identity consist
 it("does not adopt old collections whose embedding model is unknown", async () => {
   const file = await filename(), db = new Database(file);
   try {
-    db.exec("CREATE TABLE tessar_vector_collections(name TEXT PRIMARY KEY,dimensions INTEGER NOT NULL); INSERT INTO tessar_vector_collections VALUES('default',2)");
+    db.exec("CREATE TABLE vector_collections(name TEXT PRIMARY KEY,dimensions INTEGER NOT NULL); INSERT INTO vector_collections VALUES('default',2)");
     expect(() => new LibsqlVectorStore({ database: createTestDatabase(file), embedding: model() })).toThrow(/no embedding model identity/);
-    expect(db.prepare("SELECT * FROM tessar_vector_collections").all()).toEqual([{ name: "default", dimensions: 2 }]);
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name='tessar_vector_models'").all()).toEqual([]);
+    expect(db.prepare("SELECT * FROM vector_collections").all()).toEqual([{ name: "default", dimensions: 2 }]);
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name='vector_models'").all()).toEqual([]);
   } finally { db.close(); }
 });
 

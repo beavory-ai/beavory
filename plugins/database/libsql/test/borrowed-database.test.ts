@@ -27,7 +27,7 @@ it("isolates state and vectors by namespace without owning the application conne
     expect(database.prepare("SELECT id FROM users").get()).toMatchObject({ id: 1 });
     expect(database.prepare("PRAGMA user_version").get()).toMatchObject({ user_version: 42 });
     expect(database.prepare("PRAGMA busy_timeout").get()).toMatchObject({ timeout: 123 });
-    expect(database.prepare("SELECT name FROM sqlite_master WHERE name='tessar_records'").get()).toBeUndefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE name='records'").get()).toBeUndefined();
   } finally { database.close(); }
 });
 

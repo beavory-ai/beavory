@@ -22,7 +22,7 @@ it.each(["get", "list", "history"] as const)("keeps a consistent %s snapshot whe
     const prepare = reader.prepare.bind(reader);
     interception = vi.spyOn(reader, "prepare").mockImplementation(sql => {
       const statement = prepare(sql);
-      if (!activeThreadId || !sql.includes("FROM tessar_checkpoints")) return statement;
+      if (!activeThreadId || !sql.includes("FROM checkpoints")) return statement;
       return new Proxy(statement, {
         get(target, key) {
           const value = Reflect.get(target, key, target);
@@ -35,8 +35,8 @@ it.each(["get", "list", "history"] as const)("keeps a consistent %s snapshot whe
               writer.exec("BEGIN IMMEDIATE");
               try {
                 for (const table of [...recordTables, "messages", "checkpoints", "commits"])
-                  writer.prepare(`DELETE FROM tessar_${table} WHERE thread_id=?`).run(activeThreadId!);
-                writer.prepare("DELETE FROM tessar_threads WHERE id=?").run(activeThreadId!);
+                  writer.prepare(`DELETE FROM ${table} WHERE thread_id=?`).run(activeThreadId!);
+                writer.prepare("DELETE FROM threads WHERE id=?").run(activeThreadId!);
                 writer.exec("COMMIT");
               } catch (error) { writer.exec("ROLLBACK"); throw error; }
             }

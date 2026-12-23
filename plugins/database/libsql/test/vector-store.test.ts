@@ -139,7 +139,7 @@ it("rolls back a late SQLite insert failure and retains the native error", async
   const store = open({ filename });
   const db = new DatabaseSync(filename);
   try {
-    db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON tessar_vectors
+    db.exec(`CREATE TRIGGER fail_second BEFORE INSERT ON vectors
       WHEN json_extract(NEW.content, '$.text')='reject'
       BEGIN SELECT RAISE(ABORT, 'late write failure'); END`);
     const error = await insertVectors(store, { contents: [content("first"), content("reject")], vectors: [[1, 2], [3, 4]] })
@@ -275,7 +275,7 @@ it("defaults list to 50 records, accepts 200 and rejects bad or foreign cursors 
 
 it("matches metadata filter keys and values with quote, dollar and dot characters literally", async () => {
   const store = open();
-  const literal = { "a'b": "x'y", $where: "1", "c.d": "$gt", 'e"f': '"', "g": "'; DROP TABLE tessar_vectors; --" };
+  const literal = { "a'b": "x'y", $where: "1", "c.d": "$gt", 'e"f': '"', "g": "'; DROP TABLE vectors; --" };
   const [match] = await insertVectors(store, {
     contents: [
       { ...content("literal"), metadata: literal },

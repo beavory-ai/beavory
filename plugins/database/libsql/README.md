@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -115,7 +115,7 @@ are rejected. Omit filter to list all records, within the page limit.
 returns a count. Exactly one selector is required; empty ID arrays and empty
 filters are rejected. Duplicate IDs count each deleted row once.
 
-The store creates `tessar_vector_models`, `tessar_vector_collections`, `tessar_vectors` and a native
+The store creates `vector_models`, `vector_collections`, `vectors` and a native
 vector table/index for each collection. The same database/namespace/collection
 shares data. Collections are logical groups within a namespace, not schemas.
 Namespaces isolate tables, indexes and metadata. Existing collection model
@@ -290,12 +290,12 @@ This is an early 0.x release. See the
 
 ## Schema v1
 
-The current layout is schema v1, recorded in the namespaced `tessar_schema`
+The current layout is schema v1, recorded in the namespaced `schema`
 metadata table without writing global `PRAGMA user_version`. Initialization
 creates missing tables and indexes transactionally and retains existing data;
-it does not migrate application data. Omitted `namespace` retains existing
-`tessar_*` names; `namespace: "app"` creates `app_tessar_threads`, for example,
-and scopes all indexes and metadata. Namespaces must match
+it does not migrate application data. Without `namespace` the names are plain:
+`threads`, `sessions`, `messages` and so on. `namespace: "app"` creates
+`app_threads`, for example, and prefixes all tables and indexes. Namespaces must match
 `[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected.
 
 Messages and trace records have revision intervals instead of one copy per
@@ -325,7 +325,7 @@ and restoring a Session after restart.
 Independent JSON records are available through the typed `createRecords(backend.records)`
 facade or `tessar.storage.records` after Controller initialization, each namespace
 typed by a `defineRecord` schema. They use one
-`tessar_records` table and do not require a Session/Thread or become checkpoint
+`records` table and do not require a Session/Thread or become checkpoint
 state. Initialization adds the table/index to existing stores without resetting
 data. See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering and cursor pagination.

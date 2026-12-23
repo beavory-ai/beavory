@@ -82,7 +82,7 @@ assert.equal(calls, 1);
 ${backend === "libsql" ? `const { default: Database } = await import("libsql");
 const db = new Database("wizard.db");
 try {
-  assert.ok(db.prepare("SELECT count(*) AS count FROM tessar_messages").get().count > 0);
+  assert.ok(db.prepare("SELECT count(*) AS count FROM messages").get().count > 0);
 } finally { db.close(); }` : ""}
 `);
     expect((await run(join(project, "main-smoke.mjs"), [], project)).stdout).toContain("wizard answer");

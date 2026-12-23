@@ -831,7 +831,7 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 
 ### Database stores
 
-`MemoryGraphStore` loses its runs when the process exits. To keep them, use the graph store of a database package. Each one creates its `tessar_graph_runs` and `tessar_graph_steps` tables or collections the first time it opens. You own the connection: `store.close()` leaves it open, and later calls on the store reject `Disposed`. Install `@tessar/graph` beside the database package.
+`MemoryGraphStore` loses its runs when the process exits. To keep them, use the graph store of a database package. Each one creates its tables or collections the first time it opens: `graph_runs` and `graph_steps` in libSQL, `tessar_graph_runs` and `tessar_graph_steps` in PostgreSQL and MongoDB. You own the connection: `store.close()` leaves it open, and later calls on the store reject `Disposed`. Install `@tessar/graph` beside the database package.
 
 With libSQL:
 

@@ -21,7 +21,7 @@ it("reads graph steps from the snapshot used for the scoped run lookup", async (
   const prepare = database.prepare.bind(database);
   let write: Promise<GraphRun> | undefined;
   const spy = vi.spyOn(database, "prepare").mockImplementation((sql) => {
-    if (sql.includes("FROM tessar_graph_steps"))
+    if (sql.includes("FROM graph_steps"))
       write ??= writer.step(run.graphId, run.runId, run.version, { index: 0, nodes: [], updates: {}, state: {} });
     return prepare(sql);
   });
@@ -57,7 +57,7 @@ it("persists runs across reopen", async () => {
 it("listing runs by status uses an index", async () => {
   const database = createTestDatabase(":memory:");
   await createLibsqlGraphStore({ database });
-  const plan = database.prepare("EXPLAIN QUERY PLAN SELECT body FROM tessar_graph_runs WHERE graph_id=? AND status=? ORDER BY created_at DESC,run_id DESC").all("g", "suspended") as { detail: string }[];
+  const plan = database.prepare("EXPLAIN QUERY PLAN SELECT body FROM graph_runs WHERE graph_id=? AND status=? ORDER BY created_at DESC,run_id DESC").all("g", "suspended") as { detail: string }[];
   expect(plan.map((row) => row.detail).join("\n")).toMatch(/USING (COVERING )?INDEX \S*status/);
 });
 

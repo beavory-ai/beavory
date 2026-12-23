@@ -61,24 +61,24 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     this.#collection = options.collection ?? "default";
     this.#embedding = options.embedding;
     this.#metadataSchema = options.metadataSchema;
-    this.#indexTable = `${this.#db.prefix}tessar_vector_data_` + createHash("sha256").update(this.#collection).digest("hex");
+    this.#indexTable = `${this.#db.prefix}vector_data_` + createHash("sha256").update(this.#collection).digest("hex");
     this.#textTable = this.#indexTable + "_fts";
     transaction(this.#db, () => {
       initializeVectorSchema(this.#db);
-      const saved = this.#db.prepare(`SELECT model FROM ${this.#db.prefix}tessar_vector_models WHERE name=?`).get(this.#collection) as { model: string } | undefined;
+      const saved = this.#db.prepare(`SELECT model FROM ${this.#db.prefix}vector_models WHERE name=?`).get(this.#collection) as { model: string } | undefined;
       const dimensions = this.#dimensions();
       if (!saved && dimensions !== null)
         invalid("Existing collection has no embedding model identity; automatic adoption is not supported", INVALID_CONFIGURATION);
       if (saved && canonicalJson(JSON.parse(saved.model)) !== canonicalJson(this.#model))
         invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
-      this.#db.prepare(`INSERT INTO ${this.#db.prefix}tessar_vector_models(name,model) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
+      this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_models(name,model) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
         .run(this.#collection, canonicalJson(this.#model));
       if (dimensions !== null) this.#ensureIndex(dimensions);
       const textIndexed = this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#textTable);
       if (!textIndexed) {
         createTextIndex(this.#db, this.#textTable);
         this.#db.prepare(`INSERT INTO "${this.#textTable}"(rowid,text)
-          SELECT sequence,json_extract(content,'$.text') FROM ${this.#db.prefix}tessar_vectors WHERE collection=?`)
+          SELECT sequence,json_extract(content,'$.text') FROM ${this.#db.prefix}vectors WHERE collection=?`)
           .run(this.#collection);
       }
     });
@@ -99,7 +99,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     this.#assertModel();
     return transaction(this.#db, () => {
       this.#ensureIndex(vectors[0]!.length);
-      const statement = this.#db.prepare(`INSERT INTO ${this.#db.prefix}tessar_vectors(collection,id,created_at,content,vector) VALUES(?,?,?,?,?)`);
+      const statement = this.#db.prepare(`INSERT INTO ${this.#db.prefix}vectors(collection,id,created_at,content,vector) VALUES(?,?,?,?,?)`);
       const indexStatement = this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding) VALUES(?,vector32(?))`);
       const textStatement = this.#db.prepare(`INSERT INTO "${this.#textTable}"(rowid,text) VALUES(?,?)`);
       return contents.map((content, index) => {
@@ -116,7 +116,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
   async get(id: string): Promise<VectorRecord<Metadata> | null> {
     this.#assertOpen();
     nonempty(id, "record id");
-    const row = this.#db.prepare(`SELECT id,created_at,content,vector FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND id=?`)
+    const row = this.#db.prepare(`SELECT id,created_at,content,vector FROM ${this.#db.prefix}vectors WHERE collection=? AND id=?`)
       .get(this.#collection, id);
     return row ? record(row as Record<string, unknown>) : null;
   }
@@ -131,7 +131,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     });
     const after = options.cursor === undefined ? 0 : cursorSequence(options.cursor, this.#collection);
     // One extra row tells whether another page exists.
-    const rows = this.#db.prepare(`SELECT sequence,id,created_at,content,vector FROM ${this.#db.prefix}tessar_vectors
+    const rows = this.#db.prepare(`SELECT sequence,id,created_at,content,vector FROM ${this.#db.prefix}vectors
       WHERE collection=? AND sequence>? AND ${where.sql} ORDER BY sequence LIMIT ?`)
       .all(this.#collection, after, ...where.values, limit + 1) as Record<string, unknown>[];
     return page(rows, limit, this.#collection);
@@ -150,7 +150,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
       return { topK, threshold, where: options.filter === undefined ? undefined : predicate(options.filter) };
     });
     const dimensions = this.#dimensions();
-    if (dimensions === null || !this.#db.prepare(`SELECT 1 FROM ${this.#db.prefix}tessar_vectors WHERE collection=? LIMIT 1`).get(this.#collection)) return [];
+    if (dimensions === null || !this.#db.prepare(`SELECT 1 FROM ${this.#db.prefix}vectors WHERE collection=? LIMIT 1`).get(this.#collection)) return [];
     this.#assertModel();
     const [vector] = vectorsInput([await this.#embedding.embedQuery(input)], 1);
     this.#assertOpen();
@@ -164,7 +164,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     return this.#db.prepare(`SELECT r.id,r.created_at,r.content,
       1 - vector_distance_cos(i.embedding,vector32(?)) AS score
       ${from}
-      JOIN ${this.#db.prefix}tessar_vectors r ON r.sequence=i.record_sequence
+      JOIN ${this.#db.prefix}vectors r ON r.sequence=i.record_sequence
       WHERE r.collection=? ${where ? "AND " + where.sql : ""}
       ORDER BY score DESC,r.sequence ${where ? "LIMIT ?" : ""}`)
       .all(query, ...(where ? [] : [this.#indexTable + "_idx", query, topK]),
@@ -188,7 +188,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     // Quote each segment so plain text cannot become FTS operators or column syntax.
     const match = query.trim().split(/\s+/u).map(term => '"' + term.replaceAll('"', '""') + '"').join(" OR ");
     return this.#db.prepare(`SELECT r.id,r.created_at,r.content,-bm25("${this.#textTable}") AS score
-      FROM "${this.#textTable}" JOIN ${this.#db.prefix}tessar_vectors r ON r.sequence="${this.#textTable}".rowid
+      FROM "${this.#textTable}" JOIN ${this.#db.prefix}vectors r ON r.sequence="${this.#textTable}".rowid
       WHERE "${this.#textTable}" MATCH ? AND r.collection=? AND ${where.sql}
       ORDER BY score DESC,r.sequence LIMIT ?`)
       .all(match, this.#collection, ...where.values, topK)
@@ -213,11 +213,11 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     });
     if (ids) {
       return transaction(this.#db, () => {
-        const statement = this.#db.prepare(`DELETE FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND id=?`);
+        const statement = this.#db.prepare(`DELETE FROM ${this.#db.prefix}vectors WHERE collection=? AND id=?`);
         const index = this.#dimensions() === null ? undefined : this.#db.prepare(`DELETE FROM "${this.#indexTable}" WHERE record_sequence IN
-          (SELECT sequence FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND id=?)`);
+          (SELECT sequence FROM ${this.#db.prefix}vectors WHERE collection=? AND id=?)`);
         const text = this.#db.prepare(`DELETE FROM "${this.#textTable}" WHERE rowid IN
-          (SELECT sequence FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND id=?)`);
+          (SELECT sequence FROM ${this.#db.prefix}vectors WHERE collection=? AND id=?)`);
         return ids.reduce((count, id) => {
           index?.run(this.#collection, id);
           text.run(this.#collection, id);
@@ -227,12 +227,12 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     }
     return transaction(this.#db, () => {
       if (this.#dimensions() !== null) this.#db.prepare(`DELETE FROM "${this.#indexTable}" WHERE record_sequence IN
-        (SELECT sequence FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND ${where.sql})`)
+        (SELECT sequence FROM ${this.#db.prefix}vectors WHERE collection=? AND ${where.sql})`)
         .run(this.#collection, ...where.values);
       this.#db.prepare(`DELETE FROM "${this.#textTable}" WHERE rowid IN
-        (SELECT sequence FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND ${where.sql})`)
+        (SELECT sequence FROM ${this.#db.prefix}vectors WHERE collection=? AND ${where.sql})`)
         .run(this.#collection, ...where.values);
-      return Number(this.#db.prepare(`DELETE FROM ${this.#db.prefix}tessar_vectors WHERE collection=? AND ${where.sql}`)
+      return Number(this.#db.prepare(`DELETE FROM ${this.#db.prefix}vectors WHERE collection=? AND ${where.sql}`)
         .run(this.#collection, ...where.values).changes);
     });
   }
@@ -246,7 +246,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
   }
 
   #dimensions(): number | null {
-    const row = this.#db.prepare(`SELECT dimensions FROM ${this.#db.prefix}tessar_vector_collections WHERE name=?`).get(this.#collection) as { dimensions: number } | undefined;
+    const row = this.#db.prepare(`SELECT dimensions FROM ${this.#db.prefix}vector_collections WHERE name=?`).get(this.#collection) as { dimensions: number } | undefined;
     return row?.dimensions ?? null;
   }
 
@@ -256,14 +256,14 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
   }
 
   #ensureIndex(dimensions: number): void {
-    this.#db.prepare(`INSERT INTO ${this.#db.prefix}tessar_vector_collections(name,dimensions) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
+    this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_collections(name,dimensions) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
       .run(this.#collection, dimensions);
     const expected = this.#dimensions();
     if (expected !== dimensions) invalid("Embedding dimensions do not match the collection");
     if (!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#indexTable)) {
       createVectorIndex(this.#db, this.#indexTable, dimensions);
       this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding)
-        SELECT sequence,vector32(vector) FROM ${this.#db.prefix}tessar_vectors WHERE collection=?`).run(this.#collection);
+        SELECT sequence,vector32(vector) FROM ${this.#db.prefix}vectors WHERE collection=?`).run(this.#collection);
     }
   }
 

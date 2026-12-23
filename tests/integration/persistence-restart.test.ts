@@ -333,11 +333,11 @@ it("reopens a suspended Session with summary state and does not replay its compl
             table,
             {
               count: Number(
-                db.prepare("SELECT count(*) n FROM tessar_" + table).get()!.n,
+                db.prepare("SELECT count(*) n FROM " + table).get()!.n,
               ),
               rows: db
                 .prepare(
-                  "SELECT * FROM tessar_" +
+                  "SELECT * FROM " +
                   table +
                   ([
                     "messages",

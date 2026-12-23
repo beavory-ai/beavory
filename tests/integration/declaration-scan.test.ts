@@ -51,7 +51,6 @@ const ALLOWED: readonly { file: RegExp; owner: string; pattern: RegExp; reason: 
   { file: /^packages\/server\/dist\/http\/endpoint\.d\.ts$/, owner: "EndpointResult", pattern: /payload: unknown/, reason: "HTTP body serialised as JSON as-is" },
   { file: /^packages\/server\/dist\/http\/endpoint\.d\.ts$/, owner: "json", pattern: /payload: unknown/, reason: "HTTP body serialised as JSON as-is" },
   { file: /^plugins\/logger\/dist\/logger\.d\.ts$/, owner: "LogEntry", pattern: /payload: unknown/, reason: "event-specific payload serialised as-is; typed by the LogEntry union in slice 6 (plugin data)" },
-  { file: /^plugins\/database\/postgresql\/dist\/versions\.d\.ts$/, owner: "writeVersions", pattern: /data: unknown/, reason: "internal row data written as JSONB" },
 ];
 /** The top-level declaration a line belongs to. */
 const DECLARATION = /^(?:export )?(?:declare )?(?:abstract )?(?:interface|type|class|function|const) (\w+)/;

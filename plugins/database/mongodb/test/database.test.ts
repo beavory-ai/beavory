@@ -47,26 +47,19 @@ function database() {
 }
 
 describe("borrowed MongoDB database", () => {
-  it("rejects schema setup only after every collection's DDL has settled", async () => {
-    for (const [setup, failing, slow] of [
-      [(db: Db) => createMongoDBBackend({ database: db }), "commits", "threads"],
-      [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "graph_steps", "graph_runs"],
+  it("passes on an error of the schema setup that another look cannot settle, and writes no marker", async () => {
+    for (const [setup, failing] of [
+      [(db: Db) => createMongoDBBackend({ database: db }), "commits"],
+      [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "graph_steps"],
     ] as const) {
-      const { db } = database();
-      // database()'s collections are mocks; the Db type would hide their mock methods.
-      const mock = (name: string) => db.collection(name) as unknown as Record<"createIndexes", ReturnType<typeof vi.fn>>;
+      const { db, session, collections } = database();
       const denied = new MongoServerError({ message: "denied", code: 13 });
-      mock(failing).createIndexes.mockRejectedValue(denied);
-      let finish!: () => void;
-      mock(slow).createIndexes.mockReturnValue(new Promise((done) => { finish = () => done([]); }));
-      let settled = false;
-      const result = setup(db).finally(() => { settled = true; });
-      result.catch(() => { });
-      await vi.waitFor(() => expect(mock(slow).createIndexes).toHaveBeenCalled());
-      await new Promise((done) => setTimeout(done, 20));
-      expect(settled, failing).toBe(false);
-      finish();
-      await expect(result).rejects.toBe(denied);
+      db.collection(failing);
+      collections.get(failing).createIndexes.mockRejectedValue(denied);
+      await expect(setup(db)).rejects.toBe(denied);
+      expect(collections.get(failing).createIndexes).toHaveBeenCalledOnce();
+      expect(session.commitTransaction).not.toHaveBeenCalled();
+      expect(session.endSession).toHaveBeenCalledOnce();
     }
   });
 

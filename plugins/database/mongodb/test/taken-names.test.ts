@@ -87,6 +87,17 @@ describe.skipIf(!uri)("MongoDB names taken by the application (requires TESSAR_T
     expect(await contentOf(database)).toEqual(before);
   });
 
+  it("creates no missing index when it refuses a later collection", async () => {
+    const database = newDatabase();
+    await open.state(database);
+    await database.collection("threads").dropIndex("parentThreadId_1");
+    await database.collection("commits").dropIndex("threadId_1");
+    await database.collection("commits").createIndex({ other: 1 }, { name: "threadId_1" });
+    const before = await contentOf(database);
+    await expect(open.state(database)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    expect(await contentOf(database)).toEqual(before);
+  });
+
   it.each<[Kind, string]>([
     ["state", "records"], ["state", "leases"], ["graph", "graph_steps"], ["vector", "vector_collections"], ["vector", COLLECTION],
   ])("refuses %s storage whose marker is there but %s is not", async (kind, name) => {

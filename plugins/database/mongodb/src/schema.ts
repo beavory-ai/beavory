@@ -127,7 +127,7 @@ export async function initializeVectorSchema(db: Database, collection: string, d
 
 /** The `$text` index for searchNative, which needs no Search deployment. */
 export async function createNativeTextIndex(db: Database, data: string): Promise<void> {
-  await retryOpening(() => createMissingIndexes(db, { name: data, indexes: [NATIVE_TEXT_INDEX] }));
+  await retryOpening(() => createMissingIndexes(db, [{ name: data, indexes: [NATIVE_TEXT_INDEX] }]));
 }
 
 /** Starts building an Atlas Search or Vector Search index; one that already exists is left for the caller to validate. */
@@ -160,15 +160,14 @@ async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
   const infos = await db.database.listCollections({ name: { $in: names.map((name) => db.prefix + name) } }).toArray();
   const types = new Map(infos.map(({ name, type }) => [name.slice(db.prefix.length), type]));
   for (const [name, type] of types) if (type !== COLLECTION_TYPE) taken(db, name, `that is a ${type}`);
-  if (types.has(SCHEMA)) {
-    // One more than Tessar's markers: with that many documents, one is not Tessar's.
-    const markers = await primary(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray();
-    if (!markers.length || markers.some(({ owner }) => owner !== OWNER)) taken(db, SCHEMA, "that Tessar did not create");
-  }
+  // One more than Tessar's markers: with that many documents, one is not Tessar's.
+  const markers = types.has(SCHEMA) ? await primary<Part["mark"]>(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray() : [];
+  if (types.has(SCHEMA) && (!markers.length || markers.some(({ owner }) => owner !== OWNER))) taken(db, SCHEMA, "that Tessar did not create");
   const absent: Part[] = [], existing: CollectionSchema[] = [];
   for (const part of parts) {
     const { schemas, markedIn, mark } = part;
-    const found = types.has(markedIn) ? await primary<Part["mark"]>(db, markedIn).findOne({ _id: mark._id }) : null;
+    const found = markedIn === SCHEMA ? markers.find(({ _id }) => _id === mark._id)
+      : types.has(markedIn) && await primary<Part["mark"]>(db, markedIn).findOne({ _id: mark._id });
     if (found && markedIn === SCHEMA && found.version !== SCHEMA_VERSION)
       fail(INVALID_CONFIGURATION, `Unsupported MongoDB schema version in "${db.prefix}${SCHEMA}"`);
     const odd = schemas.find(({ name }) => types.has(name) !== Boolean(found));
@@ -178,7 +177,7 @@ async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
     if (found) existing.push(...schemas);
     else absent.push(part);
   }
-  for (const schema of existing) await createMissingIndexes(db, schema);
+  await createMissingIndexes(db, existing);
   if (absent.length) await createParts(db, absent, !types.has(SCHEMA));
 }
 
@@ -198,13 +197,17 @@ const named = (index: IndexDescription) => ({ ...index, name: index.name ?? Obje
 const indexRule = ({ key, unique, sparse, partialFilterExpression, collation, expireAfterSeconds, weights, default_language }: IndexDescription) =>
   canonicalJson([Object.entries(key), unique ?? false, sparse ?? false, partialFilterExpression ?? null, collation ?? null, expireAfterSeconds ?? null, weights ?? null, default_language ?? null]);
 
-/** Outside a transaction, which can create indexes on new collections only. */
-async function createMissingIndexes(db: Database, { name, indexes = [] }: CollectionSchema): Promise<void> {
-  if (!indexes.length) return;
-  const collection = primary(db, name), existing = await collection.indexes() as IndexDescription[];
-  const rules = existing.map(indexRule), missing = indexes.map(named).filter((index) => !rules.includes(indexRule(index)));
-  // A collection can have one text index only, whatever its name.
-  const conflict = existing.find((other) => missing.some((index) => other.name === index.name || ("_fts" in other.key && "_fts" in index.key)));
-  if (conflict) taken(db, name, `with an index "${conflict.name}" that Tessar did not create`);
-  if (missing.length) await collection.createIndexes(missing);
+/** Outside a transaction, which can create indexes on new collections only. Checks every collection before it creates one index. */
+async function createMissingIndexes(db: Database, schemas: readonly CollectionSchema[]): Promise<void> {
+  const creations: (() => Promise<unknown>)[] = [];
+  for (const { name, indexes } of schemas) {
+    if (!indexes) continue;
+    const collection = primary(db, name), existing = await collection.indexes() as IndexDescription[];
+    const rules = existing.map(indexRule), missing = indexes.map(named).filter((index) => !rules.includes(indexRule(index)));
+    // A collection can have one text index only, whatever its name.
+    const conflict = existing.find((other) => missing.some((index) => other.name === index.name || ("_fts" in other.key && "_fts" in index.key)));
+    if (conflict) taken(db, name, `with an index "${conflict.name}" that Tessar did not create`);
+    if (missing.length) creations.push(() => collection.createIndexes(missing));
+  }
+  for (const create of creations) await create();
 }

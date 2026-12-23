@@ -97,6 +97,27 @@ it("ends with OwnershipLost before its lease expires when renewals keep failing"
   } finally { run.release(); await run.harness.dispose(); }
 });
 
+it("retries a renew failure whose code cannot be read, without an unhandled rejection", async () => {
+  const unhandled: unknown[] = [];
+  const listener = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", listener);
+  const unreadable = () => Object.defineProperty(new TessarError("StorageUnavailable", "database down"), "code", {
+    get() { throw new Error("getter boom"); },
+  });
+  const run = await leasedExecution(() => Promise.reject(unreadable()));
+  try {
+    const expiry = run.expiry();
+    await run.advance(LEASE_TTL_MS);
+    expect((await run.outcome).error).toMatchObject({ code: "OwnershipLost" });
+    // Retried as a transient failure, then stopped by the deadline shortly before expiry.
+    expect(run.renewals.mock.calls.length).toBeGreaterThan(1);
+    expect(run.abortedAt()!).toBeLessThan(expiry);
+    expect(run.abortedAt()!).toBeGreaterThan(run.startedAt + LEASE_RENEW_INTERVAL_MS);
+    await new Promise((done) => setImmediate(done));
+    expect(unhandled).toEqual([]);
+  } finally { process.off("unhandledRejection", listener); run.release(); await run.harness.dispose(); }
+});
+
 it("ends with OwnershipLost at once when another owner took the thread", async () => {
   const run = await leasedExecution(() => Promise.reject(new TessarError("OwnershipLost", "Lease no longer owns thread")));
   try {

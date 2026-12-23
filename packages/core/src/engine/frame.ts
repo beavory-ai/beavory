@@ -23,6 +23,7 @@ import type {
 } from "../plugins/context.js";
 import { stream as streamHooks } from "../events/type.js";
 import { LEASE_TTL_MS } from "../state/threads.js";
+import { attempt } from "../helpers/attempt.js";
 
 /** How often an active execution renews its lease; well inside LEASE_TTL_MS. */
 export const LEASE_RENEW_INTERVAL_MS = 10_000;
@@ -291,7 +292,8 @@ export function watchLease(
       },
       (error: unknown) => {
         if (stopped) return;
-        if (TessarError.isInstance(error) && error.code === OWNERSHIP_LOST) return lose(error);
+        // An unreadable code (a throwing getter) is a transient failure: a throw here would be an unhandled rejection.
+        if (attempt(() => TessarError.isInstance(error) && error.code === OWNERSHIP_LOST, false)) return lose(error);
         renewError = error;
         schedule(LEASE_RETRY_MS);
       },

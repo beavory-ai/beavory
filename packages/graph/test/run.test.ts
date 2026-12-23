@@ -2,7 +2,7 @@ import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Agent, DEFAULT_CANCEL_REASON } from "@tessar/core";
 import { MockModel } from "@tessar/core/testing";
-import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "../src/index.js";
+import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce, TessarGraphError } from "../src/index.js";
 
 const approval = defineNodeInterruption({
   id: "approve",
@@ -422,6 +422,21 @@ describe("Review Focus 2: a consumer that stops reading early", () => {
     const runId = await startStored(store, graph);
     for await (const event of graph.stream({ resume: { runId, answers: [yes] } }, { store })) if (event.type === "graph.started") break;
     await vi.waitFor(async () => expect(await store.get("approval", runId)).toMatchObject({ status: "completed", state: { log: ["yes"] } }));
+  });
+
+  it("a store failure nobody reads any more is reported, as the server reports one; a fenced writer's conflict is not", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => { });
+    try {
+      // The fenced run goes first, so a report of its conflict would come before the other run's.
+      for (const failure of [new TessarGraphError("GraphRunConflict", "fenced"), new Error("database down")]) {
+        const store = new MemoryGraphStore();
+        store.step = async () => { throw failure; };
+        store.finish = async () => { throw failure; };
+        for await (const event of linear().stream({}, { store })) if (event.type === "graph.started") break;
+      }
+      await vi.waitFor(() => expect(report).toHaveBeenCalled());
+      expect(report.mock.calls).toEqual([[expect.objectContaining({ message: "database down" })]]);
+    } finally { report.mockRestore(); }
   });
 
   it("a run left before it starts never starts", async () => {

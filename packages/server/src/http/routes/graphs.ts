@@ -202,10 +202,16 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (await runtime.abortGraphRun(graph.id, runId, reason)) return noContent();
     if (run.status !== RUN_STATUS_SUSPENDED) notRunningHere(run);
     // A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
-    // shortcut: claim and finish are two writes; a crash between them leaves the run running until its lease expires,
-    // when a recover suspends it again. Upgrade if a store gains a single-write cancel.
+    // shortcut: claim and finish are two writes; a crash between them, or a finish that fails twice, leaves the run
+    // running until its lease expires, when a recover suspends it again. Upgrade if a store gains a single-write cancel.
     const claimed = await store.claim(graph.id, runId, run.version, { scope });
-    await store.finish(graph.id, runId, claimed.version, { status: RUN_STATUS_CANCELLED, reason });
+    const cancel = () => store.finish(graph.id, runId, claimed.version, { status: RUN_STATUS_CANCELLED, reason });
+    try { await cancel(); }
+    catch {
+      // This request holds the claimed run's live lease, so one retry at the same version is safe unless it committed.
+      const stored = await store.get(graph.id, runId, { scope }).catch(() => null);
+      if (stored?.status !== RUN_STATUS_CANCELLED) await cancel();
+    }
     return noContent();
   });
   app.delete(RUN_PATH, async c => {

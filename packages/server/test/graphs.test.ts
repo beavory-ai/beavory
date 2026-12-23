@@ -527,6 +527,26 @@ describe("graph routes", () => {
     expect(await call("/api/graphs/approval/runs/missing/abort", "POST", {})).toMatchObject({ status: 404 });
   });
 
+  it("an abort of a suspended run retries a cancel the store failed once; a second failure answers the error", async () => {
+    const store = new MemoryGraphStore();
+    const finish = store.finish.bind(store);
+    let refusals = 0;
+    store.finish = async (graphId, runId, version, outcome) => {
+      if (outcome.status === "cancelled" && refusals-- > 0) throw new Error("database down");
+      return finish(graphId, runId, version, outcome);
+    };
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    refusals = 1;
+    expect((await call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "no answer" })).status).toBe(204);
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "no answer" });
+    const other = (await call("/api/graphs/approval/run", "POST", { input: {} })).data.runId;
+    refusals = 2;
+    expect((await call(`/api/graphs/approval/runs/${other}/abort`, "POST", {})).status).toBe(500);
+    // Claimed but not cancelled: it stays running until its lease expires, when a recover suspends it again.
+    expect(await store.get("approval", other)).toMatchObject({ status: "running" });
+  });
+
   it("an abort that arrives before a resumed run starts waits for its start, then cancels it", async () => {
     let claiming!: () => void, release!: () => void;
     const claimed = new Promise<void>((resolve) => { claiming = resolve; });

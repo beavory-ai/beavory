@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@tessar/core";
-import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
+import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION, TessarGraphError } from "./errors.js";
 import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, route, unstored, type Resumed, type Start } from "./engine.js";
 import {
   GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
@@ -489,7 +489,8 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
 
 /**
  * `events`, read by the caller; once the caller stops reading (`return()`), they are read to their end without it, so
- * the run finishes and its store keeps the outcome. A failure after that is not lost: a stored run records it.
+ * the run finishes and its store keeps the outcome. A stored run records a node failure; a store failure nobody reads is
+ * logged, as the server logs one, except the conflict of a writer another writer fenced, which leaves the run to it.
  */
 async function* detachable<E>(events: AsyncGenerator<E, void>): AsyncGenerator<E, void> {
   let ended = false;
@@ -500,7 +501,9 @@ async function* detachable<E>(events: AsyncGenerator<E, void>): AsyncGenerator<E
     ended = true;
     throw error;
   } finally {
-    if (!ended) void (async () => { for await (const _event of events); })().catch(() => { });
+    if (!ended) void (async () => { for await (const _event of events); })().catch((error) => {
+      if (!TessarGraphError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) console.error(error);
+    });
   }
 }
 

@@ -152,7 +152,7 @@ it("counts a resumed execution's lease from its acquire, however long the resume
   });
   let release!: () => void;
   const gate = new Promise<void>((done) => { release = done; });
-  let slow = false;
+  let slow = false, handlerStarted = false;
   const harness = await MockRuntime.create({
     tools: { ask },
     modelScripts: [
@@ -165,6 +165,7 @@ it("counts a resumed execution's lease from its acquire, however long the resume
         tessar.hook(checkpointHooks.committed, async () => {
           if (!slow) return;
           slow = false;
+          handlerStarted = true;
           await new Promise((done) => setTimeout(done, SLOW_HANDLER_MS));
         });
       },
@@ -190,6 +191,11 @@ it("counts a resumed execution's lease from its acquire, however long the resume
     let settled = false;
     const outcome = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId: suspended.id, value: "yes" }))
       .catch((error: unknown) => error).finally(() => { settled = true; });
+    // The resume does real I/O between its steps, so move the clock only once each step has started: waitFor keeps
+    // the fake clock close to real time, while advancing freely could reach the deadline before the model is called.
+    await vi.waitFor(() => expect(handlerStarted).toBe(true));
+    await vi.advanceTimersByTimeAsync(SLOW_HANDLER_MS);
+    await vi.waitFor(() => expect(harness.provider.calls).toHaveLength(2));
     for (let elapsed = 0; elapsed < LEASE_TTL_MS * 2 && !settled; elapsed += STEP_MS) await vi.advanceTimersByTimeAsync(STEP_MS);
     expect(await outcome).toMatchObject({ code: "OwnershipLost" });
     expect(abortedAt!).toBeLessThanOrEqual(Date.parse(acquired!.expiresAt) - MARGIN_MS);

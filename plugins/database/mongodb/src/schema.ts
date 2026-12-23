@@ -44,7 +44,7 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
     pieces = db.collection<Row>(`${prefix}tessar_staging_pieces`);
   // Create every collection before entering transactions (including otherwise unindexed ones), each with its indexes
   // in one createIndexes call, and the collections in parallel: sequential DDL made opening slow.
-  await Promise.all([
+  await allSettled([
     createIndexed(db, threads, [
       { key: { deleted: 1, sortDate: 1, id: 1 } },
       { key: { scopeTokens: 1, deleted: 1, sortDate: 1, id: 1 } },
@@ -109,6 +109,11 @@ async function createCollection(db: Database["database"], name: string): Promise
     fail(INVALID_CONFIGURATION, `${name} must use the simple collation, not ${locale}`);
 }
 
+/** Waits for every DDL call, then throws the first failure, so a caller's error handling never runs beside our DDL. */
+async function allSettled(work: Promise<void>[]): Promise<void> {
+  for (const result of await Promise.allSettled(work)) if (result.status === "rejected") throw result.reason;
+}
+
 /** Creates `collection` as createCollection() does, then its indexes in one call. */
 async function createIndexed(
   db: Database["database"], collection: Collection<Row>, indexes: IndexDescription[],
@@ -124,7 +129,7 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
     fail(INVALID_CONFIGURATION, "MongoDB storage requires a replica set or sharded deployment supporting transactions");
   const runs = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.RUNS}`),
     steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
-  await Promise.all([
+  await allSettled([
     createIndexed(db, runs, [
       { key: { graphId: 1, sortDate: -1, runId: -1 } },
       { key: { graphId: 1, status: 1, sortDate: -1, runId: -1 } },

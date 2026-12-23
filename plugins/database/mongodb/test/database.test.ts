@@ -3,6 +3,7 @@ import { MongoServerError, type Db } from "mongodb";
 import { createMongoDBBackend } from "../src/index.js";
 import { openDatabase } from "../src/database.js";
 import { transaction } from "../src/transaction.js";
+import { initializeGraphSchema } from "../src/schema.js";
 
 function database() {
   const rows = new Map<string, Map<string, any>>();
@@ -42,6 +43,29 @@ function database() {
 }
 
 describe("borrowed MongoDB database", () => {
+  it("rejects schema setup only after every collection's DDL has settled", async () => {
+    for (const [setup, failing, slow] of [
+      [(db: Db) => createMongoDBBackend({ database: db }), "tessar_commits", "tessar_threads"],
+      [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "tessar_graph_steps", "tessar_graph_runs"],
+    ] as const) {
+      const { db } = database();
+      // database()'s collections are mocks; the Db type would hide their mock methods.
+      const mock = (name: string) => db.collection(name) as unknown as Record<"createIndexes", ReturnType<typeof vi.fn>>;
+      const conflict = new MongoServerError({ message: "conflicting index", code: 86 });
+      mock(failing).createIndexes.mockRejectedValue(conflict);
+      let finish!: () => void;
+      mock(slow).createIndexes.mockReturnValue(new Promise((done) => { finish = () => done([]); }));
+      let settled = false;
+      const result = setup(db).finally(() => { settled = true; });
+      result.catch(() => {});
+      await vi.waitFor(() => expect(mock(slow).createIndexes).toHaveBeenCalled());
+      await new Promise((done) => setTimeout(done, 20));
+      expect(settled, failing).toBe(false);
+      finish();
+      await expect(result).rejects.toBe(conflict);
+    }
+  });
+
   it("opens a synchronous facade without database I/O", () => {
     const { db, client } = database();
     expect(openDatabase({ database: db, namespace: "agent" })).toEqual({ database: db, prefix: "agent_" });

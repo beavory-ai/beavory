@@ -3,7 +3,7 @@ import { AssistantMessage, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { Collection, MongoClient } from "mongodb";
+import { Collection, MongoClient, MongoServerError } from "mongodb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   HumanMessage,
@@ -71,6 +71,25 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       "shared storage contract",
       async () => (await fixture()).backend,
     );
+  });
+
+  it("rejects schema setup only once every other collection's DDL has ended", async () => {
+    const { databaseName, open } = await fixture();
+    const client = new MongoClient(uri!);
+    try {
+      const database = client.db(databaseName);
+      await database.dropDatabase();
+      // The same key as the schema's commits index, with other options: createIndexes fails with a conflict.
+      await database.collection("tessar_commits").createIndex({ threadId: 1 }, { unique: true });
+      const failure = await open().catch((error: unknown) => error);
+      const names = (await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name);
+      expect(failure).toBeInstanceOf(MongoServerError);
+      expect(names).toEqual(expect.arrayContaining([
+        "tessar_threads", "tessar_checkpoints", "tessar_versions", "tessar_sessions", "tessar_owned_states", "tessar_records",
+        "tessar_leases", "tessar_commits", "tessar_staging", "tessar_staging_pieces",
+      ]));
+      expect(await database.collection("tessar_staging_pieces").indexExists(["commitId_1_kind_1_position_1", "threadId_1"])).toBe(true);
+    } finally { await client.close(); }
   });
 
   it("rejects a state collection with non-simple collation", async () => {

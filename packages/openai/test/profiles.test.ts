@@ -46,6 +46,25 @@ function serve(body: unknown = document, status = 200) {
       }),
   );
 }
+/** An endless body of 1 MiB chunks that counts pulls and records cancellation. */
+function endless(init: ResponseInit = {}) {
+  const state = { pulls: 0, cancelled: false };
+  const chunk = new Uint8Array(1024 * 1024).fill(32);
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        state.pulls++;
+        controller.enqueue(chunk);
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  fetchMock.mockResolvedValue(new Response(body, init));
+  return state;
+}
 function chat(model: string, baseURL?: string) {
   return new OpenAIChat({ apiKey: "fixture", model, ...(baseURL ? { baseURL } : {}) });
 }
@@ -66,6 +85,8 @@ it("matches endpoints by base URL", async () => {
   expect(providerFor("https://api.openai.com/v1")).toBe("openai");
   expect(providerFor("https://openrouter.ai/api/v1/")).toBe("openrouter");
   expect(providerFor("https://OpenRouter.ai/api/v1")).toBe("openrouter");
+  expect(providerFor("https://user:pass@openrouter.ai/api/v1?token=x")).toBe("openrouter");
+  expect(providerFor("https://openrouter.ai:443/api/v1")).toBe("openrouter");
   expect(providerFor(LOCAL)).toBeNull();
 });
 
@@ -120,6 +141,9 @@ it.each([
   ["a server error", () => serve({}, 500)],
   ["an empty array", () => serve([])],
   ["an oversized body", () => serve(JSON.stringify(document) + " ".repeat(MAX_BODY_BYTES))],
+  ["an OpenAI provider without models", () => serve({ ...document, openai: { models: [] } })],
+  ["a document without OpenAI", () => serve({ other: { models: {} } })],
+  ["OpenAI models as an array", () => serve({ openai: { models: Object.values(document.openai.models) } })],
 ])("keeps previous data and marks it stale after %s", async (_, fail) => {
   const model = chat(MODEL);
   const bundled = model.profile();
@@ -170,4 +194,29 @@ it("keeps base URL credentials out of profiles and connection identity", () => {
   expect(JSON.stringify(model.profile())).not.toContain("secret");
   expect(JSON.stringify(model.models())).not.toContain("secret");
   expect(model.connection?.endpoint).not.toContain("secret");
+});
+
+it("stops reading a body without content-length once it passes the limit", async () => {
+  const model = chat(MODEL);
+  const bundled = model.profile();
+  const state = endless();
+  await model.refreshProfile();
+  expect(model.profile()).toMatchObject({
+    contextWindow: bundled.contextWindow,
+    metadata: { freshness: "stale", fetchedAt: bundled.metadata.fetchedAt },
+  });
+  expect(state.cancelled).toBe(true);
+  expect(state.pulls).toBeLessThanOrEqual(MAX_BODY_BYTES / (1024 * 1024) + 2);
+});
+
+it.each([
+  ["a server error", { status: 500 }],
+  ["an oversized content-length", { headers: { "content-length": String(MAX_BODY_BYTES + 1) } }],
+])("releases the body without reading it after %s", async (_, init) => {
+  const model = chat(MODEL);
+  const state = endless(init);
+  await model.refreshProfile();
+  expect(model.profile().metadata.freshness).toBe("stale");
+  expect(state.cancelled).toBe(true);
+  expect(state.pulls).toBeLessThanOrEqual(1);
 });

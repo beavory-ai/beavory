@@ -23,7 +23,8 @@ const data = normalizeModelsDev(JSON.parse(raw), {
   fetchedAt: new Date().toISOString(),
 });
 const provider = data.providers[BUNDLED_PROVIDER];
-if (!provider) throw Error("models.dev has no " + BUNDLED_PROVIDER + " provider");
+if (!Object.keys(provider?.models ?? {}).length)
+  throw Error("models.dev has no " + BUNDLED_PROVIDER + " models");
 await writeFile(
   output,
   JSON.stringify({ ...data, providers: { [BUNDLED_PROVIDER]: provider } }, null, 2) + "\n",

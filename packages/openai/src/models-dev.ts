@@ -29,7 +29,8 @@ export function normalizeModelsDev(
       !provider ||
       typeof provider !== "object" ||
       !provider.models ||
-      typeof provider.models !== "object"
+      typeof provider.models !== "object" ||
+      Array.isArray(provider.models)
     )
       continue;
     const models: Record<string, ProfilePatch> = {};

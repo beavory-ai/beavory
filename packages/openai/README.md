@@ -116,8 +116,9 @@ them.
   downloads profiles.
 - The endpoint is matched by base URL. The default OpenAI endpoint uses the models.dev
   `openai` entry; any other `baseURL` is compared with each models.dev provider's `api`
-  URL (host case and trailing slashes ignored), so OpenRouter, DeepSeek and other listed
-  endpoints get profiles after the first successful refresh.
+  URL, ignoring host case, the default port, credentials, the query and trailing
+  slashes. OpenRouter, DeepSeek and other listed endpoints get profiles after the
+  first successful refresh.
 - `model.models()` returns the profiles of the matched provider's models, the selected
   model first.
 - Unlisted endpoints, such as local Ollama or vLLM servers, get an empty profile

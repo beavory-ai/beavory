@@ -27,11 +27,11 @@ function freeze<T>(value: T): T {
   return value;
 }
 
-/** Lowercases the host and drops credentials and trailing slashes; `null` for an invalid URL. */
+/** Lowercases the host and drops the default port, credentials, query and trailing slashes; `null` for an invalid URL. */
 function normalize(url: string): string | null {
   try {
     const address = new URL(url);
-    return address.origin + address.pathname.replace(/\/+$/, "") + address.search + address.hash;
+    return address.origin + address.pathname.replace(/\/+$/, "");
   } catch {
     return null;
   }
@@ -53,22 +53,42 @@ export function resetProfilesForTest(): void {
   pending = undefined;
 }
 
+/** Reads at most `MAX_BODY_BYTES`, cancelling the body as soon as it is exceeded. */
+async function readLimited(response: Response): Promise<Buffer> {
+  if (!response.body) return Buffer.alloc(0);
+  const reader = response.body.getReader(),
+    chunks: Uint8Array[] = [];
+  let size = 0;
+  for (; ;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.byteLength;
+    if (size > MAX_BODY_BYTES) {
+      await reader.cancel();
+      throw Error("models.dev document is too large");
+    }
+    chunks.push(value);
+  }
+}
+
 async function download(): Promise<void> {
   try {
     const response = await globalThis.fetch(MODELS_DEV_URL, {
       signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
     });
-    if (!response.ok) throw Error("models.dev answered HTTP " + response.status);
-    if (Number(response.headers.get("content-length")) > MAX_BODY_BYTES)
-      throw Error("models.dev document is too large");
-    const body = await response.text();
-    if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw Error("models.dev document is too large");
-    use(
-      normalizeModelsDev(JSON.parse(body), {
-        revision: "sha256:" + createHash("sha256").update(body).digest("hex"),
-        fetchedAt: new Date().toISOString(),
-      }),
-    );
+    if (!response.ok || Number(response.headers.get("content-length")) > MAX_BODY_BYTES) {
+      await response.body?.cancel();
+      throw Error("Unusable models.dev response: HTTP " + response.status);
+    }
+    const body = await readLimited(response);
+    const next = normalizeModelsDev(JSON.parse(body.toString("utf8")), {
+      revision: "sha256:" + createHash("sha256").update(body).digest("hex"),
+      fetchedAt: new Date().toISOString(),
+    });
+    // A document without OpenAI models is malformed; it must not blank the data held.
+    if (!Object.keys(next.providers[OPENAI_MODELS_DEV_ID]?.models ?? {}).length)
+      throw Error("models.dev document has no OpenAI models");
+    use(next);
     stale = false;
   } catch {
     // Profiles are informational: keep the newest data held and report it as stale.

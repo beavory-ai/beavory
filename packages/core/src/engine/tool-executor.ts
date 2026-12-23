@@ -16,6 +16,7 @@ import { MessageCodec } from "../messages/codec.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
 import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
+import { isTransportFailure } from "../helpers/transport-failure.js";
 import { abortable } from "./abort.js";
 import { Suspension } from "./interrupt.js";
 import { ToolSuspension } from "../tools/suspension.js";
@@ -27,37 +28,6 @@ const ERROR_CODE = {
   CANCELLED: "Cancelled",
   RECOVERY_REQUIRED: "RecoveryRequired",
 } as const;
-
-const TRANSPORT_ERROR_CODES = new Set([
-  "EAI_AGAIN",
-  "ECONNABORTED",
-  "ECONNREFUSED",
-  "ECONNRESET",
-  "EHOSTUNREACH",
-  "ENETDOWN",
-  "ENETUNREACH",
-  "EPIPE",
-  "ETIMEDOUT",
-  "UND_ERR_BODY_TIMEOUT",
-  "UND_ERR_CONNECT_TIMEOUT",
-  "UND_ERR_HEADERS_TIMEOUT",
-  "UND_ERR_SOCKET",
-]);
-const ABORT_ERROR_NAME = "AbortError";
-const TIMEOUT_ERROR_NAME = "TimeoutError";
-
-function isTransportFailure(error: unknown): boolean {
-  const seen = new Set<Error>();
-  while (error instanceof Error && !seen.has(error)) {
-    seen.add(error);
-    if (error.name === ABORT_ERROR_NAME) return false;
-    const { code } = error as Error & { code?: string };
-    if (error.name === TIMEOUT_ERROR_NAME || (code && TRANSPORT_ERROR_CODES.has(code)))
-      return true;
-    error = error.cause;
-  }
-  return false;
-}
 
 function interruptedTool(): TessarError {
   return new TessarError(

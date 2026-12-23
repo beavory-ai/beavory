@@ -80,7 +80,8 @@ output limits, store/include, or SDK retry/timeout defaults. The SDK applies its
 own defaults. Configure `maxRetries` and `timeout` in the provider constructor
 when needed. A provider failure ends the execution as `failed`: `generate()` resolves
 with `status: "failed"` and an `ErrorInfo` in `result.error` (`source: "provider"`,
-native `status`/`requestID` copied into `details`).
+native `status`/`requestID` copied into `details`). A connection failure or an SDK
+timeout (`APIConnectionError`, `APIConnectionTimeoutError`) reports `retryable: true`.
 
 Ordered instruction sections are joined with `\n\n`: Responses receives one
 `instructions` string; Chat Completions receives one leading system message.
@@ -315,7 +316,7 @@ inside these objects. Endpoints using other wire protocols need their own
 implementation of the embedding contract.
 
 OpenAI SDK errors propagate unchanged, including native status/requestID fields
-and timeout errors. Retry behavior is owned by the SDK. Invalid runtime input
+and timeout errors; a connection failure or SDK timeout gets `retryable: true`. Retry behavior is owned by the SDK. Invalid runtime input
 uses TessarError; malformed vectors or response indices rejected by the adapter
 use TessarError with source `provider`. No state is persisted and no Agent,
 Controller, Session, initialization or extra plugin registration is required.

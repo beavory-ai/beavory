@@ -24,6 +24,7 @@ import { Parts } from "./parts.js";
 import {
   functionArguments,
   functionIdentity,
+  markConnectionRetryable,
   responseError,
   PROVIDER_INCOMPLETE,
   PROVIDER_REFUSAL,
@@ -545,6 +546,7 @@ export class OpenAIAdapter implements ModelAdapter {
         );
     } catch (error) {
       if (context.signal.aborted) throw context.signal.reason;
+      markConnectionRetryable(error);
       errorInfo(error, {
         source: error instanceof OpenAIError ? "provider" : "tessar",
         ...this.ref,

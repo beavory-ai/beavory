@@ -1,3 +1,5 @@
+import { isTransportFailure } from "./helpers/transport-failure.js";
+
 export interface ErrorOrigin {
   source: "tessar" | "provider" | "plugin" | "tool" | "storage" | "application";
   providerId?: string;
@@ -32,17 +34,13 @@ const causes = new WeakMap<ErrorInfo, unknown>();
 // HTTP statuses a later attempt may pass (C7): timeout, rate limit and every server error.
 const RETRYABLE_STATUS = [408, 429];
 const SERVER_ERROR_STATUS = 500;
-// Socket and DNS failures a later attempt may pass (C7), as Node's fetch reports them in `cause.code`.
-const RETRYABLE_NETWORK_CODES = [
-  "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT",
-];
-const codeOf = (value: unknown): unknown => (value !== null && typeof value === "object" ? (value as { code?: unknown }).code : undefined);
 function isRetryable(error: unknown): boolean {
   if (TessarError.isInstance(error)) return error.retryable;
   if (error === null || typeof error !== "object") return false;
-  const { retryable, status, cause } = error as { retryable?: unknown; status?: unknown; cause?: unknown };
+  const { retryable, status } = error as { retryable?: unknown; status?: unknown };
   if (Object.hasOwn(error, "retryable") && typeof retryable === "boolean") return retryable;
-  if ([codeOf(error), codeOf(cause)].some((code) => typeof code === "string" && RETRYABLE_NETWORK_CODES.includes(code))) return true;
+  // A network failure or timeout (C7), also wrapped in an SDK's error.
+  if (isTransportFailure(error)) return true;
   return typeof status === "number" && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
 }
 

@@ -301,6 +301,15 @@ it("rejects a network failure with fetch's own error, which errorInfo reports as
   expect(errorInfo(error).retryable).toBe(true);
 });
 
+it("rejects its own per-attempt timeout with an error errorInfo reports as retryable (C7)", async () => {
+  fetcher.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+  }));
+  const error = await client({ timeout: 5, maxRetries: 0 }).generate(request).catch((thrown: unknown) => thrown);
+  expect(error).toMatchObject({ name: "TimeoutError" });
+  expect(errorInfo(error).retryable).toBe(true);
+});
+
 it("cancels retry waits and preserves the caller's abort reason", async () => {
   const controller = new AbortController();
   const reason = Error("User cancelled");

@@ -5,6 +5,7 @@ import type { ClientOptions } from "openai";
 import type { EmbeddingCreateParams } from "openai/resources/embeddings";
 import { fail, requireId, snapshotModelOptions, TessarError, type JsonObject, type ModelRef } from "@tessar/core";
 import { clientKeys, createClient, OPENAI_ENDPOINT, OPENAI_PROVIDER_ID } from "./adapter.js";
+import { markConnectionRetryable } from "./response-error.js";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
@@ -118,6 +119,7 @@ export class OpenAIEmbedding {
     } catch (error) {
       // The SDK reports an abort as its own error; callers get the signal's reason.
       signal?.throwIfAborted();
+      markConnectionRetryable(error);
       throw error;
     }
     const count = typeof input === "string" ? 1 : input.length;

@@ -192,11 +192,18 @@ it("identifies framework errors and plain core exceptions without an unknown sou
 
 it("reports a network failure as retryable, unless the error says otherwise (C7)", async () => {
   const network = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error("socket"), { code }) });
-  const codes = ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"];
+  const codes = [
+    "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ENETUNREACH", "EHOSTUNREACH", "ECONNABORTED",
+  ];
   for (const code of codes) {
     expect(errorInfo(network(code)).retryable, code).toBe(true);
     expect(errorInfo(Object.assign(new Error("socket"), { code })).retryable, code).toBe(true);
+    // An SDK that wraps fetch's error again, as the OpenAI SDK's APIConnectionError does.
+    expect(errorInfo(Object.assign(new Error("Connection error."), { cause: network(code) })).retryable, code).toBe(true);
   }
+  // A timeout signal's TimeoutError, as fetch rejects with when AbortSignal.timeout fires.
+  expect(errorInfo(new DOMException("The operation was aborted due to timeout", "TimeoutError")).retryable).toBe(true);
   // A real fetch to a port nothing listens on.
   const server = createServer();
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -206,6 +213,8 @@ it("reports a network failure as retryable, unless the error says otherwise (C7)
   expect(errorInfo(refused)).toMatchObject({ name: "TypeError", retryable: true });
   for (const error of [
     new TypeError("Invalid URL"), network("ERR_INVALID_URL"), Object.assign(new Error("m"), { code: "ENOENT" }),
+    // A caller's abort is not a network failure.
+    new DOMException("This operation was aborted", "AbortError"), new Error("m", { cause: new DOMException("aborted", "AbortError") }),
     // An explicit value wins.
     Object.assign(network("ECONNRESET"), { retryable: false }), new TessarError("X", "m", { cause: network("ECONNRESET") }),
   ])

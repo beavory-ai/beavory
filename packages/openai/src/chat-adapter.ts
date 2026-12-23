@@ -14,6 +14,7 @@ import { OpenAIAdapter, validateRequest, OPENAI_API } from "./adapter.js";
 import { Parts } from "./parts.js";
 import {
   functionArguments,
+  markConnectionRetryable,
   responseError,
   PROVIDER_INCOMPLETE,
   PROVIDER_REFUSAL,
@@ -250,6 +251,7 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
       };
     } catch (error) {
       if (context.signal.aborted) throw context.signal.reason;
+      markConnectionRetryable(error);
       errorInfo(error, {
         source: error instanceof OpenAIError ? "provider" : "tessar",
         ...this.ref,

@@ -1,3 +1,4 @@
+import { APIConnectionError } from "openai";
 import {
   assertJson,
   errorInfo,
@@ -18,6 +19,15 @@ export function responseError(
   const error = Object.assign(new Error(message), { code });
   errorInfo(error, { source: "provider", ...ref });
   return error;
+}
+
+/**
+ * Marks the SDK's connection failure, and its timeout subclass that has no cause to tell, as retryable: a later attempt
+ * may pass (core's rule C7, which also reads a network code anywhere in the cause chain).
+ */
+export function markConnectionRetryable(error: unknown): void {
+  if (error instanceof APIConnectionError && !Object.hasOwn(error, "retryable"))
+    Object.defineProperty(error, "retryable", { value: true });
 }
 
 export function functionArguments(value: string, ref: ModelRef): JsonObject {

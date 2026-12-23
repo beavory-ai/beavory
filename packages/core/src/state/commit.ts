@@ -112,6 +112,16 @@ export function validateMessageHistory(messages: readonly MessageData[], cause: 
       "Terminal checkpoint contains unresolved tool calls",
     );
 }
+/** The ids of the tool calls that `messages` leave without a result. */
+export function openToolCalls(messages: readonly MessageData[]): Set<string> {
+  const open = new Set<string>();
+  for (const message of messages) {
+    for (const part of message.content)
+      if (part.type === "tool-call") open.add(part.toolCallId);
+    if (message.role === "tool") open.delete(message.toolCallId!);
+  }
+  return open;
+}
 /** What a commit writes of `next`, the history that follows the `stored` one. Checks the whole history when it changed or ends, because a batch carries only the change. */
 export function historyChange(
   stored: readonly MessageData[],
@@ -122,7 +132,7 @@ export function historyChange(
   while (keep < next.length && stored[keep] === next[keep]) keep++;
   if (cause === TERMINAL || keep < stored.length || keep < next.length)
     validateMessageHistory(next, cause);
-  return { keep, append: next.slice(keep) };
+  return { keep, append: next.slice(keep), openToolCalls: openToolCalls(next).size > 0 };
 }
 
 /** Checks what a batch alone can show; `historyChange` checks the history it continues. */
@@ -139,6 +149,8 @@ export function validateBatch(batch: CommitBatch): void {
   const { keep, append } = batch.messages;
   if (!Number.isSafeInteger(keep) || keep < 0)
     fail(COMMIT_CONFLICT, "Kept message count is invalid");
+  if (typeof batch.messages.openToolCalls !== "boolean")
+    fail(COMMIT_CONFLICT, "Open tool call flag is invalid");
   append.forEach(checkMessage);
   if (new Set(append.map((message) => message.id)).size !== append.length)
     fail(INVALID_MESSAGE, DUPLICATE_MESSAGE);

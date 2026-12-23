@@ -28,8 +28,11 @@ export interface CommitBatch {
   threadId: string;
   expectedRevision: number;
   checkpoint: Omit<Checkpoint, "state"> & { state: Omit<ThreadState, "messages"> };
-  /** The new history: the first `keep` messages of the parent checkpoint, then `append`. A new Thread and a fork keep 0. */
-  messages: { keep: number; append: readonly MessageData[] };
+  /**
+   * The new history: the first `keep` messages of the parent checkpoint, then `append`. A new Thread and a fork keep 0.
+   * `openToolCalls` says whether that whole history leaves a tool call without a result: such a checkpoint is not forkable.
+   */
+  messages: { keep: number; append: readonly MessageData[]; openToolCalls: boolean };
   records: readonly RecordEntry[];
   lineage?: { parentThreadId: string; sourceCheckpointId: string };
   deleteThread?: boolean;

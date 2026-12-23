@@ -9,8 +9,8 @@ import type {
 } from "./frame.js";
 import { LEASE_TTL_MS } from "../state/threads.js";
 import type { ExecutionRuntime } from "./runtime.js";
-import { CommitCoordinator } from "../state/commit.js";
-import type { Scope } from "../state/schema.js";
+import { CommitCoordinator, historyChange } from "../state/commit.js";
+import type { CheckpointCause, Scope } from "../state/schema.js";
 import type { StreamStatus } from "../trace/records.js";
 import { normalizeScope } from "../state/scope.js";
 import { InputCapacity } from "../helpers/input-capacity.js";
@@ -276,6 +276,7 @@ async function acceptSuspended(
       return;
     }
     const { messages, ...state } = cp.state;
+    const cause: CheckpointCause = "ExecutionTransition";
     await new CommitCoordinator(backend).commit(
       {
         commitId: context.ids.next("commit"),
@@ -287,14 +288,14 @@ async function acceptSuspended(
           parentCheckpointId: cp.id,
           revision: cp.revision + 1,
           createdAt: context.clock.now(),
-          cause: "ExecutionTransition",
+          cause,
           state,
           execution: {
             ...cp.execution,
             pendingSignals: [...(cp.execution.pendingSignals ?? []), message],
           },
         },
-        messages: { keep: messages.length, append: [] },
+        messages: historyChange(messages, messages, cause),
         records: [],
       },
       lease,

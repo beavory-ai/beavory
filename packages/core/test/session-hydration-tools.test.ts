@@ -54,7 +54,7 @@ async function toolHistory() {
   const lease = await h.backend.ownership.acquire({ threadId: thread.id, ownerToken: "fixture", ttlMs: 60000 });
   try {
     await new CommitCoordinator(h.backend).commit({
-      commitId: "tool-history", threadId: thread.id, expectedRevision: previous.revision, checkpoint, messages: { keep: 0, append: [] }, records,
+      commitId: "tool-history", threadId: thread.id, expectedRevision: previous.revision, checkpoint, messages: { keep: 0, append: [], openToolCalls: false }, records,
     }, lease);
   } finally { await h.backend.ownership.release(lease); }
   return { h, session, thread, checkpoint, records };
@@ -74,7 +74,7 @@ it("hydrates every active-stream tool through filtered pages pinned to one check
           await new CommitCoordinator(h.backend).commit({
             commitId: "tool-changed", threadId: thread.id, expectedRevision: checkpoint.revision,
             checkpoint: { ...checkpoint, id: "changed-tools", parentCheckpointId: checkpoint.id, revision: checkpoint.revision + 1 },
-            messages: { keep: 0, append: [] },
+            messages: { keep: 0, append: [], openToolCalls: false },
             records: [{ ...last, kind: "tool_executions", data: { ...last.data as ToolExecutionRecord, status: "cancelled" } }],
           }, lease);
         } finally { await h.backend.ownership.release(lease); }

@@ -2581,6 +2581,7 @@ export interface CommitBatch {
     messages: {
         keep: number;
         append: readonly MessageData[];
+        openToolCalls: boolean;
     };
     records: readonly RecordEntry[];
     lineage?: {

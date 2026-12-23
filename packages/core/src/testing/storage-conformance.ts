@@ -39,7 +39,7 @@ export function initialBatch(threadId = "t1"): CommitBatch {
       execution: null,
       cause: "ThreadCreated",
     },
-    messages: { keep: 0, append: [] },
+    messages: { keep: 0, append: [], openToolCalls: false },
     records: [],
   };
 }
@@ -234,7 +234,7 @@ export function storageConformance(
       const backend = await factory();
       try {
         const batch = initialBatch(), append = [human("original", "m1")];
-        batch.messages = { keep: 0, append };
+        batch.messages = { keep: 0, append, openToolCalls: false };
         const original = structuredClone(batch);
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const committing = backend.commits.commit(batch, lease);
@@ -466,10 +466,10 @@ export function storageConformance(
         expect(await backend.commits.lookupCommit(batch.commitId)).toEqual(receipt);
         expect(await backend.commits.commit(batch, lease)).toEqual(receipt);
         const other = await backend.ownership.acquire({ threadId: "other", ownerToken: "owner", ttlMs: 60000 });
-        const next = nextBatch(batch, "next", { keep: 0, append: [] });
+        const next = nextBatch(batch, "next", { keep: 0, append: [], openToolCalls: false });
         const reused = [
           { ...batch, checkpoint: { ...batch.checkpoint, cause: "Terminal" as const } },
-          { ...batch, messages: { keep: 0, append: [human("new", "m1")] } },
+          { ...batch, messages: { keep: 0, append: [human("new", "m1")], openToolCalls: false } },
           { ...next, commitId: batch.commitId },
         ];
         for (const changed of reused)
@@ -491,7 +491,7 @@ export function storageConformance(
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const valid = initialBatch();
-        valid.messages = { keep: 0, append: [human("ask", "m1")] };
+        valid.messages = { keep: 0, append: [human("ask", "m1")], openToolCalls: false };
         valid.records = [streamRecord("t1", "s1")];
         const execution = positionOf("missing");
         const refused: [CommitBatch, string][] = [
@@ -521,11 +521,11 @@ export function storageConformance(
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const first = {
           ...initialBatch(), records: [streamRecord("t1", "s1")],
-          messages: { keep: 0, append: ["m1", "m2", "m3"].map((id) => human("text " + id, id)) },
+          messages: { keep: 0, append: ["m1", "m2", "m3"].map((id) => human("text " + id, id)), openToolCalls: false },
         };
         await backend.commits.commit(first, lease);
         const before = await readThread(backend);
-        const next = nextBatch(first, "next", { keep: 1, append: [human("new", "m4")] });
+        const next = nextBatch(first, "next", { keep: 1, append: [human("new", "m4")], openToolCalls: false });
         next.records = [streamRecord("t1", "s1", "completed"), streamRecord("t1", "s2")];
         const refused = { ...next, checkpoint: { ...next.checkpoint, execution: positionOf("missing") } };
         await expect(backend.commits.commit(refused, lease)).rejects.toMatchObject({ code: "CommitConflict" });
@@ -547,12 +547,12 @@ export function storageConformance(
         }, 0);
         const before = await readThread(backend);
         expect(before.sessions).toMatchObject([{ selectedThreadId: "t1" }]);
-        const deleted = { ...nextBatch(first, "deleted", { keep: 0, append: [] }), deleteThread: true };
+        const deleted = { ...nextBatch(first, "deleted", { keep: 0, append: [], openToolCalls: false }), deleteThread: true };
         const { checkpoint } = deleted;
         for (const change of [
           { checkpoint: { ...checkpoint, parentCheckpointId: "missing" } },
           { checkpoint: { ...checkpoint, execution: positionOf("missing") } },
-          { messages: { keep: 1, append: [] } },
+          { messages: { keep: 1, append: [], openToolCalls: false } },
         ]) {
           await expect(backend.commits.commit({ ...deleted, ...change }, lease)).rejects.toMatchObject({ code: "CommitConflict" });
           expect(await readThread(backend)).toEqual(before);
@@ -565,8 +565,8 @@ export function storageConformance(
       const backend = await factory();
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
-        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")] } };
-        const next = nextBatch(first, "next", { keep: 1, append: [human("more", "m2")] });
+        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")], openToolCalls: false } };
+        const next = nextBatch(first, "next", { keep: 1, append: [human("more", "m2")], openToolCalls: false });
         for (const batch of [first, next]) {
           const [one, two] = await Promise.all([backend.commits.commit(batch, lease), backend.commits.commit(batch, lease)]);
           expect(one).toMatchObject({ commitId: batch.commitId, revision: batch.checkpoint.revision });
@@ -579,9 +579,9 @@ export function storageConformance(
       const backend = await factory();
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
-        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")] } };
+        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")], openToolCalls: false } };
         await backend.commits.commit(first, lease);
-        const batch = nextBatch(first, "next", { keep: 1, append: [] });
+        const batch = nextBatch(first, "next", { keep: 1, append: [], openToolCalls: false });
         batch.records = [streamRecord("t1", "s1")];
         const receipt = await backend.commits.commit(batch, lease);
         const before = await readThread(backend);
@@ -592,8 +592,9 @@ export function storageConformance(
           "record data": { records: [streamRecord("t1", "s1", "completed")] },
           lineage: { lineage: { parentThreadId: "t1", sourceCheckpointId: "cp-t1" } },
           deleteThread: { deleteThread: true },
-          keep: { messages: { keep: 0, append: [] } },
-          append: { messages: { keep: 1, append: [human("new", "m2")] } },
+          keep: { messages: { keep: 0, append: [], openToolCalls: false } },
+          append: { messages: { keep: 1, append: [human("new", "m2")], openToolCalls: false } },
+          openToolCalls: { messages: { ...batch.messages, openToolCalls: true } },
           "checkpoint id": { checkpoint: { ...checkpoint, id: "cp-other" } },
           parent: { checkpoint: { ...checkpoint, parentCheckpointId: "cp-other" } },
           createdAt: { checkpoint: { ...checkpoint, createdAt: "2026-10-15T00:00:01.000Z" } },
@@ -641,12 +642,12 @@ export function storageConformance(
       const backend = await factory();
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
-        const first = initialBatch(), deleted = nextBatch(first, "deleted", { keep: 0, append: [] });
+        const first = initialBatch(), deleted = nextBatch(first, "deleted", { keep: 0, append: [], openToolCalls: false });
         await backend.commits.commit(first, lease);
         await backend.commits.commit({ ...deleted, deleteThread: true }, lease);
         const before = await readThread(backend);
         expect(before.thread).toMatchObject({ deleted: true, revision: 2 });
-        await expect(backend.commits.commit(nextBatch(deleted, "after", { keep: 0, append: [] }), lease))
+        await expect(backend.commits.commit(nextBatch(deleted, "after", { keep: 0, append: [], openToolCalls: false }), lease))
           .rejects.toMatchObject({ code: "CommitConflict" });
         expect(await readThread(backend)).toEqual(before);
       } finally { await backend.close(); }
@@ -662,7 +663,7 @@ export function storageConformance(
           ({ ...initialBatch("child"), lineage: { parentThreadId: "parent", sourceCheckpointId } });
         await expect(backend.commits.commit(fork("cp-stranger"), lease)).rejects.toMatchObject({ code: "ThreadNotFound" });
         expect(await backend.threads.get("child")).toBeNull();
-        await backend.commits.commit({ ...nextBatch(parent, "deleted", { keep: 0, append: [] }), deleteThread: true }, parentLease);
+        await backend.commits.commit({ ...nextBatch(parent, "deleted", { keep: 0, append: [], openToolCalls: false }), deleteThread: true }, parentLease);
         await expect(backend.commits.commit(fork("cp-parent"), lease)).rejects.toMatchObject({ code: "ThreadNotFound" });
         expect(await backend.threads.get("child")).toBeNull();
       } finally { await backend.close(); }
@@ -674,8 +675,9 @@ export function storageConformance(
         const batch = initialBatch(), { checkpoint } = batch;
         const stream = streamRecord("t1", "s1");
         const invalid: [Partial<CommitBatch>, object][] = [
-          [{ messages: { keep: 0, append: [human("a\u0000b", "m1")] } }, { code: "InvalidMessage" }],
-          [{ messages: { keep: 0, append: [human("one", "m1"), human("two", "m1")] } }, { code: "InvalidMessage" }],
+          [{ messages: { keep: 0, append: [human("a\u0000b", "m1")], openToolCalls: false } }, { code: "InvalidMessage" }],
+          [{ messages: { keep: 0, append: [human("one", "m1"), human("two", "m1")], openToolCalls: false } }, { code: "InvalidMessage" }],
+          [{ messages: { keep: 0, append: [] } as never }, { code: "CommitConflict" }],
           [{ checkpoint: { ...checkpoint, state: { ...checkpoint.state, metadata: { note: "\uD800" } } } }, { code: "InvalidData", details: { target: "metadata" } }],
           [{ records: [stream, stream] }, { code: "InvalidData", details: { target: "record" } }],
         ];
@@ -691,21 +693,21 @@ export function storageConformance(
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const [m1, m2, m3, m4] = ["m1", "m2", "m3", "m4"].map((id) => human("text " + id, id)) as [MessageData, MessageData, MessageData, MessageData];
-        const first = { ...initialBatch(), messages: { keep: 0, append: [m1, m2] } };
-        const appended = nextBatch(first, "appended", { keep: 2, append: [m3] });
-        const unchanged = nextBatch(appended, "unchanged", { keep: 3, append: [] });
-        const replaced = nextBatch(unchanged, "replaced", { keep: 1, append: [m4] });
-        const cut = nextBatch(replaced, "cut", { keep: 1, append: [] });
+        const first = { ...initialBatch(), messages: { keep: 0, append: [m1, m2], openToolCalls: false } };
+        const appended = nextBatch(first, "appended", { keep: 2, append: [m3], openToolCalls: false });
+        const unchanged = nextBatch(appended, "unchanged", { keep: 3, append: [], openToolCalls: false });
+        const replaced = nextBatch(unchanged, "replaced", { keep: 1, append: [m4], openToolCalls: false });
+        const cut = nextBatch(replaced, "cut", { keep: 1, append: [], openToolCalls: false });
         // Positions and message ids that an earlier revision used are free again.
-        const again = nextBatch(cut, "again", { keep: 1, append: [m2, m3] });
-        const cleared = nextBatch(again, "cleared", { keep: 0, append: [] });
+        const again = nextBatch(cut, "again", { keep: 1, append: [m2, m3], openToolCalls: false });
+        const cleared = nextBatch(again, "cleared", { keep: 0, append: [], openToolCalls: false });
         const expected: [CommitBatch, MessageData[]][] = [
           [first, [m1, m2]], [appended, [m1, m2, m3]], [unchanged, [m1, m2, m3]], [replaced, [m1, m4]],
           [cut, [m1]], [again, [m1, m2, m3]], [cleared, []],
         ];
         let count = 0;
         for (const [batch, messages] of expected) {
-          const above = nextBatch(batch, "above", { keep: messages.length + 1, append: [] });
+          const above = nextBatch(batch, "above", { keep: messages.length + 1, append: [], openToolCalls: false });
           await backend.commits.commit(batch, lease);
           await expect(backend.commits.commit(above, lease)).rejects.toMatchObject({ code: "CommitConflict" });
           count++;
@@ -725,26 +727,26 @@ export function storageConformance(
         const calls = MessageCodec.encode(new AssistantMessage(["one", "two"].map((toolCallId) =>
           ({ type: "tool-call" as const, toolName: "lookup", toolCallId, arguments: {} })), { id: "m2" }));
         const result = (toolCallId: string) => MessageCodec.encode(new ToolMessage("found", { id: "m-" + toolCallId, toolCallId }));
-        // Each history change, and whether every tool call is answered after it.
-        const changes: [CommitBatch["messages"], boolean][] = [
-          [{ keep: 0, append: [ask, calls] }, false],
-          [{ keep: 2, append: [result("one")] }, false],
-          [{ keep: 3, append: [] }, false],
-          [{ keep: 3, append: [result("two")] }, true],
-          [{ keep: 3, append: [] }, false],
-          [{ keep: 1, append: [] }, true],
-          [{ keep: 1, append: [calls, result("two"), result("one")] }, true],
-          [{ keep: 2, append: [result("one")] }, false],
-          [{ keep: 0, append: [ask] }, true],
+        // A batch does not hold the kept messages, so it says itself whether a tool call is open after it.
+        const changes: CommitBatch["messages"][] = [
+          { keep: 0, append: [ask, calls], openToolCalls: true },
+          { keep: 2, append: [result("one")], openToolCalls: true },
+          { keep: 3, append: [], openToolCalls: true },
+          { keep: 3, append: [result("two")], openToolCalls: false },
+          { keep: 3, append: [], openToolCalls: true },
+          { keep: 1, append: [], openToolCalls: false },
+          { keep: 1, append: [calls, result("two"), result("one")], openToolCalls: false },
+          { keep: 2, append: [result("one")], openToolCalls: true },
+          { keep: 0, append: [ask], openToolCalls: false },
         ];
         let batch: CommitBatch | undefined;
-        for (const [index, [messages]] of changes.entries()) {
+        for (const [index, messages] of changes.entries()) {
           batch = batch ? nextBatch(batch, String(index), messages) : { ...initialBatch(), messages };
           await backend.commits.commit(batch, lease);
         }
         const { items } = await backend.checkpoints.page("t1", {});
         expect(items.toSorted((a, b) => a.revision - b.revision).map(({ forkable, unsafeReason }) => ({ forkable, unsafeReason })))
-          .toEqual(changes.map(([, forkable]) => ({ forkable, unsafeReason: forkable ? null : "UnresolvedToolCalls" })));
+          .toEqual(changes.map(({ openToolCalls }) => ({ forkable: !openToolCalls, unsafeReason: openToolCalls ? "UnresolvedToolCalls" : null })));
       } finally { await backend.close(); }
     });
     it("preserves fencing counters through purge and cannot revive an old same-owner lease", async () => {
@@ -878,14 +880,14 @@ export function storageConformance(
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const message = initialBatch();
-        message.messages = { keep: 0, append: [human("a\u0000b", "m")] };
+        message.messages = { keep: 0, append: [human("a\u0000b", "m")], openToolCalls: false };
         await expect(new CommitCoordinator(backend).commit(message, lease)).rejects.toMatchObject({ code: "InvalidMessage" });
         const metadata = initialBatch();
         metadata.checkpoint.state.metadata = { "k\u0000": "v" };
         await expect(new CommitCoordinator(backend).commit(metadata, lease)).rejects.toMatchObject({ code: "InvalidData" });
         expect(await backend.threads.get("t1")).toBeNull();
         const literal = initialBatch();
-        literal.messages = { keep: 0, append: [human("\\u0000", "m")] };
+        literal.messages = { keep: 0, append: [human("\\u0000", "m")], openToolCalls: false };
         await new CommitCoordinator(backend).commit(literal, lease);
         expect((await backend.checkpoints.get("cp-t1"))!.state.messages[0]!.content).toEqual([{ type: "text", text: "\\u0000" }]);
       } finally {
@@ -898,7 +900,7 @@ export function storageConformance(
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const message = initialBatch();
-        message.messages = { keep: 0, append: [human("a\uD800b", "m")] };
+        message.messages = { keep: 0, append: [human("a\uD800b", "m")], openToolCalls: false };
         await expect(new CommitCoordinator(backend).commit(message, lease)).rejects.toMatchObject({ code: "InvalidMessage" });
         for (const text of ["\uDC00", "\u0000"]) {
           const metadata = initialBatch();
@@ -943,10 +945,10 @@ export function storageConformance(
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const history = ["m1", "m2", "m3"].map((id) => human("text " + id, id));
-        const first = { ...initialBatch(), messages: { keep: 0, append: history }, records: [streamRecord("t1", "s1")] };
+        const first = { ...initialBatch(), messages: { keep: 0, append: history, openToolCalls: false }, records: [streamRecord("t1", "s1")] };
         await new CommitCoordinator(backend).commit(first, lease);
         const candidates = ["a", "b"].map((suffix, index): CommitBatch => ({
-          ...nextBatch(first, suffix, { keep: index + 1, append: [human(suffix, "m-" + suffix)] }),
+          ...nextBatch(first, suffix, { keep: index + 1, append: [human(suffix, "m-" + suffix)], openToolCalls: false }),
           records: [streamRecord("t1", "s-" + suffix)],
         }));
         const results = await Promise.allSettled(candidates.map((batch) =>

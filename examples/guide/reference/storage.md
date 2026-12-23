@@ -86,7 +86,7 @@ page(threadId: string, options: PageOptions): Promise<Page<CheckpointInfo>>
 history(threadId: string, options: HistoryOptions, query?: StateQuery): Promise<HistoryDataPage>
 ```
 
-`page` returns summaries with `forkable` and `unsafeReason` from `checkpointSafety()`. `history` returns stored messages of the current checkpoint, or of `options.atCheckpointId`, newest page first; it throws `ThreadNotFound` for a deleted Thread or one outside `query.scope`, and `CheckpointNotFound` for an unknown checkpoint. `HistoryDataPage` adds `checkpointId` and `revision` to `Page<MessageData>`.
+`page` returns summaries with `forkable` and `unsafeReason`, as `checkpointSafety()` gives them for the whole checkpoint. `history` returns stored messages of the current checkpoint, or of `options.atCheckpointId`, newest page first; it throws `ThreadNotFound` for a deleted Thread or one outside `query.scope`, and `CheckpointNotFound` for an unknown checkpoint. `HistoryDataPage` adds `checkpointId` and `revision` to `Page<MessageData>`.
 
 A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`: the `turns`, `modelAttempts`, `toolCalls` and `outputRetries` used so far and the `limits`, a `StreamLimits` with `maxTurns`, `maxModelAttempts`, `maxToolCalls` and `outputRetries`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue, plus `context` (the admitted context, or `null`) and `output` (`ExecutionOutput`: the JSON Schema sent for the `outputSchema` (`jsonSchema`), `wrapped` (whether a non-object root was sent as `{ value }`) and their `fingerprint`, or `null` without one; a Zod schema cannot be stored). Backends store it as JSON and never interpret it.
 
@@ -114,7 +114,7 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 | `commitId` | Idempotency key. The same ID with the same content returns the first receipt; different content throws `CommitConflict`. |
 | `threadId`, `expectedRevision` | The Thread and the revision it must have. `0` creates the Thread. |
 | `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. Its `state` has no `messages`. |
-| `messages` | The change of the history, `{ keep, append }`: the new checkpoint has the first `keep` messages of its parent, then `append`. A new Thread and a fork use `keep: 0`. Reading a checkpoint returns the full history. |
+| `messages` | The change of the history, `{ keep, append, openToolCalls }`: the new checkpoint has the first `keep` messages of its parent, then `append`. `openToolCalls` is `true` when that whole history leaves a tool call without a result. A new Thread and a fork use `keep: 0`. Reading a checkpoint returns the full history. |
 | `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is written. |
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
 | `deleteThread` | `true` soft-deletes the Thread. |
@@ -128,7 +128,7 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 - It throws `CommitConflict` if the commit ID was used for other content, the head moved, the Thread is soft-deleted (also at the right revision), the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
 - It throws `ThreadNotFound` if a fork's source Thread is gone or soft-deleted, or if the source checkpoint is missing or belongs to another Thread.
 - Soft-deleting a Thread clears it from Sessions that select it.
-- `CheckpointInfo.forkable` depends on the tool calls the whole history leaves open, and a batch holds only the change. Store the open calls with each checkpoint and derive the next ones from the parent's, the removed and the appended messages, or run `checkpointSafety()` when you list checkpoints.
+- `openToolCalls` of the batch says whether the whole new history leaves a tool call without a result. Store it with the checkpoint: `CheckpointInfo.forkable` is its opposite, and `unsafeReason` is `"UnresolvedToolCalls"` when it is `true`, otherwise `null`.
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
 

@@ -6,7 +6,7 @@ import { initialBatch } from "../../src/testing/storage-conformance.js";
 
 function batch(messages: readonly MessageData[]) {
   const value = initialBatch();
-  value.messages = { keep: 0, append: messages };
+  value.messages = { keep: 0, append: messages, openToolCalls: false };
   return value;
 }
 
@@ -64,6 +64,12 @@ it("keeps cross-message identity and tool-call validation for frozen inputs", ()
   expect(() => validateMessageHistory([unmatched as never], "MessageCommitted")).toThrowError(invalid);
 });
 
+it("refuses a batch without the open tool call flag", () => {
+  const { keep, append } = initialBatch().messages;
+  for (const messages of [{ keep, append }, { keep, append, openToolCalls: 1 }])
+    expect(() => validateBatch({ ...initialBatch(), messages: messages as never })).toThrowError(expect.objectContaining({ code: "CommitConflict" }));
+});
+
 it("rejects records repeated within a kind and accepts the same id under two kinds", () => {
   const entry = (kind: "streams" | "turns") => ({ kind, id: "same", threadId: "t1", data: { id: "same" } }) as never;
   const value = { ...initialBatch(), records: [entry("streams"), entry("streams")] };
@@ -107,7 +113,7 @@ it("names unstorable text outside the checked fields, and in a message, by its c
 
 it("refuses a keep that is not a count", () => {
   for (const keep of [-1, 0.5])
-    expect(() => validateBatch({ ...initialBatch(), messages: { keep, append: [] } })).toThrowError(expect.objectContaining({ code: "CommitConflict" }));
+    expect(() => validateBatch({ ...initialBatch(), messages: { keep, append: [], openToolCalls: false } })).toThrowError(expect.objectContaining({ code: "CommitConflict" }));
 });
 
 it("checks the content of a proven message once and of an unproven one every time", () => {
@@ -129,7 +135,7 @@ it("checks the content of a proven message once and of an unproven one every tim
 
 it("checks each string of a batch once, also when the backend validates the same snapshot again", () => {
   const value = initialBatch();
-  value.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("text-message"))] };
+  value.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("text-message"))], openToolCalls: false };
   value.checkpoint.state.metadata = { note: "text-metadata" };
   value.checkpoint.state.pluginStates = [{ pluginId: "p", namespace: "n", ownerType: "thread", ownerId: "t1", version: 1, revision: 1, data: "text-state" }];
   value.records = [{ kind: "streams", id: "s", threadId: "t1", data: { id: "s", note: "text-record" } } as never];

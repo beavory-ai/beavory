@@ -1,5 +1,5 @@
 import { fail } from "../errors.js";
-import { canonicalJson } from "./commit.js";
+import { canonicalJson, openToolCalls } from "./commit.js";
 import { MessageCodec } from "../messages/codec.js";
 import type { Message } from "../messages/message.js";
 import type { StorageBackend } from "./storage-ports.js";
@@ -27,13 +27,7 @@ export function checkpointSafety(cp: Checkpoint): {
   forkable: boolean;
   unsafeReason: string | null;
 } {
-  const pending = new Set<string>();
-  for (const message of cp.state.messages) {
-    for (const part of message.content)
-      if (part.type === "tool-call") pending.add(part.toolCallId);
-    if (message.role === "tool") pending.delete(message.toolCallId!);
-  }
-  return pending.size
+  return openToolCalls(cp.state.messages).size
     ? { forkable: false, unsafeReason: "UnresolvedToolCalls" }
     : { forkable: true, unsafeReason: null };
 }

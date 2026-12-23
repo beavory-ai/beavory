@@ -48,7 +48,7 @@ it("stores changed message versions once without losing retry checks", async () 
     });
     const cp = checkpoints.at(-1)!;
     const { messages: history, ...state } = cp.state;
-    const messages = { keep: 0, append: [...history.slice(1), { ...history[0]!, metadata: { changed: true } }] };
+    const messages = { keep: 0, append: [...history.slice(1), { ...history[0]!, metadata: { changed: true } }], openToolCalls: false };
     const batch: CommitBatch = {
       commitId: "retry",
       threadId: thread.id,
@@ -98,7 +98,7 @@ async function measureCommit(count: number) {
   const backend = await createLibsqlBackend({ database });
   const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
   const indexes = Array.from({ length: count }, (_, index) => index);
-  const first = { ...initialBatch(), messages: { keep: 0, append: indexes.map(message) }, records: indexes.map(turn) };
+  const first = { ...initialBatch(), messages: { keep: 0, append: indexes.map(message), openToolCalls: false }, records: indexes.map(turn) };
   await backend.commits.commit(first, lease);
   const measured = { written: {} as Record<string, number>, read: 0, bytes: 0 };
   const prepare = database.prepare.bind(database);
@@ -122,7 +122,7 @@ async function measureCommit(count: number) {
   const measuring = await createLibsqlBackend({ database });
   Object.assign(measured, { written: {}, read: 0, bytes: 0 });
   await measuring.commits.commit({
-    ...first, commitId: "commit-2", expectedRevision: 1, messages: { keep: count, append: [message(99)] }, records: [turn(0), turn(99)],
+    ...first, commitId: "commit-2", expectedRevision: 1, messages: { keep: count, append: [message(99)], openToolCalls: false }, records: [turn(0), turn(99)],
     checkpoint: { ...first.checkpoint, id: "cp-2", parentCheckpointId: "cp-t1", revision: 2 },
   }, lease);
   expect((await backend.checkpoints.get("cp-2"))!.state.messages).toHaveLength(count + 1);

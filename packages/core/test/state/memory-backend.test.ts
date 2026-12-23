@@ -13,7 +13,7 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
   const backend = createMemoryBackend();
   const commit = new CommitCoordinator(backend);
   const first = initialBatch();
-  first.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("history", { id: "message" }))] };
+  first.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("history", { id: "message" }))], openToolCalls: false };
   first.records = [{
     kind: "streams", id: "stream", threadId: "t1", data: {
       id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
@@ -30,16 +30,16 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
     second.commitId = "second";
     Object.assign(second.checkpoint, { id: "second-cp", parentCheckpointId: "cp-t1", revision: 2 });
     second.expectedRevision = 1;
-    second.messages = { keep: 1, append: [] };
+    second.messages = { keep: 1, append: [], openToolCalls: false };
     await commit.commit(second, lease);
     expect((await backend.checkpoints.get("second-cp"))!.state.messages).toBe(saved.state.messages);
     expect(await backend.executions.get("streams", "stream", { threadId: "t1", atCheckpointId: "second-cp" })).toBe(savedStream);
-    second.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("edited", { id: "message" }))] };
+    second.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("edited", { id: "message" }))], openToolCalls: false };
     second.commitId = "third";
     Object.assign(second.checkpoint, { id: "third-cp", parentCheckpointId: "second-cp", revision: 3 });
     second.expectedRevision = 2;
     await commit.commit(second, lease);
-    second.messages = { keep: 0, append: [] };
+    second.messages = { keep: 0, append: [], openToolCalls: false };
     expect((await backend.checkpoints.get("third-cp"))!.state.messages[0]!.content).toEqual([{ type: "text", text: "edited" }]);
     expect(saved.state.messages[0]!.content).toEqual([{ type: "text", text: "history" }]);
   } finally { await backend.close(); }

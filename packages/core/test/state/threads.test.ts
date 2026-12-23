@@ -4,7 +4,8 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { AssistantMessage, HumanMessage, ToolMessage } from "../../src/messages/message.js";
+import { AssistantMessage, HumanMessage, ToolMessage, type MessageData } from "../../src/messages/message.js";
+import { ForkService } from "../../src/state/fork.js";
 
 /** The create pre-check misses the Thread (as if another create committed right after it), and commit can be replaced. */
 function racedBackend(backend: StorageBackend, commit = backend.commits.commit): StorageBackend {
@@ -73,4 +74,28 @@ it("create rejects a tool result without its call", async () => {
   await expect(new ThreadService(backend).create({ id: "refused", messages: [ask, unmatched] })).rejects.toMatchObject({ code: "InvalidMessage" });
   expect(await backend.threads.get("refused")).toBeNull();
   await backend.close();
+});
+
+it("says in every commit whether the whole history leaves a tool call open", async () => {
+  const backend = createMemoryBackend(), threads = new ThreadService(backend);
+  const open: boolean[] = [], commit = backend.commits.commit;
+  backend.commits.commit = async (batch, lease) => {
+    open.push(batch.messages.openToolCalls);
+    return commit(batch, lease);
+  };
+  const ask = MessageCodec.encode(new HumanMessage("ask", { id: "ask" }));
+  const calls = MessageCodec.encode(new AssistantMessage(["one", "two"].map((toolCallId) =>
+    ({ type: "tool-call" as const, toolName: "lookup", toolCallId, arguments: {} }))));
+  const [one, two] = ["one", "two"].map((toolCallId) => MessageCodec.encode(new ToolMessage("found", { toolCallId })));
+  const thread = await threads.create({ messages: [ask, calls] });
+  const change = (edit: (messages: readonly MessageData[]) => readonly MessageData[]) =>
+    threads.mutate(thread.id, (cp) => ({ ...cp, state: { ...cp.state, messages: edit(cp.state.messages) } }));
+  await threads.rename(thread.id, "still open");
+  await change((messages) => [...messages, one!]);
+  await change((messages) => [...messages, two!]);
+  await threads.rename(thread.id, "answered");
+  await change((messages) => messages.slice(0, 3));
+  await change((messages) => messages.slice(0, 1));
+  await new ForkService(backend).fork(thread.id);
+  expect(open).toEqual([true, true, true, false, false, true, false, false]);
 });

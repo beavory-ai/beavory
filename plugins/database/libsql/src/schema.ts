@@ -97,7 +97,7 @@ function stateTables(prefix: string): Table[] {
       columns: [
         "id TEXT PRIMARY KEY", `thread_id TEXT NOT NULL REFERENCES ${prefix}threads(id) DEFERRABLE INITIALLY DEFERRED`,
         "revision INTEGER NOT NULL", "created_at TEXT NOT NULL", "cause TEXT NOT NULL", "message_count INTEGER NOT NULL",
-        "open_tool_calls TEXT NOT NULL", "body TEXT NOT NULL",
+        "open_tool_calls INTEGER NOT NULL", "body TEXT NOT NULL",
       ],
       constraints: ["UNIQUE(thread_id,revision)"],
       indexes: [{ name: "page", on: "(thread_id,created_at,id)" }],

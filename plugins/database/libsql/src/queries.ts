@@ -143,9 +143,8 @@ export function checkpointPage(
       revision: row.revision,
       createdAt: row.created_at,
       cause: row.cause,
-      ...(row.open_tool_calls === "[]"
-        ? { forkable: true, unsafeReason: null }
-        : { forkable: false, unsafeReason: UNRESOLVED_TOOL_CALLS }),
+      forkable: !row.open_tool_calls,
+      unsafeReason: row.open_tool_calls ? UNRESOLVED_TOOL_CALLS : null,
     }),
     "id,revision,created_at,cause,open_tool_calls",
   );

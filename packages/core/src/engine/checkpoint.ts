@@ -12,7 +12,7 @@ import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
-import { CommitCoordinator, historyChange, validateMessageHistory } from "../state/commit.js";
+import { CommitCoordinator, historyChange, openToolCalls, validateMessageHistory } from "../state/commit.js";
 import type {
   Checkpoint,
   CheckpointCause,
@@ -212,12 +212,7 @@ export async function finish(
   // Thrown before anything changes: it reaches the execution's catch, which ends it failed with the messages kept.
   if (invalidSchema !== undefined) throw invalidSchema;
   if (issues) invalid(DATA_TARGET.OUTPUT, issues);
-  const pending = new Set<string>();
-  for (const message of frame.cp.state.messages) {
-    for (const part of message.content)
-      if (part.type === "tool-call") pending.add(part.toolCallId);
-    if (message.role === "tool") pending.delete(message.toolCallId!);
-  }
+  const pending = openToolCalls(frame.cp.state.messages);
   const cancelledTools: ToolExecutionRecord[] = [];
   const cancelled = status === "cancelled" && error === null;
   const tools = pending.size

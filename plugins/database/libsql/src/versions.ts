@@ -55,15 +55,15 @@ export function writeRecords(db: Database, { threadId, checkpoint: { revision },
 }
 
 /** Closes the messages after the kept ones, inserts the new ones and never reads those it keeps. */
-export function writeCheckpoint(db: Database, { threadId, checkpoint: cp, messages: { keep, append } }: CommitBatch): void {
+export function writeCheckpoint(db: Database, { threadId, checkpoint: cp, messages: { keep, append, openToolCalls } }: CommitBatch): void {
   const parent = db
-    .prepare(`SELECT message_count,open_tool_calls FROM ${db.prefix}checkpoints WHERE id=?`)
-    .get(cp.parentCheckpointId ?? "") as { message_count: number; open_tool_calls: string } | undefined;
+    .prepare(`SELECT message_count FROM ${db.prefix}checkpoints WHERE id=?`)
+    .get(cp.parentCheckpointId ?? "") as { message_count: number } | undefined;
   const count = parent?.message_count ?? 0;
   if (keep > count) fail(COMMIT_CONFLICT, "Kept messages exceed the parent checkpoint");
-  const removed = keep === count ? [] : (db
-    .prepare(`UPDATE ${db.prefix}messages SET to_revision=? WHERE thread_id=? AND position>=? AND to_revision IS NULL RETURNING body`)
-    .all(cp.revision, threadId, keep) as { body: string }[]).map((row) => JSON.parse(row.body) as MessageData);
+  if (keep < count)
+    db.prepare(`UPDATE ${db.prefix}messages SET to_revision=? WHERE thread_id=? AND position>=? AND to_revision IS NULL`)
+      .run(cp.revision, threadId, keep);
   append.forEach((data, index) =>
     insertVersion(db, "messages", threadId, cp.revision, { id: data.id, body: canonicalJson(data), position: keep + index, data }));
   db.prepare(
@@ -75,23 +75,9 @@ export function writeCheckpoint(db: Database, { threadId, checkpoint: cp, messag
     cp.createdAt,
     cp.cause,
     keep + append.length,
-    JSON.stringify(openToolCalls(parent ? JSON.parse(parent.open_tool_calls) : [], removed, append)),
+    Number(openToolCalls),
     canonicalJson(cp),
   );
-}
-
-/** The tool calls without a result after a change of the history, from those `open` before it: a batch does not hold the kept messages. */
-function openToolCalls(open: readonly string[], removed: readonly MessageData[], append: readonly MessageData[]): string[] {
-  const calls = new Set(open);
-  const callsOf = (message: MessageData) => message.content.flatMap((part) => part.type === "tool-call" ? [part.toolCallId] : []);
-  // A call that lost its result is open again, unless the call went too.
-  for (const message of removed) if (message.role === "tool") calls.add(message.toolCallId!);
-  for (const id of removed.flatMap(callsOf)) calls.delete(id);
-  for (const message of append) {
-    for (const id of callsOf(message)) calls.add(id);
-    if (message.role === "tool") calls.delete(message.toolCallId!);
-  }
-  return [...calls];
 }
 
 export function readVersions<T>(

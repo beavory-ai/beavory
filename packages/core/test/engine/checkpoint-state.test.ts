@@ -145,10 +145,10 @@ it("keeps clone isolation for opaque mutable descendants outside the proven JSON
 
 /** Records what every commit after this call changes in the history. */
 function historyChanges(backend: StorageBackend) {
-  const changes: { cause: string; keep: number; append: string[] }[] = [];
+  const changes: { cause: string; keep: number; append: string[]; openToolCalls: boolean }[] = [];
   const commit = backend.commits.commit;
   backend.commits.commit = async (batch, lease) => {
-    changes.push({ cause: batch.checkpoint.cause, keep: batch.messages.keep, append: batch.messages.append.map(message => message.role) });
+    changes.push({ ...batch.messages, cause: batch.checkpoint.cause, append: batch.messages.append.map(message => message.role) });
     return commit(batch, lease);
   };
   return changes;
@@ -174,6 +174,12 @@ it("sends each message once in a long run", async () => {
       length += append.length;
     }
     expect(added(changes)).toEqual(["user", ...Array.from({ length: 6 }, () => ["assistant", "tool"]).flat(), "assistant"]);
+    // Open from the assistant message with a call until the tool message that answers it.
+    let open = false;
+    for (const { append, openToolCalls } of changes) {
+      if (append.length) open = append[0] === "assistant" && append !== changes.findLast(change => change.append.length)!.append;
+      expect(openToolCalls).toBe(open);
+    }
     expect((await h.checkpoint(thread.id)).state.messages).toHaveLength(length);
   } finally { await h.dispose(); }
 });
@@ -190,10 +196,10 @@ it("keeps the stored history when an execution is signalled while suspended and 
     await h.collect(stream);
     const changes = historyChanges(h.backend);
     await h.agent.sendSignal({ streamId: stream.id!, content: "hurry" });
-    await vi.waitFor(() => expect(changes).toEqual([{ cause: "ExecutionTransition", keep: 2, append: [] }]));
+    await vi.waitFor(() => expect(changes).toEqual([{ cause: "ExecutionTransition", keep: 2, append: [], openToolCalls: true }]));
     const interruptId = (await h.checkpoint(thread.id)).execution!.pendingInterruptId!;
     await h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId, value: "yes" }));
-    expect(changes[1]).toEqual({ cause: "Resumed", keep: 2, append: [] });
+    expect(changes[1]).toEqual({ cause: "Resumed", keep: 2, append: [], openToolCalls: true });
     expect(added(changes)).toEqual(["tool", "user", "assistant"]);
     expect((await h.checkpoint(thread.id)).state.messages.map(message => message.role)).toEqual(["user", "assistant", "tool", "user", "assistant"]);
   } finally { await h.dispose(); }
@@ -234,7 +240,7 @@ it("sends a message again with the next commit when the commit that carried it f
     await expect(h.collect(stream)).rejects.toMatchObject({ code: "StorageUnavailable" });
     // The stream reports its error before the queued commit has settled.
     await vi.waitFor(async () => expect((await h.checkpoint(thread.id)).state.messages.map(message => message.role)).toEqual(["user", "assistant"]));
-    expect(changes).toEqual([{ cause: "ExecutionTransition", keep: 1, append: ["assistant"] }]);
+    expect(changes).toEqual([{ cause: "ExecutionTransition", keep: 1, append: ["assistant"], openToolCalls: false }]);
   } finally { await h.dispose(); }
 });
 

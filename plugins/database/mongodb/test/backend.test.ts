@@ -3,7 +3,7 @@ import { AssistantMessage, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { Collection, MongoClient, MongoServerError } from "mongodb";
+import { Collection, MongoClient } from "mongodb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   HumanMessage,
@@ -73,25 +73,6 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     );
   });
 
-  it("rejects schema setup only once every other collection's DDL has ended", async () => {
-    const { databaseName, open } = await fixture();
-    const client = new MongoClient(uri!);
-    try {
-      const database = client.db(databaseName);
-      await database.dropDatabase();
-      // The same key as the schema's commits index, with other options: createIndexes fails with a conflict.
-      await database.collection("commits").createIndex({ threadId: 1 }, { unique: true });
-      const failure = await open().catch((error: unknown) => error);
-      const names = (await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name);
-      expect(failure).toBeInstanceOf(MongoServerError);
-      expect(names).toEqual(expect.arrayContaining([
-        "threads", "checkpoints", "versions", "sessions", "owned_states", "records",
-        "leases", "commits", "staging", "staging_pieces",
-      ]));
-      expect(await database.collection("staging_pieces").indexExists(["commitId_1_kind_1_position_1", "threadId_1"])).toBe(true);
-    } finally { await client.close(); }
-  });
-
   it("rejects a state collection with non-simple collation", async () => {
     const { databaseName, open } = await fixture();
     const client = new MongoClient(uri!);
@@ -123,47 +104,17 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "RegistrationConflict" } });
   });
-  it("versions its schema, adopts unversioned data and rejects future versions without resetting data", async () => {
+  it("refuses its own data when the marker is lost, instead of adopting documents it cannot tell apart", async () => {
     const { backend, open, databaseName } = await fixture();
-    const thread = await new ThreadService(backend).create({
-      title: "retained",
-    });
+    const thread = await new ThreadService(backend).create({ title: "retained" });
+    expect(await (await open()).threads.get(thread.id)).toEqual(thread);
     const client = new MongoClient(uri!);
     try {
-      const db = client.db(databaseName),
-        metadata = db.collection<{ _id: string; version: number }>(
-          "schema",
-        );
-      expect(await metadata.findOne({ _id: "schema" })).toMatchObject({
-        version: 1,
-      });
-      expect(
-        (await (await open()).threads.get(thread.id))!.metadata.title,
-      ).toBe("retained");
-      await metadata.drop();
+      const schema = client.db(databaseName).collection<{ _id: string }>("schema");
+      const marker = (await schema.findOneAndDelete({ _id: "state" }))!;
+      await expect(open()).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("namespace option") });
+      await schema.insertOne(marker);
       expect(await (await open()).threads.get(thread.id)).toEqual(thread);
-      expect(await metadata.findOne({ _id: "schema" })).toMatchObject({
-        version: 1,
-      });
-      await metadata.updateOne({ _id: "schema" }, { $set: { version: 99 } });
-      const names = (await db.listCollections().toArray())
-        .map((row) => row.name)
-        .sort();
-      await expect(open()).rejects.toMatchObject({
-        code: "InvalidConfiguration",
-      });
-      expect(
-        (await db.listCollections().toArray()).map((row) => row.name).sort(),
-      ).toEqual(names);
-      expect(await metadata.findOne({ _id: "schema" })).toMatchObject({
-        version: 99,
-      });
-      expect(
-        JSON.parse(
-          (await db.collection("threads").findOne({ id: thread.id }))!
-            .body,
-        ),
-      ).toEqual(thread);
     } finally {
       await client.close();
     }

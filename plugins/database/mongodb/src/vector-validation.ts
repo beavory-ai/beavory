@@ -69,7 +69,7 @@ function rag<T>(action: () => T): T {
 }
 
 /** A core validation error as a TessarRagError; other errors unchanged. */
-function ragError(error: unknown): unknown {
+export function ragError(error: unknown): unknown {
   if (TessarError.isInstance(error) && error.constructor === TessarError)
     return new TessarRagError(error.code, error.message, { cause: error, details: error.details });
   return error;

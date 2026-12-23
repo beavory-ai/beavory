@@ -7,6 +7,7 @@ import { initializeGraphSchema } from "../src/schema.js";
 
 function database() {
   const rows = new Map<string, Map<string, any>>();
+  const created = new Set<string>();
   const collections = new Map<string, any>();
   const session = {
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => action()),
@@ -20,20 +21,23 @@ function database() {
   const db = {
     client,
     command: vi.fn().mockResolvedValue({ setName: "replica" }),
-    createCollection: vi.fn().mockResolvedValue(undefined),
-    listCollections: vi.fn(({ name }: { name: string }) => ({ toArray: async () => [{ name, options: {} }] })),
+    createCollection: vi.fn(async (name: string) => { created.add(name); }),
+    listCollections: vi.fn(({ name }: { name: { $in: string[] } }) => ({
+      toArray: async () => name.$in.filter((name) => created.has(name)).map((name) => ({ name, type: "collection", options: {} })),
+    })),
     collection: vi.fn((name: string) => {
       if (!collections.has(name)) {
-        const data = new Map<string, any>();
+        const data = new Map<string, any>(), indexes: any[] = [];
         rows.set(name, data);
         collections.set(name, {
           collectionName: name,
           createIndex: vi.fn().mockResolvedValue(undefined),
-          createIndexes: vi.fn().mockResolvedValue([]),
+          indexes: vi.fn(async () => indexes),
+          createIndexes: vi.fn(async (added: any[]) => { indexes.push(...added); }),
           findOne: vi.fn(async ({ _id }: { _id: string }) => data.get(_id) ?? null),
-          updateOne: vi.fn(async ({ _id }: { _id: string }, update: any) => {
-            if (!data.has(_id)) data.set(_id, { _id, ...update.$setOnInsert });
-          }),
+          // Only the lookup of a marker, by its id in the first alternative.
+          find: vi.fn(({ $or: [{ _id }] }: any) => ({ limit: () => ({ toArray: async () => data.has(_id) ? [data.get(_id)] : [] }) })),
+          insertOne: vi.fn(async (row: any) => { data.set(row._id, row); }),
         });
       }
       return collections.get(name);
@@ -51,7 +55,7 @@ describe("borrowed MongoDB database", () => {
       const { db } = database();
       // database()'s collections are mocks; the Db type would hide their mock methods.
       const mock = (name: string) => db.collection(name) as unknown as Record<"createIndexes", ReturnType<typeof vi.fn>>;
-      const conflict = new MongoServerError({ message: "conflicting index", code: 86 });
+      const conflict = new MongoServerError({ message: "denied", code: 13 });
       mock(failing).createIndexes.mockRejectedValue(conflict);
       let finish!: () => void;
       mock(slow).createIndexes.mockReturnValue(new Promise((done) => { finish = () => done([]); }));
@@ -109,7 +113,7 @@ describe("borrowed MongoDB database", () => {
     expect(names.filter((name) => name.startsWith("agent_state_"))).toEqual(
       defaults.map((name) => `agent_state_${name}`),
     );
-    rows.get("schema")!.set("schema", { version: 99 });
+    rows.get("schema")!.get("state")!.version = 99;
     await expect(createMongoDBBackend({ database: db })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(createMongoDBBackend({ database: db, namespace: "agent_state" })).resolves.toBeDefined();
     await first.close();

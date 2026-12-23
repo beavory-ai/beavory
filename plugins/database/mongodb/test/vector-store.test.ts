@@ -5,7 +5,7 @@ import { TessarRagError, type VectorFilter } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
 function fixture(metadataSchema?: z.ZodType<any, any>) {
-  const collections = new Map<string, any>();
+  const collections = new Map<string, any>(), created: string[] = [];
   const client = { startSession: vi.fn(), connect: vi.fn(), close: vi.fn() };
   const session = {
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => {
@@ -18,17 +18,23 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
   client.startSession.mockReturnValue(session);
   const matches = (row: any, filter: any): boolean => Object.entries(filter).every(([key, value]: any) => {
     if (key === "$text") return true;
+    if (key === "$or") return value.some((one: any) => matches(row, one));
+    if (value?.$ne) return row[key] !== value.$ne;
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$all) return value.$all.every((v: string) => row[key].includes(v));
     if (value?.$gt !== undefined) return row[key] > value.$gt;
     return row[key] === value;
   });
   const db = {
-    client, createCollection: vi.fn().mockResolvedValue(undefined), collection: vi.fn((name: string) => {
+    client, createCollection: vi.fn(async (name: string) => { created.push(name); }),
+    listCollections: vi.fn(({ name }: any) => ({ toArray: async () => created.filter(one => name.$in.includes(one)).map(name => ({ name, type: "collection" })) })),
+    collection: vi.fn((name: string) => {
       if (!collections.has(name)) {
         const c: any = {
-          collectionName: name, rows: [], indexes: [], pipeline: [], results: [],
-          createIndex: vi.fn().mockResolvedValue("index"),
+          collectionName: name, rows: [], searchIndexes: [], ownIndexes: [], pipeline: [], results: [],
+          indexes: vi.fn(async () => c.ownIndexes),
+          createIndexes: vi.fn(async (indexes: any[]) => { c.ownIndexes.push(...indexes); }),
+          insertOne: vi.fn(async (row: any) => { c.rows.push(structuredClone(row)); }),
           findOne: vi.fn(async (filter: any) => structuredClone(c.rows.find((r: any) => matches(r, filter)) ?? null)),
           updateOne: vi.fn(async (filter: any, update: any) => {
             let row = c.rows.find((r: any) => matches(r, filter));
@@ -46,8 +52,8 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
             return cursor;
           }),
           deleteMany: vi.fn(async (filter: any) => { const count = c.rows.length; c.rows = c.rows.filter((r: any) => !matches(r, filter)); return { deletedCount: count - c.rows.length }; }),
-          listSearchIndexes: vi.fn(() => ({ toArray: async () => c.indexes })),
-          createSearchIndex: vi.fn(async (index: any) => { c.indexes.push({ ...index, latestDefinition: index.definition, queryable: false, status: "READY" }); return index.name; }),
+          listSearchIndexes: vi.fn(() => ({ toArray: async () => c.searchIndexes })),
+          createSearchIndex: vi.fn(async (index: any) => { c.searchIndexes.push({ ...index, latestDefinition: index.definition, queryable: false, status: "READY" }); return index.name; }),
           aggregate: vi.fn((pipeline: any[]) => { c.pipeline = pipeline; return { toArray: async () => c.results }; }),
         };
         collections.set(name, c);
@@ -58,7 +64,7 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
   const embedding = { ref: { providerId: "test", modelId: "v1" }, embedDocuments: vi.fn(async (contents: readonly unknown[]) => contents.map(() => [1, 0])), embedQuery: vi.fn(async () => [1, 0]) };
   const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding, ...(metadataSchema ? { metadataSchema } : {}) });
   const content = { text: "hello world", format: "text" as const, metadata: { "a.$b": null, nested: { a: 1 } }, source: { uri: "doc", page: 1 } };
-  const data = () => [...collections.values()].find(c => c.collectionName !== "vector_collections");
+  const data = () => [...collections.values()].find(c => c.collectionName.startsWith("v_"));
   return { store, db, collections, client, session, embedding, content, data };
 }
 
@@ -67,9 +73,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture();
     expect(f.db.createCollection).not.toHaveBeenCalled();
     await f.store.info();
-    expect([...f.collections.keys()]).toHaveLength(2);
-    expect(f.db.createCollection.mock.calls.map(call => call[0])).toEqual([...f.collections.keys()]);
-    expect([...f.collections.keys()]).not.toContain("checkpoints");
+    expect(f.db.createCollection.mock.calls.map(call => call[0])).toEqual(["schema", "vector_collections", expect.stringMatching(/^v_[0-9a-f]{40}$/)]);
   });
 
   it("retains originals, freezes identity and allocates ordered atomic batches without Search", async () => {
@@ -122,7 +126,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); const [id] = await f.store.insert([f.content]);
     await expect(f.store.search("hello")).rejects.toMatchObject({ code: "InvalidState" });
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
-    const index = f.data().indexes[0]; expect(index.type).toBe("vectorSearch"); index.queryable = true;
+    const index = f.data().searchIndexes[0]; expect(index.type).toBe("vectorSearch"); index.queryable = true;
     delete index.type;
     f.data().results = [{ _id: id, score: 0.75 }, { _id: "deleted", score: 1 }];
     const result = await f.store.search("hello", { topK: 2, scoreThreshold: 0.5, filter: { metadata: { "a.$b": null } } });
@@ -151,11 +155,11 @@ describe("MongoDBVectorStore", () => {
   it("uses explicit BM25/token mapping and never embeds lexical searches", async () => {
     const f = fixture(); await f.store.insert([f.content]);
     await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
-    const index = f.data().indexes[0]; expect(index.definition.mappings.fields.text.similarity).toEqual({ type: "bm25" }); index.queryable = true;
+    const index = f.data().searchIndexes[0]; expect(index.definition.mappings.fields.text.similarity).toEqual({ type: "bm25" }); index.queryable = true;
     await f.store.searchText("hello -world", { filter: { source: { page: 1 } } });
     expect(f.data().pipeline[0].$search.compound.filter).toEqual([{ equals: { path: "filterTokens", value: '["source","page",1]' } }]);
     await f.store.searchNative('hello -world "phrase"');
-    expect(f.data().createIndex).toHaveBeenCalledWith({ text: "text" }, { name: "native", default_language: "none" });
+    expect(f.data().createIndexes).toHaveBeenLastCalledWith([{ key: { _fts: "text", _ftsx: 1 }, weights: { text: 1 }, name: "native", default_language: "none" }]);
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
     expect(f.session.withTransaction).toHaveBeenCalledOnce();
   });
@@ -163,7 +167,7 @@ describe("MongoDBVectorStore", () => {
   it("accepts MongoDB's explicit default string mapping and rejects changed scoring fields", async () => {
     const f = fixture(); await f.store.insert([f.content]);
     await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
-    const index = f.data().indexes[0];
+    const index = f.data().searchIndexes[0];
     index.latestDefinition = structuredClone(index.definition);
     Object.assign(index.latestDefinition.mappings.fields.text, { indexOptions: "offsets", store: true, norms: "include" });
     index.queryable = true;
@@ -190,7 +194,7 @@ describe("MongoDBVectorStore", () => {
   it("accepts a concurrent compatible search-index creator and preserves other native errors", async () => {
     const f = fixture(); await f.store.insert([f.content]);
     f.data().createSearchIndex.mockImplementationOnce(async (index: any) => {
-      f.data().indexes.push({ ...index, latestDefinition: index.definition, queryable: true, status: "READY" });
+      f.data().searchIndexes.push({ ...index, latestDefinition: index.definition, queryable: true, status: "READY" });
       throw new MongoServerError({ message: "index already exists", code: 68 });
     });
     expect(await f.store.search("hello")).toEqual([]);

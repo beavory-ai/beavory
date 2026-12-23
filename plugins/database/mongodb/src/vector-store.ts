@@ -8,11 +8,11 @@ import {
 } from "@tessar/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { createNativeTextIndex, createSearchIndex, initializeVectorSchema } from "./schema.js";
+import { createNativeTextIndex, createSearchIndex, initializeVectorSchema, vectorCollections, type VectorCollectionRow } from "./schema.js";
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, queryText, top, textTerms,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, queryText, ragError, top, textTerms,
 } from "./vector-validation.js";
 import { DISPOSED } from "./closed.js";
 
@@ -36,12 +36,6 @@ export interface MongoDBVectorStoreOptions<Metadata extends JsonObject = JsonObj
   metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
 
-interface CollectionInfo {
-  _id: string;
-  model: string;
-  dimensions: number | null;
-  sequence: number;
-}
 interface Row {
   _id: string;
   createdAt: string;
@@ -67,11 +61,13 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;
   readonly #collection: string;
+  /** The name of the data collection, without the namespace. */
+  readonly #name: string;
   readonly #data: Collection<Row>;
-  readonly #metadata: Collection<CollectionInfo>;
+  readonly #metadata: Collection<VectorCollectionRow>;
   readonly #metadataSchema?: z.ZodType<Metadata, MetadataInput>;
   #initializing?: Promise<void>;
-  #nativeInitializing?: Promise<unknown>;
+  #nativeInitializing?: Promise<void>;
   #closed = false;
 
   constructor(options: MongoDBVectorStoreOptions<Metadata, MetadataInput>) {
@@ -96,9 +92,9 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
     this.#embedding = options.embedding;
     this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
-    const prefix = this.#database.prefix;
-    this.#metadata = options.database.collection<CollectionInfo>(prefix + "vector_collections");
-    this.#data = options.database.collection<Row>(prefix + "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40));
+    this.#name = "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40);
+    this.#metadata = vectorCollections(this.#database);
+    this.#data = options.database.collection<Row>(this.#database.prefix + this.#name);
   }
 
   async info(): Promise<VectorCollectionInfo> {
@@ -237,8 +233,8 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
   async searchNative(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
-    if (!this.#nativeInitializing) this.#nativeInitializing = createNativeTextIndex(this.#data)
-      .catch(error => { this.#nativeInitializing = undefined; throw error; });
+    if (!this.#nativeInitializing) this.#nativeInitializing = createNativeTextIndex(this.#database, this.#name)
+      .catch(error => { this.#nativeInitializing = undefined; throw ragError(error); });
     await this.#nativeInitializing;
     if (!terms.length) return [];
     return this.#scored([
@@ -256,7 +252,7 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
       invalid("Embedding model identity changed after opening the collection", INVALID_CONFIGURATION);
   }
 
-  async #saved(session?: ClientSession): Promise<CollectionInfo> {
+  async #saved(session?: ClientSession): Promise<VectorCollectionRow> {
     const metadata = await this.#metadata.findOne({ _id: this.#collection }, { session });
     if (!metadata || metadata.model !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
     return metadata;
@@ -265,14 +261,9 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
   async #init(): Promise<void> {
     this.#assertOpen();
     if (!this.#initializing) this.#initializing = (async () => {
-      await initializeVectorSchema(this.#database, { metadata: this.#metadata, data: this.#data });
-      await this.#metadata.updateOne({ _id: this.#collection }, {
-        $setOnInsert: {
-          model: canonicalJson(this.#model), dimensions: null, sequence: 0,
-        }
-      }, { upsert: true });
+      await initializeVectorSchema(this.#database, this.#collection, this.#name, canonicalJson(this.#model));
       await this.#saved();
-    })().catch(error => { this.#initializing = undefined; throw error; });
+    })().catch(error => { this.#initializing = undefined; throw ragError(error); });
     await this.#initializing;
     this.#assertOpen();
   }

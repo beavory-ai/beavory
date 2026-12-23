@@ -34,7 +34,7 @@ thread heads, checkpoints, version intervals, staging and commit receipts. An op
 uses `agent_state_threads` and `agent_state_schema`. Namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`;
 an empty or invalid value is rejected. Each namespace has independent data and
 schema metadata; changing it selects another set of collections without migrating
-data. Application collections are left alone. Messages and
+data. Messages and
 execution records are versioned individually; unchanged messages are not copied
 into each checkpoint. Staging uses separate message and record documents, so a
 conversation can exceed MongoDB's 16 MiB document limit. Each individual message,
@@ -43,9 +43,24 @@ Large commits are also subject to MongoDB transaction resource/time limits.
 Successful publication removes its staging and any of the Thread's batches staged
 against an older revision, which can never publish.
 
-If you provision Tessar's state collections yourself, use MongoDB's simple
-collation for exact identifier and scope matching. Initialization checks the
-collection options and reports `InvalidConfiguration` for another collation.
+State, graph and vector storage share your application's database, so a name can be
+taken. Each kind of storage writes a marker document to the `schema` collection before
+any data. Opening fails with `InvalidConfiguration`, names the collection and changes
+nothing when a needed collection holds documents without that marker, when `schema`
+holds documents of your own, when a needed name belongs to a view or a time series, or
+when an index has the name of another one that Tessar needs. A vector collection also
+needs its document in `vector_collections`. Set `namespace` to resolve it. An empty
+collection of a needed name is used as it is. Do not delete the marker documents:
+without them Tessar refuses its own data.
+
+Opening reads what exists and creates only missing collections, indexes and markers.
+When nothing is missing it writes nothing, so a user who may read and write data, list
+collections and list indexes can open storage that another user created. Several
+processes can open an empty database at once.
+
+If you provision Tessar's collections yourself, use MongoDB's simple collation for
+exact identifier and scope matching. Opening checks the collection options and reports
+`InvalidConfiguration` for another collation.
 
 Publication uses snapshot transactions and majority acknowledgement. Lease
 expiry uses server time. Lease documents retain monotonic fencing tokens after
@@ -59,10 +74,9 @@ collection/index creation and database deletion privileges; the rollback test
 also uses `collMod` on its generated collection. Never put credentials in tracked
 files. No external Docker setup is required when using an existing replica set.
 
-The physical schema is versioned in `schema` (version 1). Unsupported
-versions fail before creating application collections or indexes. Initial
-unversioned data is retained. Metadata is stamped only after initialization
-finishes, so an interrupted initial setup can be retried without a reset.
+The marker holds the version of the physical schema (version 1). An unsupported
+version fails with `InvalidConfiguration` and changes nothing. An interrupted first
+opening can be repeated without a reset.
 
 The adapter separates connection access in `database.ts`, native transaction
 lifecycle in `transaction.ts`, and schema setup in `schema.ts`. The backend factory
@@ -76,14 +90,14 @@ Use the typed `createRecords(backend.records)` facade for independent JSON entri
 described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
 Controller initialization. One
 `records` collection stores entries separately from conversation versions
-and checkpoints; initialization adds it and its indexes to existing databases.
+and checkpoints.
 Each append is an atomic document insert. See
 [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` collections (prefixed by `namespace`) the first time it opens, with the same checks as state storage. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

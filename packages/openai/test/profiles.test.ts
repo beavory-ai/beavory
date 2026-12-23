@@ -167,6 +167,41 @@ it.each([
   expect(model.profile()).toMatchObject({ contextWindow: 111, metadata: { freshness: "fresh" } });
 });
 
+it.each([
+  ["string costs", { input: "1.25", output: "2" }],
+  ["a string cost", "free"],
+  ["an array cost", [1, 2]],
+])("gives no pricing and no profile for string limits and %s", async (_, cost) => {
+  serve({
+    ...document,
+    openrouter: {
+      ...document.openrouter,
+      models: { "vendor/strings": { limit: { context: "111", input: "100", output: "11" }, cost } },
+    },
+  });
+  const model = chat("vendor/strings", OPENROUTER);
+  await model.refreshProfile();
+  expect(model.profile()).toMatchObject({
+    contextWindow: null,
+    pricing: null,
+    metadata: { completeness: "unavailable", freshness: "unknown" },
+  });
+});
+
+it("keeps pricing that has only tiers", async () => {
+  serve({
+    ...document,
+    openrouter: {
+      ...document.openrouter,
+      models: { "vendor/tiers": { name: "Tiers", cost: { context_over_200k: { input: 2 } } } },
+    },
+  });
+  const model = chat("vendor/tiers", OPENROUTER);
+  await model.refreshProfile();
+  expect(model.profile().pricing).toMatchObject({ type: "tiered", input: null, tiers: [{ rates: { input: 2 } }] });
+  expect(model.profile().metadata.completeness).toBe("partial");
+});
+
 it("never falls back to bundled data after a successful download", async () => {
   const model = chat(MODEL);
   serve();

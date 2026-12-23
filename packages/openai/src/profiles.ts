@@ -10,6 +10,8 @@ const MAX_BODY_BYTES = 32 * 1024 * 1024;
 /** models.dev lists OpenAI without an `api` URL, so its endpoint is mapped here. */
 const OPENAI_MODELS_DEV_ID = "openai";
 const PROVENANCE_PREFIX = "models.dev:";
+/** Names the digest of a downloaded document; also the prefix of its revision. */
+const REVISION_HASH_ALGORITHM = "sha256";
 /** Other schemes have the origin "null", which would make unrelated URLs equal. */
 const HTTP_PROTOCOLS = ["http:", "https:"];
 const bundled = bundledData as unknown as ProfileData;
@@ -85,7 +87,10 @@ async function download(): Promise<void> {
     }
     const body = await readLimited(response);
     const next = normalizeModelsDev(JSON.parse(body.toString("utf8")), {
-      revision: "sha256:" + createHash("sha256").update(body).digest("hex"),
+      revision:
+        REVISION_HASH_ALGORITHM +
+        ":" +
+        createHash(REVISION_HASH_ALGORITHM).update(body).digest("hex"),
       fetchedAt: new Date().toISOString(),
     });
     // A document without OpenAI models is malformed; it must not blank the data held.

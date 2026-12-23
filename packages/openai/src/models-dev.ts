@@ -1,4 +1,10 @@
 import type { ProfilePatch, ModelPricing } from "@tessar/core";
+
+/** models.dev `context_over_200k` rates apply above this many context tokens. */
+const CONTEXT_OVER_200K_TOKENS = 200000;
+const PRICING_CURRENCY = "USD";
+const PRICING_BASIS = "million-tokens";
+
 export interface ProfileData {
   revision: string;
   fetchedAt: string;
@@ -37,11 +43,14 @@ export function normalizeModelsDev(
     for (const [modelId, value] of Object.entries(provider.models)) {
       const model = value as any;
       if (!model || typeof model !== "object") continue;
-      const cost = model.cost,
+      const cost =
+        model.cost && typeof model.cost === "object" && !Array.isArray(model.cost)
+          ? model.cost
+          : null,
         conditions: NonNullable<ModelPricing["tiers"]>[number][] = [];
       if (cost?.context_over_200k)
         conditions.push({
-          condition: { contextTokens: { gt: 200000 } },
+          condition: { contextTokens: { gt: CONTEXT_OVER_200K_TOKENS } },
           rates: cost.context_over_200k,
         });
       if (cost?.tiers)
@@ -64,6 +73,13 @@ export function normalizeModelsDev(
             }).filter(([, v]) => v !== undefined),
           ) as any,
         });
+      const rates = {
+        input: rate(cost?.input),
+        output: rate(cost?.output),
+        cacheRead: rate(cost?.cache_read),
+        cacheWrite: rate(cost?.cache_write),
+        reasoning: rate(cost?.reasoning),
+      };
       models[modelId] = {
         name: typeof model.name === "string" ? model.name : null,
         contextWindow: positive(model.limit?.context),
@@ -83,19 +99,17 @@ export function normalizeModelsDev(
             ? model.modalities.output.includes("audio")
             : null,
         },
-        pricing: cost
-          ? {
-            currency: "USD",
-            basis: "million-tokens",
-            type: conditions.length ? "tiered" : "flat",
-            input: rate(cost.input),
-            output: rate(cost.output),
-            cacheRead: rate(cost.cache_read),
-            cacheWrite: rate(cost.cache_write),
-            reasoning: rate(cost.reasoning),
-            ...(conditions.length ? { tiers: conditions } : {}),
-          }
-          : null,
+        // A cost without one usable rate or tier says nothing about price.
+        pricing:
+          conditions.length || Object.values(rates).some((value) => value !== null)
+            ? {
+              currency: PRICING_CURRENCY,
+              basis: PRICING_BASIS,
+              type: conditions.length ? "tiered" : "flat",
+              ...rates,
+              ...(conditions.length ? { tiers: conditions } : {}),
+            }
+            : null,
       };
     }
     providers[providerId] = {

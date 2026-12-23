@@ -92,7 +92,7 @@ function requestSchema(path: string, method: string): Schema | undefined {
   };
   if (/\/agents\/:agentId\/signals$/.test(path)) return shape({ streamId: string, threadId: string, scope: object, ...signal }, ["content"]);
   if (path.endsWith("/signals")) return shape(signal, ["content"]);
-  if (path.endsWith("/sessions")) return shape({ ...scoped, model: ref("ModelRef"), threadId: string });
+  if (path.endsWith("/sessions")) return shape({ ...scoped, model: { anyOf: [string, ref("ModelRef")] }, threadId: string });
   if (path.endsWith("/follow-up")) return shape({ input: ref("Input"), options: shape(sessionOptions) }, ["input"]);
   if (path.endsWith("/resume")) return shape({ interrupt: shape({ id: string }, ["id"]), value: {}, options: shape(sessionOptions) }, ["interrupt", "value"]);
   if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
@@ -136,7 +136,7 @@ export function openapiDocument(routes: readonly { path: string; method: string 
     if (route.method === "GET") {
       const paged = success(route.path, route.method).schema?.$ref === "#/components/schemas/Page";
       const query = [...(paged ? ["limit", "cursor"] : []),
-      ...(/\/api\/agents\/:agentId\/(sessions|records\/:namespace(?:\/:recordId)?)$/.test(route.path) ? ["scope"] : []),
+      ...(/\/api\/agents\/:agentId\/(sessions(?:\/:sessionId(?:\/(?:queue|models?|state(?:\/stream)?))?)?|records\/:namespace(?:\/:recordId)?)$/.test(route.path) ? ["scope"] : []),
       ...(/^\/api\/graphs\/:graphId\/runs/.test(route.path) ? ["scope"] : []),
       ...(route.path === "/api/graphs/:graphId/runs" ? ["status"] : []),
       ...(route.path.endsWith("/history") ? ["atCheckpointId"] : []),

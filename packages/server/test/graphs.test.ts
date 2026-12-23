@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last } from "@tessar/graph";
+import { DEFAULT_CANCEL_REASON } from "@tessar/core";
 import { describeHttpError } from "../src/http/protocol.js";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
@@ -436,13 +437,28 @@ describe("graph routes", () => {
     expect((await call(path, "POST", { reason: 1 }, "u1")).status).toBe(400);
     expect(observed).toBeUndefined();
     expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
-    expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
+    // Nodes see the reason as an Agent's tools do: the string given.
+    expect(observed).toBe("user left");
     expect((await store.get("waits", runId))).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
     // Like every outcome on the wire, its error is a safe error, without the message.
     expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
     expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
     const done = (await call("/api/graphs/linear/run", "POST", { input: {} }, "u1")).data;
     expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
+  });
+
+  it("an abort without a reason records core's default cancel message, as an Agent abort does", async () => {
+    const store = new MemoryGraphStore();
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))))
+      .edge("a", END).start("a");
+    const { call } = await serve([{ graph, store }]);
+    const pending = call("/api/graphs/waits/run", "POST", { input: {} });
+    await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
+    const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
+    expect((await call(`/api/graphs/waits/runs/${runId}/abort`, "POST", {})).status).toBe(204);
+    expect(await store.get("waits", runId)).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: DEFAULT_CANCEL_REASON } });
+    expect((await pending).status).toBe(200);
   });
 
   it("an abort that arrives before a resumed run starts waits for its start, then cancels it", async () => {

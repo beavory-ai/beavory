@@ -317,7 +317,7 @@ When you cancel while a tool is running, the tool's `context.signal` fires with 
 
 The call is then recorded as `"interrupted"`, and its result in the history is `Tool execution was interrupted. Its effects may already have been applied.` A later turn, or a continued conversation, then knows the outcome is uncertain. Calls in the same turn that hadn't started get `Execution cancelled`.
 
-`agent.abort()`, `run.abort()` and the `signal` option all end the same way, with or without a running tool: `stream.end` has status `"cancelled"` and your reason, and `generate()` resolves instead of throwing. A `signal` aborted without a string reason records `"Cancelled"`.
+`agent.abort()`, `run.abort()` and the `signal` option all end the same way, with or without a running tool: `stream.end` has status `"cancelled"` and your reason, and `generate()` resolves instead of throwing. A `signal` aborted without a string reason, such as with an `Error`, records `"Cancelled"` (exported as `DEFAULT_CANCEL_REASON`); a cancelled graph run uses the same rule.
 
 ## Send new information to a running execution
 

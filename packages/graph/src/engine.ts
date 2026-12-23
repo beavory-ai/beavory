@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DATA_TARGET, deepFreeze, errorInfo, fail, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
+import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import {
   GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
@@ -54,9 +54,12 @@ export function checkNotAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) fail(CANCELLED, "Run cancelled before it started");
 }
 
-/** A cancelled run's error: core's Cancelled whatever the abort reason, as the Agent's; the reason is its message and cause. */
+/**
+ * A cancelled run's error: core's Cancelled whatever the abort reason. Its message is the reason the Agent records: a
+ * nonempty string reason, else core's default. Any other reason is kept as its cause.
+ */
 export function cancelledError(reason: unknown): TessarError {
-  return new TessarError(CANCELLED, reason instanceof Error ? reason.message : String(reason), typeof reason === "string" ? {} : { cause: reason });
+  return new TessarError(CANCELLED, typeof reason === "string" && reason ? reason : DEFAULT_CANCEL_REASON, typeof reason === "string" ? {} : { cause: reason });
 }
 
 /** A run without a store: a generated runId, started when iteration starts. */

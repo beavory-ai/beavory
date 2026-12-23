@@ -1,12 +1,12 @@
-import { errorInfo, systemClock, type JsonObject } from "@tessar/core";
+import { DEFAULT_CANCEL_REASON, errorInfo, systemClock, type JsonObject } from "@tessar/core";
 import type { GraphEvent, GraphOutcome, GraphRun } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
   bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
   GRAPH_ERROR_CODE, ROUTE_PARAM, HTTP_ERROR_MESSAGE, SCOPED_PAGE_QUERY_FIELDS,
 } from "../protocol.js";
-import { scoped } from "../access.js";
-import { TessarServerError, SERVER_ERROR_CODE } from "../../errors.js";
+import { readScope, scoped } from "../access.js";
+import { TessarServerError } from "../../errors.js";
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
 import type { RuntimeContext } from "../../runtime/context.js";
@@ -27,7 +27,6 @@ const GRAPH_INPUTS = ["input", "resume", "recover"] as const;
 const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
 const OUTCOME_STATUS = { FAILED: "failed" } as const;
-const DEFAULT_ABORT_REASON = "Graph run cancelled";
 const DELETED_RUN_REASON = "Graph run deleted";
 
 /** A run this runtime is not executing: finished, suspended, or running in another process. */
@@ -80,7 +79,6 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     if (requested !== undefined) validateFields({ scope: requested });
     return scoped(c.scope, requested as Parameters<typeof scoped>[1]);
   };
-  const readScope = (c: EndpointRequest) => scoped(c.scope, query(c, ["scope"]).scope);
   /**
    * `{ input | resume | recover, options }`. A new run gets a `runId` here when it has none, so it is known, and abortable, from the
    * request on. `maxSteps` is checked by the graph, which answers GraphInvalid before the run is created or claimed.
@@ -193,8 +191,8 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const { graph, store } = registration(c);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     const run = required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
-    const reason = new TessarServerError(SERVER_ERROR_CODE.CANCELLED, value.reason ?? DEFAULT_ABORT_REASON);
-    if (!await runtime.abortGraphRun(graph.id, runId, reason)) notRunningHere(run);
+    // Nodes see the reason as an Agent's tools do: the string given, or core's default.
+    if (!await runtime.abortGraphRun(graph.id, runId, value.reason ?? DEFAULT_CANCEL_REASON)) notRunningHere(run);
     return noContent();
   });
   app.delete(RUN_PATH, async c => {
@@ -205,7 +203,7 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     // shortcut: a run another process executes (or a crash left running) is not stopped here; its writer fails at its
     // next step because stores reject writes to a deleted run. Upgrade when graph runs get cross-process cancellation.
     if ((required(await store.get(graph.id, runId, { scope }) as GraphRun | null)).status === RUN_STATUS_RUNNING)
-      await runtime.abortGraphRun(graph.id, runId, new TessarServerError(SERVER_ERROR_CODE.CANCELLED, DELETED_RUN_REASON));
+      await runtime.abortGraphRun(graph.id, runId, DELETED_RUN_REASON);
     if (!await store.delete(graph.id, runId, { scope })) required(null);
     return noContent();
   });

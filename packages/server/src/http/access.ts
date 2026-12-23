@@ -2,6 +2,8 @@ import { matchesScope, normalizeScope, type Scope } from "@tessar/core";
 import type { AuthOptions } from "../auth.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { fields, invalid } from "../runtime/validation.js";
+import type { EndpointRequest } from "./endpoint.js";
+import { query } from "./protocol.js";
 
 export function snapshotAuth<User extends object>(auth: AuthOptions<User> | undefined): Readonly<AuthOptions<User>> | undefined {
   if (auth === undefined) return;
@@ -38,6 +40,10 @@ export function scoped(boundary: Scope | undefined, requested?: Scope): Scope | 
   if (Object.keys(boundary).some(key => Object.hasOwn(extra, key) && extra[key] !== boundary[key]))
     throw new TessarServerError(SERVER_ERROR_CODE.FORBIDDEN, "Scope conflicts with authenticated identity");
   return normalizeScope({ ...extra, ...boundary });
+}
+/** The scope of a GET route for one item that takes only `?scope`: a filter within the authenticated scope, as on lists. */
+export function readScope(c: EndpointRequest): Scope | undefined {
+  return scoped(c.scope, query(c, ["scope"]).scope);
 }
 export function visible(scope: Scope, boundary?: Scope): boolean {
   return boundary === undefined || matchesScope(scope, boundary);

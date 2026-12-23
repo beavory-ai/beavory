@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { DEFAULT_CANCEL_REASON } from "@tessar/core";
 import { append, END, Graph, last, reduce } from "../src/index.js";
 import { outcomeError } from "../src/engine.js";
 
@@ -163,7 +164,7 @@ describe("superstep engine", () => {
     expect(ran).toBe(false);
   });
 
-  it("caller abort resolves cancelled with the abort reason", async () => {
+  it("caller abort resolves cancelled, with an Error reason as the cause of core's default message", async () => {
     const controller = new AbortController();
     const started = deferred();
     const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
@@ -176,7 +177,7 @@ describe("superstep engine", () => {
     await started.promise;
     const reason = new Error("stop");
     controller.abort(reason);
-    expect(await running).toMatchObject({ status: "cancelled", error: { message: "stop" } });
+    expect(await running).toMatchObject({ status: "cancelled", error: { message: DEFAULT_CANCEL_REASON, details: { cause: { message: "stop" } } } });
   });
 
   it("stream yields node.end in completion order and step.end after merge", async () => {

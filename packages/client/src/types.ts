@@ -61,7 +61,8 @@ export type SessionCallOptions<A extends AgentTypes = UntypedAgent> = WithContex
 export interface SessionOptions extends RequestOptions {
   id?: string;
   scope?: Scope;
-  model?: ModelRef;
+  /** A model id or a ModelRef, as in core `createSession()`. */
+  model?: string | ModelRef;
   metadata?: JsonObject;
   threadId?: string;
 }

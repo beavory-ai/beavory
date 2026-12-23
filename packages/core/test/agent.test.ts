@@ -98,6 +98,14 @@ it("describes its contextSchema input as contextJsonSchema, null without one", (
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
+it("rejects a recover with any other key, like Graph and the server", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const recover = { threadId: "t", streamId: "s", extra: 1 } as never;
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+  await expect(agent.generate({ recover })).rejects.toEqual(invalid);
+  expect(() => agent.stream({ recover })).toThrow(invalid);
+});
+
 it("ignores undefined limits on the Agent and on a call, and still rejects invalid ones", async () => {
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]), limits: { maxTurns: undefined } });
   expect(agent.getLimits().maxTurns).toBe(32);

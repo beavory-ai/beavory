@@ -1,6 +1,6 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { sessionDescriptor } from "../descriptors.js";
-import { session as sessionHooks, stream as streamHooks, type ExecutionReceipt, type Session } from "@tessar/core";
+import { session as sessionHooks, stream as streamHooks, type ExecutionReceipt, type Session, type SessionOptions } from "@tessar/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
   SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
@@ -10,10 +10,13 @@ import type { SessionRegistry } from "../../runtime/session-registry.js";
 import { isDotSegment } from "../../runtime/validation.js";
 import { SERVER_ERROR_CODE, TessarServerError } from "../../errors.js";
 import { AGENT_PATH, SESSIONS_SEGMENT } from "./agents.js";
-import { scoped } from "../access.js";
+import { readScope, scoped } from "../access.js";
 
 const SESSIONS_PATH = AGENT_PATH + SESSIONS_SEGMENT;
 export const SESSION_PATH = SESSIONS_PATH + "/:sessionId";
+/** Core's `SessionOptions` and `session.sendSignal()` options; `parity.types.test.ts` checks each list is complete. */
+export const SESSION_CREATE_FIELDS = ["id", "scope", "model", "metadata", "threadId"] as const satisfies readonly (keyof SessionOptions)[];
+export const SESSION_SIGNAL_FIELDS = ["content", "persist", "tagName", "attributes", "metadata"] as const satisfies readonly (keyof Parameters<Session["sendSignal"]>[0])[];
 
 /** Sessions and records belong to the Controller that owns the Agent in the route. */
 export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): string {
@@ -94,10 +97,10 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
   const calls = sessionCalls();
   const controller = (c: EndpointRequest) => runtimes().controllers.get(controllerId(runtimes(), c))!;
   app.post(SESSIONS_PATH, async c => {
-    const options = await body(c, ["id", "scope", "model", "metadata", "threadId"]);
+    const options = await body(c, SESSION_CREATE_FIELDS);
     if (isDotSegment(options.threadId)) bad("threadId must be an addressable URL segment");
     options.scope = scoped(c.scope, options.scope);
-    wireModel(options.model);
+    wireModel(options.model, true);
     return json(sessionDescriptor(await sessions().create(controllerId(runtimes(), c), options)), HTTP_STATUS.CREATED);
   });
   app.get(SESSIONS_PATH, async c => {
@@ -106,8 +109,11 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     return json(await controller(c).listSessions(options));
   });
   const get = (c: EndpointRequest) => sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
-  /** For GET routes that take no query parameters. */
-  const read = (c: EndpointRequest) => { query(c, []); return get(c); };
+  /** For GET routes of the Session itself: `?scope` filters it like `listSessions`. */
+  const read = (c: EndpointRequest) => {
+    const scope = readScope(c);
+    return sessions().get(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, scope);
+  };
   app.get(SESSION_PATH, async c => json(sessionDescriptor(await read(c))));
   app.post(SESSION_PATH + "/dispose", async c => { await sessions().close(controllerId(runtimes(), c), c.param(ROUTE_PARAM.SESSION_ID)!, c.scope); return noContent(); });
   app.post(SESSION_PATH + "/follow-up", async c => {
@@ -133,7 +139,7 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     return json(await calls.start(session, signal => session.recover({ ...options, streamId: value.streamId, signal })), HTTP_STATUS.ACCEPTED);
   });
   app.post(SESSION_PATH + "/signals", async c => {
-    const value = await body(c, ["content", "persist", "tagName", "attributes", "metadata"]);
+    const value = await body(c, SESSION_SIGNAL_FIELDS);
     if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
     await (await get(c)).sendSignal(value as Parameters<Session["sendSignal"]>[0]); return noContent();
   });

@@ -196,7 +196,7 @@ Without `scope`, every authenticated user shares the runtime's data: anyone with
 
 - **What the user creates is tagged.** Sessions, Threads, records, direct Agent runs and graph runs carry the scope, and it is stored with them.
 - **Reads match the tag.** Lists return only matching items, filtered before the page is cut, so a page is never short because of other users' data. A single Session, Thread, record or run of another user answers 404 `NotFound`, the same as one that does not exist, so a caller cannot probe for other users' IDs.
-- **Clients can narrow it, not change it.** A client may pass its own `scope` to add fields, for example `{ projectId: "p1" }` to file a Session under a project or to list one project's Sessions. The server merges it with the user's scope. A field that conflicts with the user's scope, such as another `userId`, answers 403 `Forbidden`.
+- **Clients can narrow it, not change it.** A client may pass its own `scope` to add fields, for example `{ projectId: "p1" }` to file a Session under a project, to list one project's Sessions, or, with the `?scope` query of the HTTP Session reads, to read a Session only if it is in that project. The server merges it with the user's scope. A field that conflicts with the user's scope, such as another `userId`, answers 403 `Forbidden`.
 
 ```ts
 import { TessarClient } from "@tessar/client";

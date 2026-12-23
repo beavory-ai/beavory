@@ -1,7 +1,7 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import {
   EventEnvelope, aggregateUsage, stateChanged, stream as streamEvents, errorInfo, errorFromInfo,
-  type Agent, type AgentInput, type RecoverTarget, type ResumeTarget, type StreamEvent,
+  type Agent, type AgentInput, type RecoverTarget, type ResumeTarget, type SendSignalOptions, type StreamEvent,
 } from "@tessar/core";
 import { agentDescriptor, toolDescriptor } from "../descriptors.js";
 import { body, query, required, bad, safeError, callOptions, continuationTarget, idHeaders, ROUTE_PARAM, HTTP_ERROR_MESSAGE, AGENT_CALL_OPTION_FIELDS } from "../protocol.js";
@@ -17,6 +17,8 @@ export const SESSIONS_SEGMENT = "/sessions";
 const CONSUMER_TARGET = "consumer";
 const FAILED_STATUS = "failed";
 const EXECUTION_INPUTS = ["input", "resume", "recover"] as const;
+/** Core's `SendSignalOptions`; `parity.types.test.ts` checks the list is complete. */
+export const AGENT_SIGNAL_FIELDS = ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"] as const satisfies readonly (keyof SendSignalOptions)[];
 export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegistry, hub: ThreadStateHub) {
   const getAgent = (c: EndpointRequest) => required(runtimes().agents.get(c.param(ROUTE_PARAM.AGENT_ID)!));
   const describe = (c: EndpointRequest, agent: Agent) => agentDescriptor(agent, runtimes().agentControllers.has(agent.id)
@@ -83,7 +85,7 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
     return { subscribe: deliver(events), headers: idHeaders({ streamId: context?.streamId, threadId: context?.threadId }) };
   });
   app.post(AGENT_PATH + "/signals", async c => {
-    const value = await body(c, ["streamId", "threadId", "scope", "content", "persist", "tagName", "attributes", "metadata"]);
+    const value = await body(c, AGENT_SIGNAL_FIELDS);
     if (value.content === undefined) bad(HTTP_ERROR_MESSAGE.CONTENT_REQUIRED);
     const agent = getAgent(c);
     value.scope = scoped(c.scope, value.scope);

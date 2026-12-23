@@ -504,6 +504,15 @@ test("a graph recover with any other key is rejected before any request, as in c
   expect(fetcher).not.toHaveBeenCalled();
 });
 
+test("an Agent recover with any other key is rejected before any request, as in core", async () => {
+  const fetcher = vi.fn<typeof fetch>();
+  const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
+  const input = { recover: { threadId: "t", streamId: "s", extra: 1 } } as never;
+  for (const call of [() => agent.generate(input), () => agent.stream(input)])
+    await expect(call()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
 test("an Agent call with both resume and recover is rejected before any request, as in core", async () => {
   const fetcher = vi.fn<typeof fetch>();
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");

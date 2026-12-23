@@ -456,8 +456,11 @@ export class Agent<
       fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
     const threadId = requireId(recover ? recover.threadId : resume?.interrupt?.threadId!, "thread id");
-    if (recover) requireId(recover.streamId, "stream id");
-    else {
+    if (recover) {
+      requireId(recover.streamId, "stream id");
+      if (Object.keys(recover).some(key => key !== "threadId" && key !== "streamId"))
+        fail(ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
+    } else {
       requireId(resume!.interrupt.id, "interrupt id");
       if (resume!.value === undefined) fail(ERROR_CODE.INVALID_CONFIGURATION, "A resume needs a value");
     }

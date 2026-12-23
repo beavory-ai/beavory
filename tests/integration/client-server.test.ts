@@ -433,7 +433,7 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   expect(first).toMatchObject({ type: "graph.started" });
   const run = client.runs.get((first as { runId: string }).runId);
   await run.abort({ reason: "user left" });
-  expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
+  expect(observed).toBe("user left");
   expect(await run.info()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
   const rest = [];
   for (let next = await iterator.next(); !next.done; next = await iterator.next()) rest.push(next.value);

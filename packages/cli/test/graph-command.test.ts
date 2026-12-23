@@ -236,7 +236,7 @@ describe("tessar graph", () => {
       .edge("a", END).start("a");
     const { tessar, store, lines, io } = setup([graph]);
     const controller = new AbortController();
-    const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort(new Error("interrupted")); };
+    const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort("interrupted"); };
     expect(await graphCommand(tessar, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
     expect(lines.at(-1)).toMatch(/^cancelled: \S+: interrupted$/);
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
@@ -285,8 +285,8 @@ describe("tessar graph", () => {
   it("a command stopped before it starts creates no run", async () => {
     const { tessar, store, io } = setup([linear()]);
     const controller = new AbortController();
-    controller.abort(new Error("Stopped by SIGINT"));
-    await expect(graphCommand(tessar, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toThrow("Stopped by SIGINT");
+    controller.abort("Stopped by SIGINT");
+    await expect(graphCommand(tessar, runner, ["run", "linear", "--input", "{}"], { ...io, signal: controller.signal })).rejects.toBe("Stopped by SIGINT");
     expect((await store.list({ graphId: "linear" })).items).toEqual([]);
   });
 

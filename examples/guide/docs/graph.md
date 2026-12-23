@@ -437,7 +437,7 @@ const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 | `"completed"` | No node was left to run | `state` is the final state |
 | `"suspended"` | A node is [waiting for a person](#wait-for-a-person) | `interrupts` lists what it waits for, `checkpoint` continues it, `endedAt` is `null` |
 | `"failed"` | A node, route, reducer or update failed, or the run reached `maxSteps` | `error` says why; `state` is the state before the step that failed. See [Handle failures](#handle-failures) |
-| `"cancelled"` | The `signal` aborted after the run started | `error.code` is `Cancelled` and its message is the abort reason's; `state` is the state before the step that was running |
+| `"cancelled"` | The `signal` aborted after the run started | `error.code` is `Cancelled` and its message is a string abort reason, else `"Cancelled"`, as an Agent records it; `state` is the state before the step that was running |
 
 `run()` resolves in all of these cases, so check `status` before you use the state. It rejects only when nothing ran or the run could not be stored; see [Handle failures](#handle-failures).
 
@@ -522,7 +522,7 @@ if (outcome.status === "failed") {
 | A run ends while a fan-in waits | `GraphJoinIncomplete` | |
 | The run reaches `maxSteps` | `GraphStepLimit` | |
 | A node suspends with an interruption the graph did not register | `GraphInvalid` | `node`. |
-| The `signal` aborts, or you stop reading a stored run's events | `status` is `"cancelled"`, `error.code` is `Cancelled` | The message is the abort reason's: a string reason, or an `Error` reason's message, which is kept as `cause`. |
+| The `signal` aborts, or you stop reading a stored run's events | `status` is `"cancelled"`, `error.code` is `Cancelled` | The message is the reason an Agent records: a string reason, else `"Cancelled"`. Any other reason, such as an `Error`, is kept as `cause`. |
 
 Each graph error and `InvalidData` error here also has `details.step`. `details.issues` lists paths and expectations, never the values themselves.
 

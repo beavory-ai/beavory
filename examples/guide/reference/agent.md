@@ -94,7 +94,7 @@ if (first.status === "suspended") {
 
 A start input begins a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 
-Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, `id` with either, or a `resume` without `value` throws `InvalidConfiguration` before anything runs.
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, `id` with either, a `recover` with any key besides `threadId` and `streamId`, or a `resume` without `value` throws `InvalidConfiguration` before anything runs.
 
 ### stream()
 

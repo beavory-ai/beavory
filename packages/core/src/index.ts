@@ -127,6 +127,7 @@ export {
   type TrackedServices,
   type ExecutionHookContext,
 } from "./engine/tracked-effects.js";
+export { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
 export {
   Agent,
   type AgentInput,

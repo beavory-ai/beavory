@@ -52,24 +52,24 @@ Request and response bodies are JSON. Every `POST`, `PUT` and `PATCH` must send 
 
 | Verb | Path | Success | Notes |
 | --- | --- | --- | --- |
-| POST | `/api/agents/:agentId/sessions` | 201 | Body `{ id?, scope?, metadata?, model?, threadId? }`. |
+| POST | `/api/agents/:agentId/sessions` | 201 | Body `{ id?, scope?, metadata?, model?, threadId? }`. `model` is a model id or `{ providerId, modelId, connectionId? }`, as in core `createSession()`. |
 | GET | `/api/agents/:agentId/sessions` | 200 | Page. Query `scope`, `limit`, `cursor`. |
-| GET | `.../sessions/:sessionId` | 200 | Session descriptor. |
+| GET | `.../sessions/:sessionId` | 200 | Session descriptor. Query `scope`, as on every Session read below. |
 | POST | `.../sessions/:sessionId/dispose` | 204 | |
 | POST | `.../sessions/:sessionId/follow-up` | 202 | Body `{ input, options? }`. Queues input and answers `{ streamId, threadId }`, the id its execution will have; 429 `InputQueueFull` when the queue is full. |
 | POST | `.../sessions/:sessionId/resume` | 202 | Body `{ interrupt: { id }, value, options? }`. Answers `{ streamId, threadId }`. |
 | POST | `.../sessions/:sessionId/recover` | 202 | Body `{ streamId, options? }`. Answers `{ streamId, threadId }`. Also retries a failed execution that is still the Thread's latest work; otherwise 409 `InvalidTransition`, and 409 `AlreadyTerminal` for one that completed, stopped or was cancelled. |
 | POST | `.../sessions/:sessionId/signals` | 204 | Body `{ content, persist?, tagName?, attributes?, metadata? }`. Signals the selected Thread like `session.sendSignal()`; 409 `ThreadNotSelected` without one. |
 | POST | `.../sessions/:sessionId/abort` | 204 | Body `{ reason?, streamId? }`. Without `streamId`, aborts the Session like `session.abort()`: the running execution is cancelled and the queue dropped. With the `streamId` of a `follow-up`, `resume` or `recover` receipt, aborts that call's signal as in core: a queued input is discarded, a running execution cancelled, and the rest of the queue stays; like the Session abort, it answers once the cancelled outcome is stored, and 404 `StreamNotFound` once that execution ended or for a call made outside HTTP. |
-| GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. |
-| GET | `.../sessions/:sessionId/model` | 200 | Current model. |
-| GET | `.../sessions/:sessionId/models` | 200 | Selectable models. |
+| GET | `.../sessions/:sessionId/queue` | 200 | `{ count, isEmpty }` for the follow-up queue. Query `scope`. |
+| GET | `.../sessions/:sessionId/model` | 200 | Current model. Query `scope`. |
+| GET | `.../sessions/:sessionId/models` | 200 | Selectable models. Query `scope`. |
 | PUT | `.../sessions/:sessionId/model` | 204 | Body `{ model, modelOptions? }`. `model` is a model id or `{ providerId, modelId, connectionId? }`, read like `session.model.switch()`; `modelOptions` apply over the model's defaults. |
 | PUT | `.../sessions/:sessionId/model/effort` | 204 | Body `{ level }`. |
-| GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. |
-| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Header `tessar-thread-id` names the selected Thread, when there is one. Disconnecting detaches the viewer and does not abort execution. |
+| GET | `.../sessions/:sessionId/state` | 200 | Current runtime state. Query `scope`. |
+| GET | `.../sessions/:sessionId/state/stream` | 200 SSE | `state.changed` snapshots. Query `scope`. Header `tessar-thread-id` names the selected Thread, when there is one. Disconnecting detaches the viewer and does not abort execution. |
 
-Paths marked `...` start with `/api/agents/:agentId`. Session `options` accepts `model`, `modelOptions`, `context`, `limits` and `outputJsonSchema`; the Session owns the execution id and scope.
+Paths marked `...` start with `/api/agents/:agentId`. A Session read's `scope` filters the Session like `getSession(id, { scope })` and the Session list: a Session outside it answers 404, and with `auth` a scope that conflicts with the authenticated one answers 403. Session `options` accepts `model`, `modelOptions`, `context`, `limits` and `outputJsonSchema`; the Session owns the execution id and scope.
 
 Open `state/stream` before sending input: `follow-up` answers with a receipt, and the answer arrives as state. Reconnecting the stream never resubmits input. Persisted unfinished work continues only through an explicit `resume` or `recover`.
 
@@ -121,7 +121,7 @@ Registered with `new Tessar({ graphs: [{ graph, store }] })`. Checkpoints stay o
 | GET | `/api/graphs/:graphId/runs` | 200 | Page, newest created first. Query `status`, `scope`, `limit`, `cursor`. |
 | GET | `/api/graphs/:graphId/runs/:runId` | 200 | Query `scope`. |
 | GET | `/api/graphs/:graphId/runs/:runId/steps` | 200 | Page in step order. Query `scope`, `limit`, `cursor`. |
-| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`), waits until the run is stored as `cancelled` with a `Cancelled` error, then answers. A `/run` call waiting on that run answers its `cancelled` outcome; a stream ends with `graph.end` whose outcome is `cancelled`. An abort that arrives while a `/run` or `/stream` request is still creating or claiming the run waits until the run starts, then cancels it; before a new run is stored it answers 404 `NotFound`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
+| POST | `/api/graphs/:graphId/runs/:runId/abort` | 204 | Body `{ reason?, scope? }`. Aborts the signal its nodes get (`ctx.signal`) with `reason`, or `"Cancelled"` without one, as the Agent abort does; waits until the run is stored as `cancelled` with a `Cancelled` error whose message is that reason, then answers. A `/run` call waiting on that run answers its `cancelled` outcome; a stream ends with `graph.end` whose outcome is `cancelled`. An abort that arrives while a `/run` or `/stream` request is still creating or claiming the run waits until the run starts, then cancels it; before a new run is stored it answers 404 `NotFound`. 409 `GraphRunConflict` if the run is not running, or runs in another server process. |
 | DELETE | `/api/graphs/:graphId/runs/:runId` | 204 | Deletes the run and its steps. Query `scope`. A run this server is executing is aborted first, as with `/abort`, and deleted once it has stopped; a `/run` call waiting on it answers the `cancelled` outcome. A run left `running` by another process or a crash is deleted as is; a process still executing it fails at its next step. |
 
 `/run` and `/stream` take exactly one of `input`, `resume` and `recover`:

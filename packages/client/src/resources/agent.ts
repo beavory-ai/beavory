@@ -119,7 +119,7 @@ function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "sig
   return { body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId, resume: "resume" in target };
 }
 
-/** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */
+/** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core; a recover is exactly `{ threadId, streamId }`, as in core. */
 function executionInput(input: AgentInput): { input: AgentInput } | { resume: object } | { recover: object } {
   if (typeof input !== "object" || !("resume" in input || "recover" in input)) return { input };
   if (input.resume !== undefined && input.recover !== undefined)
@@ -128,6 +128,8 @@ function executionInput(input: AgentInput): { input: AgentInput } | { resume: ob
     const { interrupt: { id, threadId }, value } = input.resume;
     return { resume: { interrupt: { id, threadId }, value } };
   }
-  const { threadId, streamId } = input.recover!;
+  const { threadId, streamId, ...rest } = input.recover!;
+  if (Object.keys(rest).length)
+    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
   return { recover: { threadId, streamId } };
 }

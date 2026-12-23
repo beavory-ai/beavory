@@ -101,7 +101,7 @@ Returned by `client.getAgent(id)`. Routes below start with `/api/agents/:agentId
 - `{ resume: { interrupt, value } }` answers a pending interrupt. `interrupt` is `{ id, threadId, streamId? }`; pass the outcome's `interrupt` as is. Only `id` and `threadId` are sent; `streamId` lets an aborted `signal` abort the resumed run.
 - `{ recover: { threadId, streamId } }` continues an unfinished execution or retries a failed one. Only an Agent the server registered through a Controller can recover; otherwise the server answers 409 `RecoveryUnsupported`.
 
-`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover` rejects with `TessarClientError` `InvalidConfiguration` before any request. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
+`ExecutionOptionsFor<I>` is `ExecutionOptions` for new input and `ExecutionOptions` without `id` for a continuation. `CallArguments` makes the options argument required when they have a required key: with a [`Register`](#register), new input to an Agent whose `contextSchema` has a required key needs `context`. Passing both `resume` and `recover`, or a `recover` with any key besides `threadId` and `streamId`, rejects with `TessarClientError` `InvalidConfiguration` before any request, as in core. A continuation the server rejects before it starts throws `TessarClientError` with the error status, from `stream()` too. `abort()` stops a running execution; leaving a stream only stops viewing it.
 
 #### Cancellation
 
@@ -136,7 +136,7 @@ Works only for an Agent the server registered through a Controller; its `AgentIn
 | `sessions.create(options?: SessionOptions)` | `Promise<SessionClient>` | `POST /sessions` |
 | `sessions.list(options?: ScopedPageOptions)` | `Promise<Page<SessionData>>` | `GET /sessions` |
 
-`SessionOptions` extends `RequestOptions` with `id`, `scope`, `model` (a `ModelRef`), `metadata` and `threadId`. `threadId` creates that Thread and selects it.
+`SessionOptions` extends `RequestOptions` with `id`, `scope`, `model` (a model ID or a `ModelRef`, as in core `createSession()`), `metadata` and `threadId`. `threadId` creates that Thread and selects it.
 
 ### records
 

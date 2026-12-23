@@ -124,7 +124,7 @@ test("malformed wire fields return 400 before persisting or executing", async ()
     [`/api/agents/${agent.id}/generate`, { input: null }],
     [`/api/agents/${agent.id}/generate`, { input: "test", options: { context: null } }],
     [s + "/follow-up", { input: null }], [s + "/resume", {}], [s + "/recover", {}],
-    [c + "/sessions", { model: "not-a-reference" }],
+    [c + "/sessions", { model: "" }], [c + "/sessions", { model: { providerId: "p" } }],
   ] as const) expect((await host.request(path, "POST", value)).status).toBe(400);
   expect((await host.request(s + "/model", "PUT", { modelId: "test", options: [] })).status).toBe(400);
   expect((await host.request(s + "/threads/x?permanent=yes", "DELETE")).status).toBe(400);

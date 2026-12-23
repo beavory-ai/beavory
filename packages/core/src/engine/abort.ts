@@ -1,3 +1,4 @@
+/** The reason recorded when a cancellation gives no string reason: Agent, Session and Graph alike. */
 export const DEFAULT_CANCEL_REASON = "Cancelled";
 
 /** Turns an abort reason given by a caller into the reason recorded for the cancellation. */

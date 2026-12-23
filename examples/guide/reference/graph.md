@@ -284,7 +284,7 @@ What `run()` resolves with, and the `outcome` of the last event of `stream()`:
 | `state` | the graph's state | The last merged state. For a suspended, failed or cancelled run, the state before the step that paused or did not finish. |
 | `interrupts` | `readonly GraphInterruptOf<typeof graph>[]` | The pending interrupts of a suspended run; `[]` otherwise. |
 | `checkpoint` | `GraphCheckpoint \| null` | Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only: the server never sends it. |
-| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error has core's code `Cancelled`, whatever the abort reason: its message is the reason's (a string reason, or an `Error` reason's message), and an `Error` reason is kept as `details.cause`. A consumer that stops reading a stored run gets `Cancelled` with the message `Run stopped by its consumer`. |
+| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error has core's code `Cancelled`, whatever the abort reason. Its message is the reason an Agent records: a string reason, else `"Cancelled"` (core's `DEFAULT_CANCEL_REASON`); any other reason, such as an `Error`, is kept as `details.cause`. A consumer that stops reading a stored run gets `Cancelled` with the message `Run stopped by its consumer`. |
 | `startedAt` | `string` | ISO time. A stored run's `createdAt`. |
 | `endedAt` | `string \| null` | ISO time; `null` while suspended. |
 

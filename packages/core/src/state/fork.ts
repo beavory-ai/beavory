@@ -27,7 +27,7 @@ export class ForkService {
   constructor(
     private readonly backend: StorageBackend,
     private readonly definitions: readonly PluginStateDefinition<any>[] = [],
-  ) {}
+  ) { }
   async fork(
     sourceId: string,
     options: ForkOptions & StateQuery = {},

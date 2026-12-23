@@ -43,7 +43,7 @@ export class ThreadService {
     private readonly backend: StorageBackend,
     private readonly ids: IdGenerator = randomIds,
     private readonly clock: Clock = systemClock,
-  ) {}
+  ) { }
   async create(
     options: CreateThreadOptions = {},
     internal?: {

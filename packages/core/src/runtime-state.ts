@@ -55,10 +55,10 @@ export interface StateTool<Name = string, Progress = JsonValue, Output = JsonVal
 export type PartialOutput<T> = T extends string
   ? string
   : T extends readonly (infer E)[]
-    ? PartialOutput<E>[]
-    : T extends object
-      ? { [K in keyof T]?: PartialOutput<T[K]> }
-      : T;
+  ? PartialOutput<E>[]
+  : T extends object
+  ? { [K in keyof T]?: PartialOutput<T[K]> }
+  : T;
 
 /** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types the structured output. */
 export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {

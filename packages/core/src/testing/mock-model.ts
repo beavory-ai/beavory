@@ -168,7 +168,7 @@ export class MockModel implements ModelAdapter {
     const script = this.scripts[index];
     if (!script) throw new TessarError(ERROR_CODE.PROVIDER_ERROR, "No scripted response");
     if (script.gate && !context.signal.aborted) {
-      let onAbort = (): void => {};
+      let onAbort = (): void => { };
       const aborted = new Promise<never>((_, reject) => {
         onAbort = () => reject(new TessarError(ERROR_CODE.CANCELLED, "Cancelled"));
       });
@@ -249,10 +249,10 @@ export class MockModel implements ModelAdapter {
           status: "completed",
           ...(part.type === "tool-call"
             ? {
-                toolCallId: part.toolCallId,
-                toolName: part.toolName,
-                arguments: part.arguments,
-              }
+              toolCallId: part.toolCallId,
+              toolName: part.toolName,
+              arguments: part.arguments,
+            }
             : { text: part.text }),
         } as ModelChunk;
       }

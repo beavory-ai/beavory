@@ -22,7 +22,7 @@ export class MockRuntime {
     readonly controller: Controller,
     readonly provider: MockModel,
     readonly backend: StorageBackend,
-  ) {}
+  ) { }
   /** @internal */ get registry() {
     return this.controller.hooks;
   }

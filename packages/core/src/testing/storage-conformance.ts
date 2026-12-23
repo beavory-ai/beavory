@@ -79,9 +79,11 @@ export function storageConformance(
       const call = MessageCodec.encode(new AssistantMessage([
         { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
       ]));
-      const harness = await MockRuntime.create({ backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
-        { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
-      ] });
+      const harness = await MockRuntime.create({
+        backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
+          { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
+        ]
+      });
       try {
         const thread = await harness.createThread();
         const input = [MessageCodec.encode(new HumanMessage("ask"))];
@@ -118,32 +120,40 @@ export function storageConformance(
               endedAt: null, durationMs: null, error: null,
             };
             batch.records.push(
-              { kind: "streams", id: streamId, threadId, data: {
-                ...timing, id: streamId, threadId, scope: { userId: "u" },
-                triggerMessageId: null, status, reason: null,
-                outputMessageIds: [], directUsage: aggregateUsage([]),
-                output: index === 2 ? storedOutput : null,
-              } },
-              { kind: "turns", id: turnId, threadId, data: {
-                ...timing, id: turnId, streamId, scope: { userId: "u" },
-                index, contextRevision: 1, assistantMessageId: null,
-                status, reason: null, usage: aggregateUsage([]),
-              } },
-              { kind: "model_attempts", id: `${threadId}-attempt-${index}`, threadId, data: {
-                ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
-                scope: { userId: "u" }, callId: `${threadId}-call-${index}`,
-                attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
-                providerId: "mock", modelId: "test", providerRequestId: null,
-                responseMessageId: null, contextRevision: 1, firstOutputAt: null,
-                timeToFirstOutputMs: null, status: index === 0 ? "failed" : "succeeded", finishReason: null, usage: normalizeUsage({}),
-              } },
-              { kind: "tool_executions", id: `${threadId}-tool-${index}`, threadId, data: {
-                ...timing, id: `${threadId}-tool-${index}`, streamId, turnId,
-                scope: { userId: "u" }, toolCallId: `${threadId}-tool-call-${index}`,
-                parentToolExecutionId: null, toolName: "test", arguments: {},
-                policyDecision: { decision: "allowed" }, status: index === 0 ? "failed" : "succeeded",
-                resultMessageId: null, result: null, output: null, idempotencyKey: null,
-              } },
+              {
+                kind: "streams", id: streamId, threadId, data: {
+                  ...timing, id: streamId, threadId, scope: { userId: "u" },
+                  triggerMessageId: null, status, reason: null,
+                  outputMessageIds: [], directUsage: aggregateUsage([]),
+                  output: index === 2 ? storedOutput : null,
+                }
+              },
+              {
+                kind: "turns", id: turnId, threadId, data: {
+                  ...timing, id: turnId, streamId, scope: { userId: "u" },
+                  index, contextRevision: 1, assistantMessageId: null,
+                  status, reason: null, usage: aggregateUsage([]),
+                }
+              },
+              {
+                kind: "model_attempts", id: `${threadId}-attempt-${index}`, threadId, data: {
+                  ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
+                  scope: { userId: "u" }, callId: `${threadId}-call-${index}`,
+                  attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
+                  providerId: "mock", modelId: "test", providerRequestId: null,
+                  responseMessageId: null, contextRevision: 1, firstOutputAt: null,
+                  timeToFirstOutputMs: null, status: index === 0 ? "failed" : "succeeded", finishReason: null, usage: normalizeUsage({}),
+                }
+              },
+              {
+                kind: "tool_executions", id: `${threadId}-tool-${index}`, threadId, data: {
+                  ...timing, id: `${threadId}-tool-${index}`, streamId, turnId,
+                  scope: { userId: "u" }, toolCallId: `${threadId}-tool-call-${index}`,
+                  parentToolExecutionId: null, toolName: "test", arguments: {},
+                  policyDecision: { decision: "allowed" }, status: index === 0 ? "failed" : "succeeded",
+                  resultMessageId: null, result: null, output: null, idempotencyKey: null,
+                }
+              },
             );
           }
           const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
@@ -717,12 +727,14 @@ export function storageConformance(
       const backend = await factory();
       try {
         const threadId = "dup";
-        const stream: RecordEntry = { kind: "streams", id: "dup-stream", threadId, data: {
-          id: "dup-stream", threadId, scope: { userId: "u" },
-          startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
-          triggerMessageId: null, status: "completed", reason: null,
-          outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
-        } };
+        const stream: RecordEntry = {
+          kind: "streams", id: "dup-stream", threadId, data: {
+            id: "dup-stream", threadId, scope: { userId: "u" },
+            startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
+            triggerMessageId: null, status: "completed", reason: null,
+            outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
+          }
+        };
         const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
         await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream, stream] }, lease))
           .rejects.toMatchObject({ code: "InvalidData", details: { target: "record" } });

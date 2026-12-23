@@ -106,17 +106,17 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
     TessarError.isInstance(error)
       ? (read(error, "details") as Record<string, unknown> | undefined)
       : Object.fromEntries(
-          ["status", "requestID", "request_id", "type", "param"].flatMap(
-            (key) => {
-              const field = read(value, key);
-              return typeof field === "string" ||
-                typeof field === "boolean" ||
-                (typeof field === "number" && Number.isFinite(field))
-                ? [[key, field]]
-                : [];
-            },
-          ),
-        );
+        ["status", "requestID", "request_id", "type", "param"].flatMap(
+          (key) => {
+            const field = read(value, key);
+            return typeof field === "string" ||
+              typeof field === "boolean" ||
+              (typeof field === "number" && Number.isFinite(field))
+              ? [[key, field]]
+              : [];
+          },
+        ),
+      );
   const isError = attempt(() => error instanceof Error, false);
   const ownName = read(error, "name"), constructorName = read(read(error, "constructor"), "name");
   const name = !isError
@@ -149,11 +149,11 @@ export function errorFromInfo(info: ErrorInfo): unknown {
     info.source === "tessar"
       ? new TessarError(info.code, info.message, { details: info.details, retryable: info.retryable })
       : Object.assign(new Error(info.message), {
-          name: info.name,
-          code: info.code,
-          ...info.details,
-          retryable: info.retryable,
-        });
+        name: info.name,
+        code: info.code,
+        ...info.details,
+        retryable: info.retryable,
+      });
   origins.set(error, info);
   return error;
 }

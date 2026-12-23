@@ -61,8 +61,8 @@ export type ToolExecutionContext<C = undefined, P = unknown, Y = unknown, R = un
   & (unknown extends R
     ? Pick<ToolRunContext, "suspend">
     : [R] extends [z.ZodType]
-      ? [Y] extends [z.ZodType] ? { suspend(payload: z.input<Y>): ToolSuspension } : { suspend(): ToolSuspension }
-      : unknown);
+    ? [Y] extends [z.ZodType] ? { suspend(payload: z.input<Y>): ToolSuspension } : { suspend(): ToolSuspension }
+    : unknown);
 /** A schema's output, `Otherwise` without a schema. */
 export type SchemaOutput<S, Otherwise> = [S] extends [z.ZodType] ? z.output<S> : Otherwise;
 export type ReconcileResult =
@@ -179,17 +179,17 @@ export class Tool<
     // responseSchema gets the wrapper, so an outputSchema alone does not make a tool look resumable.
     this.resume = resume || definition.responseSchema
       ? async (response, input, context) =>
-          completion(await check(resume ? await resume(response, input, context) : response))
+        completion(await check(resume ? await resume(response, input, context) : response))
       : undefined;
     if (this.resume) RAW_FUNCTIONS.set(this.resume, resume);
     this.configurationId = canonicalJson(
       definition.responseSchema || resume || this.payloadJsonSchema
         ? {
-            input: this.inputJsonSchema,
-            response: this.responseJsonSchema,
-            resume: !!resume,
-            ...(this.payloadJsonSchema ? { payload: this.payloadJsonSchema } : {}),
-          }
+          input: this.inputJsonSchema,
+          response: this.responseJsonSchema,
+          resume: !!resume,
+          ...(this.payloadJsonSchema ? { payload: this.payloadJsonSchema } : {}),
+        }
         : this.inputJsonSchema,
     );
     // The engine hands every function the untyped context; it holds `context` and `progress` exactly when their schemas are set.
@@ -242,7 +242,7 @@ export class Tool<
  * Plugin packages declare the tools they register here, by name, so typed Agents list them in state, events and
  * interrupts: `declare module "@tessar/core" { interface ToolMap { search: typeof search } }`.
  */
-export interface ToolMap {}
+export interface ToolMap { }
 export function defineTool<
   I,
   R extends z.ZodType | undefined = undefined,

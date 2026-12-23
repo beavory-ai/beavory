@@ -149,10 +149,10 @@ type ToolContextError<K> = { error: `tool ${K & string} needs context the Agent 
 /** Each tool whose contextSchema the Agent's context output cannot satisfy becomes a compile error naming its alias. */
 export type ContextCheckedTools<T, C> = {
   [K in keyof T]: ToolContextSchema<T[K]> extends z.ZodType
-    ? [C] extends [z.ZodType]
-      ? [z.output<C>] extends [z.input<ToolContextSchema<T[K]>>] ? T[K] : ToolContextError<K>
-      : ToolContextError<K>
-    : T[K];
+  ? [C] extends [z.ZodType]
+  ? [z.output<C>] extends [z.input<ToolContextSchema<T[K]>>] ? T[K] : ToolContextError<K>
+  : ToolContextError<K>
+  : T[K];
 };
 type ContextSchemaOf<A> = A extends Agent<any, any, infer C> ? C : undefined;
 /** What callers pass as `context` for a contextSchema `C`: its input, any JSON object without one. */
@@ -205,10 +205,10 @@ export type InterruptOf<A> = string extends ToolNameOf<A> ? InterruptRecord : Wa
 export type InterruptAnswer<A, Where> = string extends ToolNameOf<A>
   ? { interrupt: Where & { id: string }; value: JsonValue }
   : WaitingOf<A> extends infer W
-    ? W extends Waiting<infer V extends InterruptView, infer X>
-      ? { interrupt: Where & { id: string; kind: V["kind"]; definitionId: V["definitionId"] }; value: X }
-      : never
-    : never;
+  ? W extends Waiting<infer V extends InterruptView, infer X>
+  ? { interrupt: Where & { id: string; kind: V["kind"]; definitionId: V["definitionId"] }; value: X }
+  : never
+  : never;
 /** A ToolExecutionRecord of a known tool: `output` typed from its outputSchema. */
 export interface ToolExecutionView<Name extends string = string, Output = JsonValue>
   extends Omit<ToolExecutionRecord, "toolName" | "output"> {

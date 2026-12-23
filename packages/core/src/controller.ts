@@ -325,10 +325,10 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     if (await this.backend.sessions.get(id))
       fail("RegistrationConflict", "Session ID already exists: " + id);
     const selected = useModelSelection(
-        options.model ?? this.agent.defaultModel,
-        refOf(this.agent.defaultModel),
-        (resolved) => this.sessionModel(resolved),
-      ),
+      options.model ?? this.agent.defaultModel,
+      refOf(this.agent.defaultModel),
+      (resolved) => this.sessionModel(resolved),
+    ),
       now = this.agent.clock.now();
     const record: SessionRecord = immutable({
       id,
@@ -356,7 +356,7 @@ export class Controller<A extends Agent<any, any, any> = Agent> {
     } catch (error) {
       // The Thread was never announced; remove it so the request can be retried.
       if (thread)
-        await deleteThread(this, thread.id).then(() => purgeThread(this, thread.id)).catch(() => {});
+        await deleteThread(this, thread.id).then(() => purgeThread(this, thread.id)).catch(() => { });
       throw error;
     }
     this.requireReady();

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { DATA_TARGET, fail, parseData, requireId, requireSchema, type CallArguments, type ContextOption, type JsonObject, type JsonValue } from "@tessar/core";
 import { GRAPH_ERROR_CODE, graphError, INVALID_CONFIGURATION } from "./errors.js";
-import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, checkStepLimit, route, unstored, type Resumed, type Start } from "./engine.js";
+import { CHECKPOINT_VERSION, checkMaxSteps, checkNotAborted, route, unstored, type Resumed, type Start } from "./engine.js";
 import {
   GRAPH_EVENT, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphResumeTarget,
 } from "./events.js";
@@ -345,7 +345,7 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
       }
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
-    checkStepLimit(start.cursor, checkMaxSteps(options));
+    // The engine decides how it ends: completed with nothing left to run, stopped past maxSteps.
     checkNotAborted(options.signal);
     const claimed = await store.claim(this.id, runId, run.version, query);
     yield* persist(store, claimed, definition, start, options, { pending: { nodes: [], updates: {}, suspended: [] }, context });
@@ -360,7 +360,6 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   #resumeStart(definition: GraphDefinition, checkpoint: GraphCheckpoint, answers: readonly unknown[], options: GraphCallOptions): Start {
     const parsed = this.#parseAnswers(checkpoint, answers);
     const context = this.#resumeContext(checkpoint.context, options.context);
-    checkStepLimit(checkpoint, checkMaxSteps(options));
     const suspended = new Map(checkpoint.pending.suspended.map((entry) => [entry.node, entry]));
     const active = [...definition.nodes.keys()].filter((node) => checkpoint.pending.nodes.includes(node));
     const resumed: Resumed[] = active.map((node) => {

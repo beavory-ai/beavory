@@ -66,7 +66,6 @@ export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
   INVALID: "GraphInvalid",
-  STEP_LIMIT: "GraphStepLimit",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
@@ -114,7 +113,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, GRAPH_ERROR_CODE.STEP_LIMIT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
     "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.

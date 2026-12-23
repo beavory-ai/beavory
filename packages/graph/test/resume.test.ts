@@ -301,6 +301,36 @@ describe("recover a crashed run", () => {
     expect(() => chain().stream({}, { store: methods as never })).toThrow(code("InvalidConfiguration"));
   });
 
+  it("a run that failed only to store its outcome after its last allowed step completes on recover with the same maxSteps", async () => {
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts);
+    let refusals = 1;
+    const store = new MemoryGraphStore();
+    const finish = store.finish.bind(store);
+    store.finish = async (graphId, runId, version, outcome) => {
+      if (outcome.status === "completed" && refusals-- > 0) throw new Error("database down");
+      return finish(graphId, runId, version, outcome);
+    };
+    expect(await graph.run({}, { store, runId: "r1", maxSteps: 3 })).toMatchObject({ status: "failed" });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "failed" });
+    // Nothing is left to run: the recover only writes the outcome.
+    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 3 })).toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", reason: null, error: null });
+  });
+
+  it("a recover whose next step is past maxSteps ends stopped, as a resume does", async () => {
+    let failures = 1;
+    const graph = new Graph({ id: "late", state: { log: append(z.string()) } })
+      .node("a", () => ({ log: "a" })).node("b", () => { if (failures-- > 0) throw new Error("flaky"); return { log: "b" }; })
+      .edge("a", "b").edge("b", END).start("a");
+    const store = new MemoryGraphStore();
+    expect(await graph.run({}, { store, runId: "r1" })).toMatchObject({ status: "failed", state: { log: ["a"] } });
+    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 1 }))
+      .toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, state: { log: ["a"] } });
+    expect(await store.get("late", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null });
+  });
+
   it("Review Focus 1: two concurrent recovers, one conflicts", async () => {
     fakeClock();
     const counts = { a: 0, b: 0, c: 0 };

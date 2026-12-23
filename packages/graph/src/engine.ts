@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DATA_TARGET, DEFAULT_CANCEL_REASON, deepFreeze, errorInfo, fail, parseData, parsePayload, systemClock, TessarError, type ErrorInfo, type JsonObject, type JsonValue } from "@tessar/core";
-import { GRAPH_ERROR_CODE, graphError, TessarGraphError, type GraphErrorCode } from "./errors.js";
+import { GRAPH_ERROR_CODE, TessarGraphError, type GraphErrorCode } from "./errors.js";
 import {
   GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type GraphInterrupt, type GraphOutcomeShape, type GraphOutcomeStatus,
 } from "./events.js";
@@ -46,10 +46,6 @@ export function checkMaxSteps(options: EngineOptions = {}): number {
   return maxSteps;
 }
 
-/** A resume or recover that starts at or past `maxSteps` is rejected before anything is claimed. */
-export function checkStepLimit({ step }: Pick<Cursor, "step">, maxSteps: number): void {
-  if (step >= maxSteps) graphError(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`, { step });
-}
 
 /** A signal aborted before the run starts rejects it with core's Cancelled, as the Agent does; nothing is created or claimed. */
 export function checkNotAborted(signal: AbortSignal | undefined): void {
@@ -137,10 +133,13 @@ export async function* execute(
   }
   let pending = resumed;
   const { signal } = options;
+  // The limit stops the run as a limit stops an Agent: `stopped`, not a failure, a resumed step past it included.
+  const stopped = { status: GRAPH_OUTCOME_STATUS.STOPPED, reason: GRAPH_ERROR_CODE.STEP_LIMIT } as const;
   while (true) {
     signal?.throwIfAborted();
     let settled: Settled[];
     if (pending) {
+      if (cursor.step >= maxSteps) return stopped;
       settled = [];
       for (const entry of pending) {
         if (!("resolve" in entry)) { settled.push(entry); continue; }
@@ -160,8 +159,7 @@ export async function* execute(
         if (cursor.joins.some((join) => join.size)) failRun(GRAPH_ERROR_CODE.JOIN_INCOMPLETE, "A join never received all its sources");
         return { status: GRAPH_OUTCOME_STATUS.COMPLETED };
       }
-      // The limit stops the run as a limit stops an Agent: `stopped`, not a failure.
-      if (cursor.step >= maxSteps) return { status: GRAPH_OUTCOME_STATUS.STOPPED, reason: GRAPH_ERROR_CODE.STEP_LIMIT };
+      if (cursor.step >= maxSteps) return stopped;
       yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
       signal?.throwIfAborted();
       const step = yield* runStep(definition, cursor, signal);

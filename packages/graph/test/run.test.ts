@@ -211,7 +211,7 @@ describe("resume", () => {
     expect(parses).toBe(1);
   });
 
-  it("a pending step at maxSteps rejects before the run is claimed", async () => {
+  it("a resume whose pending step is at maxSteps ends stopped, as an Agent resume past its maxTurns", async () => {
     const resolve = vi.fn(approval.resolve);
     const interruption = defineNodeInterruption({ ...approval, resolve });
     const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
@@ -221,11 +221,14 @@ describe("resume", () => {
     const { runId } = await graph.run({}, { store });
     const suspended = await store.get(graph.id, runId);
     const answers = [{ interrupt: { id: "1:ask", definitionId: "approve" as const }, value: { ok: true } }];
-    await expect(graph.run({ resume: { runId, answers } }, { store, maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
-    await expect(graph.run({ resume: { checkpoint: suspended!.checkpoint!, answers } }, { maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
     await expect(graph.run({ resume: { runId, answers } }, { store, maxSteps: 0 })).rejects.toEqual(code("GraphInvalid"));
-    expect(resolve).not.toHaveBeenCalled();
     expect(await store.get(graph.id, runId)).toEqual(suspended);
+    const stopped = { status: "stopped", reason: "GraphStepLimit", error: null, state: suspended!.state, interrupts: [], checkpoint: null };
+    expect(await graph.run({ resume: { checkpoint: suspended!.checkpoint!, answers } }, { maxSteps: 1 })).toMatchObject(stopped);
+    expect(await graph.run({ resume: { runId, answers } }, { store, maxSteps: 1 })).toMatchObject(stopped);
+    // The pending node's answer is never resolved: the step does not run.
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await store.get(graph.id, runId)).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, interrupts: [], checkpoint: null });
   });
 });
 

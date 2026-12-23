@@ -242,7 +242,6 @@ Every check runs before anything runs, and with a store before the run is claime
 | A `value` fails its interruption's `responseSchema` | `InvalidData`, `details.target` `"response"`, `details.interruptId` |
 | The checkpoint is of another graph or `CHECKPOINT_VERSION`, names a node the graph no longer has, needs an interruption version that is not registered, or has no pending interrupts | `ResumeIncompatible` |
 | The checkpoint has a context but the graph has no `contextSchema`, or the graph has one but the checkpoint has no context and the call passes no `context` | `ResumeIncompatible` |
-| The pending step is already at `maxSteps` | `GraphStepLimit` |
 | A stored run does not exist in `scope` | `GraphRunNotFound` |
 | A stored run is not `suspended`, or another resume claimed it first | `GraphRunConflict` |
 
@@ -633,7 +632,7 @@ Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_E
 | `UNKNOWN_NODE` | `GraphUnknownNode` | A route returns a target outside its `targets`. |
 | `STATE_CONFLICT` | `GraphStateConflict` | Two nodes write the same `last()` field in one step. `details` has `field` and `nodes`. |
 | `JOIN_INCOMPLETE` | `GraphJoinIncomplete` | The run ends while a fan-in still waits for some of its sources. |
-| `STEP_LIMIT` | `GraphStepLimit` | The `reason` of a run that reached `maxSteps` and ended `stopped`. Thrown when a resume's pending step, or a recover's next step, is outside `maxSteps`. |
+| `STEP_LIMIT` | `GraphStepLimit` | The `reason` of a run that ended `stopped` at `maxSteps`, a resume or recover whose next step is outside `maxSteps` included. Never thrown. |
 | `NODE_FAILED` | `GraphNodeFailed` | A node, a route (`details.phase: "route"`), a `reduce()` function (`details.phase: "merge"`) or a `resolve` throws. The original error is `cause`. |
 | `RUN_NOT_FOUND` | `GraphRunNotFound` | A resume, a recover or a store method names a run that does not exist in scope. |
 | `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status (such as a recover of a completed, stopped or cancelled run), a live lease on recover, a second concurrent resume or recover, or a writer whose run another writer recovered. |

@@ -382,7 +382,7 @@ const outcome = await draft.run({});
 
 - Each pass through the loop is a new step, with its own `step.start` and `step.end` events and its own stored step.
 - A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default: the outcome is `stopped` with `reason` `"GraphStepLimit"`, as an Agent stops at a limit. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
-- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit fails; a route that returns `END` completes.
+- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit stops; a route that returns `END` completes.
 
 ## Parallel nodes
 
@@ -778,7 +778,8 @@ A resume is checked before anything runs, and a rejected one changes nothing, so
 | An interrupt has no answer, or two | `InvalidConfiguration` |
 | A `value` fails the `responseSchema` | `InvalidData`, `details.target` `"response"`, `details.interruptId` |
 | The graph changed: another graph ID or checkpoint version, a pending node it no longer has, an interruption version no longer registered, a checkpoint context but no `contextSchema` now, or a `contextSchema` now but no checkpoint context and no new `context` | `ResumeIncompatible` |
-| The pending step is already at `maxSteps` | `GraphStepLimit` |
+
+A pending step already at `maxSteps` is not rejected: the resume ends `stopped` with reason `GraphStepLimit`, as an Agent resume past its `maxTurns` stops.
 
 `stream({ resume })` starts with `graph.started`. A checkpoint resume gets a new `runId`, since nothing stores it. The paused step has no new `step.start`: each answered node yields `node.end` with the update from its answer, then the step yields `step.end`, and later steps follow as usual.
 
@@ -821,7 +822,7 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 - **What is stored.** The run keeps the input as the state schema's output and the parsed `context` (`null` without a `contextSchema`); a resume stores the context it ran with.
 - **Failures are stored.** A failed run is saved with its error, and its outcome is `failed`. A stored run keeps its outcome's `reason` as well. Bad input, wiring, context or answers still reject, before a run is created or claimed, so nothing is stored for them.
 - **One resume wins.** A resume claims the run before it continues. A second resume of the same run, or a resume of a run that is not `suspended`, rejects with `GraphRunConflict`. A run that does not exist in `scope` rejects with `GraphRunNotFound`.
-- **Rejected resumes change nothing.** Every check in [Wait for a person](#wait-for-a-person), and a pending step outside `maxSteps`, runs before the claim, so the run stays `suspended` and can be answered again.
+- **Rejected resumes change nothing.** Every check in [Wait for a person](#wait-for-a-person) runs before the claim, so the run stays `suspended` and can be answered again.
 - **Checkpoint resumes are not stored.** `{ resume: { checkpoint, answers } }` with a `store` rejects with `InvalidConfiguration`; resume a stored run by `runId`.
 - **Scope.** `get()`, `list()`, `steps()`, `delete()` and a resume only find a run whose scope has every key of the query scope with the same value.
 - **Reading runs.** `store.list({ graphId: "report", status: "suspended", scope })` pages through runs, newest created first (descending `createdAt`, then `runId`). `store.steps("report", runId, { scope })` returns each stored step with its nodes, updates and state.

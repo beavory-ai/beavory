@@ -1,8 +1,7 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { END, Graph, MemoryGraphStore, TessarGraphError, append, defineNodeInterruption, last } from "@tessar/graph";
+import { END, Graph, MemoryGraphStore, append, defineNodeInterruption, last } from "@tessar/graph";
 import { DEFAULT_CANCEL_REASON } from "@tessar/core";
-import { describeHttpError } from "../src/http/protocol.js";
 import { Tessar, type GraphRegistration, type ServerOptions } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { start, startServer } from "./helpers.js";
@@ -199,6 +198,28 @@ describe("graph routes", () => {
         await store.finish("flaky", runId, run.version, outcome);
         expect(await call("/api/graphs/flaky/run", "POST", { recover: { runId } })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
       }
+    });
+
+    it("a continuation at maxSteps resolves: a recover with nothing left completes, a resume past the limit stops", async () => {
+      const store = new MemoryGraphStore();
+      const finish = store.finish.bind(store);
+      let refusals = 1;
+      store.finish = async (graphId, runId, version, outcome) => {
+        if (outcome.status === "completed" && refusals-- > 0) throw new Error("database down");
+        return finish(graphId, runId, version, outcome);
+      };
+      const late = new Graph({ id: "late", state: { approved: last(z.boolean().optional()) } })
+        .node("first", () => ({})).node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
+        .edge("first", "ask").edge("ask", END).interruption(approval).start("first");
+      const { call } = await serve([{ graph: chain().graph, store }, { graph: late, store }]);
+      expect((await call("/api/graphs/chain/run", "POST", { input: {}, options: { runId: "r1", maxSteps: 2 } })).data).toMatchObject({ status: "failed" });
+      expect(await call("/api/graphs/chain/run", "POST", { recover: { runId: "r1" }, options: { maxSteps: 2 } }))
+        .toMatchObject({ status: 200, data: { status: "completed", state: { log: ["a", "b"] } } });
+      const { runId } = (await call("/api/graphs/late/run", "POST", { input: {} })).data;
+      const resume = { runId, answers: [{ interrupt: { id: "1:ask" }, value: { ok: true } }] };
+      expect(await call("/api/graphs/late/run", "POST", { resume, options: { maxSteps: 1 } }))
+        .toMatchObject({ status: 200, data: { status: "stopped", reason: "GraphStepLimit", error: null } });
+      expect((await call(`/api/graphs/late/runs/${runId}`)).data).toMatchObject({ status: "stopped", interrupts: [] });
     });
 
     it("refuses a malformed recover body with 400", async () => {
@@ -604,8 +625,6 @@ describe("graph routes", () => {
     const { call } = await serve([{ graph: miswired, store: new MemoryGraphStore() }]);
     expect(await call("/api/graphs/miswired/run", "POST", { input: {} }))
       .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "Node has no outgoing edge: a" } } });
-    const limit = describeHttpError(new TessarGraphError("GraphStepLimit", "Graph reached its step limit (3)"));
-    expect(limit).toMatchObject({ status: 409, payload: { error: { code: "GraphStepLimit", message: "Graph reached its step limit (3)" } } });
   });
 
   it("shutdown during /run answers the cancelled outcome and stores the run cancelled", async () => {

@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { errorFromInfo, errorInfo, TessarError } from "../src/errors.js";
@@ -186,6 +188,28 @@ it("identifies framework errors and plain core exceptions without an unknown sou
     name: "TypeError",
     code: "TypeError",
   });
+});
+
+it("reports a network failure as retryable, unless the error says otherwise (C7)", async () => {
+  const network = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error("socket"), { code }) });
+  const codes = ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT"];
+  for (const code of codes) {
+    expect(errorInfo(network(code)).retryable, code).toBe(true);
+    expect(errorInfo(Object.assign(new Error("socket"), { code })).retryable, code).toBe(true);
+  }
+  // A real fetch to a port nothing listens on.
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  const refused = await fetch(`http://127.0.0.1:${port}`).catch((error: unknown) => error);
+  expect(errorInfo(refused)).toMatchObject({ name: "TypeError", retryable: true });
+  for (const error of [
+    new TypeError("Invalid URL"), network("ERR_INVALID_URL"), Object.assign(new Error("m"), { code: "ENOENT" }),
+    // An explicit value wins.
+    Object.assign(network("ECONNRESET"), { retryable: false }), new TessarError("X", "m", { cause: network("ECONNRESET") }),
+  ])
+    expect(errorInfo(error).retryable).toBe(false);
 });
 
 it("reports retryable from the error itself or its HTTP status (C7)", () => {

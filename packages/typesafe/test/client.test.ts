@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createMemoryBackend, createRecords, type RecordStore } from "@tessar/core";
+import { createMemoryBackend, createRecords, errorInfo, type RecordStore } from "@tessar/core";
 import { z } from "zod";
 import {
   TypeSafe,
@@ -291,6 +291,14 @@ it("retries timeouts and honors maxRetries zero for network failures", async () 
     "connection lost",
   );
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a network failure with fetch's own error, which errorInfo reports as retryable (C7)", async () => {
+  const failure = new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
+  fetcher.mockReset().mockRejectedValue(failure);
+  const error = await client({ maxRetries: 0 }).generate(request).catch((thrown: unknown) => thrown);
+  expect(error).toBe(failure);
+  expect(errorInfo(error).retryable).toBe(true);
 });
 
 it("cancels retry waits and preserves the caller's abort reason", async () => {

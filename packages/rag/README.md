@@ -436,6 +436,8 @@ reader-owned cancellation uses the Tessar cancellation error. Failures are not
 returned as empty content or error items.
 Non-success HTTP responses reject with `SourceReadFailed`, with the HTTP status
 and response URL in the error's `details`; `retryable` is `true` for 408, 429 and 5xx.
+A URL no server answers rejects with `fetch`'s own error, which core `errorInfo`
+reports as `retryable` for a network failure such as `ECONNREFUSED`.
 
 ## Rerank candidates
 

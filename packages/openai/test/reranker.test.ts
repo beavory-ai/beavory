@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import * as sdk from "../src/index.js";
-import { TessarError } from "@tessar/core";
+import { errorInfo, TessarError } from "@tessar/core";
 
 it("passes the calling execution's signal to rerank fetch", async () => {
   const { reranker, fetch } = fixture();
@@ -134,6 +134,14 @@ it("rejects malformed call options with InvalidConfiguration before calling the 
   for (const options of [null, "options", [], { signal: "stop" }, { signal: {} }])
     await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "TessarError", code: "InvalidConfiguration" });
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("rejects a network failure with fetch's own error, which errorInfo reports as retryable (C7)", async () => {
+  const failure = new TypeError("fetch failed", { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
+  const reranker = new sdk.OpenAIReranker({ endpoint: "https://rerank.test", apiKey: "test", model: "fixture", fetch: async () => { throw failure; } });
+  const error = await reranker.rerank("q", ["one"]).catch((thrown: unknown) => thrown);
+  expect(error).toBe(failure);
+  expect(errorInfo(error).retryable).toBe(true);
 });
 
 it("reports a rerank HTTP failure as retryable for 408, 429 and 5xx only", async () => {

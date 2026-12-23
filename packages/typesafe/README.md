@@ -187,7 +187,8 @@ are not retried.
 `TypeSafeAPIError` exposes `status`, parsed/raw `body` and nullable `requestId`;
 its `retryable` is `true` for 408, 429 and 5xx, the statuses the client retries.
 `TypeSafeResponseError` preserves the raw invalid response body. Network/timeout,
-caller abort reasons and storage errors retain their original exceptions;
+caller abort reasons and storage errors retain their original exceptions (core
+`errorInfo` reports a network failure, such as `ECONNRESET`, as `retryable`);
 configuration errors use `TessarError`. Unknown provider behavior is not converted
 to a fabricated answer. Inspect native responses and errors rather than assuming
 every call yields a usable decision.

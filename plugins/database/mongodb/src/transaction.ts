@@ -3,6 +3,9 @@ import { MongoServerError, type ClientSession } from "mongodb";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
 
+const COMMIT_CONFLICT = "CommitConflict";
+export const KEY_EXISTS = "Storage key already exists";
+
 export async function transaction<T>(
   db: Database,
   action: (session: ClientSession) => Promise<T>,
@@ -31,8 +34,10 @@ export async function storageTransaction<T>(
   try {
     return await transaction(db, action);
   } catch (error) {
-    if (error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY)
-      fail("CommitConflict", "Storage identity or revision already exists");
+    if (isDuplicateKey(error)) fail(COMMIT_CONFLICT, KEY_EXISTS);
     throw error;
   }
 }
+
+export const isDuplicateKey = (error: unknown): boolean =>
+  error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY;

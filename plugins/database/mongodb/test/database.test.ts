@@ -109,7 +109,7 @@ describe("borrowed MongoDB database", () => {
     expect(await second.threads.get("thread")).toEqual({ id: "namespaced" });
     const names = [...collections.keys()];
     const defaults = names.filter((name) => !name.startsWith("agent_state_"));
-    expect(defaults).toHaveLength(11);
+    expect(defaults).toHaveLength(9);
     expect(names.filter((name) => name.startsWith("agent_state_"))).toEqual(
       defaults.map((name) => `agent_state_${name}`),
     );

@@ -1,4 +1,4 @@
-import { MongoServerError, type ClientSession, type Filter } from "mongodb";
+import type { ClientSession, Filter } from "mongodb";
 import { canonicalJson, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
@@ -6,9 +6,8 @@ import {
 } from "@tessar/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import { decode, scopeFilter, scopeTokens, SIMPLE_COLLATION, type Row } from "./queries.js";
-import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { initializeGraphSchema } from "./schema.js";
-import { transaction } from "./transaction.js";
+import { isDuplicateKey, transaction } from "./transaction.js";
 import { guardClosed } from "./closed.js";
 
 const GRAPH_STORE_CLOSED = "Graph store closed";
@@ -36,7 +35,7 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
           sortDate: run.createdAt, scopeTokens: scopeTokens(run.scope), body: canonicalJson(run),
         });
       } catch (error) {
-        if (error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY) graphRunAlreadyExists(run.runId);
+        if (isDuplicateKey(error)) graphRunAlreadyExists(run.runId);
         throw error;
       }
       return run;

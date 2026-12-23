@@ -1,5 +1,4 @@
-import { MONGO_ERROR_CODE } from "./error-codes.js";
-import { MongoServerError, type Collection } from "mongodb";
+import type { Collection } from "mongodb";
 import {
   canonicalJson,
   fail,
@@ -15,6 +14,7 @@ import {
   scopeTokens,
   type Row,
 } from "./queries.js";
+import { isDuplicateKey } from "./transaction.js";
 
 export function createRecordStore(collection: Collection<Row>): RecordStore {
   return {
@@ -30,7 +30,7 @@ export function createRecordStore(collection: Collection<Row>): RecordStore {
           body: canonicalJson(value),
         });
       } catch (error) {
-        if (error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY)
+        if (isDuplicateKey(error))
           fail("RegistrationConflict", "Record ID already exists in namespace");
         throw error;
       }

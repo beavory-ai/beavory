@@ -28,20 +28,17 @@ disposal. Backend `close()` is idempotent and leaves your connection open; later
 calls reject `Disposed`. Each transaction still ends
 its own session. Stop Tessar operations before closing the application client.
 
-The database contains collections with plain names, such as `threads` and `sessions`, for sessions, plugin state,
-thread heads, checkpoints, version intervals, staging and commit receipts. An optional
-`namespace` prefixes every collection, including schema metadata: `agent_state`
-uses `agent_state_threads` and `agent_state_schema`. Namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`;
-an empty or invalid value is rejected. Each namespace has independent data and
-schema metadata; changing it selects another set of collections without migrating
-data. Messages and
-execution records are versioned individually; unchanged messages are not copied
-into each checkpoint. Staging uses separate message and record documents, so a
-conversation can exceed MongoDB's 16 MiB document limit. Each individual message,
-record, checkpoint metadata or plugin state must still fit that native limit.
-Large commits are also subject to MongoDB transaction resource/time limits.
-Successful publication removes its staging and any of the Thread's batches staged
-against an older revision, which can never publish.
+The database contains collections with plain names, such as `threads` and `sessions`,
+for sessions, plugin state, thread heads, checkpoints, version intervals and commit
+receipts. An optional `namespace` prefixes every collection, including schema metadata:
+`agent_state` uses `agent_state_threads` and `agent_state_schema`. Namespaces must match
+`[A-Za-z_][A-Za-z0-9_]{0,62}`; an empty or invalid value is rejected. Each namespace has
+independent data and schema metadata; changing it selects another set of collections
+without migrating data. Messages and execution records are versioned individually;
+unchanged messages are not copied into each checkpoint. Every message and record has its
+own document, so a conversation can exceed MongoDB's 16 MiB document limit. Each
+individual message, record, checkpoint metadata or plugin state must still fit that
+native limit. Large commits are also subject to MongoDB transaction resource/time limits.
 
 State, graph and vector storage share your application's database, so a name can be
 taken. Each kind of storage writes a marker document to the `schema` collection before
@@ -62,9 +59,13 @@ If you provision Tessar's collections yourself, use MongoDB's simple collation f
 exact identifier and scope matching. Opening checks the collection options and reports
 `InvalidConfiguration` for another collation.
 
-Publication uses snapshot transactions and majority acknowledgement. Lease
+Each commit is one snapshot transaction with majority acknowledgement. It writes only
+the new messages, the changed records, the checkpoint, the Thread and a receipt, and reads
+none of the messages it keeps, so its cost does not grow with the Thread. Its number of
+commands does not depend on how many messages and records it writes. A repeated commit, or
+a transaction that the driver runs again, returns the stored receipt. Lease
 expiry uses server time. Lease documents retain monotonic fencing tokens after
-release and purge. Thread coordination writes serialize publication, takeover,
+release and purge. Thread coordination writes serialize commits, takeover,
 session selection, fork-source validation and purge across clients.
 
 Set `TESSAR_TEST_MONGODB_URL` in the repository's ignored `.env.storage`, then run
@@ -90,8 +91,7 @@ Use the typed `createRecords(backend.records)` facade for independent JSON entri
 described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
 Controller initialization. One
 `records` collection stores entries separately from conversation versions
-and checkpoints.
-Each append is an atomic document insert. See
+and checkpoints. Each append is an atomic document insert. See
 [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
 

@@ -196,9 +196,6 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
           .countDocuments({ kind: "messages" }),
       ).toBe(3);
       expect(
-        await db.collection("staging_pieces").countDocuments(),
-      ).toBe(0);
-      expect(
         JSON.parse((await db.collection("checkpoints").findOne())!.body)
           .state,
       ).not.toHaveProperty("messages");
@@ -462,14 +459,15 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     }
   });
 
-  it("stages histories larger than MongoDB's per-document limit", async () => {
+  it("stores histories larger than MongoDB's per-document limit", async () => {
     const { backend } = await fixture();
     const batch: CommitBatch = initialBatch("large");
-    batch.checkpoint.state = {
-      ...batch.checkpoint.state,
-      messages: Array.from({ length: 18 }, () =>
+    batch.messages = {
+      keep: 0,
+      append: Array.from({ length: 18 }, () =>
         MessageCodec.encode(new HumanMessage("x".repeat(1024 * 1024))),
       ),
+      openToolCalls: false,
     };
     const lease = await backend.ownership.acquire({
       threadId: "large",
@@ -485,10 +483,9 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     ).toHaveLength(18);
   }, 120000);
 
-  it("rolls back a publication when its lease expires during writes", async () => {
+  it("rolls back a commit when its lease expires during writes", async () => {
     const { backend } = await fixture(),
       batch = initialBatch("slow");
-    await backend.commits.stage(batch);
     const lease = await backend.ownership.acquire({
       threadId: batch.threadId,
       ownerToken: "slow",
@@ -507,12 +504,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       });
     try {
       await expect(
-        backend.commits.publish({
-          commitId: batch.commitId,
-          threadId: batch.threadId,
-          expectedRevision: 0,
-          lease,
-        }),
+        backend.commits.commit(batch, lease),
       ).rejects.toMatchObject({ code: "OwnershipLost" });
       expect(reachedHeadWrite).toBe(true);
       expect(await backend.threads.get(batch.threadId)).toBeNull();

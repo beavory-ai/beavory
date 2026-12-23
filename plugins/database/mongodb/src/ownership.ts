@@ -1,16 +1,13 @@
-import { MONGO_ERROR_CODE } from "./error-codes.js";
-import {
-  MongoServerError,
-  type Collection,
-  type ClientSession,
-  type Filter,
-} from "mongodb";
+import type { ClientSession, Collection, Filter } from "mongodb";
 import { fail, immutable, type Lease, type OwnershipPort } from "@tessar/core";
 import type { Row } from "./queries.js";
+import { isDuplicateKey } from "./transaction.js";
+
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 
 const duration = (ttlMs: number) => {
   if (!Number.isFinite(ttlMs) || ttlMs <= 0)
-    fail("InvalidConfiguration", "Invalid lease duration");
+    fail(INVALID_CONFIGURATION, "Invalid lease duration");
 };
 const toLease = (row: Row): Lease => ({
   threadId: row._id,
@@ -25,7 +22,7 @@ const liveLease = (lease: Lease): Filter<Row> => ({
   $expr: { $gt: ["$expiresAt", "$$NOW"] },
 });
 
-export async function ensureThread(
+async function ensureThread(
   leases: Collection<Row>,
   id: string,
 ): Promise<void> {
@@ -44,8 +41,7 @@ export async function ensureThread(
       { upsert: true },
     );
   } catch (error) {
-    if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.DUPLICATE_KEY))
-      throw error;
+    if (!isDuplicateKey(error)) throw error;
   }
 }
 export async function touchThread(

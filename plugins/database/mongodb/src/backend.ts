@@ -1,6 +1,5 @@
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import {
-  ensureThread,
   touchThread,
   assertOwnership,
   createOwnership,
@@ -8,13 +7,14 @@ import {
 import {
   interval,
   readVersions,
-  writeVersions,
   hydrateCheckpoint,
   writeCheckpoint,
+  writeRecords,
+  MESSAGES,
 } from "./versions.js";
 import type { ClientSession } from "mongodb";
 import { initializeSchema } from "./schema.js";
-import { storageTransaction as transaction } from "./transaction.js";
+import { isDuplicateKey, KEY_EXISTS, storageTransaction, transaction } from "./transaction.js";
 import {
   buildThreadInfo,
   canonicalJson,
@@ -29,11 +29,9 @@ import {
   validateBatch,
   validateSession,
   type Checkpoint,
-  type CommitBatch,
   type CommitReceipt,
   type MessageData,
   type PluginStateSnapshot,
-  type RecordEntry,
   type RecordKind,
   type RecordTypes,
   type SessionRecord,
@@ -42,13 +40,15 @@ import {
 } from "@tessar/core";
 import { decode, mongoPage, scopeFilter, scopeTokens, SIMPLE_COLLATION } from "./queries.js";
 import { createRecordStore } from "./records.js";
-import { guardClosed } from "./closed.js";
+import { DISPOSED, guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
+  INVALID_CONFIGURATION: "InvalidConfiguration",
   COMMIT_CONFLICT: "CommitConflict",
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
 const BACKEND_CLOSED = "Backend closed";
+const UNRESOLVED_TOOL_CALLS = "UnresolvedToolCalls";
 
 const kinds = [
   "streams",
@@ -60,7 +60,7 @@ const kinds = [
 const key = (...parts: (string | number)[]) => canonicalJson(parts);
 const validKind = (kind: RecordKind) => {
   if (!kinds.includes(kind))
-    fail("InvalidConfiguration", "Unknown record kind");
+    fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
 };
 export type { MongoDBStorageOptions } from "./database.js";
 
@@ -77,13 +77,18 @@ export async function createMongoDBBackend(
     owned,
     leases,
     commits,
-    staging,
-    pieces,
   } = collections;
   const head = async (id: string, session?: ClientSession) =>
     decode<ThreadInfo>(await threads.findOne({ _id: id }, { session }));
   const cpRow = (id: string, session?: ClientSession) =>
     checkpoints.findOne({ _id: id }, { session });
+  /** The receipt of a stored commit; one under the same id with another payload is a conflict. */
+  const receipt = async (id: string, fingerprint: string, session?: ClientSession) => {
+    const stored = await commits.findOne({ _id: id }, session ? { session } : { readPreference: "primary" });
+    if (stored && stored.fingerprint !== fingerprint)
+      fail(ERROR_CODE.COMMIT_CONFLICT, "commitId reused with different payload");
+    return decode<CommitReceipt>(stored);
+  };
   async function recordCheckpoint(
     threadId: string,
     atCheckpointId: string | undefined,
@@ -109,7 +114,7 @@ export async function createMongoDBBackend(
     id: "mongodb",
     capabilities: {
       durable: true,
-      atomicPublish: true,
+      atomicCommit: true,
       coordination: "multi-process",
     },
     sessions: {
@@ -126,8 +131,8 @@ export async function createMongoDBBackend(
         ),
       compareAndSet: async (value, expected) => {
         value = immutable(value);
-        // Every published Thread already has a lease document; a missing one fails ThreadNotFound below.
-        await transaction(db, async (session) => {
+        // Every stored Thread already has a lease document; a missing one fails ThreadNotFound below.
+        await storageTransaction(db, async (session) => {
           if (value.selectedThreadId)
             await touchThread(leases, value.selectedThreadId, session);
           const old = decode<SessionRecord>(
@@ -164,10 +169,10 @@ export async function createMongoDBBackend(
         ),
       compareAndSet: (value, expected) => {
         value = immutable(value);
-        return transaction(db, async (session) => {
+        return storageTransaction(db, async (session) => {
           if (!["agent", "session"].includes(value.ownerType))
             fail(
-              "InvalidConfiguration",
+              ERROR_CODE.INVALID_CONFIGURATION,
               "Execution state must use checkpoints",
             );
           const id = ownerKey(value),
@@ -210,8 +215,8 @@ export async function createMongoDBBackend(
           canonicalJson(query.scope ?? {}),
         ),
       purge: async (id, query = {}) => {
-        // Every published Thread already has a lease document; a missing one fails ThreadNotFound below.
-        await transaction(db, async (session) => {
+        // Every stored Thread already has a lease document; a missing one fails ThreadNotFound below.
+        await storageTransaction(db, async (session) => {
           const free = await leases.updateOne(
             { _id: id, $expr: { $lte: ["$expiresAt", "$$NOW"] } },
             { $inc: { serial: 1 } },
@@ -246,8 +251,6 @@ export async function createMongoDBBackend(
             versions,
             checkpoints,
             commits,
-            staging,
-            pieces,
           ])
             await collection.deleteMany({ threadId: id }, { session });
           await threads.deleteOne({ _id: id }, { session });
@@ -256,12 +259,12 @@ export async function createMongoDBBackend(
     },
     checkpoints: {
       get: (id) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           const row = await cpRow(id, session);
           return row ? hydrateCheckpoint(versions, row, session) : null;
         }),
       list: (threadId) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           const rows = await checkpoints
             .find({ threadId }, { session })
             .sort({ revision: 1 })
@@ -284,12 +287,12 @@ export async function createMongoDBBackend(
             revision: row.revision,
             createdAt: row.sortDate,
             cause: row.cause,
-            forkable: row.forkable,
-            unsafeReason: row.unsafeReason,
+            forkable: !row.openToolCalls,
+            unsafeReason: row.openToolCalls ? UNRESOLVED_TOOL_CALLS : null,
           }),
         ),
       history: (threadId, options, query = {}) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           const info = await head(threadId, session);
           if (!info || info.deleted || !matchesScope(info.scope, query.scope))
             fail(ERROR_CODE.THREAD_NOT_FOUND, "Thread does not match query");
@@ -311,7 +314,7 @@ export async function createMongoDBBackend(
             await versions
               .find(
                 {
-                  ...interval(threadId, "messages", cp.revision),
+                  ...interval(threadId, MESSAGES, cp.revision),
                   position: { $gte: begin, $lt: end },
                 },
                 { session },
@@ -337,7 +340,7 @@ export async function createMongoDBBackend(
     },
     executions: {
       page: (kind, threadId, query) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           validKind(kind);
           const cp = await recordCheckpoint(
             threadId,
@@ -361,7 +364,7 @@ export async function createMongoDBBackend(
         threadId: string,
         query?: { atCheckpointId?: string },
       ) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           validKind(kind);
           const cp = await recordCheckpoint(
             threadId,
@@ -383,7 +386,7 @@ export async function createMongoDBBackend(
         id: string,
         query?: { threadId?: string; atCheckpointId?: string },
       ) =>
-        transaction(db, async (session) => {
+        storageTransaction(db, async (session) => {
           validKind(kind);
           if (query?.threadId || query?.atCheckpointId) {
             const cp = query.threadId
@@ -414,224 +417,128 @@ export async function createMongoDBBackend(
     },
     commits: {
       lookupCommit: async (id) =>
-        decode<CommitReceipt>(await commits.findOne({ _id: id })),
-      stage: async (batch) => {
+        // A secondary may not have a commit yet whose answer was lost.
+        decode<CommitReceipt>(await commits.findOne({ _id: id }, { readPreference: "primary" })),
+      commit: async (batch, lease) => {
         batch = immutable(batch);
+        lease = immutable(lease);
         validateBatch(batch);
-        for (const record of batch.records) validKind(record.kind);
         const fingerprint = await commitFingerprint(batch);
-        await ensureThread(leases, batch.threadId);
-        await transaction(db, async (session) => {
-          await touchThread(leases, batch.threadId, session);
-          const old =
-            (await commits.findOne({ _id: batch.commitId }, { session })) ??
-            (await staging.findOne({ _id: batch.commitId }, { session }));
-          if (old) {
-            if (old.fingerprint !== fingerprint)
-              fail(ERROR_CODE.COMMIT_CONFLICT, "commitId payload mismatch");
-            return;
-          }
-          const { messages, ...state } = batch.checkpoint.state;
-          const { records, ...rest } = batch;
-          await staging.insertOne(
-            {
-              _id: batch.commitId,
-              threadId: batch.threadId,
-              fingerprint,
-              body: canonicalJson({
-                ...rest,
-                checkpoint: { ...batch.checkpoint, state },
-              }),
-            },
-            { session },
-          );
-          // Each message/record gets its own document; histories can exceed 16 MiB.
-          const piece = (kind: string, position: number, value: unknown) => ({
-            _id: key(batch.commitId, kind, position),
-            commitId: batch.commitId,
-            threadId: batch.threadId,
-            kind,
-            position,
-            body: canonicalJson(value),
-          });
-          const rows = [
-            ...messages.map((message, position) => piece("messages", position, message)),
-            ...records.map((record, position) => piece("records", position, record)),
-          ];
-          if (rows.length)
-            await pieces.insertMany(rows, { session, ordered: true });
-        });
-      },
-      publish: (request) => {
-        request = immutable(request);
-        return transaction(db, async (session) => {
-          const prior = decode<CommitReceipt>(
-            await commits.findOne({ _id: request.commitId }, { session }),
-          );
-          if (prior) {
+        if (closed) fail(DISPOSED, BACKEND_CLOSED);
+        const cp = batch.checkpoint;
+        try {
+          return await transaction(db, async (session) => {
+            // First: a repeated commit, or a transaction run again, finds its receipt before anything can conflict.
+            const prior = await receipt(batch.commitId, fingerprint, session);
+            if (prior) return prior;
+            if (lease.threadId !== batch.threadId)
+              fail("OwnershipLost", "Lease belongs to another thread");
+            await assertOwnership(leases, lease, session);
+            const old = await head(batch.threadId, session);
             if (
-              prior.threadId !== request.threadId ||
-              prior.revision !== request.expectedRevision + 1
+              (old?.revision ?? 0) !== batch.expectedRevision ||
+              old?.deleted ||
+              cp.parentCheckpointId !== (old?.currentCheckpointId ?? null)
             )
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Commit request mismatch");
-            return prior;
-          }
-          if (request.lease.threadId !== request.threadId)
-            fail("OwnershipLost", "Lease belongs to another thread");
-          await assertOwnership(leases, request.lease, session);
-          const staged = await staging.findOne(
-            { _id: request.commitId },
-            { session },
-          );
-          const batch = decode<CommitBatch>(staged);
-          if (
-            !batch ||
-            batch.threadId !== request.threadId ||
-            batch.expectedRevision !== request.expectedRevision
-          )
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Missing staged batch");
-          const messages = (
-            await pieces
-              .find({ commitId: batch.commitId, kind: "messages" }, { session })
-              .sort({ position: 1 })
-              .toArray()
-          ).map((row) => decode<MessageData>(row)!);
-          const records = (
-            await pieces
-              .find({ commitId: batch.commitId, kind: "records" }, { session })
-              .sort({ position: 1 })
-              .toArray()
-          ).map((row) => decode<RecordEntry>(row)!);
-          const cp: Checkpoint = {
-            ...batch.checkpoint,
-            state: { ...batch.checkpoint.state, messages },
-          };
-          if (batch.lineage) {
-            await touchThread(leases, batch.lineage.parentThreadId, session);
-            const parent = await head(batch.lineage.parentThreadId, session);
-            const source = await cpRow(
-              batch.lineage.sourceCheckpointId,
-              session,
-            );
-            if (!parent || parent.deleted || source?.threadId !== parent.id)
-              fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
-          }
-          const old = await head(batch.threadId, session);
-          if (
-            (old?.revision ?? 0) !== batch.expectedRevision ||
-            old?.deleted ||
-            cp.parentCheckpointId !== (old?.currentCheckpointId ?? null)
-          )
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
-          if (await cpRow(cp.id, session))
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
-          const merged = new Map<string, RecordEntry>();
-          for (const entry of records)
-            merged.set(key(entry.kind, entry.id), entry);
-          async function record<K extends RecordKind>(
-            kind: K,
-            id: string,
-          ): Promise<RecordTypes[K] | null> {
-            const entry = merged.get(key(kind, id));
-            return entry
-              ? (entry.data as RecordTypes[K])
-              : decode<RecordTypes[K]>(
-                await versions.findOne(
-                  { threadId: batch!.threadId, kind, id, toRevision: null },
-                  { session },
-                ),
-              );
-          }
-          const stream = cp.execution
-            ? await record("streams", cp.execution.streamId)
-            : null;
-          if (cp.execution && !stream)
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Missing stream reference");
-          if (
-            cp.execution?.pendingInterruptId &&
-            !(await record("interrupts", cp.execution.pendingInterruptId))
-          )
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
-          await writeCheckpoint(checkpoints, versions, cp, session);
-          for (const kind of kinds)
-            await writeVersions(
-              versions,
-              kind,
-              cp.threadId,
-              cp.revision,
-              [...merged.values()]
-                .filter((entry) => entry.kind === kind)
-                .map((entry) => ({
-                  id: entry.id,
-                  body: canonicalJson(entry.data),
-                })),
-              session,
-            );
-          const info = buildThreadInfo(
-            { ...batch, checkpoint: cp, records },
-            old,
-            stream,
-          );
-          await threads.replaceOne(
-            { _id: info.id },
-            {
-              _id: info.id,
-              id: info.id,
-              deleted: info.deleted,
-              scopeTokens: scopeTokens(info.scope),
-              sortDate: info.createdAt,
-              parentThreadId: info.parentThreadId,
-              sourceCheckpointId: info.sourceCheckpointId,
-              body: canonicalJson(info),
-            },
-            { session, upsert: true },
-          );
-          if (info.deleted)
-            for await (const row of sessions.find(
-              { selectedThreadId: info.id },
-              { session },
-            )) {
-              const value = decode<SessionRecord>(row)!;
-              const next = {
-                ...value,
-                selectedThreadId: null,
-                revision: value.revision + 1,
-                updatedAt: cp.createdAt,
-              };
-              await sessions.updateOne(
-                { _id: row._id },
-                { $set: { selectedThreadId: null, body: canonicalJson(next) } },
-                { session },
-              );
+              fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
+            if (await cpRow(cp.id, session))
+              fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
+            if (batch.lineage) {
+              // A purge of the parent meanwhile must conflict with this commit.
+              await touchThread(leases, batch.lineage.parentThreadId, session);
+              const parent = await head(batch.lineage.parentThreadId, session),
+                source = await cpRow(batch.lineage.sourceCheckpointId, session);
+              if (!parent || parent.deleted || source?.threadId !== parent.id)
+                fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
             }
-          const receipt: CommitReceipt = {
-            commitId: batch.commitId,
-            threadId: cp.threadId,
-            revision: cp.revision,
-            checkpointId: cp.id,
-          };
-          await commits.insertOne(
-            {
-              _id: batch.commitId,
-              threadId: cp.threadId,
-              fingerprint: staged!.fingerprint,
-              body: canonicalJson(receipt),
-            },
-            { session },
-          );
-          // Also drop this Thread's batches staged against older revisions: they can never publish.
-          const stale = (
-            await staging
-              .find({ threadId: cp.threadId }, { session, projection: { body: 1 } })
-              .toArray()
-          )
-            .filter((row) => decode<CommitBatch>(row)!.expectedRevision < cp.revision)
-            .map((row) => row._id);
-          await staging.deleteMany({ _id: { $in: stale } }, { session });
-          await pieces.deleteMany({ commitId: { $in: stale } }, { session });
-          await assertOwnership(leases, request.lease, session);
-          return receipt;
-        });
+            for (const entry of batch.records) validKind(entry.kind);
+            // Look up only the records the checkpoint references, not every current record.
+            const referenced = async <K extends RecordKind>(
+              kind: K,
+              id: string,
+            ): Promise<RecordTypes[K] | null> => {
+              const entry = batch.records.find(
+                (record) => record.kind === kind && record.id === id,
+              );
+              return entry
+                ? (entry.data as RecordTypes[K])
+                : decode<RecordTypes[K]>(
+                  await versions.findOne(
+                    { threadId: batch.threadId, kind, id, toRevision: null },
+                    { session },
+                  ),
+                );
+            };
+            const stream = cp.execution
+              ? await referenced("streams", cp.execution.streamId)
+              : null;
+            if (cp.execution && !stream)
+              fail(ERROR_CODE.COMMIT_CONFLICT, "Missing stream reference");
+            if (
+              cp.execution?.pendingInterruptId &&
+              !(await referenced("interrupts", cp.execution.pendingInterruptId))
+            )
+              fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
+            await writeCheckpoint(checkpoints, versions, batch, session);
+            await writeRecords(versions, batch, session);
+            const info = buildThreadInfo(batch, old, stream);
+            await threads.replaceOne(
+              { _id: info.id },
+              {
+                _id: info.id,
+                id: info.id,
+                deleted: info.deleted,
+                scopeTokens: scopeTokens(info.scope),
+                sortDate: info.createdAt,
+                parentThreadId: info.parentThreadId,
+                sourceCheckpointId: info.sourceCheckpointId,
+                body: canonicalJson(info),
+              },
+              { session, upsert: true },
+            );
+            if (info.deleted)
+              for await (const row of sessions.find(
+                { selectedThreadId: info.id },
+                { session },
+              )) {
+                const value = decode<SessionRecord>(row)!;
+                const next = {
+                  ...value,
+                  selectedThreadId: null,
+                  revision: value.revision + 1,
+                  updatedAt: cp.createdAt,
+                };
+                await sessions.updateOne(
+                  { _id: row._id },
+                  { $set: { selectedThreadId: null, body: canonicalJson(next) } },
+                  { session },
+                );
+              }
+            const stored: CommitReceipt = {
+              commitId: batch.commitId,
+              threadId: batch.threadId,
+              revision: cp.revision,
+              checkpointId: cp.id,
+            };
+            await commits.insertOne(
+              {
+                _id: batch.commitId,
+                threadId: batch.threadId,
+                fingerprint,
+                body: canonicalJson(stored),
+              },
+              { session },
+            );
+            // Writing takes time: a lease that expired meanwhile rolls everything back.
+            await assertOwnership(leases, lease, session);
+            return stored;
+          });
+        } catch (error) {
+          if (!isDuplicateKey(error)) throw error;
+          // Another writer stored the key first. It can have stored this very commit, which is then no conflict.
+          return await receipt(batch.commitId, fingerprint) ??
+            fail(ERROR_CODE.COMMIT_CONFLICT, KEY_EXISTS);
+        }
       },
     },
     close: async () => {

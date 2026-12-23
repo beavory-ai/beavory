@@ -28,7 +28,7 @@ interface CollectionSchema {
   indexes?: readonly IndexDescription[];
 }
 
-type StateName = "threads" | "checkpoints" | "versions" | "sessions" | "owned" | "records" | "leases" | "commits" | "staging" | "pieces";
+type StateName = "threads" | "checkpoints" | "versions" | "sessions" | "owned" | "records" | "leases" | "commits";
 const STATE: Record<StateName, CollectionSchema> = {
   threads: {
     name: "threads", indexes: [
@@ -68,8 +68,6 @@ const STATE: Record<StateName, CollectionSchema> = {
   },
   leases: { name: "leases" },
   commits: { name: "commits", indexes: [{ key: { threadId: 1 } }] },
-  staging: { name: "staging", indexes: [{ key: { threadId: 1 } }] },
-  pieces: { name: "staging_pieces", indexes: [{ key: { commitId: 1, kind: 1, position: 1 } }, { key: { threadId: 1 } }] },
 };
 
 const GRAPH: Record<"runs" | "steps", CollectionSchema> = {

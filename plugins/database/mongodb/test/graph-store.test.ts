@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GraphStore } from "@tessar/graph";
 import { graphStoreConformance } from "@tessar/graph/testing";
 import { createMongoDBGraphStore } from "../src/graph.js";
+import { TEST_TIMEOUT_MS, uri } from "./database-fixture.js";
 
-const uri = process.env.TESSAR_TEST_MONGODB_URL;
 const databases: string[] = [];
 const clients: MongoClient[] = [];
 const stores: GraphStore[] = [];
@@ -33,9 +33,9 @@ afterEach(async () => {
     for (const client of clients.splice(0)) await client.close();
     await admin.close();
   }
-});
+}, TEST_TIMEOUT_MS);
 
-describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", () => {
+describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   graphStoreConformance("mongodb graph store", () => open());
 
   it("reads graph steps from the snapshot used for the scoped run lookup", async () => {
@@ -59,20 +59,6 @@ describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", 
     await open(name);
     const indexes = await clients.at(-1)!.db(name).collection("graph_runs").indexes();
     expect(indexes.map((index) => Object.keys(index.key).join(","))).toContain("graphId,status,sortDate,runId");
-  });
-
-  it("collections a developer created with a non-simple collation are rejected", async () => {
-    const name = "tessar_test_" + randomUUID().replaceAll("-", "");
-    databases.push(name);
-    const client = new MongoClient(uri!);
-    clients.push(client);
-    await client.connect();
-    for (const collection of ["graph_runs", "graph_steps"])
-      await client.db(name).createCollection(collection, { collation: { locale: "en", strength: 2 } });
-    // Their unique _id index would treat run ids "R" and "r" as the same run.
-    await expect(open(name)).rejects.toMatchObject({
-      code: "InvalidConfiguration", message: expect.stringContaining("graph_runs must use the simple collation"),
-    });
   });
 
   it("namespaces isolate graph stores", async () => {

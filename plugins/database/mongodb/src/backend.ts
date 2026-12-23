@@ -38,7 +38,7 @@ import {
   type StorageBackend,
   type ThreadInfo,
 } from "@tessar/core";
-import { decode, mongoPage, scopeFilter, scopeTokens, SIMPLE_COLLATION } from "./queries.js";
+import { decode, mongoPage, scopeFilter, scopeTokens } from "./queries.js";
 import { createRecordStore } from "./records.js";
 import { DISPOSED, guardClosed } from "./closed.js";
 
@@ -203,7 +203,7 @@ export async function createMongoDBBackend(
       list: async (query = {}) =>
         (
           await threads
-            .find({ deleted: false, ...scopeFilter(query.scope) }, { collation: SIMPLE_COLLATION })
+            .find({ deleted: false, ...scopeFilter(query.scope) })
             .sort({ sortDate: 1, id: 1 })
             .toArray()
         ).map((row) => decode<ThreadInfo>(row)!),

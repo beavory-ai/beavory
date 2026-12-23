@@ -10,6 +10,7 @@ function database() {
   const created = new Set<string>();
   const collections = new Map<string, any>();
   const session = {
+    startTransaction: vi.fn(), commitTransaction: vi.fn().mockResolvedValue(undefined),
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => action()),
     endSession: vi.fn().mockResolvedValue(undefined),
   };
@@ -35,8 +36,7 @@ function database() {
           indexes: vi.fn(async () => indexes),
           createIndexes: vi.fn(async (added: any[]) => { indexes.push(...added); }),
           findOne: vi.fn(async ({ _id }: { _id: string }) => data.get(_id) ?? null),
-          // Only the lookup of a marker, by its id in the first alternative.
-          find: vi.fn(({ $or: [{ _id }] }: any) => ({ limit: () => ({ toArray: async () => data.has(_id) ? [data.get(_id)] : [] }) })),
+          find: vi.fn(() => ({ limit: () => ({ toArray: async () => [...data.values()] }) })),
           insertOne: vi.fn(async (row: any) => { data.set(row._id, row); }),
         });
       }
@@ -55,8 +55,8 @@ describe("borrowed MongoDB database", () => {
       const { db } = database();
       // database()'s collections are mocks; the Db type would hide their mock methods.
       const mock = (name: string) => db.collection(name) as unknown as Record<"createIndexes", ReturnType<typeof vi.fn>>;
-      const conflict = new MongoServerError({ message: "denied", code: 13 });
-      mock(failing).createIndexes.mockRejectedValue(conflict);
+      const denied = new MongoServerError({ message: "denied", code: 13 });
+      mock(failing).createIndexes.mockRejectedValue(denied);
       let finish!: () => void;
       mock(slow).createIndexes.mockReturnValue(new Promise((done) => { finish = () => done([]); }));
       let settled = false;
@@ -66,7 +66,7 @@ describe("borrowed MongoDB database", () => {
       await new Promise((done) => setTimeout(done, 20));
       expect(settled, failing).toBe(false);
       finish();
-      await expect(result).rejects.toBe(conflict);
+      await expect(result).rejects.toBe(denied);
     }
   });
 
@@ -87,7 +87,8 @@ describe("borrowed MongoDB database", () => {
     await expect(transaction(openDatabase({ database: db }), async () => { throw duplicate; })).rejects.toBe(duplicate);
     collections.get("checkpoints").findOne.mockRejectedValueOnce(duplicate);
     await expect(backend.checkpoints.get("missing")).rejects.toMatchObject({ code: "CommitConflict" });
-    expect(session.endSession).toHaveBeenCalledTimes(2);
+    // One for the opening, one for each transaction.
+    expect(session.endSession).toHaveBeenCalledTimes(3);
   });
 
   it("reports cleanup failure after successful work and preserves other failures", async () => {
@@ -167,12 +168,12 @@ describe("borrowed MongoDB database", () => {
     const { db, client, session, collections } = database();
     const backend = await createMongoDBBackend({ database: db });
     expect(await backend.checkpoints.get("missing")).toBeNull();
-    expect(client.startSession).toHaveBeenCalledOnce();
-    expect(session.endSession).toHaveBeenCalledOnce();
+    expect(client.startSession).toHaveBeenCalledTimes(2);
+    expect(session.endSession).toHaveBeenCalledTimes(2);
     const error = new MongoServerError({ message: "read failed", code: 13 });
     collections.get("checkpoints").findOne.mockRejectedValueOnce(error);
     await expect(backend.checkpoints.get("missing")).rejects.toBe(error);
-    expect(session.endSession).toHaveBeenCalledTimes(2);
+    expect(session.endSession).toHaveBeenCalledTimes(3);
     await backend.close();
     expect(client.close).not.toHaveBeenCalled();
   });

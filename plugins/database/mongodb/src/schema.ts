@@ -1,26 +1,20 @@
 import { MongoServerError, type Collection, type Document, type IndexDescription } from "mongodb";
 import { canonicalJson, fail } from "@tessar/core";
 import type { Database } from "./database.js";
-import { SIMPLE_COLLATION, type Row } from "./queries.js";
+import type { Row } from "./queries.js";
 import { MONGO_ERROR_CODE } from "./error-codes.js";
+import { retryOpening, schemaTransaction } from "./transaction.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
 const SCHEMA = "schema";
 /** Marks the documents of the schema collection as Tessar's: the application can have a collection of that name. */
 const OWNER = "tessar";
-/** The ids of the markers: each kind of storage has one, written before any data of that kind. */
+/** The ids of the markers: each kind of storage has one, written in the transaction that creates its collections. */
 const STORAGE_KIND = { STATE: "state", GRAPH: "graph", VECTORS: "vectors" } as const;
 type StorageKind = (typeof STORAGE_KIND)[keyof typeof STORAGE_KIND];
 /** `listCollections` calls everything else a view or a time series. */
 const COLLECTION_TYPE = "collection";
-/** Empty storage takes four rounds: collections, marker and indexes, a vector collection's row, and a last look. */
-const OPENING_ROUNDS = 10;
-const NAME_TAKEN: readonly unknown[] = [
-  MONGO_ERROR_CODE.NAMESPACE_EXISTS, MONGO_ERROR_CODE.INDEX_OPTIONS_CONFLICT, MONGO_ERROR_CODE.INDEX_KEY_SPECS_CONFLICT, MONGO_ERROR_CODE.DUPLICATE_KEY,
-];
-
-interface Marker { _id: StorageKind; owner: string; version: number }
 
 interface CollectionSchema {
   /** Without the namespace. */
@@ -90,14 +84,14 @@ export type StateSchema = Record<StateName, Collection<Row>>;
 
 export async function initializeSchema(db: Database): Promise<StateSchema> {
   await assertTransactions(db);
-  await openStorage(() => missingParts(db, STORAGE_KIND.STATE, Object.values(STATE)));
+  await retryOpening(() => openParts(db, [kindOf(STORAGE_KIND.STATE, Object.values(STATE))]));
   return collectionsOf(db, STATE);
 }
 
 /** Graph run collections; created on demand by the graph store, so state-only applications never get them. */
 export async function initializeGraphSchema(db: Database): Promise<Record<keyof typeof GRAPH, Collection<Row>>> {
   await assertTransactions(db);
-  await openStorage(() => missingParts(db, STORAGE_KIND.GRAPH, Object.values(GRAPH)));
+  await retryOpening(() => openParts(db, [kindOf(STORAGE_KIND.GRAPH, Object.values(GRAPH))]));
   return collectionsOf(db, GRAPH);
 }
 
@@ -119,23 +113,21 @@ export interface VectorCollectionRow {
   sequence: number;
 }
 
-export const vectorCollections = ({ database, prefix }: Database): Collection<VectorCollectionRow> => database.collection(prefix + VECTOR_COLLECTIONS);
+/** Read from the primary: a secondary may not have a row yet that was just created or found. */
+export const vectorCollections = (db: Database): Collection<VectorCollectionRow> => primary(db, VECTOR_COLLECTIONS);
 
-/** Opens the shared collection of vector collections, one collection's data, named `data`, and its row. */
+/** Opens the shared collection of vector collections, and one collection's data, named `data`, with its row. */
 export async function initializeVectorSchema(db: Database, collection: string, data: string, model: string): Promise<void> {
-  await openStorage(async () => {
-    const missing = await missingParts(db, STORAGE_KIND.VECTORS, [{ name: VECTOR_COLLECTIONS }, { name: data, indexes: [SEQUENCE_INDEX] }]);
-    const row = await markOf(db, () => primary<VectorCollectionRow>(db, VECTOR_COLLECTIONS).findOne({ _id: collection }), [data],
-      `without its document in "${db.prefix}${VECTOR_COLLECTIONS}"`);
-    // The row comes after the marker, which must be there before any data.
-    return missing.length || row ? missing
-      : [() => vectorCollections(db).insertOne({ _id: collection, model, dimensions: null, sequence: 0 })];
-  });
+  const row: VectorCollectionRow = { _id: collection, model, dimensions: null, sequence: 0 };
+  await retryOpening(() => openParts(db, [
+    kindOf(STORAGE_KIND.VECTORS, [{ name: VECTOR_COLLECTIONS }]),
+    { schemas: [{ name: data, indexes: [SEQUENCE_INDEX] }], markedIn: VECTOR_COLLECTIONS, mark: row },
+  ]));
 }
 
 /** The `$text` index for searchNative, which needs no Search deployment. */
 export async function createNativeTextIndex(db: Database, data: string): Promise<void> {
-  await openStorage(() => missingIndexes(db, { name: data, indexes: [NATIVE_TEXT_INDEX] }));
+  await retryOpening(() => createMissingIndexes(db, { name: data, indexes: [NATIVE_TEXT_INDEX] }));
 }
 
 /** Starts building an Atlas Search or Vector Search index; one that already exists is left for the caller to validate. */
@@ -146,93 +138,73 @@ export async function createSearchIndex<Data extends Document>(
   catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
 }
 
-/** Creates one missing part of a storage. */
-type Step = () => Promise<unknown>;
-
-/**
- * Opens one kind of storage. `inspect` only reads: it refuses what is not Tessar's and returns a step for each missing part.
- * MongoDB has no lock for this, so after the steps another look decides: a name someone else took meanwhile is then either
- * refused or a part that another opening created.
- */
-async function openStorage(inspect: () => Promise<Step[]>): Promise<void> {
-  let refusal = "";
-  for (let round = 0; round < OPENING_ROUNDS; round++) {
-    const missing = await inspect();
-    if (!missing.length) return;
-    // Waits for every step, so a caller's error handling never runs beside our DDL.
-    for (const result of await Promise.allSettled(missing.map((step) => step()))) {
-      if (result.status === "fulfilled") continue;
-      if (!(result.reason instanceof MongoServerError && NAME_TAKEN.includes(result.reason.code))) throw result.reason;
-      refusal = ": " + result.reason.message;
-    }
-  }
-  fail(INVALID_CONFIGURATION, `MongoDB does not accept a collection or index Tessar needs${refusal}`);
+/** Collections that one transaction creates together with the document `mark`: all of them exist and are Tessar's, or none does. */
+interface Part {
+  schemas: readonly CollectionSchema[];
+  markedIn: string;
+  mark: Document & { _id: string };
 }
 
-/** Reads that decide who owns a collection go to the primary: a secondary can show data before its marker. */
+const kindOf = (kind: StorageKind, schemas: readonly CollectionSchema[]): Part =>
+  ({ schemas, markedIn: SCHEMA, mark: { _id: kind, owner: OWNER, version: SCHEMA_VERSION } });
+
 const primary = <T extends Document>({ database, prefix }: Database, name: string) => database.collection<T>(prefix + name, { readPreference: "primary" });
 
 function taken(db: Database, name: string, reason: string): never {
   fail(INVALID_CONFIGURATION, `The MongoDB database already has a collection or view "${db.prefix}${name}" ${reason}; set the namespace option to give Tessar's collections names of their own`);
 }
 
-/**
- * What is missing of one kind of storage. A collection has no columns that show who made it, so Tessar writes a marker before
- * any data of a kind: documents without the marker are the application's. An empty collection is used as it is.
- */
-async function missingParts(db: Database, kind: StorageKind, schemas: readonly CollectionSchema[]): Promise<Step[]> {
-  const names = [SCHEMA, ...schemas.map(({ name }) => name)];
+/** Checks the parts, each only after the one before it, then creates what is missing. Complete storage is only read. */
+async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
+  const names = [SCHEMA, ...parts.flatMap(({ schemas }) => schemas.map(({ name }) => name))];
   const infos = await db.database.listCollections({ name: { $in: names.map((name) => db.prefix + name) } }).toArray();
-  const existing = new Map(infos.map((info) => [info.name.slice(db.prefix.length), info]));
-  for (const [name, { type }] of existing) if (type !== COLLECTION_TYPE) taken(db, name, `that is a ${type}`);
-  const present = schemas.filter(({ name }) => existing.has(name));
-  const marker = await markOf(db, () => readMarker(db, kind), present.map(({ name }) => name), "with documents that Tessar did not write");
-  if (marker && marker.version !== SCHEMA_VERSION) fail(INVALID_CONFIGURATION, `Unsupported MongoDB schema version in "${db.prefix}${SCHEMA}"`);
-  // Identifiers and scope tokens need exact matching.
-  for (const { name, options } of infos as { name: string; options?: { collation?: { locale?: string } } }[]) {
-    const locale = options?.collation?.locale;
-    if (locale !== undefined && locale !== SIMPLE_COLLATION.locale) fail(INVALID_CONFIGURATION, `${name} must use the simple collation, not ${locale}`);
+  const types = new Map(infos.map(({ name, type }) => [name.slice(db.prefix.length), type]));
+  for (const [name, type] of types) if (type !== COLLECTION_TYPE) taken(db, name, `that is a ${type}`);
+  if (types.has(SCHEMA)) {
+    // One more than Tessar's markers: with that many documents, one is not Tessar's.
+    const markers = await primary(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray();
+    if (!markers.length || markers.some(({ owner }) => owner !== OWNER)) taken(db, SCHEMA, "that Tessar did not create");
   }
-  const indexes = (await Promise.all(present.map((schema) => missingIndexes(db, schema)))).flat();
-  // Transactions need existing collections. Creating one can succeed although it appeared since the listing, so the next
-  // round looks at it before anything else changes.
-  const missing = names.filter((name) => !existing.has(name));
-  if (missing.length) return missing.map((name) => () => db.database.createCollection(db.prefix + name));
-  return marker ? indexes : [...indexes, () => primary<Marker>(db, SCHEMA).insertOne({ _id: kind, owner: OWNER, version: SCHEMA_VERSION })];
+  const absent: Part[] = [], existing: CollectionSchema[] = [];
+  for (const part of parts) {
+    const { schemas, markedIn, mark } = part;
+    const found = types.has(markedIn) ? await primary<Part["mark"]>(db, markedIn).findOne({ _id: mark._id }) : null;
+    if (found && markedIn === SCHEMA && found.version !== SCHEMA_VERSION)
+      fail(INVALID_CONFIGURATION, `Unsupported MongoDB schema version in "${db.prefix}${SCHEMA}"`);
+    const odd = schemas.find(({ name }) => types.has(name) !== Boolean(found));
+    if (odd && !found) taken(db, odd.name, "that Tessar did not create");
+    if (odd)
+      fail(INVALID_CONFIGURATION, `The MongoDB collection "${db.prefix}${odd.name}" is missing, though "${db.prefix}${markedIn}" says that Tessar created it`);
+    if (found) existing.push(...schemas);
+    else absent.push(part);
+  }
+  for (const schema of existing) await createMissingIndexes(db, schema);
+  if (absent.length) await createParts(db, absent, !types.has(SCHEMA));
 }
 
-/**
- * The document that Tessar writes before any data in the collections `names`. Without it their documents are the application's.
- * It is read again after the documents: another opening may have written both since the first read.
- */
-async function markOf<T>(db: Database, read: () => Promise<T | null>, names: readonly string[], reason: string): Promise<T | null> {
-  const mark = await read();
-  if (mark) return mark;
-  const documents = await Promise.all(names.map((name) => primary(db, name).findOne({}, { projection: { _id: 1 } })));
-  const later = await read(), holder = names.find((_, index) => documents[index]);
-  if (!later && holder !== undefined) taken(db, holder, reason);
-  return later;
+/** A collection that someone else creates or fills meanwhile aborts the transaction, which then leaves nothing behind. */
+async function createParts(db: Database, parts: readonly Part[], withSchema: boolean): Promise<void> {
+  await schemaTransaction(db, async (session) => {
+    for (const { name, indexes = [] } of [...(withSchema ? [{ name: SCHEMA }] : []), ...parts.flatMap<CollectionSchema>(({ schemas }) => schemas)]) {
+      await db.database.createCollection(db.prefix + name, { session });
+      if (indexes.length) await primary(db, name).createIndexes(indexes.map(named), { session });
+    }
+    for (const { markedIn, mark } of parts) await primary<Part["mark"]>(db, markedIn).insertOne(mark, { session });
+  });
 }
 
-/** The marker of `kind`. A document of the application in the schema collection is refused. */
-async function readMarker(db: Database, kind: StorageKind): Promise<Marker | null> {
-  // Two documents are enough: at most one of them is the marker.
-  const documents = await primary<Marker>(db, SCHEMA).find({ $or: [{ _id: kind }, { owner: { $ne: OWNER } }] }).limit(2).toArray();
-  if (documents.some(({ owner }) => owner !== OWNER)) taken(db, SCHEMA, "with documents that Tessar did not write");
-  return documents[0] ?? null;
-}
-
-const indexName = ({ name, key }: IndexDescription) => name ?? Object.entries(key).flat().join("_");
+const named = (index: IndexDescription) => ({ ...index, name: index.name ?? Object.entries(index.key).flat().join("_") });
 /** What an index does, without its name and the server's own fields. */
 const indexRule = ({ key, unique, sparse, partialFilterExpression, collation, expireAfterSeconds, weights, default_language }: IndexDescription) =>
   canonicalJson([Object.entries(key), unique ?? false, sparse ?? false, partialFilterExpression ?? null, collation ?? null, expireAfterSeconds ?? null, weights ?? null, default_language ?? null]);
 
-async function missingIndexes(db: Database, { name, indexes = [] }: CollectionSchema): Promise<Step[]> {
-  if (!indexes.length) return [];
+/** Outside a transaction, which can create indexes on new collections only. */
+async function createMissingIndexes(db: Database, { name, indexes = [] }: CollectionSchema): Promise<void> {
+  if (!indexes.length) return;
   const collection = primary(db, name), existing = await collection.indexes() as IndexDescription[];
-  const rules = existing.map(indexRule), missing = indexes.filter((index) => !rules.includes(indexRule(index)));
+  const rules = existing.map(indexRule), missing = indexes.map(named).filter((index) => !rules.includes(indexRule(index)));
   // A collection can have one text index only, whatever its name.
-  const conflict = existing.find((other) => missing.some((index) => other.name === indexName(index) || ("_fts" in other.key && "_fts" in index.key)));
+  const conflict = existing.find((other) => missing.some((index) => other.name === index.name || ("_fts" in other.key && "_fts" in index.key)));
   if (conflict) taken(db, name, `with an index "${conflict.name}" that Tessar did not create`);
-  return missing.length ? [() => collection.createIndexes(missing.map((index) => ({ ...index, name: indexName(index) })))] : [];
+  if (missing.length) await collection.createIndexes(missing);
 }

@@ -120,9 +120,9 @@ const storage = new MongoDBStoragePlugin({
 // Controller options: plugins: [storage]; after disposing the Controller: await client.close()
 ```
 
-MongoDB needs a replica set or sharded deployment that supports transactions. Collection and table names have no prefix (`threads`, `sessions`). `namespace` prefixes libSQL and MongoDB names (`app_threads`); PostgreSQL uses a `schema` (default `tessar`). When something of your own in the database, such as a table, view, index or a collection with documents, already has a name the storage needs, opening it fails with `InvalidConfiguration`; set `namespace` for libSQL and MongoDB, or a `schema` of its own for PostgreSQL.
+MongoDB needs a replica set or sharded deployment that supports transactions. Collection and table names have no prefix (`threads`, `sessions`). `namespace` prefixes libSQL and MongoDB names (`app_threads`); PostgreSQL uses a `schema` (default `tessar`). When something of your own in the database, such as a table, collection, view or index, already has a name the storage needs, opening it fails with `InvalidConfiguration`; set `namespace` for libSQL and MongoDB, or a `schema` of its own for PostgreSQL.
 
-Use the simple collation for any Tessar collections you provision in MongoDB.
+In MongoDB, do not create Tessar's collections yourself: open the storage once with a user who may create collections and indexes.
 
 ## Read stored data
 

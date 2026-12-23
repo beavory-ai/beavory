@@ -20,6 +20,7 @@ import {
   storageConformance,
 } from "@tessar/core/testing/storage-conformance";
 import { createMongoDBBackend } from "../src/index.js";
+import { SERVER_SELECTION_TIMEOUT_MS, TEST_TIMEOUT_MS } from "./database-fixture.js";
 
 const uri = process.env.TESSAR_TEST_MONGODB_URL;
 const resources: { databaseName: string; backends: StorageBackend[]; clients: MongoClient[] }[] = [];
@@ -53,46 +54,26 @@ afterEach(async () => {
       for (const ownedClient of resource.clients) await ownedClient.close();
     await client.close();
   }
-});
-/** Each conformance case opens a fresh database and builds its schema, which other DDL on the same server slows. */
-const CONFORMANCE_CASE_TIMEOUT_MS = 60_000;
+}, TEST_TIMEOUT_MS);
 const suite = uri ? describe : describe.skip;
-suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
+suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", { timeout: TEST_TIMEOUT_MS }, () => {
   beforeAll(async () => {
-    const client = new MongoClient(uri!, { serverSelectionTimeoutMS: 5000 });
+    const client = new MongoClient(uri!, { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS });
     try {
       await client.db("admin").command({ ping: 1 });
     } finally {
       await client.close();
     }
-  }, 10000);
-  describe("conformance", { timeout: CONFORMANCE_CASE_TIMEOUT_MS }, () => {
+  }, TEST_TIMEOUT_MS);
+  describe("conformance", () => {
     storageConformance(
       "shared storage contract",
       async () => (await fixture()).backend,
     );
   });
 
-  it("rejects a state collection with non-simple collation", async () => {
-    const { databaseName, open } = await fixture();
-    const client = new MongoClient(uri!);
-    try {
-      const database = client.db(databaseName);
-      await database.collection("sessions").drop();
-      await database.createCollection("sessions", { collation: { locale: "en", strength: 2 } });
-      await expect(open()).rejects.toMatchObject({
-        code: "InvalidConfiguration", message: expect.stringContaining("sessions must use the simple collation"),
-      });
-    } finally { await client.close(); }
-  });
-
-  it("adds independent records to existing databases and retains them across connections", async () => {
-    const { databaseName, open } = await fixture();
-    const client = new MongoClient(uri!);
-    try {
-      await client.connect();
-      await client.db(databaseName).collection("records").drop();
-    } finally { await client.close(); }
+  it("retains independent records across connections", async () => {
+    const { open } = await fixture();
     const reopened = await open();
     const record = await reopened.records.append({ namespace: "audit", data: { answer: "allow" } });
     const other = await open();

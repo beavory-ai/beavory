@@ -8,6 +8,7 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
   const collections = new Map<string, any>(), created: string[] = [];
   const client = { startSession: vi.fn(), connect: vi.fn(), close: vi.fn() };
   const session = {
+    startTransaction: vi.fn(), commitTransaction: vi.fn().mockResolvedValue(undefined),
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => {
       const snapshots = new Map([...collections].map(([name, c]) => [name, structuredClone(c.rows)]));
       try { return await action(); }
@@ -43,7 +44,7 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
             return { matchedCount: 1 };
           }),
           insertMany: vi.fn(async (rows: any[]) => { c.rows.push(...structuredClone(rows)); }),
-          find: vi.fn((filter: any) => {
+          find: vi.fn((filter: any = {}) => {
             let rows = c.rows.filter((r: any) => matches(r, filter));
             const cursor: any = {
               sort: vi.fn(() => cursor), skip: vi.fn((n: number) => { rows = rows.slice(n); return cursor; }),
@@ -87,7 +88,8 @@ describe("MongoDBVectorStore", () => {
     expect(f.data().rows[0].filterTokens).toContain('["metadata","a.$b",null]');
     expect(f.data().rows[0].filterTokens).not.toContain('["metadata","nested",{"a":1}]');
     expect(f.data().createSearchIndex).not.toHaveBeenCalled();
-    expect(f.session.endSession).toHaveBeenCalledTimes(1);
+    // One for the opening, one for the insert.
+    expect(f.session.endSession).toHaveBeenCalledTimes(2);
     await f.store.close(); await f.store.close();
     await expect(f.store.get(ids[0]!)).rejects.toMatchObject({ code: "Disposed" });
     expect(f.client.connect).not.toHaveBeenCalled(); expect(f.client.close).not.toHaveBeenCalled();
@@ -99,7 +101,7 @@ describe("MongoDBVectorStore", () => {
     await expect(f.store.insert([f.content])).rejects.toBe(error);
     expect(await f.store.info()).toMatchObject({ dimensions: null });
     expect((await f.store.list()).items).toEqual([]);
-    expect(f.session.endSession).toHaveBeenCalledOnce();
+    expect(f.session.endSession).toHaveBeenCalledTimes(2);
     await f.store.insert([f.content]);
     expect(f.data().rows[0].sequence).toBe(1);
   });
@@ -214,7 +216,7 @@ describe("MongoDBVectorStore", () => {
     expect(f.session.withTransaction).toHaveBeenCalledWith(expect.any(Function), {
       readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary",
     });
-    expect(f.session.endSession).toHaveBeenCalledTimes(2);
+    expect(f.session.endSession).toHaveBeenCalledTimes(3);
   });
 
   it("keeps namespaces and logical collections isolated and refuses a mismatched saved model", async () => {
@@ -232,7 +234,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); const providerError = new Error("provider");
     f.embedding.embedDocuments.mockRejectedValueOnce(providerError);
     await expect(f.store.insert([f.content])).rejects.toBe(providerError);
-    expect(f.client.startSession).not.toHaveBeenCalled();
+    expect(f.session.withTransaction).not.toHaveBeenCalled();
     const driverError = new Error("write"); f.data().insertMany.mockRejectedValueOnce(driverError);
     f.session.endSession.mockRejectedValueOnce(new Error("cleanup"));
     await expect(f.store.insert([f.content])).rejects.toBe(driverError);

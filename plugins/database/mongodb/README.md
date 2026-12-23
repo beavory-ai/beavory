@@ -41,23 +41,23 @@ individual message, record, checkpoint metadata or plugin state must still fit t
 native limit. Large commits are also subject to MongoDB transaction resource/time limits.
 
 State, graph and vector storage share your application's database, so a name can be
-taken. Each kind of storage writes a marker document to the `schema` collection before
-any data. Opening fails with `InvalidConfiguration`, names the collection and changes
-nothing when a needed collection holds documents without that marker, when `schema`
-holds documents of your own, when a needed name belongs to a view or a time series, or
-when an index has the name of another one that Tessar needs. A vector collection also
-needs its document in `vector_collections`. Set `namespace` to resolve it. An empty
-collection of a needed name is used as it is. Do not delete the marker documents:
-without them Tessar refuses its own data.
+taken. Each kind of storage creates its collections, their indexes and a marker document
+in the `schema` collection in one transaction, so all of them exist or none does. Opening
+fails with `InvalidConfiguration`, names the collection and changes nothing when:
 
-Opening reads what exists and creates only missing collections, indexes and markers.
-When nothing is missing it writes nothing, so a user who may read and write data, list
-collections and list indexes can open storage that another user created. Several
-processes can open an empty database at once.
+- a collection or view has a needed name and Tessar did not create it, even if it is empty;
+- `schema` is empty or holds a document that is not Tessar's;
+- the marker exists but one of the collections is missing;
+- an index has the name of another one that Tessar needs.
 
-If you provision Tessar's collections yourself, use MongoDB's simple collation for
-exact identifier and scope matching. Opening checks the collection options and reports
-`InvalidConfiguration` for another collation.
+The same holds for each vector collection and its document in `vector_collections`. Set
+`namespace` to give Tessar's collections names of their own. Do not delete the marker
+documents: without them Tessar refuses its own data.
+
+To provision storage, open it once with a user who may create collections and indexes. Do
+not create the collections yourself. Opening complete storage only reads, so afterwards a
+user who may read and write data, list collections and list indexes is enough. A missing
+index is created again. Several processes can open an empty database at once.
 
 Each commit is one snapshot transaction with majority acknowledgement. It writes only
 the new messages, the changed records, the checkpoint, the Thread and a receipt, and reads
@@ -77,7 +77,7 @@ files. No external Docker setup is required when using an existing replica set.
 
 The marker holds the version of the physical schema (version 1). An unsupported
 version fails with `InvalidConfiguration` and changes nothing. An interrupted first
-opening can be repeated without a reset.
+opening leaves nothing behind.
 
 The adapter separates connection access in `database.ts`, native transaction
 lifecycle in `transaction.ts`, and schema setup in `schema.ts`. The backend factory

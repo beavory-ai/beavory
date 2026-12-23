@@ -4,11 +4,15 @@ import { afterEach } from "vitest";
 
 export const uri = process.env.TESSAR_TEST_MONGODB_URL;
 
+/** Limits for a slow machine: each test builds and drops databases of its own. */
+export const TEST_TIMEOUT_MS = 60_000;
+export const SERVER_SELECTION_TIMEOUT_MS = 30_000;
+
 /** Clients and random databases for the tests of one file; after each test the databases are dropped and the clients closed. */
 export function testDatabase() {
   const names: string[] = [], clients: MongoClient[] = [];
   const newClient = (options: MongoClientOptions = {}) => {
-    const client = new MongoClient(uri!, { serverSelectionTimeoutMS: 5000, ...options });
+    const client = new MongoClient(uri!, { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS, ...options });
     clients.push(client);
     return client;
   };
@@ -26,6 +30,6 @@ export function testDatabase() {
     } finally {
       await Promise.all(clients.splice(0).map((client) => client.close()));
     }
-  });
+  }, TEST_TIMEOUT_MS);
   return { newClient, newName, newDatabase };
 }

@@ -168,10 +168,10 @@ it.each([
 });
 
 it.each([
-  ["string costs", { input: "1.25", output: "2" }],
-  ["a string cost", "free"],
-  ["an array cost", [1, 2]],
-])("gives no pricing and no profile for string limits and %s", async (_, cost) => {
+  ["string rates", { input: "1.25", output: "2" }],
+  ["a string", "free"],
+  ["an array", [1, 2]],
+])("gives an empty profile when limits are strings and the cost is %s", async (_, cost) => {
   serve({
     ...document,
     openrouter: {
@@ -200,6 +200,19 @@ it("keeps pricing that has only tiers", async () => {
   await model.refreshProfile();
   expect(model.profile().pricing).toMatchObject({ type: "tiered", input: null, tiers: [{ rates: { input: 2 } }] });
   expect(model.profile().metadata.completeness).toBe("partial");
+});
+
+it("keeps the pricing of a free model", async () => {
+  serve({
+    ...document,
+    openrouter: {
+      ...document.openrouter,
+      models: { "vendor/free": { name: "Free", cost: { input: 0, output: 0 } } },
+    },
+  });
+  const model = chat("vendor/free", OPENROUTER);
+  await model.refreshProfile();
+  expect(model.profile().pricing).toMatchObject({ type: "flat", input: 0, output: 0 });
 });
 
 it("never falls back to bundled data after a successful download", async () => {

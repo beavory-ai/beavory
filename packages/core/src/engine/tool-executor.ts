@@ -18,7 +18,7 @@ import type { ToolExecutionRecord } from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { isTransportFailure } from "../helpers/transport-failure.js";
 import { abortable } from "./abort.js";
-import { Suspension } from "./interrupt.js";
+import { isSuspension } from "./interrupt.js";
 import { ToolSuspension } from "../tools/suspension.js";
 import { waitForTool, suspendWaitingTool } from "./tool-suspension.js";
 
@@ -124,7 +124,7 @@ function mustPropagateToolFailure(info: ErrorInfo): boolean {
 
 function toolFailure(record: ToolExecutionRecord, error: unknown): ToolMessage {
   const info = errorInfo(error);
-  if (error instanceof Suspension || mustPropagateToolFailure(info)) throw error;
+  if (isSuspension(error) || mustPropagateToolFailure(info)) throw error;
   record.status = "failed";
   record.error = errorInfo(error, {
     source: "tool",

@@ -105,7 +105,12 @@ export function parseFinalOutput(schema: z.ZodType, text: string, wrapped: boole
   try {
     parsed = root.safeParse(value, { error: NO_ISSUE_MESSAGE });
   } catch (error) {
-    if (error instanceof RangeError && error.message === STACK_OVERFLOW_MESSAGE) return { issues: [TOO_MANY_ISSUES] };
+    // A transform may throw any value, also one whose prototype cannot be read (a revoked Proxy): that is rethrown.
+    let overflow = false;
+    try {
+      overflow = error instanceof RangeError && error.message === STACK_OVERFLOW_MESSAGE;
+    } catch {}
+    if (overflow) return { issues: [TOO_MANY_ISSUES] };
     throw error;
   }
   if (!parsed.success) {

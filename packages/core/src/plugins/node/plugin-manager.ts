@@ -223,13 +223,7 @@ export class PluginManager {
         ids.add(plugin.id);
         plugins.push(plugin);
       } catch (error) {
-        throw new Error(
-          "Cannot load plugin " +
-          source +
-          ": " +
-          (error instanceof Error ? error.message : String(error)),
-          { cause: error },
-        );
+        throw new Error("Cannot load plugin " + source + ": " + describeFailure(error), { cause: error });
       }
     }
     return plugins;
@@ -396,5 +390,14 @@ export class PluginManager {
     this.resolver?.deregister();
     this.resolver = undefined;
     this.graph.clear();
+  }
+}
+
+/** A load failure's text; empty, not a throw, for a value whose reads throw (a revoked Proxy, a throwing getter). */
+function describeFailure(error: unknown): string {
+  try {
+    return error instanceof Error ? String(error.message) : String(error);
+  } catch {
+    return "";
   }
 }

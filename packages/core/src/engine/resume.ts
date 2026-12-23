@@ -23,7 +23,7 @@ import type { Tool } from "../tools/tool.js";
 import { canonicalJson } from "../state/commit.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import type { RegistryLease } from "../plugins/registry.js";
-import { Suspension, type InterruptionDefinition } from "./interrupt.js";
+import { isSuspension, type InterruptionDefinition } from "./interrupt.js";
 import { bindSignals } from "./signal-delivery.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
@@ -336,7 +336,7 @@ export async function prepareRecovery(
     await execution.runtime.backend.ownership.release(frame.lease);
     // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
     // agent.abort() and signals find it. Without the frame, whose lease is gone: signals take their own lease.
-    if (error instanceof Suspension) {
+    if (isSuspension(error)) {
       bindSignals(execution, frame);
       frame.signals!.frame = undefined;
     }

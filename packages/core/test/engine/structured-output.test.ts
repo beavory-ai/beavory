@@ -88,6 +88,13 @@ it("fails with InvalidData and a bounded issue list when an inner array has too 
   // Any other RangeError, such as a transform's, still fails the output as a schema error.
   const dated = z.object({ at: z.string().transform((value) => new Date(value).toISOString()) });
   expect(() => parseFinalOutput(dated, JSON.stringify({ at: "not a date" }), false)).toThrow(new RangeError("Invalid time value"));
+  // A transform that throws a value whose prototype cannot be read (a revoked Proxy) rethrows that value itself.
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const hostile = z.object({ at: z.string().transform(() => { throw revoked; }) });
+  let thrown: unknown;
+  try { parseFinalOutput(hostile, JSON.stringify({ at: "x" }), false); } catch (error) { thrown = error; }
+  expect(thrown === revoked).toBe(true);
   const h = await MockRuntime.create({ modelScripts: [{ text }] });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: grid, limits: { outputRetries: 0 } });

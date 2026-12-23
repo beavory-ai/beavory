@@ -36,7 +36,7 @@ import {
 } from "./frame.js";
 import { LEASE_TTL_MS } from "../state/threads.js";
 import { awaitedHook, eventContext } from "./hooks.js";
-import { Suspension } from "./interrupt.js";
+import { isSuspension } from "./interrupt.js";
 import { streamOutcome } from "./outcome.js";
 import { prepareResume, prepareRecovery, restoreFrame } from "./resume.js";
 import {
@@ -279,7 +279,7 @@ export async function execute(
     }
     await loop(frame, execution, input.messages);
   } catch (error) {
-    if (error instanceof Suspension) {
+    if (isSuspension(error)) {
       // A continuation whose preparation suspended (model.recover) committed and reported it: it was admitted and ended suspended.
       if (!frame && request.kind !== "input") { sink.admitted(); return; }
       // A new input's suspension before admission fails it instead, so waiting signals and aborts settle.

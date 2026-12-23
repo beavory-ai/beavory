@@ -70,3 +70,11 @@ export class Suspension extends Error {
     super("Execution suspended");
   }
 }
+/** Whether a thrown value is a Suspension; false, not a throw, for one whose prototype cannot be read (a revoked Proxy). */
+export function isSuspension(value: unknown): value is Suspension {
+  try {
+    return value instanceof Suspension;
+  } catch {
+    return false;
+  }
+}

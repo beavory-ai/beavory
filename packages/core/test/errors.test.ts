@@ -12,6 +12,9 @@ import { PluginHost } from "../src/plugins/host.js";
 import { executeTool } from "../src/engine/tool-executor.js";
 import { defineTool, type ToolExecutionContext } from "../src/tools/tool.js";
 import type { ErrorInfo } from "../src/errors.js";
+import { stream as streamHooks } from "../src/events/type.js";
+import { MessageCodec } from "../src/messages/codec.js";
+import { AssistantMessage, HumanMessage } from "../src/messages/message.js";
 
 class PluginFailure extends TessarError {
   readonly name = "PluginFailure";
@@ -104,6 +107,19 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   } finally { await host.dispose(); }
 });
 
+it("reports a notification hook's unreadable failure instead of throwing while reading it", async () => {
+  const diagnostics: ErrorInfo[] = [];
+  const host = new PluginHost({ diagnostics: (info) => { diagnostics.push(info); } });
+  const boom = () => { throw new Error("getter boom"); };
+  try {
+    await host.attach({ id: "hostile", setup(tessar) {
+      tessar.hook("ready", () => { throw new Proxy(new TessarError("StorageUnavailable", "m"), { get: boom }); });
+    } });
+    await expect(host.dispatch("ready", { agentId: "agent" })).resolves.toBeUndefined();
+    expect(diagnostics[0]).toMatchObject({ source: "plugin", pluginId: "hostile", eventId: "ready" });
+  } finally { await host.dispose(); }
+});
+
 it.each(["StorageUnavailable", "CommitConflict", "OwnershipLost"])("propagates framework %s from notification hooks", async (code) => {
   const error = new TessarError(code, "Recovery required");
   const host = new PluginHost();
@@ -189,6 +205,55 @@ it("identifies framework errors and plain core exceptions without an unknown sou
     name: "TypeError",
     code: "TypeError",
   });
+});
+
+it("reads any thrown value without throwing, as if an unreadable property were missing", () => {
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const boom = () => { throw new Error("getter boom"); };
+  const throwing = (key: string) => Object.defineProperty(new Error("m"), key, { get: boom });
+  expect(errorInfo(revoked)).toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(new Proxy(new Error("m"), { get: boom })))
+    .toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(throwing("name"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("status"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("message"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(throwing("code"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("retryable")).retryable).toBe(false);
+  expect(errorInfo(Object.defineProperty(new Error("m"), "constructor", { get: boom })).name).toBe("Error");
+  // Neither an Error nor convertible to text.
+  expect(errorInfo(Object.create(null)).message).toBe("");
+  // A persisted origin survives: the reads that throw do not stop errorInfo from recording it.
+  const tagged = throwing("name");
+  errorInfo(tagged, { source: "tool", toolName: "read" });
+  expect(errorInfo(tagged)).toMatchObject({ source: "tool", toolName: "read" });
+});
+
+it("fails a tool call or a model call that throws an unreadable value like any other failure", async () => {
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const read = defineTool({ name: "read", description: "Read", inputSchema: z.object({}), execute() { throw revoked; } });
+  const harness = await MockRuntime.create({
+    tools: { read },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "read", toolCallId: "call", arguments: {} }])) } },
+      { text: "done" },
+    ],
+  });
+  try {
+    const run = async () => {
+      const thread = await harness.createThread();
+      const events = await harness.collect(harness.admit({
+        kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: harness.provider.ref,
+      }));
+      return events.find((event) => event.type === streamHooks.end)!.payload;
+    };
+    expect(await run()).toMatchObject({ status: "completed" });
+    // The model reads the tool's failure from errorInfo, not a TypeError raised while reading it.
+    expect(JSON.stringify(harness.provider.calls[1]!.messages)).not.toContain("revoked");
+    harness.provider.stream = () => { throw revoked; };
+    expect(await run()).toMatchObject({ status: "failed", error: { name: "Error", code: "Error", message: "" } });
+  } finally { await harness.dispose(); }
 });
 
 it("reports a network failure as retryable, unless the error says otherwise (C7)", async () => {

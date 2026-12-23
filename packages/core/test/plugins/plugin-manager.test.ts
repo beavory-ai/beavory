@@ -180,12 +180,14 @@ it("rejects invalid manifests, invalid exports, duplicate IDs and module failure
     await file(root, "first.mjs", "export default {id:'same',setup(){}};");
     await file(root, "second.mjs", "export default {id:'same',setup(){}};");
     await file(root, "throws.mjs", "throw Error('module exploded');");
+    await file(root, "revoked.mjs", "const {proxy,revoke}=Proxy.revocable({},{}); revoke(); export default new Proxy({},{get(){throw proxy;}});");
     await run(
       root,
       `
    await assert.rejects(manager.load(['./invalid.mjs']),/invalid.mjs/);
    await assert.rejects(manager.load(['./first.mjs','./second.mjs']),/same/);
    await assert.rejects(manager.load(['./throws.mjs']),/throws.mjs.*module exploded/s);
+   await assert.rejects(manager.load(['./revoked.mjs']),(error)=>error.message==='Cannot load plugin ./revoked.mjs: ');
   `,
     );
   } finally {

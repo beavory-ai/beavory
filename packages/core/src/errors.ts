@@ -34,11 +34,29 @@ const causes = new WeakMap<ErrorInfo, unknown>();
 // HTTP statuses a later attempt may pass (C7): timeout, rate limit and every server error.
 const RETRYABLE_STATUS = [408, 429];
 const SERVER_ERROR_STATUS = 500;
+/**
+ * `value[key]`, or undefined when reading it throws (a revoked Proxy, a throwing getter), as if it were missing:
+ * errorInfo runs in catch blocks, where a throw would replace the real error.
+ */
+function read(value: unknown, key: string): unknown {
+  try {
+    return value === null || value === undefined ? undefined : (value as Record<string, unknown>)[key];
+  } catch {
+    return undefined;
+  }
+}
+function attempt<T>(action: () => T, fallback: T): T {
+  try {
+    return action();
+  } catch {
+    return fallback;
+  }
+}
 function isRetryable(error: unknown): boolean {
-  if (TessarError.isInstance(error)) return error.retryable;
+  if (TessarError.isInstance(error)) return read(error, "retryable") === true;
   if (error === null || typeof error !== "object") return false;
-  const { retryable, status } = error as { retryable?: unknown; status?: unknown };
-  if (Object.hasOwn(error, "retryable") && typeof retryable === "boolean") return retryable;
+  const retryable = read(error, "retryable"), status = read(error, "status");
+  if (typeof retryable === "boolean" && attempt(() => Object.hasOwn(error, "retryable"), false)) return retryable;
   // A network failure or timeout (C7), also wrapped in an SDK's error.
   if (isTransportFailure(error)) return true;
   return typeof status === "number" && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
@@ -94,19 +112,20 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
       ? error
       : undefined;
   const previous = object && origins.get(object);
+  const source = TessarError.isInstance(error) ? read(error, "source") : undefined;
   const selected: ErrorOrigin = previous ?? {
     ...(origin ?? { source: "tessar" as const }),
-    ...(TessarError.isInstance(error) ? { source: error.source } : {}),
+    ...(typeof source === "string" ? { source: source as ErrorOrigin["source"] } : {}),
   };
   if (object && origin && !previous) origins.set(object, selected);
   const value = object as Record<string, unknown> | undefined;
   const details =
     TessarError.isInstance(error)
-      ? error.details
+      ? (read(error, "details") as Record<string, unknown> | undefined)
       : Object.fromEntries(
           ["status", "requestID", "request_id", "type", "param"].flatMap(
             (key) => {
-              const field = value?.[key];
+              const field = read(value, key);
               return typeof field === "string" ||
                 typeof field === "boolean" ||
                 (typeof field === "number" && Number.isFinite(field))
@@ -115,19 +134,22 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
             },
           ),
         );
-  const name =
-    error instanceof Error
-      ? error.name === "Error"
-        ? error.constructor.name
-        : error.name
-      : "Error";
+  const isError = attempt(() => error instanceof Error, false);
+  const ownName = read(error, "name"), constructorName = read(read(error, "constructor"), "name");
+  const name = !isError
+    ? "Error"
+    : typeof ownName === "string" && ownName !== "Error"
+      ? ownName
+      : typeof constructorName === "string" ? constructorName : "Error";
+  const code = read(value, "code"), message = isError ? read(error, "message") : attempt(() => String(error), "");
+  const stored = attempt(() => (details && Object.keys(details).length ? storable(details) : undefined), undefined);
   const info: ErrorInfo = {
     ...selected,
     name: storable(name),
-    code: storable(typeof value?.code === "string" ? value.code : name),
-    message: storable(error instanceof Error ? error.message : String(error)),
+    code: storable(typeof code === "string" ? code : name),
+    message: storable(typeof message === "string" ? message : ""),
     retryable: isRetryable(error),
-    ...(details && Object.keys(details).length ? { details: storable(details) } : {}),
+    ...(stored ? { details: stored } : {}),
   };
   causes.set(info, error);
   return info;

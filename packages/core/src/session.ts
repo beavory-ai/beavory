@@ -23,6 +23,7 @@ import {
   requireCallOptions,
   isTarget,
   validateLimits,
+  RECORD_KIND,
   type Agent,
   type AgentCallOptions,
   type AgentEvent,
@@ -85,11 +86,6 @@ const ERROR_CODE = {
   SESSION_BUSY: "SessionBusy",
   CANCELLED: "Cancelled",
   INVALID_CONFIGURATION: "InvalidConfiguration",
-} as const;
-const RECORD_KIND = {
-  STREAMS: "streams",
-  TOOLS: "tool_executions",
-  INTERRUPTS: "interrupts",
 } as const;
 const HYDRATION_PAGE_SIZE = 200;
 const DISCARD_CAUSES: readonly string[] = Object.values(DISCARD_CAUSE);

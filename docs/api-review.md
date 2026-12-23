@@ -67,7 +67,6 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Message / Event | Constructors và MessageCodec | normalizeContent, encode/decode | Các field message/event và event map |
 | Instruction / Tool | buildInstruction, normalizeInstruction, createTool/new Tool, ToolSuspension | execute/resume, emit/suspend, recovery callbacks | Sections, schema, tool definition và identity |
 | Provider / Model | OpenAIChat, provider registration factory | profile, refreshProfile, withModel, validate, stream | ref, connection, options, api và các metadata DTO |
-| ProfileResolver | `new ProfileResolver(options?)` | current, resolve, remove, clear | Không expose cache implementation |
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
 | Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
@@ -283,7 +282,7 @@ Stream không có `.result`, `.output`, `.status` hay `.subscribe`. Kết quả 
 | `.getSession(id, query?)` | `id: string`, `query?: { scope?: Scope }` | `Promise<Session \| null>` |
 | `.listSessions(query?)` | `query?: StateQuery & PageOptions` | `Promise<Page<SessionRecord>>`; lọc theo Agent của Controller |
 
-`SessionOptions`: `{ id?: string; threadId?: string; scope?: Scope; model?: Model | ModelRef; metadata?: JsonObject }`. Model mặc định lấy từ Agent; metadata mặc định `{}`. ID bỏ qua thì tự sinh; truyền ID đã tồn tại bị từ chối. threadId tạo và chọn Thread mới; không có `instructions` trong options này.
+`SessionOptions`: `{ id?: string; threadId?: string; scope?: Scope; model?: ModelSelection; metadata?: JsonObject }`. Model mặc định lấy từ Agent; metadata mặc định `{}`. ID bỏ qua thì tự sinh; truyền ID đã tồn tại bị từ chối. threadId tạo và chọn Thread mới; không có `instructions` trong options này.
 
 Đã xóa `.models` và các method `.createThread()`, `.getThread()`, `.listThreads()`, `.renameThread()`, `.forkThread()`, `.deleteThread()`, `.purgeThread()` khỏi class Controller; không giữ bản private hoặc alias của các API này. Dev dùng `session.model` và `session.thread`.
 
@@ -301,20 +300,20 @@ Nhận Session từ `controller.createSession()` hoặc `controller.getSession()
 | `.agent`, `.controller` | — | Đối tượng gắn với phiên |
 | `.subscribe(observer)` | `(event: StreamEvent) => unknown` | `() => void` để hủy subscription |
 | `.subscribe(name, observer)` | `name: AnyEvent`, callback nhận envelope đúng payload event | `() => void` |
-| `.followUp(input)` | `string \| MessageData \| readonly MessageData[]` | `Promise<QueuedInputReceipt>`; nhận/xếp hàng input, chưa phải kết quả model |
-| `.followUp.count()` | Không có | `number`; input đang chờ, không tính execution hiện tại |
-| `.followUp.isEmpty()` | Không có | `boolean`; hàng đợi trống |
+| `.followUp(input, options?)` | `StartInput`, `SessionCallOptions` | `Promise<ExecutionReceipt>`; nhận/xếp hàng input, chưa phải kết quả model |
+| `.queue.count()` | Không có | `number`; input đang chờ, không tính execution hiện tại |
+| `.queue.isEmpty()` | Không có | `boolean`; hàng đợi trống |
 | `.state.get()` | Không có | `RuntimeState`; snapshot render bất biến trong RAM |
 | `.isIdle()` | Không có | `boolean`; không có execution đang chạy hoặc input đang xếp hàng; suspended không có queue cũng idle |
 | `.isDisposed()` | Không có | `boolean`; handle đã đóng |
-| `.resume(options)` | `{ interruptId: string; value: JsonValue; model?: Model \| ModelRef }` | `Promise<ExecutionReceipt>`; admission của phần tiếp tục |
-| `.recover(options)` | `{ streamId: string; model?: Model \| ModelRef }` | `Promise<ExecutionReceipt>`; tiếp quản execution đã lưu |
-| `.abort(reason?)` | `reason?: string`, mặc định `"Cancelled"` | `Promise<void>` |
+| `.resume(options)` | `{ interrupt: { id }, value }` cùng `SessionContinuationOptions` | `Promise<ExecutionReceipt>`; admission của phần tiếp tục |
+| `.recover(options)` | `{ streamId: string }` cùng `SessionContinuationOptions` | `Promise<ExecutionReceipt>`; tiếp quản execution đã lưu |
+| `.sendSignal(options)` | `SendSignalOptions` không có `threadId`, `streamId`, `scope` | `Promise<void>`; gửi signal tới Thread đang chọn |
+| `.abort(options?)` | `{ reason?: string }`, mặc định `"Cancelled"` | `Promise<void>` |
 | `.dispose()` | Không có | `Promise<void>`; đóng handle, giữ record; active work phải được xử lý trước |
 | `.model` | Phần 7 | Quản lý lựa chọn model |
 | `.thread` | Phần 8 | Quản lý thread trong scope |
 
-`QueuedInputReceipt = { id: string; threadId: string }`.
 `ExecutionReceipt = { streamId: string; threadId: string }`.
 
 `createSession({ threadId, scope })` tạo và chọn Thread mới với ID được cung cấp,
@@ -720,15 +719,6 @@ Provider plugin đăng ký `ModelProviderRegistration`:
 
 Model mà registry lấy theo id dùng `profile()`, `refreshProfile()` và `models()` của adapter do `create()` trả về khi adapter đó implement `Model` (như `OpenAIChat`); nếu không, profile rỗng cho tới khi `refreshProfile()` resolve qua `metadata`. Core không giữ dữ liệu model và không tự tải profile.
 
-`new ProfileResolver(options?: { clock?: Clock })` cung cấp:
-
-| Method | Parameter | Trả về |
-| --- | --- | --- |
-| `.current(ref, provider)` | ModelRef, ModelProviderRegistration | `ModelProfile` |
-| `.resolve(ref, provider, signal?)` | Tương tự, AbortSignal? | `Promise<ModelProfile>` |
-| `.remove(provider)` | ModelProviderRegistration | `void` |
-| `.clear()` | Không có | `void` |
-
 ## 17. Hàm nền tảng được export
 
 Đây là các hàm root hiện cho phép import, hữu ích cho tác giả plugin/provider/backend. Chữ ký đầy đủ nằm ở phụ lục tương ứng.
@@ -773,7 +763,7 @@ Các dòng này ghi nhận contract hiện tại sau đợt sửa tính nhất q
 - **Instructions:** Session.thread.create không nhận instructions; type CreateThreadOptions dùng trong hook/testing vẫn có field này.
 - **Suspend:** Agent.resume trả Stream; Session.resume/recover trả receipt và phát event qua subscription.
 - **Signal:** Agent.sendSignal nhận input theo streamId hoặc threadId; khác hàng đợi followUp. Metadata cấp content part đã có; core không định nghĩa visibility hoặc policy của metadata.
-- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache của ProfileResolver không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
+- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
 - **Thay đổi cách đọc:** `agent.limits()`, `session.scope()`, `session.metadata()`, `thread.scope()`, `model.profile()` là method. Không có alias property trả cùng dữ liệu. Các field metadata/scope/profile trong DTO vẫn là dữ liệu và được giữ nguyên schema.
 
 ## 20. Chữ ký và kiểu dữ liệu đầy đủ
@@ -832,14 +822,14 @@ export declare class Controller {
 ### Session
 
 ```ts
-export declare class Session {
-    readonly controller: Controller;
+export declare class Session<A extends Agent<any, any, any> = Agent> {
+    readonly controller: Controller<A>;
     readonly state: Readonly<{
-        get: () => RuntimeState;
+        get: () => AgentState<A>;
     }>;
     isIdle(): boolean;
     isDisposed(): boolean;
-    readonly agent: import("./agent.js").Agent<import("./agent.js").ModelSelection>;
+    readonly agent: A;
     readonly id: string;
     metadata(): JsonObject;
     scope(): Scope;
@@ -850,37 +840,36 @@ export declare class Session {
             readonly options?: JsonObject;
         };
         list: () => readonly SessionModelInfo[];
-        switch: (modelId: string, options?: JsonObject) => Promise<void>;
+        switch: <S extends ModelSelection>(model: S, modelOptions?: ModelOptionsFor<S>) => Promise<void>;
         setEffort: (level: string) => Promise<void>;
     }>;
-    subscribe(observer: Observer): () => void;
-    subscribe<N extends AnyEvent>(name: N, observer: (event: EventEnvelope<PayloadOf<N>, N>) => unknown): () => void;
+    subscribe(observer: (event: AgentEvent<A>) => unknown): () => void;
+    subscribe<N extends AnyEvent>(name: N, observer: (event: AgentEvent<A, N>) => unknown): () => void;
     readonly thread: {
-        create: (options?: SessionThreadOptions) => Promise<Thread>;
-        switch: (id: string) => Promise<Thread>;
-        get: (id: string) => Promise<Thread | null>;
+        create: (options?: SessionThreadOptions) => Promise<AgentThread<A>>;
+        switch: (id: string) => Promise<AgentThread<A>>;
+        get: (id: string) => Promise<AgentThread<A> | null>;
         getId: () => string | null;
-        list: (options?: PageOptions) => Promise<import("./state/schema.js").Page<import("./state/schema.js").ThreadInfo>>;
+        list: (options?: PageOptions) => Promise<import("./state/schema.js").Page<ThreadInfo>>;
         rename: (title: string, target?: ThreadTarget) => Promise<void>;
-        fork: (options?: ForkOptions & ThreadTarget) => Promise<Thread>;
+        fork: (options?: ForkOptions & ThreadTarget) => Promise<AgentThread<A>>;
         delete: (target?: ThreadTarget) => Promise<void>;
         purge: (target?: ThreadTarget) => Promise<void>;
         getHistory: (options?: HistoryOptions & ThreadTarget) => Promise<import("./state/queries.js").HistoryPage>;
     };
-    readonly followUp: ((input: string | MessageData | readonly MessageData[]) => Promise<QueuedInputReceipt>) & {
+    followUp<M extends ModelSelection = ModelSelection>(input: StartInput, ...args: CallArguments<SessionCallOptions<A, M>>): Promise<ExecutionReceipt>;
+    readonly queue: Readonly<{
         count: () => number;
         isEmpty: () => boolean;
-    };
-    resume(options: {
-        interruptId: string;
-        value: JsonValue;
-        model?: Model | ModelRef;
-    }): Promise<ExecutionReceipt>;
-    recover(options: {
+    }>;
+    resume<M extends ModelSelection = ModelSelection>(options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>): Promise<ExecutionReceipt>;
+    recover<M extends ModelSelection = ModelSelection>(options: SessionContinuationOptions<A, M> & {
         streamId: string;
-        model?: Model | ModelRef;
     }): Promise<ExecutionReceipt>;
-    abort(reason?: string): Promise<void>;
+    sendSignal(options: Omit<SendSignalOptions, "threadId" | "streamId" | "scope">): Promise<void>;
+    abort(options?: {
+        reason?: string;
+    }): Promise<void>;
     dispose(): Promise<void>;
 }
 ```
@@ -1016,20 +1005,6 @@ export declare class EventEnvelope<P = any, N extends string = string> implement
     readonly timestamp: string;
     readonly checkpointRevision?: number;
     constructor(type: N, payload: P, context?: EventContext);
-}
-```
-
-### ProfileResolver
-
-```ts
-export declare class ProfileResolver {
-    constructor(options?: {
-        clock?: Clock;
-    });
-    current(ref: ModelRef, provider: ModelProviderRegistration): ModelProfile;
-    resolve(ref: ModelRef, provider: ModelProviderRegistration, signal?: AbortSignal): Promise<ModelProfile>;
-    remove(provider: ModelProviderRegistration): void;
-    clear(): void;
 }
 ```
 
@@ -1222,7 +1197,7 @@ Nguồn: [packages/core/src/session.ts](packages/core/src/session.ts).
 export interface SessionOptions {
     id?: string;
     scope?: Scope;
-    model?: Model | ModelRef;
+    model?: ModelSelection;
     metadata?: JsonObject;
     threadId?: string;
 }
@@ -1238,6 +1213,10 @@ export interface SessionModelInfo {
 export interface ThreadTarget {
     threadId?: string;
 }
+
+export type SessionCallOptions<A = Agent, M = ModelSelection> = Omit<AgentCallOptions<M, ContextInput<A>>, "id" | "scope">;
+export type SessionContinuationOptions<A = Agent, M = ModelSelection> = Omit<ContinuationCallOptions<M, ContextInput<A>>, "scope">;
+export type SessionResumeTarget<A = Agent> = InterruptAnswer<A, {}>;
 ```
 
 ### Stream

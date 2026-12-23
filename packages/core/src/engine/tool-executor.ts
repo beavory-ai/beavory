@@ -14,7 +14,11 @@ import type { LoopContext } from "../loop.js";
 import { type ToolPreparation } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
-import type { ToolExecutionRecord } from "../trace/records.js";
+import {
+  STOP_REASON,
+  STREAM_STATUS,
+  type ToolExecutionRecord,
+} from "../trace/records.js";
 import { TessarError, errorInfo, type ErrorInfo } from "../errors.js";
 import { isTransportFailure } from "../helpers/transport-failure.js";
 import { abortable } from "./abort.js";
@@ -294,8 +298,8 @@ export async function callTools(
       if (decision?.decision === "stop") {
         await context.finish(
           frame,
-          "stopped",
-          decision.reason ?? "PolicyStopped",
+          STREAM_STATUS.STOPPED,
+          decision.reason ?? STOP_REASON.POLICY_STOPPED,
         );
         return;
       }
@@ -485,7 +489,11 @@ export async function callTools(
     position.pendingToolExecutionIds.length &&
     position.budgets.toolCalls >= position.budgets.limits.maxToolCalls
   )
-    await context.finish(frame, "stopped", "MaxToolCalls");
+    await context.finish(
+      frame,
+      STREAM_STATUS.STOPPED,
+      STOP_REASON.MAX_TOOL_CALLS,
+    );
 }
 
 /** Reconcile each dispatched call; saved sibling results never execute again. */

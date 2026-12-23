@@ -57,6 +57,7 @@ export * from "./tools/index.js";
 export * from "./trace/usage.js";
 export {
   STREAM_STATUS,
+  STOP_REASON,
   STREAM_OUTCOME_STATUS,
   TURN_STATUS,
   MODEL_ATTEMPT_STATUS,
@@ -161,7 +162,6 @@ export {
 } from "./agent.js";
 export * from "./controller.js";
 export { Thread, type AgentThread, type ExecutionListOptions } from "./thread.js";
-export { ProfileResolver } from "./models/resolver.js";
 export { snapshotModelOptions } from "./models/options.js";
 export { resolveModelSelection } from "./models/selection.js";
 export * from "./session.js";

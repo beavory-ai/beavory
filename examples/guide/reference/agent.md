@@ -50,7 +50,7 @@ The constructor throws `InvalidConfiguration` for invalid limits, tool values, `
 
 ### Limits
 
-`StreamLimits` counts per execution: `maxTurns` (model responses, each with the tool calls it requested), `maxModelAttempts` (model requests, including auxiliary calls made through `context.models`, for example from a tool), `maxToolCalls` and `outputRetries` (repair turns after a final answer fails the call's `outputSchema`; `0` turns repair off). Reaching a limit in the loop ends the execution with status `"stopped"`; the `stream.end` event's `reason` is `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. Running out of `outputRetries` is different: the answer still fails its schema, so the execution ends `"failed"` with `InvalidData` (`details.target` `"output"`). An auxiliary model call made after the attempt budget is spent throws `StreamLimit` instead.
+`StreamLimits` counts per execution: `maxTurns` (model responses, each with the tool calls it requested), `maxModelAttempts` (model requests, including auxiliary calls made through `context.models`, for example from a tool), `maxToolCalls` and `outputRetries` (repair turns after a final answer fails the call's `outputSchema`; `0` turns repair off). Reaching a limit in the loop ends the execution with status `"stopped"`; the `stream.end` event's `reason` is `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`, exported as `STOP_REASON.MAX_TURNS`, `STOP_REASON.MAX_MODEL_ATTEMPTS` and `STOP_REASON.MAX_TOOL_CALLS`. Running out of `outputRetries` is different: the answer still fails its schema, so the execution ends `"failed"` with `InvalidData` (`details.target` `"output"`). An auxiliary model call made after the attempt budget is spent throws `StreamLimit` instead.
 
 ### buildInstruction()
 
@@ -303,7 +303,7 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `threadId` | `string` | Thread of the execution. |
 | `streamId` | `string` | Stream ID. |
 | `status` | `StreamOutcomeStatus` | `"completed"`, `"stopped"`, `"failed"`, `"cancelled"`, `"suspended"` or `"interrupted"`. |
-| `reason` | `string \| null` | Why the execution stopped or failed, for example `"MaxTurns"`; `null` when it completed. |
+| `reason` | `string \| null` | Why the execution stopped or failed, for example `"MaxTurns"`; `null` when it completed. Core's own stop reasons are the values of `STOP_REASON`: `"MaxTurns"`, `"MaxModelAttempts"`, `"MaxToolCalls"`, and `"PolicyStopped"` for a hook that stopped the execution without a reason. |
 | `startedAt` | `string` | When the execution started. |
 | `endedAt` | `string \| null` | When it ended; `null` while suspended. |
 | `messages` | `readonly MessageData[]` | Messages produced by this execution. |

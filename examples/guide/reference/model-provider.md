@@ -201,21 +201,6 @@ A model the Controller obtains by ID, such as `"openai/gpt-4.1"`, takes its prof
 
 `null` means unknown. `ProfilePatch` is a partial profile that a `MetadataResolver` returns; it is merged over the profile resolved before.
 
-### ProfileResolver
-
-```ts
-new ProfileResolver()
-```
-
-Builds profiles from a provider's `metadata`, for an adapter that does not implement `Model`. Each profile starts empty, takes the `metadata` patch on every `resolve()`, and stays cached until the next one, up to 1024 profiles. Nothing marks a profile stale by age.
-
-| Method | Returns | Description |
-| --- | --- | --- |
-| `current(ref, provider)` | `ModelProfile` | The last resolved profile, or an empty one, without I/O. |
-| `resolve(ref, provider, signal?)` | `Promise<ModelProfile>` | Fetches through `provider.metadata` and caches. A failed fetch returns the current profile marked `stale`, or `unknown` when nothing was known. |
-| `remove(provider)` | `void` | Drops cached profiles of a provider. |
-| `clear()` | `void` | Drops every cached profile. |
-
 ## Usage
 
 `ModelUsage` has one count per token metric, each `number | null`: `inputTokens`, `uncachedInputTokens`, `outputTokens`, `reasoningOutputTokens`, `cacheReadInputTokens`, `cacheWriteInputTokens` and `totalTokens`. `provenance` says for each whether it came from the `provider`, was `derived`, `estimated` or is `unavailable`. `providerDetails` holds raw JSON from the provider.

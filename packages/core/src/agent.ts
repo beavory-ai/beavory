@@ -104,7 +104,12 @@ const ERROR_CODE = {
   ALREADY_TERMINAL: "AlreadyTerminal",
   CANCELLED: "Cancelled",
 } as const;
-const STREAMS_KIND = "streams";
+/** Execution record kinds that Agent and Session read directly. */
+export const RECORD_KIND = {
+  STREAMS: "streams",
+  TOOLS: "tool_executions",
+  INTERRUPTS: "interrupts",
+} as const;
 const SUSPENDED_STATUS = "suspended";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
@@ -534,7 +539,7 @@ export class Agent<
   /** An execution stored as ended in `scope` is AlreadyTerminal (409 over HTTP); one never stored, or outside `scope`, StreamNotFound. */
   private async notAbortable(streamId: string, scope: Scope | undefined): Promise<never> {
     const queries = this.controller?.queries;
-    const stream = queries && await queries.backend.executions.get(STREAMS_KIND, streamId);
+    const stream = queries && await queries.backend.executions.get(RECORD_KIND.STREAMS, streamId);
     if (stream && TERMINAL_STREAM_STATUSES.includes(stream.status) && await queries!.getThread(stream.threadId, { scope }))
       fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
     return fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);

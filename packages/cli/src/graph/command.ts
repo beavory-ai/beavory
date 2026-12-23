@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import type * as GraphPackage from "@tessar/graph";
-import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphStore } from "@tessar/graph";
+import type { Graph, GraphAnswer, GraphEvent, GraphRun, GraphRunStatus, GraphStore } from "@tessar/graph";
 import type { Tessar } from "@tessar/server";
 import { CLI_ERROR_CODE, TessarCLIError } from "../errors.js";
 
@@ -25,7 +25,8 @@ export const USAGE = {
   [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]",
   [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",
 } as const;
-const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "stopped", "failed", "cancelled"];
+/** The `--status` values; `graph-command.types.test.ts` checks it names every run status. */
+export const RUN_STATUSES = ["running", "suspended", "completed", "stopped", "failed", "cancelled"] as const satisfies readonly GraphRunStatus[];
 const LIMIT_PATTERN = /^[1-9]\d*$/;
 const RUN_NOT_FOUND = "GraphRunNotFound";
 const OUTCOME_STATUS_COMPLETED = "completed";
@@ -69,7 +70,7 @@ export function parseGraphCommand(args: readonly string[]): ParsedGraphCommand {
   if (values.input !== undefined) json(values.input, "--input");
   if (subcommand === SUBCOMMAND.RESUME && values.answer === undefined) usage(USAGE[SUBCOMMAND.RESUME]);
   if (values.answer !== undefined) json(values.answer, "--answer");
-  if (values.status !== undefined && !RUN_STATUSES.includes(values.status)) usage(`--status must be one of ${RUN_STATUSES.join(", ")}`);
+  if (values.status !== undefined && !(RUN_STATUSES as readonly string[]).includes(values.status)) usage(`--status must be one of ${RUN_STATUSES.join(", ")}`);
   // An empty --cursor would silently mean the first page, so it is refused like a bad --limit.
   if ((values.limit !== undefined && !LIMIT_PATTERN.test(values.limit)) || values.cursor === "") usage(USAGE[SUBCOMMAND.RUNS]);
   return { subcommand, positionals: parsed.positionals, values };

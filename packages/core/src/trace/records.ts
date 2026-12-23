@@ -51,6 +51,13 @@ export const STREAM_STATUS = {
   CANCELLED: "cancelled",
 } as const;
 export type StreamStatus = (typeof STREAM_STATUS)[keyof typeof STREAM_STATUS];
+/** Why an Agent stopped: an exhausted limit, or a policy that stopped it without a reason of its own. */
+export const STOP_REASON = {
+  MAX_TURNS: "MaxTurns",
+  MAX_MODEL_ATTEMPTS: "MaxModelAttempts",
+  MAX_TOOL_CALLS: "MaxToolCalls",
+  POLICY_STOPPED: "PolicyStopped",
+} as const;
 /** Statuses after which a Stream holds no execution position. */
 export const TERMINAL_STREAM_STATUSES: readonly StreamStatus[] = [
   STREAM_STATUS.COMPLETED, STREAM_STATUS.FAILED, STREAM_STATUS.STOPPED, STREAM_STATUS.CANCELLED,

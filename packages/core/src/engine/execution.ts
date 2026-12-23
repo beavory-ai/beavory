@@ -176,6 +176,7 @@ export async function execute(
       lease,
       leaseSentAt,
       cp,
+      storedMessages: cp.state.messages,
       stream,
       records: new Map(),
       admitted: false,

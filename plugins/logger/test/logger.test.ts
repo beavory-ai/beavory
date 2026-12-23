@@ -170,11 +170,11 @@ it("logs storage failures and rethrows the original exception", async () => {
       }),
     ],
   });
-  const original = backend.commits.stage;
+  const original = backend.commits.commit;
   try {
     const thread = await harness.createThread();
     const error = Error("disk failed");
-    backend.commits.stage = async () => {
+    backend.commits.commit = async () => {
       throw error;
     };
     await expect(
@@ -197,7 +197,7 @@ it("logs storage failures and rethrows the original exception", async () => {
       },
     });
   } finally {
-    backend.commits.stage = original;
+    backend.commits.commit = original;
     await harness.dispose();
   }
 });

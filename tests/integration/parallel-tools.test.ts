@@ -21,19 +21,19 @@ it("recovers SQLite tool results committed before their messages without repeati
   const backend = await createLibsqlBackend({
     database: createTestDatabase(join(directory, "state.db")),
   });
-  const originalStage = backend.commits.stage;
+  const originalCommit = backend.commits.commit;
   let failed = false,
     executed = 0;
-  backend.commits.stage = async (batch) => {
+  backend.commits.commit = async (batch, lease) => {
     if (
       !failed &&
       batch.checkpoint.cause === "MessageCommitted" &&
-      batch.checkpoint.state.messages.at(-1)?.role === "tool"
+      batch.messages.append.at(-1)?.role === "tool"
     ) {
       failed = true;
       throw new TessarError("StorageUnavailable", "failed message publication");
     }
-    await originalStage(batch);
+    return originalCommit(batch, lease);
   };
   const work = defineTool({
     name: "work",

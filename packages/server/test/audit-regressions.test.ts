@@ -142,11 +142,11 @@ test("Agent HTTP resume shares the new handle even when plugin snapshots arrive 
 
 test("storage failure releases an execution view after its last Session closes", async () => {
   const backend = createMemoryBackend();
-  const publish = backend.commits.publish.bind(backend.commits);
+  const commit = backend.commits.commit.bind(backend.commits);
   let broken = false;
-  backend.commits.publish = async request => {
+  backend.commits.commit = async (batch, lease) => {
     if (broken) throw new TessarError("StorageUnavailable", "simulated storage fault", { source: "storage" });
-    return publish(request);
+    return commit(batch, lease);
   };
   const provider = new MockModel([{ text: "answer" }]);
   const generate = provider.stream.bind(provider);

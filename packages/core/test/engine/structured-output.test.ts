@@ -654,17 +654,18 @@ it("names the issue path in the repair message without the received value", asyn
 
 it("recovers after a crash past the repair message and keeps the used retry", async () => {
   const backend = createMemoryBackend();
-  const stage = backend.commits.stage;
+  const commit = backend.commits.commit;
   let failNext = false, crashed = false;
-  backend.commits.stage = async (batch) => {
+  backend.commits.commit = async (batch, lease) => {
     if (failNext) {
       failNext = false;
       throw new TessarError("StorageUnavailable", "simulated crash");
     }
-    await stage(batch);
+    const receipt = await commit(batch, lease);
     // Crash on the commit right after the repair message, once.
-    if (!crashed && batch.checkpoint.cause === "MessageCommitted" && isRepair(batch.checkpoint.state.messages.at(-1)!))
+    if (!crashed && batch.checkpoint.cause === "MessageCommitted" && batch.messages.append.some(isRepair))
       failNext = crashed = true;
+    return receipt;
   };
   const h = await MockRuntime.create({ backend, modelScripts: [{ text: "Sure!" }, { text: "Again" }, { text: '{"answer":"late"}' }] });
   try {

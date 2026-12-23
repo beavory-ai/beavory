@@ -95,6 +95,8 @@ export interface ExecutionFrame {
   /** This process's `Date.now()` just before the lease was acquired or last renewed; its expiry counts from here. */
   leaseSentAt: number;
   cp: Checkpoint;
+  /** The history at the last stored checkpoint. `cp.state.messages` is built from it, so a commit finds by identity what is new. */
+  storedMessages: readonly MessageData[];
   stream: StreamRecord;
   records: Map<string, RecordEntry>;
   committedRecords: Map<string, string>;
@@ -170,6 +172,7 @@ export function createFrame(
     | "lease"
     | "leaseSentAt"
     | "cp"
+    | "storedMessages"
     | "stream"
     | "records"
     | "admitted"

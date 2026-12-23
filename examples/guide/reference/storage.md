@@ -49,11 +49,11 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | Member | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | Backend name, saved on storage errors as `backendId`. |
-| `capabilities` | `{ durable: boolean; atomicPublish: true; coordination: "single-process" \| "multi-process" }` | `durable` is true when data survives a restart. Publishing must be atomic. `multi-process` means leases work across processes. |
+| `capabilities` | `{ durable: boolean; atomicPublish: true; coordination: "single-process" \| "multi-process" }` | `durable` is true when data survives a restart. A commit must be atomic (`atomicPublish`). `multi-process` means leases work across processes. |
 | `threads` | [`ThreadStore`](#threadstore) | Thread heads. |
 | `checkpoints` | [`CheckpointStore`](#checkpointstore) | Checkpoints and message history. |
 | `executions` | [`ExecutionStore`](#executionstore) | Stream, turn, model attempt, tool execution and interrupt records. |
-| `commits` | [`CommitPort`](#commitport) | Two-step checkpoint writes. |
+| `commits` | [`CommitPort`](#commitport) | Atomic checkpoint writes. |
 | `ownership` | [`OwnershipPort`](#ownershipport) | Leases that give one process the right to write a Thread. |
 | `sessions` | [sessions](#sessions) | Session records. |
 | `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
@@ -103,27 +103,28 @@ Records are versioned with checkpoints: reads see them as of the current checkpo
 ### CommitPort
 
 ```ts
-stage(batch: CommitBatch): Promise<void>
-publish(request: PublishRequest): Promise<CommitReceipt>
+commit(batch: CommitBatch, lease: Lease): Promise<CommitReceipt>
 lookupCommit(commitId: string): Promise<CommitReceipt | null>
 ```
 
-Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where readers cannot see it. `publish` makes it the Thread's new head in one atomic step.
+`commit` checks a `CommitBatch` and makes its checkpoint the Thread's new head in one atomic step. A refused commit writes nothing.
 
 | `CommitBatch` field | Description |
 | --- | --- |
-| `commitId` | Idempotency key. Staging the same ID again with the same content does nothing; different content throws `CommitConflict`. |
+| `commitId` | Idempotency key. The same ID with the same content returns the first receipt; different content throws `CommitConflict`. |
 | `threadId`, `expectedRevision` | The Thread and the revision it must have. `0` creates the Thread. |
-| `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. |
-| `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is staged. |
+| `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. Its `state` has no `messages`. |
+| `messages` | The change of the history, `{ keep, append }`: the new checkpoint has the first `keep` messages of its parent, then `append`. A new Thread and a fork use `keep: 0`. Reading a checkpoint returns the full history. |
+| `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is written. |
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
 | `deleteThread` | `true` soft-deletes the Thread. |
 
-`publish` takes `{ commitId, threadId, expectedRevision, lease }` and returns `{ commitId, threadId, revision, checkpointId }`.
+`commit` returns `{ commitId, threadId, revision, checkpointId }`. After an error other than `CommitConflict`, Tessar calls `lookupCommit` to find a commit whose answer was lost, so `CommitConflict` must mean that this batch was not stored.
 
-- Publishing a commit that was already published returns the saved receipt.
+- The receipt is checked first: repeating a stored commit returns its receipt, even when the lease was lost or the Thread moved on since. Compare the content with `commitFingerprint()`, stored with the receipt.
+- The batch may change after the call: take a snapshot before the first `await`.
 - It throws `OwnershipLost` if the lease is expired, replaced or for another Thread.
-- It throws `CommitConflict` if nothing was staged under that ID, the head moved, the checkpoint ID exists, or the checkpoint names a stream or interrupt record that does not exist.
+- It throws `CommitConflict` if the commit ID was used for other content, the head moved, the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
 - It throws `ThreadNotFound` if a fork's source Thread is gone.
 - Soft-deleting a Thread clears it from Sessions that select it.
 
@@ -169,7 +170,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, refused commits that write nothing, the history read back from each change, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 
@@ -179,8 +180,8 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 
 | Helper | Description |
 | --- | --- |
-| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON without U+0000 or lone surrogates, revisions, checkpoint schema and messages. |
-| `buildThreadInfo(batch, head, stream)` | The `ThreadInfo` a published batch produces. |
+| `validateBatch(batch)` | Checks a `CommitBatch` before writing: JSON without U+0000 or lone surrogates, revisions, checkpoint schema and the appended messages. Rules over the whole history (unique message ids, matched tool results) are checked by Tessar before it commits, because a batch holds only the change. |
+| `buildThreadInfo(batch, head, stream)` | The `ThreadInfo` a committed batch produces. |
 | `commitFingerprint(batch)` | SHA-256 of the canonical batch, to detect a reused `commitId`. |
 | `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make, including no U+0000 or lone surrogates (`InvalidData`). |
 | `checkpointSafety(checkpoint)` | `{ forkable, unsafeReason }` for `CheckpointInfo`. |

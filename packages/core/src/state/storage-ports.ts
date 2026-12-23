@@ -1,3 +1,4 @@
+import type { MessageData } from "../messages/message.js";
 import type {
   Checkpoint,
   Page,
@@ -13,6 +14,7 @@ import type {
   RecordTypes,
   StateQuery,
   PluginStateSnapshot,
+  ThreadState,
 } from "./schema.js";
 import type { RecordStore } from "./records.js";
 export interface Lease {
@@ -25,7 +27,9 @@ export interface CommitBatch {
   commitId: string;
   threadId: string;
   expectedRevision: number;
-  checkpoint: Checkpoint;
+  checkpoint: Omit<Checkpoint, "state"> & { state: Omit<ThreadState, "messages"> };
+  /** The new history: the first `keep` messages of the parent checkpoint, then `append`. A new Thread and a fork keep 0. */
+  messages: { keep: number; append: readonly MessageData[] };
   records: readonly RecordEntry[];
   lineage?: { parentThreadId: string; sourceCheckpointId: string };
   deleteThread?: boolean;
@@ -35,12 +39,6 @@ export interface CommitReceipt {
   threadId: string;
   revision: number;
   checkpointId: string;
-}
-export interface PublishRequest {
-  commitId: string;
-  threadId: string;
-  expectedRevision: number;
-  lease: Lease;
 }
 export interface ThreadStore {
   purge(id: string, query?: StateQuery): Promise<void>;
@@ -79,8 +77,12 @@ export interface CheckpointStore {
   list(threadId: string): Promise<readonly Checkpoint[]>;
 }
 export interface CommitPort {
-  stage(batch: CommitBatch): Promise<void>;
-  publish(request: PublishRequest): Promise<CommitReceipt>;
+  /**
+   * Checks the lease, the expected revision and the parent checkpoint, and writes the whole batch, in one atomic step. The
+   * same `commitId` and content again returns the first receipt, whatever the lease and the revision are by then; other
+   * content is `CommitConflict`. A refused commit writes nothing.
+   */
+  commit(batch: CommitBatch, lease: Lease): Promise<CommitReceipt>;
   lookupCommit(id: string): Promise<CommitReceipt | null>;
 }
 export interface OwnershipPort {
@@ -99,7 +101,7 @@ export interface StorageBackend {
     page(
       query: StateQuery & PageOptions & { agentId: string },
     ): Promise<Page<SessionRecord>>;
-    /** Validate revision and selected Thread existence/scope atomically before publishing. */
+    /** Validate revision and selected Thread existence/scope atomically before writing. */
     compareAndSet(
       value: SessionRecord,
       expectedRevision: number,

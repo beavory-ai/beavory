@@ -14,13 +14,14 @@ import type { MessageData } from "../messages/message.js";
 import { inputMessages } from "../messages/codec.js";
 import type {
   Checkpoint,
+  CheckpointCause,
   Scope,
   StateQuery,
   ThreadInfo,
   PluginStateSnapshot,
 } from "./schema.js";
-import type { StorageBackend } from "./storage-ports.js";
-import { CommitCoordinator, canonicalJson } from "./commit.js";
+import type { CommitBatch, StorageBackend } from "./storage-ports.js";
+import { CommitCoordinator, canonicalJson, historyChange } from "./commit.js";
 import { normalizeScope } from "./scope.js";
 import { StateQueries } from "./queries.js";
 
@@ -77,14 +78,15 @@ export class ThreadService {
       })
       .catch((error: unknown) => conflict(error, true));
     try {
-      const cp: Checkpoint = {
+      const cause: CheckpointCause = internal?.lineage ? "ForkCreated" : "ThreadCreated";
+      const cp: CommitBatch["checkpoint"] = {
         id: this.ids.next("checkpoint"),
         threadId: id,
         parentCheckpointId: null,
         revision: 1,
         schemaVersion: 1,
         createdAt: this.clock.now(),
-        cause: internal?.lineage ? "ForkCreated" : "ThreadCreated",
+        cause,
         execution: null,
         state: {
           scope: normalizeScope(options.scope),
@@ -96,7 +98,6 @@ export class ThreadService {
             options.instructions !== undefined
               ? normalizeInstruction(options.instructions)
               : null,
-          messages: inputMessages(options.messages ?? []),
           pluginStates: (internal?.pluginStates ?? []).map((state) => ({
             ...state,
             ownerId: id,
@@ -109,6 +110,7 @@ export class ThreadService {
           threadId: id,
           expectedRevision: 0,
           checkpoint: cp,
+          messages: historyChange([], inputMessages(options.messages ?? []), cause),
           records: [],
           ...(internal?.lineage ? { lineage: internal.lineage } : {}),
         },
@@ -143,8 +145,10 @@ export class ThreadService {
         canonicalJson(cp.state.scope)
       )
         fail("ThreadScopeMismatch", "Scope cannot be changed");
+      const { messages, ...state } = transformed.state;
       const next = {
         ...transformed,
+        state,
         id: this.ids.next("checkpoint"),
         threadId: id,
         parentCheckpointId: cp.id,
@@ -157,6 +161,7 @@ export class ThreadService {
           threadId: id,
           expectedRevision: cp.revision,
           checkpoint: next,
+          messages: historyChange(cp.state.messages, messages, next.cause),
           records: [],
           ...(deleteThread ? { deleteThread: true } : {}),
         },

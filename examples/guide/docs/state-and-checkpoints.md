@@ -164,7 +164,7 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 
 Plugins can observe every publication with the `checkpoint.committed` event. One short exchange writes several checkpoints. A plain question and answer writes `InputCommitted`, a few `ExecutionTransition`s, `MessageCommitted` and `Terminal`. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
 
-Each checkpoint is written in two steps. Tessar first stages it where no reader can see it, then publishes it as the Thread's new current checkpoint in one atomic step that also checks the Thread's revision and the writer's lease. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second publish fails with `CommitConflict` instead of overwriting the first.
+Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit fails with `CommitConflict` instead of overwriting the first.
 
 Old checkpoints stay readable. `thread.listCheckpoints()` lists them oldest first, and you can read the history as it was at any of them:
 
@@ -323,7 +323,7 @@ This has consequences you will see:
 - **`OwnerActive`.** Another process holds a live lease on the Thread. After a crash, the dead process's lease lives up to 30 seconds, so a `recover()` right after a restart can reject with `OwnerActive`. Wait and try again. Two processes that start answers on the same Thread at the same moment get the same error, and only one answer runs.
 - **`ThreadBusy`.** A new answer on a Thread that already has an active answer (running, paused or unfinished) fails with `ThreadBusy`, from any process. A Session's queue prevents this for its own input; it happens when two Sessions, or a Session and another caller, write one Thread.
 - **A renewal that fails.** When a renewal fails because the lease expired or another process took the Thread, the answer stops at once with `OwnershipLost`. Any other failure, such as a storage timeout or a database failover, does not stop it: Tessar retries the renewal every 2 seconds, one at a time, and stops the answer with `OwnershipLost` only when no renewal succeeded by 5 seconds before its lease expires, counted from when the lease was taken or last renewed, so another process that takes the Thread over never runs beside it.
-- **`OwnershipLost`.** A process that stalls longer than the lease, for example during a long garbage collection pause, can lose its lease to another process. Its next checkpoint is then refused, and its answer fails with `OwnershipLost` instead of overwriting the other process's work. Each new lease gets a higher **fencing token**, and backends check it when publishing, so a stale owner can never write again, even if it reuses its old owner name.
+- **`OwnershipLost`.** A process that stalls longer than the lease, for example during a long garbage collection pause, can lose its lease to another process. Its next checkpoint is then refused, and its answer fails with `OwnershipLost` instead of overwriting the other process's work. Each new lease gets a higher **fencing token**, and backends check it on every commit, so a stale owner can never write again, even if it reuses its old owner name.
 
 Paused answers hold no lease, so a person's answer can be handled by whichever process receives it. With several processes, keep one live Session handle per conversation, and route requests for that conversation to the process that holds it when you can; the lease protects your data when you cannot.
 
@@ -486,7 +486,7 @@ Every backend stores the same data and passes the same conformance suite: atomic
 | Backend | Survives a restart | Several processes | How writes are coordinated | Limits to know |
 | --- | --- | --- | --- | --- |
 | In memory | No | No | Inside the process | Everything is dropped on `dispose()`. |
-| libSQL / SQLite | Yes | Yes, on one database file or libSQL server | Transactions; the lease is checked again inside the publishing transaction | SQLite calls are synchronous, so large writes block the event loop. |
+| libSQL / SQLite | Yes | Yes, on one database file or libSQL server | Transactions; the lease is checked again inside the committing transaction | SQLite calls are synchronous, so large writes block the event loop. |
 | PostgreSQL | Yes | Yes | Transactions with advisory locks; lease expiry uses the database clock | Every instance must use the same database and `schema`. |
 | MongoDB | Yes | Yes | Snapshot transactions with majority acknowledgement; lease expiry uses the server clock | Needs a replica set or sharded cluster. Each message, record or plugin state must fit MongoDB's 16 MiB document limit. |
 

@@ -14,16 +14,16 @@ import { MockModel } from "../../src/testing/mock-model.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
   const backend = createMemoryBackend();
-  const stage = backend.commits.stage;
+  const commit = backend.commits.commit;
   let failNext = true;
-  backend.commits.stage = async (batch) => {
+  backend.commits.commit = async (batch, lease) => {
     const cursor = batch.checkpoint.execution?.handlerCursor;
     const atDecision = cursor?.eventId === streamHooks.before && cursor.nextIndex > 0;
     if (failNext && (saved ? batch.checkpoint.cause === "Terminal" : atDecision)) {
       failNext = false;
       throw new TessarError("StorageUnavailable", "interrupted stream admission");
     }
-    return stage(batch);
+    return commit(batch, lease);
   };
   let decisions = 0;
   const h = await MockRuntime.create({
@@ -58,19 +58,20 @@ it("reuses a committed model response instead of issuing it again after attachme
   let tools = 0,
     failNext = false;
   const backend = createMemoryBackend(),
-    stage = backend.commits.stage;
-  backend.commits.stage = async (batch) => {
+    commit = backend.commits.commit;
+  backend.commits.commit = async (batch, lease) => {
     if (failNext) {
       failNext = false;
       throw new TessarError("StorageUnavailable", "simulated crash");
     }
-    await stage(batch);
+    const receipt = await commit(batch, lease);
     if (
       batch.checkpoint.cause === "MessageCommitted" &&
-      batch.checkpoint.state.messages.at(-1)?.role === "assistant" &&
+      batch.messages.append.at(-1)?.role === "assistant" &&
       batch.checkpoint.execution?.phase === "BeforeTool"
     )
       failNext = true;
+    return receipt;
   };
   const harness = await MockRuntime.create({
     backend,
@@ -139,7 +140,7 @@ it("reuses a committed model response instead of issuing it again after attachme
 });
 it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded newest first", async (interruptedIndex) => {
   const backend = createMemoryBackend(),
-    stage = backend.commits.stage;
+    commit = backend.commits.commit;
   const page = backend.executions.page;
   backend.executions.page = async (...args) => {
     const result = await page(...args);
@@ -149,7 +150,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
   };
   let failCleanup = false,
     armed = false;
-  backend.commits.stage = async (batch) => {
+  backend.commits.commit = async (batch, lease) => {
     if (failCleanup) {
       failCleanup = false;
       throw new TessarError(
@@ -157,7 +158,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
         "crash before error checkpoint",
       );
     }
-    await stage(batch);
+    const receipt = await commit(batch, lease);
     if (
       !armed &&
       batch.checkpoint.execution?.phase === "ModelPending" &&
@@ -169,6 +170,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
       failCleanup = true;
       armed = true;
     }
+    return receipt;
   };
   const harness = await MockRuntime.create({
     backend,
@@ -398,19 +400,20 @@ it("closes recovery with an unknown tool result and accepts another message in t
 
 /** A backend whose first execution crashes after committing a running model attempt, so its stream needs recover. */
 function crashingModelCall() {
-  const backend = createMemoryBackend(), stage = backend.commits.stage;
+  const backend = createMemoryBackend(), commit = backend.commits.commit;
   let failCleanup = false, armed = false;
-  backend.commits.stage = async (batch) => {
+  backend.commits.commit = async (batch, lease) => {
     if (failCleanup) {
       failCleanup = false;
       throw new TessarError("StorageUnavailable", "crash before error checkpoint");
     }
-    await stage(batch);
+    const receipt = await commit(batch, lease);
     if (!armed && batch.checkpoint.execution?.phase === "ModelPending" &&
       batch.records.some((r) => r.kind === "model_attempts" && r.data.status === "running")) {
       failCleanup = true;
       armed = true;
     }
+    return receipt;
   };
   return backend;
 }

@@ -324,8 +324,8 @@ it("reports a failed signal write through execution events after acknowledging r
     const stream = agent.stream("start"),
       result = collect(stream);
     await vi.waitFor(() => expect(provider.calls).toHaveLength(1));
-    const publish = vi.spyOn(backend.commits, "publish");
-    publish.mockRejectedValueOnce(new Error("storage unavailable"));
+    const commit = vi.spyOn(backend.commits, "commit");
+    commit.mockRejectedValueOnce(new Error("storage unavailable"));
     await expect(
       agent.sendSignal({ streamId: stream.id!, content: "failed-input" }),
     ).resolves.toBeUndefined();

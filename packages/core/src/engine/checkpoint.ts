@@ -12,7 +12,7 @@ import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
-import { CommitCoordinator, validateMessageHistory } from "../state/commit.js";
+import { CommitCoordinator, historyChange, validateMessageHistory } from "../state/commit.js";
 import type {
   Checkpoint,
   CheckpointCause,
@@ -114,12 +114,14 @@ async function commitNow(
     versions.set(key, version);
     if (frame.committedRecords.get(key) !== version) records.push(record);
   }
+  const { messages, ...state } = cp.state;
   await new CommitCoordinator(execution.runtime.backend).commit(
     {
       commitId: execution.ids.next("commit"),
       threadId: cp.threadId,
       expectedRevision: frame.cp.revision,
-      checkpoint: cp,
+      checkpoint: { ...cp, state },
+      messages: historyChange(frame.storedMessages, messages, cause),
       records,
     },
     frame.lease,
@@ -130,6 +132,7 @@ async function commitNow(
     ...(jsonSnapshots.has(cp.state) ? cp : structuredClone(cp)),
     execution: frame.cp.execution,
   };
+  frame.storedMessages = frame.cp.state.messages;
   await execution.hook(frame, checkpointHooks.committed, {
     checkpointId: cp.id,
     revision: cp.revision,
@@ -167,7 +170,7 @@ export async function appendMessage(
 ): Promise<void> {
   await execution.commit(frame, "MessageCommitted", () => {
     const messages = [...frame.cp.state.messages, value];
-    validateMessageHistory(messages);
+    validateMessageHistory(messages, "MessageCommitted");
     change?.();
     frame.cp.state = { ...frame.cp.state, messages };
     if (value.role === "assistant" || value.role === "tool")

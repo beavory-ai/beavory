@@ -275,22 +275,26 @@ async function acceptSuspended(
       box.pending.push(message);
       return;
     }
-    const checkpoint = structuredClone(cp);
-    checkpoint.id = context.ids.next("checkpoint");
-    checkpoint.parentCheckpointId = cp.id;
-    checkpoint.revision++;
-    checkpoint.createdAt = context.clock.now();
-    checkpoint.cause = "ExecutionTransition";
-    checkpoint.execution!.pendingSignals = [
-      ...(cp.execution.pendingSignals ?? []),
-      message,
-    ];
+    const { messages, ...state } = cp.state;
     await new CommitCoordinator(backend).commit(
       {
         commitId: context.ids.next("commit"),
         threadId: box.threadId,
         expectedRevision: cp.revision,
-        checkpoint,
+        checkpoint: {
+          ...cp,
+          id: context.ids.next("checkpoint"),
+          parentCheckpointId: cp.id,
+          revision: cp.revision + 1,
+          createdAt: context.clock.now(),
+          cause: "ExecutionTransition",
+          state,
+          execution: {
+            ...cp.execution,
+            pendingSignals: [...(cp.execution.pendingSignals ?? []), message],
+          },
+        },
+        messages: { keep: messages.length, append: [] },
         records: [],
       },
       lease,

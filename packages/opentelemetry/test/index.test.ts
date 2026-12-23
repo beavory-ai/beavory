@@ -89,8 +89,8 @@ it("starts Session Turns at their recorded start before commit and context prepa
       },
     }],
   });
-  const stage = harness.backend.commits.stage;
-  harness.backend.commits.stage = async (batch) => { await delay(5); await stage(batch); };
+  const commit = harness.backend.commits.commit;
+  harness.backend.commits.commit = async (batch, lease) => { await delay(5); return commit(batch, lease); };
   try {
     const session = await harness.controller.createSession({ threadId: "turn-timing" });
     for (const input of ["first", "second"]) {
@@ -114,8 +114,8 @@ it("uses record lifetimes for Agent, model and tool spans despite delayed public
   const start = captured.spans.length;
   const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
   const h = await MockRuntime.create({ tools: { work }, modelScripts: [response("work"), { text: "done" }], plugins: [createTracing()] });
-  const stage = h.backend.commits.stage;
-  h.backend.commits.stage = async (batch) => { await delay(5); await stage(batch); };
+  const commit = h.backend.commits.commit;
+  h.backend.commits.commit = async (batch, lease) => { await delay(5); return commit(batch, lease); };
   let records: Awaited<ReturnType<typeof h.records>>;
   try {
     const result = await h.agent.generate("work");
@@ -583,14 +583,14 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
   }));
   const filename = join(directory, "state.db");
   const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
-  const originalStage = backend.commits.stage;
+  const originalCommit = backend.commits.commit;
   let failed = false, executed = 0;
-  backend.commits.stage = async (batch) => {
-    if (!failed && batch.checkpoint.cause === "MessageCommitted" && batch.checkpoint.state.messages.at(-1)?.role === "tool") {
+  backend.commits.commit = async (batch, lease) => {
+    if (!failed && batch.checkpoint.cause === "MessageCommitted" && batch.messages.append.at(-1)?.role === "tool") {
       failed = true;
       throw new TessarError("StorageUnavailable", "Tool publication failed");
     }
-    await originalStage(batch);
+    return originalCommit(batch, lease);
   };
   const work = defineTool({
     name: "work", description: "Recover saved work", inputSchema: z.object({}),
@@ -965,10 +965,10 @@ it("saves Turn counters with the engine's own checkpoints instead of committing 
     plugins: [createTracing()],
   });
   const causes: string[] = [];
-  const stage = harness.backend.commits.stage;
-  harness.backend.commits.stage = async (batch) => {
+  const commit = harness.backend.commits.commit;
+  harness.backend.commits.commit = async (batch, lease) => {
     causes.push(batch.checkpoint.cause);
-    await stage(batch);
+    return commit(batch, lease);
   };
   try {
     const session = await harness.controller.createSession({ threadId: "turn-commits" });

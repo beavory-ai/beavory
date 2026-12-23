@@ -362,10 +362,10 @@ it.each(["fork", "rename", "delete"] as const)(
   async (operation) => {
     const backend = hooks.createMemoryBackend();
     let failWrite = false;
-    const publish = backend.commits.publish.bind(backend.commits);
-    backend.commits.publish = async (...args) => {
+    const commit = backend.commits.commit.bind(backend.commits);
+    backend.commits.commit = async (...args) => {
       if (failWrite) throw Error("storage failed");
-      return publish(...args);
+      return commit(...args);
     };
     const seen: string[] = [];
     const { controller } = await fixture(

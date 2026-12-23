@@ -218,8 +218,10 @@ export async function restoreFrame(
   const position = retry ? await retryPosition(backend, cp) : cp;
   if (position?.execution?.streamId !== request.streamId)
     fail("InvalidTransition", "Execution is not current thread work");
-  // The next commit follows the head, carrying the position's history and state without the failure's closing.
-  cp.state = position.state;
+  const storedMessages = cp.state.messages;
+  // The next commit follows the head, carrying the position's history and state without the failure's closing, which only
+  // added messages: the position's history is the start of the head's.
+  cp.state = { ...position.state, messages: storedMessages.slice(0, position.state.messages.length) };
   cp.execution = position.execution;
   if (recovering) {
     validateManifest(position.execution.registryManifest, registry, request.model);
@@ -246,6 +248,7 @@ export async function restoreFrame(
       lease,
       leaseSentAt,
       cp,
+      storedMessages,
       stream,
       records,
       admitted: true,
@@ -445,6 +448,7 @@ async function prepareResumeFrame(
       lease,
       leaseSentAt,
       cp,
+      storedMessages: cp.state.messages,
       stream,
       records,
       admitted: true,

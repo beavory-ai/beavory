@@ -10,7 +10,7 @@ const SAMPLES = 5;
 const REGISTRATION_COUNTS = [100, 1000, 5000];
 const PORT_METHODS = {
   threads: ["get"], checkpoints: ["get"], executions: ["get", "listRecords"],
-  sessions: ["get", "compareAndSet"], commits: ["stage", "publish"],
+  sessions: ["get", "compareAndSet"], commits: ["commit"],
 };
 
 function createController(plugins = []) {

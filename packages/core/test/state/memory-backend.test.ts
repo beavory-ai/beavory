@@ -12,7 +12,7 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
   const backend = createMemoryBackend();
   const commit = new CommitCoordinator(backend);
   const first = initialBatch();
-  first.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("history", { id: "message" }))];
+  first.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("history", { id: "message" }))] };
   first.records = [{
     kind: "streams", id: "stream", threadId: "t1", data: {
       id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
@@ -29,15 +29,16 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
     second.commitId = "second";
     Object.assign(second.checkpoint, { id: "second-cp", parentCheckpointId: "cp-t1", revision: 2 });
     second.expectedRevision = 1;
+    second.messages = { keep: 1, append: [] };
     await commit.commit(second, lease);
-    expect((await backend.checkpoints.get("second-cp"))!.state.messages[0]).toBe(saved.state.messages[0]);
+    expect((await backend.checkpoints.get("second-cp"))!.state.messages).toBe(saved.state.messages);
     expect(await backend.executions.get("streams", "stream", { threadId: "t1", atCheckpointId: "second-cp" })).toBe(savedStream);
-    second.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("edited", { id: "message" }))];
+    second.messages = { keep: 0, append: [MessageCodec.encode(new HumanMessage("edited", { id: "message" }))] };
     second.commitId = "third";
     Object.assign(second.checkpoint, { id: "third-cp", parentCheckpointId: "second-cp", revision: 3 });
     second.expectedRevision = 2;
     await commit.commit(second, lease);
-    second.checkpoint.state.messages = [];
+    second.messages = { keep: 0, append: [] };
     expect((await backend.checkpoints.get("third-cp"))!.state.messages[0]!.content).toEqual([{ type: "text", text: "edited" }]);
     expect(saved.state.messages[0]!.content).toEqual([{ type: "text", text: "history" }]);
   } finally { await backend.close(); }
@@ -56,19 +57,4 @@ it("releases owned plugin state when the backend closes even if its handle is re
   queryObjects(Object);
   expect(state.deref()).toBeUndefined();
   await expect(backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "test", namespace: "cache" })).rejects.toMatchObject({ code: "Disposed" });
-});
-
-it("discards a batch staged against an older revision when its publication fails", async () => {
-  const backend = createMemoryBackend();
-  try {
-    const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
-    await new CommitCoordinator(backend).commit(initialBatch(), lease);
-    const late = { ...initialBatch(), commitId: "late" };
-    late.checkpoint = { ...late.checkpoint, id: "cp-late" };
-    await expect(new CommitCoordinator(backend).commit(late, lease)).rejects.toMatchObject({ code: "CommitConflict" });
-    late.checkpoint = { ...late.checkpoint, parentCheckpointId: "cp-t1", revision: 2 };
-    await expect(new CommitCoordinator(backend).commit({ ...late, expectedRevision: 1 }, lease)).resolves.toMatchObject({ revision: 2 });
-  } finally {
-    await backend.close();
-  }
 });

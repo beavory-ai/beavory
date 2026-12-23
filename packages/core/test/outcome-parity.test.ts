@@ -410,11 +410,11 @@ it("generate rejects when the signal was aborted before admission", async () => 
 describe("a stream that ends with stream.error after admission", () => {
   /** Fails every commit once `armed` is set by a hook that runs after admission. */
   async function failingHarness(after: typeof streamEvents.started | typeof streamEvents.resumed) {
-    const backend = createMemoryBackend(), stage = backend.commits.stage;
+    const backend = createMemoryBackend(), commit = backend.commits.commit;
     let armed = false;
-    backend.commits.stage = async (batch) => {
+    backend.commits.commit = async (batch, lease) => {
       if (armed) throw new TessarError("CommitConflict", "another writer committed");
-      return stage(batch);
+      return commit(batch, lease);
     };
     const h = await MockRuntime.create({
       backend,

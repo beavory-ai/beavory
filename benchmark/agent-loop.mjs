@@ -74,8 +74,8 @@ async function run(configuration) {
     ? await postgres.createPostgresqlBackend({ pool, schema }).catch(async error => { await pool.end(); throw error; })
     : createMemoryBackend();
   if (schema) retainedSchemas.push(schema);
-  const stage = backend.commits.stage.bind(backend.commits);
-  backend.commits.stage = async batch => { commits++; return stage(batch); };
+  const commit = backend.commits.commit.bind(backend.commits);
+  backend.commits.commit = async (batch, lease) => { commits++; return commit(batch, lease); };
   const model = {
     ref: { providerId: "benchmark", modelId: "fixed" },
     validate() { },

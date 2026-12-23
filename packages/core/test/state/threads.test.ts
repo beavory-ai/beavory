@@ -4,8 +4,8 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { StorageBackend } from "../../src/state/storage-ports.js";
 import { ThreadService } from "../../src/state/threads.js";
 
-/** The create pre-check misses the Thread (as if another create committed right after it), and publish can be replaced. */
-function racedBackend(backend: StorageBackend, publish = backend.commits.publish): StorageBackend {
+/** The create pre-check misses the Thread (as if another create committed right after it), and commit can be replaced. */
+function racedBackend(backend: StorageBackend, commit = backend.commits.commit): StorageBackend {
   let stale = true;
   return {
     ...backend,
@@ -16,15 +16,15 @@ function racedBackend(backend: StorageBackend, publish = backend.commits.publish
         return backend.threads.get(id, options);
       },
     },
-    commits: { ...backend.commits, publish },
+    commits: { ...backend.commits, commit },
   };
 }
 
 it.each(["CommitConflict", "OwnershipLost"])("turns %s into RegistrationConflict when the Thread now exists", async (code) => {
   const backend = createMemoryBackend();
   await new ThreadService(backend).create({ id: "taken" });
-  const publish = code === "CommitConflict" ? backend.commits.publish : async () => fail(code, "Lease lost");
-  const error = await new ThreadService(racedBackend(backend, publish)).create({ id: "taken" }).catch((e: unknown) => e);
+  const commit = code === "CommitConflict" ? backend.commits.commit : async () => fail(code, "Lease lost");
+  const error = await new ThreadService(racedBackend(backend, commit)).create({ id: "taken" }).catch((e: unknown) => e);
   expect(error).toMatchObject({ code: "RegistrationConflict", cause: { code } });
   await backend.close();
 });

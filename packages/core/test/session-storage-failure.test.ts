@@ -12,13 +12,13 @@ it.each([
   async (code, cause) => {
     const backend = createMemoryBackend();
     let failed = false;
-    const stage = backend.commits.stage.bind(backend.commits);
-    backend.commits.stage = async (batch) => {
-      if (batch.checkpoint.cause === cause && batch.checkpoint.state.messages.length > 1) {
+    const commit = backend.commits.commit.bind(backend.commits);
+    backend.commits.commit = async (batch, lease) => {
+      if (batch.checkpoint.cause === cause && batch.messages.keep + batch.messages.append.length > 1) {
         failed = true;
         throw new TessarError(code, "storage went away");
       }
-      return stage(batch);
+      return commit(batch, lease);
     };
     const { controller } = await fixture(
       [{ text: "answer" }],

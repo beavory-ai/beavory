@@ -258,9 +258,11 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
       return text(state!);
     }),
   );
+  // Either stream may reach the model first: each must show the answer its own call got.
+  const answer = (input: string) => ["A", "B"][model.calls.findIndex((call) => JSON.stringify(call.messages).includes(`"${input}"`))];
   expect(results).toEqual([
-    ["one", "A"],
-    ["two", "B"],
+    ["one", answer("one")],
+    ["two", answer("two")],
   ]);
   const { controller } = await fixture();
   try {

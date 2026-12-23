@@ -2574,7 +2574,13 @@ export interface CommitBatch {
     commitId: string;
     threadId: string;
     expectedRevision: number;
-    checkpoint: Checkpoint;
+    checkpoint: Omit<Checkpoint, "state"> & {
+        state: Omit<ThreadState, "messages">;
+    };
+    messages: {
+        keep: number;
+        append: readonly MessageData[];
+    };
     records: readonly RecordEntry[];
     lineage?: {
         parentThreadId: string;
@@ -2588,13 +2594,6 @@ export interface CommitReceipt {
     threadId: string;
     revision: number;
     checkpointId: string;
-}
-
-export interface PublishRequest {
-    commitId: string;
-    threadId: string;
-    expectedRevision: number;
-    lease: Lease;
 }
 
 export interface ThreadStore {
@@ -2625,8 +2624,7 @@ export interface CheckpointStore {
 }
 
 export interface CommitPort {
-    stage(batch: CommitBatch): Promise<void>;
-    publish(request: PublishRequest): Promise<CommitReceipt>;
+    commit(batch: CommitBatch, lease: Lease): Promise<CommitReceipt>;
     lookupCommit(id: string): Promise<CommitReceipt | null>;
 }
 

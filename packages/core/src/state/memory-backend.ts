@@ -29,7 +29,6 @@ import {
 import { validateSession } from "./sessions.js";
 import { matchesScope, normalizeScope } from "./scope.js";
 import type {
-  CommitBatch,
   CommitReceipt,
   Lease,
   StorageBackend,
@@ -69,13 +68,11 @@ export function createMemoryBackend(
   const heads = new Map<string, ThreadInfo>(),
     snapshots = new Map<string, Checkpoint>(),
     records = new Map<string, readonly RecordEntry[]>();
-  const staged = new Map<string, CommitBatch>(),
-    receipts = new Map<string, CommitReceipt>(),
+  const receipts = new Map<string, CommitReceipt>(),
     leases = new Map<string, Lease>(),
     fences = new Map<string, number>();
   let closed = false;
   const fingerprints = new Map<string, string>();
-  const stagedFingerprints = new Map<string, string>();
   const sessions = new Map<string, SessionRecord>();
   const ownedStates = new Map<string, PluginStateSnapshot>();
   const independentRecords = new Map<string, StoredRecord>();
@@ -107,10 +104,6 @@ export function createMemoryBackend(
     return snapshots.get(id)?.threadId === threadId
       ? (records.get(id) ?? [])
       : [];
-  };
-  const discardStaged = (commitId: string) => {
-    staged.delete(commitId);
-    stagedFingerprints.delete(commitId);
   };
   const allRecords = (checkpointId?: string) =>
     checkpointId
@@ -234,11 +227,6 @@ export function createMemoryBackend(
           if (cp.threadId === id) {
             snapshots.delete(key);
             records.delete(key);
-          }
-        for (const [key, batch] of staged)
-          if (batch.threadId === id) {
-            staged.delete(key);
-            stagedFingerprints.delete(key);
           }
         for (const [key, receipt] of receipts)
           if (receipt.threadId === id) {
@@ -369,65 +357,29 @@ export function createMemoryBackend(
       },
     },
     commits: {
-      stage: async (batch) => {
+      commit: async (batch, lease) => {
         guard();
         batch = immutable(batch);
         validateBatch(batch);
-        const cp = batch.checkpoint;
-        const previous = snapshots.get(cp.parentCheckpointId ?? "")?.state;
-        // Keep the boundary clone; only unchanged, proven JSON shares storage ownership.
-        batch = freezeSnapshot({
-          ...batch, checkpoint: {
-            ...cp, state: {
-              ...cp.state,
-              scope: reuse(cp.state.scope, previous?.scope),
-              metadata: reuse(cp.state.metadata, previous?.metadata),
-              instructions: reuse(cp.state.instructions, previous?.instructions),
-              messages: reuseRows(cp.state.messages, previous?.messages ?? [], row => row.id),
-              pluginStates: reuseRows(cp.state.pluginStates, previous?.pluginStates ?? [], ownerKey),
-            }
-          }, records: reuseRows(batch.records, currentRecords(batch.threadId), row => row.kind + ":" + row.id)
-        }, true);
         const hash = await commitFingerprint(batch);
+        // Nothing below awaits: every check and write is one step, so commits cannot interleave and a refused one writes nothing.
         guard();
-        if (fingerprints.has(batch.commitId)) {
+        const prior = receipts.get(batch.commitId);
+        if (prior) {
           if (fingerprints.get(batch.commitId) !== hash)
             fail(ERROR_CODE.COMMIT_CONFLICT, "commitId reused with different payload");
-          return;
-        }
-        const prior = staged.get(batch.commitId);
-        if (prior && canonicalJson(prior) !== canonicalJson(batch))
-          fail(ERROR_CODE.COMMIT_CONFLICT, "commitId reused with different payload");
-        if (!prior) {
-          staged.set(batch.commitId, batch);
-          stagedFingerprints.set(batch.commitId, hash);
-        }
-      },
-      lookupCommit: async (id) => {
-        guard();
-        return receipts.get(id) ?? null;
-      },
-      publish: async (request) => {
-        guard();
-        const prior = receipts.get(request.commitId);
-        if (prior) {
-          if (
-            prior.threadId !== request.threadId ||
-            prior.revision !== request.expectedRevision + 1
-          )
-            fail(ERROR_CODE.COMMIT_CONFLICT, "Commit request mismatch");
           return prior;
         }
-        if (request.lease.threadId !== request.threadId)
+        if (lease.threadId !== batch.threadId)
           fail("OwnershipLost", "Lease belongs to another thread");
-        assertLease(request.lease);
-        const batch = staged.get(request.commitId);
-        if (
-          !batch ||
-          batch.threadId !== request.threadId ||
-          batch.expectedRevision !== request.expectedRevision
-        )
-          fail(ERROR_CODE.COMMIT_CONFLICT, "Missing staged batch");
+        assertLease(lease);
+        const head = heads.get(batch.threadId), cp = batch.checkpoint;
+        if ((head?.revision ?? 0) !== batch.expectedRevision || head?.deleted)
+          fail(ERROR_CODE.COMMIT_CONFLICT, "Head revision changed");
+        if (cp.parentCheckpointId !== (head?.currentCheckpointId ?? null))
+          fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint parent mismatch");
+        if (snapshots.has(cp.id))
+          fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
         if (batch.lineage) {
           const parent = heads.get(batch.lineage.parentThreadId);
           if (
@@ -438,26 +390,11 @@ export function createMemoryBackend(
           )
             fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
         }
-        const head = heads.get(batch.threadId);
-        if ((head?.revision ?? 0) !== batch.expectedRevision || head?.deleted) {
-          // Revisions only grow while the Thread exists, so this batch can never publish.
-          if ((head?.revision ?? 0) > batch.expectedRevision || head?.deleted)
-            discardStaged(batch.commitId);
-          fail(ERROR_CODE.COMMIT_CONFLICT, "Head revision changed");
-        }
-        if (
-          batch.checkpoint.parentCheckpointId !==
-          (head?.currentCheckpointId ?? null)
-        )
-          fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint parent mismatch");
-        if (snapshots.has(batch.checkpoint.id))
-          fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already published");
-        const merged = new Map(
-          currentRecords(batch.threadId).map((r) => [r.kind + ":" + r.id, r]),
-        );
-        for (const record of batch.records)
+        const saved = currentRecords(batch.threadId);
+        const merged = new Map(saved.map((r) => [r.kind + ":" + r.id, r]));
+        for (const record of reuseRows(batch.records, saved, row => row.kind + ":" + row.id))
           merged.set(record.kind + ":" + record.id, record);
-        const execution = batch.checkpoint.execution;
+        const execution = cp.execution;
         if (execution && !merged.has("streams:" + execution.streamId))
           fail(ERROR_CODE.COMMIT_CONFLICT, "Execution references missing stream");
         if (
@@ -465,11 +402,24 @@ export function createMemoryBackend(
           !merged.has("interrupts:" + execution.pendingInterruptId)
         )
           fail(ERROR_CODE.COMMIT_CONFLICT, "Execution references missing interrupt");
-        const cp = batch.checkpoint;
+        const previous = snapshots.get(cp.parentCheckpointId ?? "")?.state;
+        const history = previous?.messages ?? [], { keep, append } = batch.messages;
+        if (keep > history.length)
+          fail(ERROR_CODE.COMMIT_CONFLICT, "Kept messages exceed the parent checkpoint");
         const stream = execution
           ? (merged.get("streams:" + execution.streamId)
             ?.data as RecordTypes["streams"])
           : null;
+        // Unchanged, proven JSON is shared with the previous checkpoint.
+        const checkpoint: Checkpoint = freezeSnapshot({
+          ...cp, state: {
+            scope: reuse(cp.state.scope, previous?.scope),
+            metadata: reuse(cp.state.metadata, previous?.metadata),
+            instructions: reuse(cp.state.instructions, previous?.instructions),
+            messages: keep === history.length && !append.length ? history : [...history.slice(0, keep), ...append],
+            pluginStates: reuseRows(cp.state.pluginStates, previous?.pluginStates ?? [], ownerKey),
+          }
+        }, true);
         const info = immutable(buildThreadInfo(batch, head, stream));
         const receipt = immutable({
           commitId: batch.commitId,
@@ -477,10 +427,11 @@ export function createMemoryBackend(
           revision: cp.revision,
           checkpointId: cp.id,
         });
-        snapshots.set(cp.id, cp);
         const entries = [...merged.values()];
-        records.set(cp.id, entries.every(entry => jsonSnapshots.has(entry))
-          ? freezeSnapshot(entries, true) : immutable(entries));
+        const rows = entries.every(entry => jsonSnapshots.has(entry))
+          ? freezeSnapshot(entries, true) : immutable(entries);
+        snapshots.set(cp.id, checkpoint);
+        records.set(cp.id, rows);
         heads.set(batch.threadId, info);
         if (info.deleted)
           for (const [id, session] of sessions)
@@ -495,15 +446,12 @@ export function createMemoryBackend(
                 }),
               );
         receipts.set(batch.commitId, receipt);
-        fingerprints.set(
-          batch.commitId,
-          stagedFingerprints.get(batch.commitId)!,
-        );
-        // Batches staged against an older revision of this Thread can never publish.
-        for (const [id, other] of staged)
-          if (other.threadId === batch.threadId && other.expectedRevision < cp.revision)
-            discardStaged(id);
+        fingerprints.set(batch.commitId, hash);
         return receipt;
+      },
+      lookupCommit: async (id) => {
+        guard();
+        return receipts.get(id) ?? null;
       },
     },
     ownership: {
@@ -553,11 +501,9 @@ export function createMemoryBackend(
       fences.clear();
       independentRecords.clear();
       fingerprints.clear();
-      stagedFingerprints.clear();
       heads.clear();
       snapshots.clear();
       records.clear();
-      staged.clear();
       receipts.clear();
       leases.clear();
     },

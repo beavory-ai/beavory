@@ -1,0 +1,1722 @@
+{
+  "revision": "sha256:02d12dd21c2ab92111cdb5b8500f31be23d1bd6caa3290250c2392c3b429a57a",
+  "fetchedAt": "2026-12-23T06:53:21.770Z",
+  "providers": {
+    "openai": {
+      "api": null,
+      "models": {
+        "gpt-6.3-astra-healthcare": {
+          "name": "GPT-6.3 Astra Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": true,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.1-sol": {
+          "name": "GPT-6.1 Sol",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.3-astra": {
+          "name": "GPT-6.3 Astra",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": true,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              },
+              {
+                "condition": {
+                  "modality": "audio"
+                },
+                "rates": {
+                  "input": 8
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.2-astra-healthcare": {
+          "name": "GPT-6.2 Astra Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.1": {
+          "name": "GPT-5.1",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 1.25,
+            "output": 10,
+            "cacheRead": 0.125,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-image-2": {
+          "name": "gpt-image-2",
+          "contextWindow": null,
+          "maxInputTokens": null,
+          "maxOutputTokens": null,
+          "capabilities": {
+            "tools": false,
+            "reasoning": false,
+            "structuredOutput": null,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": null
+        },
+        "gpt-5.6": {
+          "name": "GPT-5.6",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 5,
+            "output": 30,
+            "cacheRead": 0.5,
+            "cacheWrite": 6.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.2-pro": {
+          "name": "GPT-5.2 Pro",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": false,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 21,
+            "output": 168,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-5.6-terra": {
+          "name": "GPT-5.6 Terra",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 12,
+            "cacheRead": 0.2,
+            "cacheWrite": 2.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 18,
+                  "cache_read": 0.4,
+                  "cache_write": 5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 18,
+                  "cache_read": 0.4,
+                  "cache_write": 5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.1-terra-healthcare": {
+          "name": "GPT-6.1 Terra Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 1,
+            "output": 5,
+            "cacheRead": 0.05,
+            "cacheWrite": 1.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 2,
+                  "output": 7.5,
+                  "cache_read": 0.1,
+                  "cache_write": 2.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 2,
+                  "output": 7.5,
+                  "cache_read": 0.1,
+                  "cache_write": 2.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6-astra-healthcare": {
+          "name": "GPT-6 Astra Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 10,
+            "output": 50,
+            "cacheRead": 1,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 20,
+                  "output": 75,
+                  "cache_read": 2
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 20,
+                  "output": 75,
+                  "cache_read": 2,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.4-pro": {
+          "name": "GPT-5.4 Pro",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": false,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 30,
+            "output": 180,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 60,
+                  "output": 270
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 60,
+                  "output": 270,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-daybreak-blue-latest": {
+          "name": "Daybreak Blue",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 5,
+            "output": 30,
+            "cacheRead": 0.5,
+            "cacheWrite": 6.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.2": {
+          "name": "GPT-5.2",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 1.75,
+            "output": 14,
+            "cacheRead": 0.175,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-5.4-nano": {
+          "name": "GPT-5.4 nano",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.2,
+            "output": 1.25,
+            "cacheRead": 0.02,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-6.1-sol-healthcare": {
+          "name": "GPT-6.1 Sol Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.3-codex": {
+          "name": "GPT-5.3 Codex",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 1.75,
+            "output": 14,
+            "cacheRead": 0.175,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-5.6-luna": {
+          "name": "GPT-5.6 Luna",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 0.2,
+            "output": 1.2,
+            "cacheRead": 0.02,
+            "cacheWrite": 0.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 0.4,
+                  "output": 1.8,
+                  "cache_read": 0.04,
+                  "cache_write": 0.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 0.4,
+                  "output": 1.8,
+                  "cache_read": 0.04,
+                  "cache_write": 0.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.1-terra": {
+          "name": "GPT-6.1 Terra",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 1,
+            "output": 5,
+            "cacheRead": 0.05,
+            "cacheWrite": 1.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 2,
+                  "output": 7.5,
+                  "cache_read": 0.1,
+                  "cache_write": 2.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 2,
+                  "output": 7.5,
+                  "cache_read": 0.1,
+                  "cache_write": 2.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.2-sol-healthcare": {
+          "name": "GPT-6.2 Sol Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.5-pro": {
+          "name": "GPT-5.5 Pro",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 30,
+            "output": 180,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 60,
+                  "output": 270
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 60,
+                  "output": 270,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-4o-mini": {
+          "name": "GPT-4o mini",
+          "contextWindow": 128000,
+          "maxInputTokens": null,
+          "maxOutputTokens": 16384,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.15,
+            "output": 0.6,
+            "cacheRead": 0.075,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-6-astra": {
+          "name": "GPT-6 Astra",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 10,
+            "output": 50,
+            "cacheRead": 1,
+            "cacheWrite": 12.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 20,
+                  "output": 75,
+                  "cache_read": 2,
+                  "cache_write": 25
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 20,
+                  "output": 75,
+                  "cache_read": 2,
+                  "cache_write": 25,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.4": {
+          "name": "GPT-5.4",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2.5,
+            "output": 15,
+            "cacheRead": 0.25,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 5,
+                  "output": 22.5,
+                  "cache_read": 0.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 5,
+                  "output": 22.5,
+                  "cache_read": 0.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "text-embedding-3-large": {
+          "name": "text-embedding-3-large",
+          "contextWindow": 8191,
+          "maxInputTokens": null,
+          "maxOutputTokens": 3072,
+          "capabilities": {
+            "tools": false,
+            "reasoning": false,
+            "structuredOutput": null,
+            "imageInput": false,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.13,
+            "output": 0,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "text-embedding-ada-002": {
+          "name": "text-embedding-ada-002",
+          "contextWindow": 8192,
+          "maxInputTokens": null,
+          "maxOutputTokens": 1536,
+          "capabilities": {
+            "tools": false,
+            "reasoning": false,
+            "structuredOutput": null,
+            "imageInput": false,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.1,
+            "output": 0,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-4.1": {
+          "name": "GPT-4.1",
+          "contextWindow": 1047576,
+          "maxInputTokens": null,
+          "maxOutputTokens": 32768,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 2,
+            "output": 8,
+            "cacheRead": 0.5,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-6-sol": {
+          "name": "GPT-6 Sol",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.2,
+            "cacheWrite": 2.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.4,
+                  "cache_write": 5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.4,
+                  "cache_write": 5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.6-sol": {
+          "name": "GPT-5.6 Sol",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 5,
+            "output": 30,
+            "cacheRead": 0.5,
+            "cacheWrite": 6.25,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "cache_write": 12.5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6-luna": {
+          "name": "GPT-6 Luna",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 0.1,
+            "output": 0.5,
+            "cacheRead": 0.01,
+            "cacheWrite": 0.125,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 0.2,
+                  "output": 0.75,
+                  "cache_read": 0.02,
+                  "cache_write": 0.25
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 0.2,
+                  "output": 0.75,
+                  "cache_read": 0.02,
+                  "cache_write": 0.25,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-5.4-mini": {
+          "name": "GPT-5.4 mini",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.75,
+            "output": 4.5,
+            "cacheRead": 0.075,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-6-luna-healthcare": {
+          "name": "GPT-6 Luna Healthcare",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 0.1,
+            "output": 0.5,
+            "cacheRead": 0.01,
+            "cacheWrite": 0.125,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 0.2,
+                  "output": 0.75,
+                  "cache_read": 0.02,
+                  "cache_write": 0.25
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 0.2,
+                  "output": 0.75,
+                  "cache_read": 0.02,
+                  "cache_write": 0.25,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-6.2-astra": {
+          "name": "GPT-6.2 Astra",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 8,
+            "output": 40,
+            "cacheRead": 0.4,
+            "cacheWrite": 10,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 16,
+                  "output": 60,
+                  "cache_read": 0.8,
+                  "cache_write": 20,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-daybreak-red-latest": {
+          "name": "Daybreak Red",
+          "contextWindow": 400000,
+          "maxInputTokens": 272000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 12.5,
+            "output": 75,
+            "cacheRead": 1.25,
+            "cacheWrite": 15.625,
+            "reasoning": null
+          }
+        },
+        "gpt-4o-2024-11-20": {
+          "name": "GPT-4o (2024-11-20)",
+          "contextWindow": 128000,
+          "maxInputTokens": null,
+          "maxOutputTokens": 16384,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 2.5,
+            "output": 10,
+            "cacheRead": 1.25,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-5.5": {
+          "name": "GPT-5.5",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 5,
+            "output": 30,
+            "cacheRead": 0.5,
+            "cacheWrite": null,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 10,
+                  "output": 45,
+                  "cache_read": 1,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "gpt-4.1-mini": {
+          "name": "GPT-4.1 mini",
+          "contextWindow": 1047576,
+          "maxInputTokens": null,
+          "maxOutputTokens": 32768,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.4,
+            "output": 1.6,
+            "cacheRead": 0.1,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-6.2-sol": {
+          "name": "GPT-6.2 Sol",
+          "contextWindow": 1050000,
+          "maxInputTokens": 922000,
+          "maxOutputTokens": 128000,
+          "capabilities": {
+            "tools": true,
+            "reasoning": true,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "tiered",
+            "input": 2,
+            "output": 10,
+            "cacheRead": 0.1,
+            "cacheWrite": 2.5,
+            "reasoning": null,
+            "tiers": [
+              {
+                "condition": {
+                  "contextTokens": {
+                    "gt": 200000
+                  }
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5
+                }
+              },
+              {
+                "condition": {
+                  "source": "models.dev",
+                  "tier": 0
+                },
+                "rates": {
+                  "input": 4,
+                  "output": 15,
+                  "cache_read": 0.2,
+                  "cache_write": 5,
+                  "tier": {
+                    "type": "context",
+                    "size": 272000
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "text-embedding-3-small": {
+          "name": "text-embedding-3-small",
+          "contextWindow": 8191,
+          "maxInputTokens": null,
+          "maxOutputTokens": 1536,
+          "capabilities": {
+            "tools": false,
+            "reasoning": false,
+            "structuredOutput": null,
+            "imageInput": false,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 0.02,
+            "output": 0,
+            "cacheRead": null,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-4o-2024-08-06": {
+          "name": "GPT-4o (2024-08-06)",
+          "contextWindow": 128000,
+          "maxInputTokens": null,
+          "maxOutputTokens": 16384,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 2.5,
+            "output": 10,
+            "cacheRead": 1.25,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        },
+        "gpt-4o": {
+          "name": "GPT-4o",
+          "contextWindow": 128000,
+          "maxInputTokens": null,
+          "maxOutputTokens": 16384,
+          "capabilities": {
+            "tools": true,
+            "reasoning": false,
+            "structuredOutput": true,
+            "imageInput": true,
+            "audioInput": false,
+            "audioOutput": false
+          },
+          "pricing": {
+            "currency": "USD",
+            "basis": "million-tokens",
+            "type": "flat",
+            "input": 2.5,
+            "output": 10,
+            "cacheRead": 1.25,
+            "cacheWrite": null,
+            "reasoning": null
+          }
+        }
+      }
+    }
+  }
+}

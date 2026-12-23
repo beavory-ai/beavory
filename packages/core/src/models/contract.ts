@@ -124,10 +124,6 @@ export interface ModelProviderRegistration {
   id: string;
   create(modelId: string): ModelAdapter;
   metadata?: MetadataResolver;
-  endpoint?: string;
-  metadataPartition?: string;
-  catalogModelRef?: (ref: ModelRef) => ModelRef | null;
-  catalogMappingVersion?: number;
 }
 /**
  * A model to run: an adapter, a Controller-resolved Model or ModelRef, or a string. A string is `"modelId"`, on the

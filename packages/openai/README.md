@@ -101,11 +101,35 @@ markers, history breakpoints or cache policy. Stable sections can precede changi
 sections using `order`; native cache options pass through only when configured.
 Cache hits still depend on the endpoint/model and the actual prompt prefix.
 
-`model.profile()` reads a cached/bundled metadata snapshot without starting network
-requests. `await model.refreshProfile()` explicitly refreshes provider metadata;
-metadata may be incomplete and carries provenance.
-The bundled OpenAI catalog applies to the default OpenAI endpoint. A gateway
-selected through `baseURL` or `OPENAI_BASE_URL` uses its own endpoint identity.
+Model profiles (name, context window, token limits, capabilities and pricing) come
+from [models.dev](https://models.dev). They are informational: the Agent never reads
+them.
+
+- `model.profile()` performs no I/O. It reads the newest data this process holds:
+  the last successful download, otherwise the OpenAI data bundled with the package.
+- `await model.refreshProfile()` downloads `https://models.dev/api.json` now. The
+  download is shared by the whole process: concurrent calls make one request, and
+  afterwards every model on every connection reads the new data. It never rejects:
+  after a failed download (or an aborted `signal`) profiles keep the newest data
+  held, and a failure marks them `metadata.freshness: "stale"` until a later refresh
+  succeeds. `void model.refreshProfile()` runs it in the background. Nothing else
+  downloads profiles.
+- The endpoint is matched by base URL. The default OpenAI endpoint uses the models.dev
+  `openai` entry; any other `baseURL` is compared with each models.dev provider's `api`
+  URL, ignoring host case, the default port, credentials, the query and trailing
+  slashes; a base URL that is not http(s) matches no provider. OpenRouter, DeepSeek
+  and other listed endpoints get profiles after the first successful refresh.
+- `model.models()` returns the profiles of the matched provider's models, the selected
+  model first.
+- A model a Controller obtains through `OpenAIPlugin`, for example after
+  `session.model.switch("gpt-4.1")`, reads the same data: `session.model.info()`
+  returns its `profile()` and `session.model.list()` its `models()`.
+- Unlisted endpoints, such as local Ollama or vLLM servers, get an empty profile
+  (`metadata.completeness: "unavailable"`), and `models()` returns only the selected
+  model.
+
+The bundled data is the models.dev `openai` entry; its MIT notice ships as
+`MODELS-DEV-LICENSE`.
 
 `OpenAIChat`, `OpenAIEmbedding` and `OpenAIPlugin` are the public runtime exports. The low-level
 adapters are internal implementations. `OpenAIAPI`, `OpenAIChatOptions`,

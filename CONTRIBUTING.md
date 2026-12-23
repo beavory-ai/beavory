@@ -115,6 +115,11 @@ git push origin opentelemetry@0.1.0
 ```
 
 Use the next unpublished version, rather than copying the example version.
+Before tagging `openai@x.y.z`, run `pnpm models:update` and commit
+`packages/openai/src/profiles.json` if it changed. The command downloads models.dev
+and keeps only its `openai` entry; `--source <file>` reads a saved `api.json`
+instead. The bundled data is refreshed whenever `@tessar/openai` is released for any
+reason, but never release the package only to update model data.
 Pushes to `release` and pull requests run CI. Wait for the `release` branch's CI
 to succeed before pushing a package tag for that commit. Package tags trigger
 `.github/workflows/release.yml`, which checks the latest push CI run for the

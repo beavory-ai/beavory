@@ -1,9 +1,17 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { queryObjects } from "node:v8";
 import { MAX_MODEL_HANDLES, ModelRegistry } from "../../src/models/registry.js";
-import { MAX_CACHED_PROFILES } from "../../src/models/resolver.js";
+import { emptyProfile, MAX_CACHED_PROFILES, ProfileResolver } from "../../src/models/resolver.js";
+import type { ModelAdapter } from "../../src/models/contract.js";
+
+/** An adapter without profiles of its own: the registry resolves them through `metadata`. */
+const plain = (providerId: string) => (modelId: string): ModelAdapter => ({
+  ref: { providerId, modelId },
+  validate() { },
+  async *stream() { },
+});
 it("releases provider factories and model handles on shutdown", async () => {
-  class Provider { readonly id = "owned"; create(): never { throw Error("unused"); } }
+  class Provider { readonly id = "owned"; create = plain("owned"); }
   const registry = new ModelRegistry();
   async function seed() {
     registry.registerProvider(new Provider());
@@ -19,15 +27,13 @@ it("removes a detached provider's cached and in-flight profiles without clearing
   const gate = Promise.withResolvers<void>();
   try {
     const remove = registry.registerProvider({
-      id: "reloadable", metadataPartition: "stable",
-      create() { throw Error("unused"); }, metadata: { async resolve() { await gate.promise; return { name: "old" }; } },
+      id: "reloadable", create: plain("reloadable"), metadata: { async resolve() { await gate.promise; return { name: "old" }; } },
     });
     const old = registry.get({ providerId: "reloadable", modelId: "m" });
     const pending = old.refreshProfile();
     remove();
     registry.registerProvider({
-      id: "reloadable", metadataPartition: "stable",
-      create() { throw Error("unused"); }, metadata: { async resolve() { return { name: "new" }; } },
+      id: "reloadable", create: plain("reloadable"), metadata: { async resolve() { return { name: "new" }; } },
     });
     const current = registry.get({ providerId: "reloadable", modelId: "m" });
     const replacement = current.refreshProfile();
@@ -42,7 +48,7 @@ it("does not retain profiles after repeated provider removal", async () => {
   try {
     for (let index = 0; index < 10; index++) {
       const remove = registry.registerProvider({
-        id: "reloadable", create() { throw Error("unused"); },
+        id: "reloadable", create: plain("reloadable"),
         metadata: { async resolve() { return { name: "profile" }; } },
       });
       await registry.get({ providerId: "reloadable", modelId: "m" }).refreshProfile();
@@ -56,7 +62,7 @@ it.each([false, true])("isolates profiles for separate connections (concurrent: 
   const registry = new ModelRegistry();
   const gate = Promise.withResolvers<void>();
   registry.registerProvider({
-    id: "custom", create() { throw Error("unused adapter"); },
+    id: "custom", create: plain("custom"),
     metadata: {
       async resolve(ref) {
         await gate.promise;
@@ -95,20 +101,12 @@ it("forgets retained connections when a provider is detached or replaced", () =>
     expect(registry.resolve(next.ref)).toBe(next);
   } finally { registry.dispose(); }
 });
-it("resolves metadata automatically while its synchronous getter remains immutable", async () => {
+it("resolves metadata on refreshProfile() while its synchronous getter remains immutable", async () => {
   let calls = 0;
-  const registry = new ModelRegistry({
-    catalog: {
-      revision: "fixture",
-      fetchedAt: "2026-10-15T00:00:00Z",
-      entries: {},
-    },
-  });
+  const registry = new ModelRegistry();
   registry.registerProvider({
     id: "custom",
-    create: () => {
-      throw Error("unused adapter");
-    },
+    create: plain("custom"),
     metadata: {
       resolve: async () => {
         calls++;
@@ -128,46 +126,17 @@ it("resolves metadata automatically while its synchronous getter remains immutab
   expect(Object.isFrozen(model.profile().capabilities)).toBe(true);
   registry.dispose();
 });
-it("marks stale snapshots and automatically refreshes a selected handle after 24 hours", async () => {
-  let now = Date.parse("2026-10-15T00:00:00Z"),
-    calls = 0;
-  const registry = new ModelRegistry({
-    clock: { now: () => new Date(now).toISOString() },
-  });
-  registry.registerProvider({
-    id: "ttl",
-    create: () => {
-      throw Error("unused");
-    },
-    metadata: { resolve: async () => ({ name: "refresh-" + ++calls }) },
-  });
-  const ref = { providerId: "ttl", modelId: "custom" },
-    model = registry.get(ref);
-  await model.refreshProfile();
-  now += 24 * 60 * 60 * 1000;
-  expect(model.profile().metadata.freshness).toBe("stale");
-  expect(registry.get(ref)).toBe(model);
-  await new Promise<void>((resolve) => queueMicrotask(resolve));
-  expect(calls).toBe(2);
-  registry.dispose();
-});
-it("keeps account caches isolated and unknown models available with partial profiles", async () => {
+it("keeps registries' caches isolated and unknown models available with partial profiles", async () => {
   const one = new ModelRegistry(),
     two = new ModelRegistry();
   one.registerProvider({
     id: "private",
-    metadataPartition: "one",
-    create: () => {
-      throw Error("unused");
-    },
+    create: plain("private"),
     metadata: { resolve: async () => ({ name: "account one" }) },
   });
   two.registerProvider({
     id: "private",
-    metadataPartition: "two",
-    create: () => {
-      throw Error("unused");
-    },
+    create: plain("private"),
     metadata: { resolve: async () => ({ name: "account two" }) },
   });
   const a = one.get({ providerId: "private", modelId: "custom" }),
@@ -183,7 +152,7 @@ it("keeps account caches isolated and unknown models available with partial prof
 it("caps retained model handles and cached profiles", async () => {
   const registry = new ModelRegistry();
   try {
-    registry.registerProvider({ id: "many", create() { throw Error("unused"); } });
+    registry.registerProvider({ id: "many", create: plain("many") });
     const first = registry.get({ providerId: "many", modelId: "m-0" });
     for (let index = 1; index <= MAX_MODEL_HANDLES; index++)
       registry.get({ providerId: "many", modelId: "m-" + index });
@@ -192,5 +161,90 @@ it("caps retained model handles and cached profiles", async () => {
     expect(handles.size).toBe(MAX_MODEL_HANDLES);
     expect(registry.get({ providerId: "many", modelId: "m-0" })).not.toBe(first);
     expect(registry.resolver.cache.size).toBeLessThanOrEqual(MAX_CACHED_PROFILES);
+  } finally { registry.dispose(); }
+});
+
+it("delegates profile(), refreshProfile() and models() to an adapter that implements Model", async () => {
+  const registry = new ModelRegistry();
+  const ref = { providerId: "own", modelId: "m" };
+  const profile = { ...emptyProfile(ref), name: "adapter" };
+  const others = [profile, { ...emptyProfile({ ...ref, modelId: "n" }), name: "other" }];
+  const refreshProfile = vi.fn(async () => profile);
+  const resolve = vi.fn(async () => ({ name: "resolver" }));
+  try {
+    registry.registerProvider({
+      id: "own",
+      metadata: { resolve },
+      create: (modelId) => ({
+        ref: { ...ref, modelId }, validate() { }, async *stream() { },
+        profile: () => profile, refreshProfile, models: () => others,
+      }),
+    });
+    const model = registry.get(ref);
+    expect(model.profile()).toBe(profile);
+    const signal = new AbortController().signal;
+    await expect(model.refreshProfile({ signal })).resolves.toBe(profile);
+    expect(refreshProfile).toHaveBeenCalledOnce();
+    expect(model.models?.()).toBe(others);
+    expect(resolve).not.toHaveBeenCalled();
+  } finally { registry.dispose(); }
+});
+
+it("keeps a late refresh of a replaced provider's handle apart from the replacement's refresh", async () => {
+  const registry = new ModelRegistry();
+  const gate = Promise.withResolvers<void>();
+  try {
+    const remove = registry.registerProvider({
+      id: "p", create: plain("p"),
+      metadata: { async resolve() { await gate.promise; return { name: "old" }; } },
+    });
+    const old = registry.get({ providerId: "p", modelId: "m" });
+    remove();
+    registry.registerProvider({
+      id: "p", create: plain("p"),
+      metadata: { async resolve() { await gate.promise; return { name: "new" }; } },
+    });
+    const replacement = registry.get({ providerId: "p", modelId: "m" });
+    const late = old.refreshProfile(), current = replacement.refreshProfile();
+    gate.resolve();
+    expect((await late).name).toBeNull();
+    expect((await current).name).toBe("new");
+    expect(replacement.profile().name).toBe("new");
+    expect(old.profile().name).toBeNull();
+  } finally { gate.resolve(); registry.dispose(); }
+});
+
+it("never shares an in-flight resolution between two registrations of one provider id", async () => {
+  const resolver = new ProfileResolver();
+  const gate = Promise.withResolvers<void>();
+  const ref = { providerId: "p", modelId: "m" };
+  const registration = (name: string) => ({
+    id: "p", create: plain("p"),
+    metadata: { async resolve() { await gate.promise; return { name }; } },
+  });
+  const one = resolver.resolve(ref, registration("one")), two = resolver.resolve(ref, registration("two"));
+  gate.resolve();
+  expect((await one).name).toBe("one");
+  expect((await two).name).toBe("two");
+});
+
+it("does not read an adapter's own profile for a ref on another connection", async () => {
+  const registry = new ModelRegistry();
+  const refreshProfile = vi.fn(async () => emptyProfile({ providerId: "own", modelId: "m" }));
+  try {
+    registry.registerProvider({
+      id: "own",
+      create: (modelId) => ({
+        ref: { providerId: "own", modelId, connectionId: "plugin" }, validate() { }, async *stream() { },
+        profile: () => ({ ...emptyProfile({ providerId: "own", modelId, connectionId: "plugin" }), name: "adapter" }),
+        refreshProfile, models: () => [],
+      }),
+    });
+    expect(registry.get({ providerId: "own", modelId: "m", connectionId: "plugin" }).profile().name).toBe("adapter");
+    const other = registry.get({ providerId: "own", modelId: "m", connectionId: "other" });
+    expect(other.profile()).toMatchObject({ connectionId: "other", name: null });
+    expect(other.models).toBeUndefined();
+    await other.refreshProfile();
+    expect(refreshProfile).not.toHaveBeenCalled();
   } finally { registry.dispose(); }
 });

@@ -5,6 +5,7 @@ export const GRAPH_RUN_STATUS = {
   RUNNING: "running",
   SUSPENDED: "suspended",
   COMPLETED: "completed",
+  STOPPED: "stopped",
   FAILED: "failed",
   CANCELLED: "cancelled",
 } as const;
@@ -21,6 +22,9 @@ export interface GraphRun {
   state: JsonObject | null;
   interrupts: GraphInterrupt[];
   checkpoint: GraphCheckpoint | null;
+  /** The ended run's outcome `reason`; null while it runs or is suspended. */
+  reason: string | null;
+  /** A failed run's error; null otherwise. */
   error: ErrorInfo | null;
   createdAt: string;
   updatedAt: string;
@@ -36,11 +40,15 @@ export interface GraphStepRecord {
   state: JsonObject;
   createdAt: string;
 }
-/** `context`, when set, replaces the run's stored context: the context a resume ran with. */
+/**
+ * `context`, when set, replaces the run's stored context: the context a resume ran with. A failed run's reason is its
+ * error's code; a cancelled or stopped run has a reason and no error.
+ */
 export type GraphRunOutcome = (
   | { status: "suspended"; state: JsonObject; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint }
   | { status: "completed"; state: JsonObject }
-  | { status: "failed" | "cancelled"; error: ErrorInfo }
+  | { status: "failed"; error: ErrorInfo }
+  | { status: "cancelled" | "stopped"; reason: string }
 ) & { context?: JsonObject | null };
 export interface CreateGraphRun {
   graphId: string;
@@ -57,7 +65,7 @@ export type GraphRunsQuery = { graphId: string; status?: GraphRunStatus } & Stat
  */
 export interface GraphStore {
   create(run: CreateGraphRun): Promise<GraphRun>;
-  /** Takes a `suspended` run, or a `running` one whose lease expired, for a new writer. */
+  /** Takes a `suspended` or `failed` run, or a `running` one whose lease expired, for a new writer. */
   claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun>;
   /** Extends a `running` run's lease and bumps its version, so a renew and a claim at one version never both win. */
   renew(graphId: string, runId: string, version: number): Promise<GraphRun>;

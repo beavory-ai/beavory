@@ -94,13 +94,15 @@ Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, 
 | First event | `graph.started` (with `runId` and the stored run's `createdAt` as `startedAt`) |
 | Saving | after every step |
 | A failure | stored as `failed`, and the outcome is `failed`. The error keeps its `cause` |
-| A caller abort | stored as `cancelled`, and the outcome is `cancelled` |
-| A consumer that leaves `stream` early | stored as `cancelled`; no further node starts |
+| A caller abort | stored as `cancelled` with its `reason`, and the outcome is `cancelled` |
+| The step limit | stored as `stopped` with reason `GraphStepLimit` (`GRAPH_STOP_REASON.STEP_LIMIT`), and the outcome is `stopped` |
+| A consumer that leaves `stream` early | only stops reading, as with an Agent stream: the run goes on to its end and is stored with its outcome; the `signal` or an abort cancels it |
 | An outcome the store refuses | stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects |
 | A second concurrent resume | rejected with `GraphRunConflict` |
 | A crashed run | stays `running`; its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs. Once that expires, `graph.run({ recover: { runId } }, { store })` continues it after its last stored step, and the old writer stops at its next write with `GraphRunConflict` |
+| A failed run | `graph.run({ recover: { runId } }, { store })` retries it from the state before the failed step, as an Agent recover retries a failed execution |
 | A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
-| A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
+| A resume or recover whose next step is outside `maxSteps` | ends `stopped` with reason `GraphStepLimit`, as an Agent resume past its `maxTurns` |
 
 `MemoryGraphStore` is an in-process store for tests and development. Database stores:
 
@@ -130,7 +132,6 @@ Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 - `GraphUnknownNode`
 - `GraphStateConflict`
 - `GraphJoinIncomplete`
-- `GraphStepLimit`
 - `GraphNodeFailed`
 - `GraphRunNotFound`
 - `GraphRunConflict`

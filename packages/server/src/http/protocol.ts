@@ -1,4 +1,4 @@
-import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type ErrorInfo, type RuntimeState } from "@tessar/core";
+import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope, type AgentCallOptions, type ErrorInfo, type RuntimeState, type SessionCallOptions } from "@tessar/core";
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
@@ -66,7 +66,6 @@ export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
   INVALID: "GraphInvalid",
-  STEP_LIMIT: "GraphStepLimit",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
@@ -114,7 +113,7 @@ const ERROR_STATUS_BY_CODE = new Map<string, number>([
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, GRAPH_ERROR_CODE.STEP_LIMIT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
     "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
   // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.
@@ -200,9 +199,14 @@ export function validateFields(data: Record<string, unknown>): void {
     if (key === "content") normalizeContent(field as Parameters<typeof normalizeContent>[0]);
   }
 }
-/** AgentCallOptions as JSON, with `outputJsonSchema` for `outputSchema`; Sessions own `id` and `scope`, so their calls take the smaller list. */
-export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "outputJsonSchema"] as const;
-export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const;
+/** A core call's options as JSON: the request's signal is the server's, and `outputSchema` travels as `outputJsonSchema`. */
+type WireCallOptionKey<T> = Exclude<keyof T, "signal" | "outputSchema"> | "outputJsonSchema";
+/**
+ * AgentCallOptions as JSON; Sessions own `id` and `scope`, so their calls take the smaller list. `parity.types.test.ts`
+ * checks each list is complete.
+ */
+export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "outputJsonSchema"] as const satisfies readonly WireCallOptionKey<SessionCallOptions>[];
+export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const satisfies readonly WireCallOptionKey<AgentCallOptions>[];
 export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
   if (options === undefined) return {};
   if (!options || typeof options !== "object" || Array.isArray(options)) bad("options must be an object");

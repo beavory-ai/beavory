@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { append, END, Graph, last, reduce } from "../src/index.js";
+import { DEFAULT_CANCEL_REASON } from "@tessar/core";
+import { append, END, Graph, GRAPH_ERROR_CODE, GRAPH_STOP_REASON, last, MemoryGraphStore, reduce } from "../src/index.js";
 import { outcomeError } from "../src/engine.js";
 
 const deferred = <T = void>() => {
@@ -106,10 +107,16 @@ describe("superstep engine", () => {
     expect(await graph.run({ log: ["start"] })).toEqual(failed({ code: "GraphNodeFailed", details: expect.objectContaining({ cause: expect.objectContaining({ message: expect.any(String) }) }) }));
   });
 
-  it("maxSteps stops a runaway loop", async () => {
+  it("maxSteps stops a runaway loop: stopped with reason GraphStepLimit and no error, as an Agent stops at MaxTurns", async () => {
     const graph = new Graph({ id: "g", state: { c: reduce(z.number(), sum, 0) } })
       .node("a", () => ({ c: 1 })).edge("a", "a").start("a");
-    expect(await graph.run({}, { maxSteps: 3 })).toMatchObject({ status: "failed", state: { c: 3 }, error: { code: "GraphStepLimit", details: { step: 3 } } });
+    expect(await graph.run({}, { maxSteps: 3 })).toMatchObject({ status: "stopped", reason: "GraphStepLimit", state: { c: 3 }, error: null, endedAt: expect.any(String) });
+    const store = new MemoryGraphStore();
+    await graph.run({}, { maxSteps: 3, store, runId: "r1" });
+    expect(await store.get("g", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", state: { c: 3 }, error: null, leaseExpiresAt: null });
+    // A stop reason, as an Agent's MaxTurns, not an error code.
+    expect(GRAPH_STOP_REASON).toEqual({ STEP_LIMIT: "GraphStepLimit" });
+    expect(Object.values(GRAPH_ERROR_CODE)).not.toContain("GraphStepLimit");
   });
 
   it("a failing node aborts its siblings", async () => {
@@ -163,7 +170,7 @@ describe("superstep engine", () => {
     expect(ran).toBe(false);
   });
 
-  it("caller abort resolves cancelled with the abort reason", async () => {
+  it("caller abort resolves cancelled with core's default reason for an Error reason, and no error", async () => {
     const controller = new AbortController();
     const started = deferred();
     const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
@@ -176,7 +183,7 @@ describe("superstep engine", () => {
     await started.promise;
     const reason = new Error("stop");
     controller.abort(reason);
-    expect(await running).toMatchObject({ status: "cancelled", error: { message: "stop" } });
+    expect(await running).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
   });
 
   it("stream yields node.end in completion order and step.end after merge", async () => {
@@ -210,17 +217,32 @@ describe("superstep engine", () => {
     expect(types.indexOf("node.progress")).toBeLessThan(types.indexOf("node.end"));
   });
 
-  it("breaking out of stream aborts running nodes", async () => {
-    let aborted = false;
+  it("breaking out of stream only stops reading: the run goes on, and its signal still cancels it", async () => {
+    const release = deferred();
+    const ran = vi.fn(() => ({ v: 2 }));
     const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
+      .node("a", async (_s, ctx) => { ctx.progress("started"); await release.promise; return { v: 1 }; })
+      .node("b", ran).edge("a", "b").edge("b", END).start("a");
+    const store = new MemoryGraphStore();
+    for await (const event of graph.stream({}, { store, runId: "r1" })) if (event.type === "node.progress") break;
+    release.resolve();
+    await vi.waitFor(async () => expect(await store.get("g", "r1")).toMatchObject({ status: "completed", state: { v: 2 } }));
+    expect(ran).toHaveBeenCalledOnce();
+
+    const controller = new AbortController();
+    let aborted: unknown;
+    const waits = new Graph({ id: "w", state: { v: last(z.number().optional()) } })
       .node("a", async (_s, ctx) => {
         ctx.progress("started");
         await new Promise((done) => ctx.signal.addEventListener("abort", done));
-        aborted = ctx.signal.aborted;
+        aborted = ctx.signal.reason;
       })
       .edge("a", END).start("a");
-    for await (const event of graph.stream({})) if (event.type === "node.progress") break;
-    expect(aborted).toBe(true);
+    for await (const event of waits.stream({}, { store, runId: "r2", signal: controller.signal })) if (event.type === "node.progress") break;
+    expect(aborted).toBeUndefined();
+    controller.abort("user left");
+    await vi.waitFor(async () => expect(await store.get("w", "r2")).toMatchObject({ status: "cancelled", reason: "user left", error: null }));
+    expect(aborted).toBe("user left");
   });
 
   it("a node returning a non-object update fails with InvalidData", async () => {

@@ -87,6 +87,16 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(body(agentPath + "/signals").properties).toHaveProperty("scope");
   expect(Object.keys(body(agentPath + "/streams/{streamId}/abort").properties)).toEqual(["reason", "scope"]);
   expect(Object.keys(body(sessionPath + "/abort").properties)).toEqual(["reason", "streamId"]);
+  // A Session takes a model id or a ModelRef, and its reads take ?scope, like core createSession and getSession.
+  expect(body(agentPath + "/sessions").properties.model).toEqual({ anyOf: [{ type: "string" }, { $ref: "#/components/schemas/ModelRef" }] });
+  for (const suffix of ["", "/queue", "/model", "/models", "/state", "/state/stream"])
+    expect(op(sessionPath + suffix, "get").parameters.map(parameter => parameter.name), suffix).toEqual(["agentId", "sessionId", "scope"]);
+  const threadPath = sessionPath + "/threads/{threadId}";
+  expect(op(sessionPath + "/threads", "get").parameters.map(parameter => parameter.name)).toEqual(["agentId", "sessionId", "limit", "cursor", "scope"]);
+  for (const suffix of ["", "/snapshot", "/checkpoints/{checkpointId}", "/streams/{streamId}", "/interrupts/{interruptId}"])
+    expect(op(threadPath + suffix, "get").parameters.map(parameter => parameter.name).slice(-1), suffix).toEqual(["scope"]);
+  for (const suffix of ["/history", "/checkpoints", "/streams", "/turns", "/model-attempts", "/tool-executions", "/interrupts"])
+    expect(op(threadPath + suffix, "get").parameters.map(parameter => parameter.name), suffix).toContain("scope");
   expect(body(sessionPath + "/follow-up").properties).toHaveProperty("options");
   expect(body(sessionPath + "/resume").required).toEqual(["interrupt", "value"]);
   expect(body(sessionPath + "/recover").required).toEqual(["streamId"]);
@@ -107,6 +117,6 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["tessar-thread-id"]);
   expect(headers(op(graphPath + "/stream", "post"))).toEqual(["tessar-run-id"]);
   expect(json(op(graphPath + "/run", "post"), "200")).toEqual({ $ref: "#/components/schemas/GraphOutcome" });
-  expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"] });
+  expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "reason", "state", "interrupts", "error", "startedAt", "endedAt"] });
   expect(document.components.schemas.GraphOutcome!.properties).not.toHaveProperty("checkpoint");
 });

@@ -394,7 +394,7 @@ completed
 }
 ```
 
-A node that calls `ctx.progress(value)` adds a line such as `  write progress {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1; a run stopped by Ctrl+C or a stop signal is stored as `cancelled`, prints `cancelled: <code>: <message>` and exits with status 1 too. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
+A node that calls `ctx.progress(value)` adds a line such as `  write progress {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1; a run stopped by Ctrl+C or a stop signal is stored as `cancelled`, prints `cancelled: <reason>` and exits with status 1 too, and so does a run that reached the step limit, with `stopped: GraphStepLimit`. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
 
 ### Resume a paused run
 
@@ -418,15 +418,15 @@ npx @tessar/cli graph resume publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e --answ
 
 The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` names the interrupt the answer is for; it is accepted only when that interrupt is the only one pending, and with several pending the CLI refuses it (`This run has several interrupts (...) and a resume answers them all`), because a resume cannot leave some unanswered. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
 
-### Recover a crashed run
+### Retry a failed run or recover a crashed one
 
-A run whose process died, for example killed in the middle of a node, stays `running`. Once its 5-minute lease expires, continue it from the step after its last stored one:
+A run that failed, for example because a service a node calls was down, can be retried from the step that failed. A run whose process died, for example killed in the middle of a node, stays `running`; once its 5-minute lease expires, it can be continued the same way, from the step after its last stored one:
 
 ```sh
 npx @tessar/cli graph recover publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e
 ```
 
-It prints like `run`. A run whose lease is still live, or that is not `running`, is rejected with `GraphRunConflict`; see [Recover a crashed run](../reference/graph.md#recover-a-crashed-run).
+It prints like `run`. A run whose lease is still live, or that completed, stopped or was cancelled, is rejected with `GraphRunConflict`; see [Recover a failed or crashed run](../reference/graph.md#recover-a-failed-or-crashed-run).
 
 ### List runs
 
@@ -440,7 +440,7 @@ npx @tessar/cli graph runs publish --limit 20 --cursor <cursor>
 ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e  suspended  2026-12-18T08:53:46.010Z
 ```
 
-Each line is a run ID, its status and when it was created, newest created first. `--status` filters by `running`, `suspended`, `completed`, `failed` or `cancelled`. `--limit` sets the page size (1 to 200). When there are more runs, the last line is `Next cursor: <cursor>`; pass that value as `--cursor` to print the next page. A cursor belongs to one graph and one `--status`: repeat the same `--status` with it, or the CLI rejects it with `Cursor belongs to another query`. `--limit` may change between pages.
+Each line is a run ID, its status and when it was created, newest created first. `--status` filters by `running`, `suspended`, `completed`, `stopped`, `failed` or `cancelled`. `--limit` sets the page size (1 to 200). When there are more runs, the last line is `Next cursor: <cursor>`; pass that value as `--cursor` to print the next page. A cursor belongs to one graph and one `--status`: repeat the same `--status` with it, or the CLI rejects it with `Cursor belongs to another query`. `--limit` may change between pages.
 
 ### Memory and database stores
 

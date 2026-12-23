@@ -68,7 +68,8 @@ test.each([
   expect(state.status).toBe("suspended");
   const abort = path + "/streams/" + result.streamId + "/abort";
   expect((await post("alice", abort, {})).status).toBe(204);
-  expect((await post("alice", abort, {})).status).toBe(404);
+  // A Controller stores the ended execution, so its abort is a conflict; a standalone Agent keeps nothing once it ends.
+  expect((await post("alice", abort, {})).status).toBe(controlled ? 409 : 404);
   if (controlled) {
     expect(model.calls).toHaveLength(1);
     const response = await post("alice", path + "/stream", {

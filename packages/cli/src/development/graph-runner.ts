@@ -4,7 +4,8 @@ import { FAILED_EXIT_CODE, graphCommand, parseGraphCommand, type GraphModule } f
 import { loadProject, PROJECT_MODULE, type Project } from "./project.js";
 
 const controller = new AbortController();
-const stop = (reason: string) => { if (!controller.signal.aborted) controller.abort(new Error("Stopped by " + reason)); };
+// A string reason, so a cancelled run records it as its message, as an Agent does.
+const stop = (reason: string) => { if (!controller.signal.aborted) controller.abort("Stopped by " + reason); };
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => stop(signal));
 // The CLI process forwards its own stop signals as a "shutdown" message, and its exit disconnects this process.
 process.on("message", message => { if (message === "shutdown") stop("shutdown"); });

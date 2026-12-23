@@ -252,7 +252,7 @@ Each Session remembers its own selected model, starting with the Agent's model o
 ```ts
 console.log(session.model.get());  // "openai/gpt-4.1": providerId/modelId
 console.log(session.model.name()); // "gpt-4.1"
-console.log(session.model.list().map(model => model.id)); // models the Controller's providers know
+console.log(session.model.list().map(model => model.id)); // the selected model, then the others on its connection
 console.log(session.model.info().options);                // options stored with the selection
 
 await session.model.switch("gpt-4.1-mini");     // same provider and connection

@@ -1,6 +1,6 @@
 import { expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import type { ErrorInfo, JsonValue } from "@tessar/core";
+import type { ErrorInfo, JsonValue, StreamOutcome } from "@tessar/core";
 import {
   defineNodeInterruption, END, Graph, last, type GraphCheckpoint, type GraphEvent, type GraphInterrupt, type GraphInterruptOf, type GraphOutcome, type GraphState,
 } from "../src/index.js";
@@ -24,7 +24,8 @@ it("types the outcome from the graph", () => {
       const outcome = await graph.run({});
       expectTypeOf(outcome).toEqualTypeOf<GraphOutcome<typeof graph>>();
       expectTypeOf(outcome.state).toEqualTypeOf<GraphState<typeof graph>>();
-      expectTypeOf(outcome.status).toEqualTypeOf<"completed" | "suspended" | "failed" | "cancelled">();
+      expectTypeOf(outcome.status).toEqualTypeOf<"completed" | "suspended" | "stopped" | "failed" | "cancelled">();
+      expectTypeOf(outcome.reason).toEqualTypeOf<string | null>();
       expectTypeOf(outcome.checkpoint).toEqualTypeOf<GraphCheckpoint | null>();
       expectTypeOf(outcome.error).toEqualTypeOf<ErrorInfo | null>();
       expectTypeOf(outcome.endedAt).toEqualTypeOf<string | null>();
@@ -35,6 +36,13 @@ it("types the outcome from the graph", () => {
       }
     });
   }
+});
+
+it("shares the Agent outcome's status values and reason; only the Agent has interrupted", () => {
+  // An unknown tool outcome interrupts an Agent; a graph node has no such state.
+  expectTypeOf<GraphOutcome["status"]>().toEqualTypeOf<Exclude<StreamOutcome["status"], "interrupted">>();
+  expectTypeOf<GraphOutcome["reason"]>().toEqualTypeOf<StreamOutcome["reason"]>();
+  expectTypeOf<GraphOutcome["error"]>().toEqualTypeOf<StreamOutcome["error"]>();
 });
 
 it("types stream events and narrows node.progress by node", () => {

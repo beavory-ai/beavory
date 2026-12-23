@@ -218,7 +218,7 @@ A graph's state is one object. You declare each field with a reducer that takes 
 - **Every write is checked.** The run input is parsed by the composed schema, and each update is parsed field by field when its step merges. A field set to `undefined` is not a write, so `{ summary: undefined }` leaves `summary` as it was.
 - **`reduce()` checks its start.** `initial` must match the schema, or `reduce()` throws `InvalidConfiguration`. `fn` gets parsed values and must return JSON.
 - **State is JSON.** Schema outputs must be JSON (strings, numbers, booleans, `null`, arrays and plain objects), because runs are [stored](#store-runs) and [checkpointed](#wait-for-a-person). Keep Dates, class instances and functions out of it.
-- **`resume` and `recover` are reserved.** `run({ resume })` continues a paused run and `run({ recover })` a crashed one, so no field can have those names: `new Graph()` throws `GraphInvalid`.
+- **`resume` and `recover` are reserved.** `run({ resume })` continues a paused run and `run({ recover })` a crashed or failed one, so no field can have those names: `new Graph()` throws `GraphInvalid`.
 
 ### Nodes return updates
 
@@ -381,8 +381,8 @@ const outcome = await draft.run({});
 ### Key points
 
 - Each pass through the loop is a new step, with its own `step.start` and `step.end` events and its own stored step.
-- A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default, and fails with `GraphStepLimit`. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
-- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit fails; a route that returns `END` completes.
+- A loop that never ends stops when the run reaches `maxSteps` steps, 25 by default: the outcome is `stopped` with `reason` `"GraphStepLimit"`, as an Agent stops at a limit. Pass `{ maxSteps }` in the options of `run()` or `stream()` to change it. The limit counts every step of the run, including the ones before a resume.
+- Use your own counter for the normal exit, as `afterImprove` does with `MAX_ATTEMPTS`, and keep `maxSteps` as the safety net. A run that hits the step limit stops; a route that returns `END` completes.
 
 ## Parallel nodes
 
@@ -430,14 +430,15 @@ const outcome = await checks.run({ text: "Call me at 123-45-6789" });
 
 ### The outcome
 
-`run()` resolves with one outcome, and the last event of `stream()` carries the same one. Its `status` says how the run ended:
+`run()` resolves with one outcome, and the last event of `stream()` carries the same one. Its `status` says how the run ended, and `reason` why, with the same values an [Agent outcome](executions.md) uses; an Agent's `interrupted` has no graph equivalent:
 
 | `status` | When | What you have |
 | --- | --- | --- |
-| `"completed"` | No node was left to run | `state` is the final state |
+| `"completed"` | No node was left to run | `state` is the final state; `reason` and `error` are `null` |
 | `"suspended"` | A node is [waiting for a person](#wait-for-a-person) | `interrupts` lists what it waits for, `checkpoint` continues it, `endedAt` is `null` |
-| `"failed"` | A node, route, reducer or update failed, or the run reached `maxSteps` | `error` says why; `state` is the state before the step that failed. See [Handle failures](#handle-failures) |
-| `"cancelled"` | The `signal` aborted after the run started | `error.code` is `Cancelled` and its message is the abort reason's; `state` is the state before the step that was running |
+| `"stopped"` | The run reached `maxSteps` | `reason` is `"GraphStepLimit"`, `error` is `null`; `state` is the state after the last step |
+| `"failed"` | A node, route, reducer or update failed | `error` says why and `reason` is its code; `state` is the state before the step that failed. See [Handle failures](#handle-failures) |
+| `"cancelled"` | The `signal` aborted after the run started | `reason` is a string abort reason, else `"Cancelled"`, as an Agent records it; `error` is `null`; `state` is the state before the step that was running |
 
 `run()` resolves in all of these cases, so check `status` before you use the state. It rejects only when nothing ran or the run could not be stored; see [Handle failures](#handle-failures).
 
@@ -475,7 +476,7 @@ A good split is to let the Agent produce text and a plain node or route make the
 1. **Before anything runs.** `run()` and `stream()` check the wiring (a start exists, every edge points to a known node, every node has an outgoing edge), the options and the `signal`, then parse the input and the [context](#pass-run-context). A resume checks its checkpoint and answers instead of the input. Any error here rejects `run()`, and `stream()` throws when you call it, except for a resume by `runId`: it reads the stored run when iteration starts, so `stream()` throws the store's and the answers' errors on the first iteration.
 2. **Initial state.** Each input field is the schema's output. Every other field starts at its reducer's initial value.
 3. **Start.** The run emits `graph.started` with its `runId` and `startedAt`.
-4. **Start a step.** If the run has already used `maxSteps` steps, it fails with `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
+4. **Start a step.** If the run has already used `maxSteps` steps, it ends `stopped` with reason `GraphStepLimit`. Otherwise it emits `step.start` with the nodes of the step.
 5. **Run the nodes.** Every node of the step starts at once with the same frozen snapshot. Each one that finishes emits `node.end` with its update, in the order they finish. The first node that throws aborts its siblings through `ctx.signal` and fails the run.
 6. **Pause, if asked.** If any node returned `ctx.suspend()`, the run waits for the other nodes of the step, then ends with `graph.suspended`. The updates of the step are kept in the checkpoint, not merged, but they are checked as a merge would check them: an invalid update or two writes to one `last()` field fail the run instead of pausing it.
 7. **Merge.** Each update is parsed by the field schemas, then merges in the order the nodes were added, and the step emits `step.end` with the new state.
@@ -520,9 +521,9 @@ if (outcome.status === "failed") {
 | `ctx.progress()` or `ctx.suspend()` got a value its schema rejects, and the node did not catch it | `InvalidData` | `target` `"progress"` or `"payload"`, `node`, `issues`. |
 | Two nodes write one `last()` field in one step | `GraphStateConflict` | `field` and `nodes`. |
 | A run ends while a fan-in waits | `GraphJoinIncomplete` | |
-| The run reaches `maxSteps` | `GraphStepLimit` | |
 | A node suspends with an interruption the graph did not register | `GraphInvalid` | `node`. |
-| The `signal` aborts, or you stop reading a stored run's events | `status` is `"cancelled"`, `error.code` is `Cancelled` | The message is the abort reason's: a string reason, or an `Error` reason's message, which is kept as `cause`. |
+
+Two ends are not failures, as for an Agent: the run reaching `maxSteps` is `stopped` with `reason` `"GraphStepLimit"`, and the `signal` aborting is `cancelled` with `reason` set to a string reason, else `"Cancelled"` (an `Error` reason records `"Cancelled"` too). Both have `error: null`.
 
 Each graph error and `InvalidData` error here also has `details.step`. `details.issues` lists paths and expectations, never the values themselves.
 
@@ -533,7 +534,7 @@ Each graph error and `InvalidData` error here also has `details.step`. `details.
 - a `signal` that was already aborted: core's `Cancelled`, and nothing is created or claimed;
 - a store that fails: before `graph.started` when it cannot create or claim the run, or after it when a step write fails or it refuses the outcome even as `failed`.
 
-The graph does not retry. To retry, or to recover from an expected failure, do it inside the node and write the outcome to state, so a route can send the run to a fallback:
+The graph never retries by itself. A stored run that failed can be retried with [`{ recover }`](#store-runs), as an Agent retries a failed execution. To recover from an expected failure within the run, handle it inside the node and write the outcome to state, so a route can send the run to a fallback:
 
 ```ts
 import type { NodeContext } from "@tessar/graph";
@@ -637,10 +638,10 @@ The run starts with `graph.started`, then each step yields these events, in this
 // { type: "step.end", step: 0, state: { topic: "…", notes: ["…"], rounds: 1, … } }
 ```
 
-- The last event is `graph.suspended` or `graph.end`, each with the same `outcome` that `run()` resolves with. `graph.end` covers completed, failed and cancelled runs.
+- The last event is `graph.suspended` or `graph.end`, each with the same `outcome` that `run()` resolves with. `graph.end` covers completed, stopped, failed and cancelled runs.
 - `node.end` events come in the order nodes finish. `step.end` holds the state merged in node order.
 - A step that pauses has `step.start` and a `node.end` for each node that returned an update, then `graph.suspended`. It has no `step.end`.
-- Breaking out of the loop aborts the running nodes and stops the run. Pass `{ signal }` to cancel the run from elsewhere; the stream then ends with `graph.end` and a `cancelled` outcome.
+- Breaking out of the loop only stops reading, as with an [Agent stream](streaming.md): the run goes on to its end, and a store keeps its outcome. To stop the run, pass `{ signal }` and abort it, also after you left the loop; a stream you still read then ends with `graph.end` and a `cancelled` outcome.
 
 ### Typed progress
 
@@ -777,7 +778,8 @@ A resume is checked before anything runs, and a rejected one changes nothing, so
 | An interrupt has no answer, or two | `InvalidConfiguration` |
 | A `value` fails the `responseSchema` | `InvalidData`, `details.target` `"response"`, `details.interruptId` |
 | The graph changed: another graph ID or checkpoint version, a pending node it no longer has, an interruption version no longer registered, a checkpoint context but no `contextSchema` now, or a `contextSchema` now but no checkpoint context and no new `context` | `ResumeIncompatible` |
-| The pending step is already at `maxSteps` | `GraphStepLimit` |
+
+A pending step already at `maxSteps` is not rejected: the resume ends `stopped` with reason `GraphStepLimit`, as an Agent resume past its `maxTurns` stops.
 
 `stream({ resume })` starts with `graph.started`. A checkpoint resume gets a new `runId`, since nothing stores it. The paused step has no new `step.start`: each answered node yields `node.end` with the update from its answer, then the step yields `step.end`, and later steps follow as usual.
 
@@ -812,18 +814,19 @@ The outcome is the same as without a store, and `graph.started` carries the stor
 | `running` | Created, claimed by a resume or recover, or between steps |
 | `suspended` | Waiting for answers; `interrupts` lists them |
 | `completed` | Finished; `state` is the final state |
-| `failed` | A node, route, update or the store failed; `error` says why |
-| `cancelled` | The `signal` aborted, or the caller stopped reading the events |
+| `stopped` | Reached `maxSteps`; `reason` is `"GraphStepLimit"` |
+| `failed` | A node, route, update or the store failed; `error` says why and `reason` is its code |
+| `cancelled` | The `signal` aborted; `reason` says why |
 
 - **Options.** `runId` names the new run, so a retried call cannot create it twice (`GraphRunConflict`); without it, the store generates one. `scope` is stored with the run. Both need a `store`, or the call rejects with `InvalidConfiguration`. A resume names its run in `resume.runId`, never in the `runId` option.
 - **What is stored.** The run keeps the input as the state schema's output and the parsed `context` (`null` without a `contextSchema`); a resume stores the context it ran with.
-- **Failures are stored.** A failed run is saved with its error, and its outcome is `failed`. Bad input, wiring, context or answers still reject, before a run is created or claimed, so nothing is stored for them.
+- **Failures are stored.** A failed run is saved with its error, and its outcome is `failed`. A stored run keeps its outcome's `reason` as well. Bad input, wiring, context or answers still reject, before a run is created or claimed, so nothing is stored for them.
 - **One resume wins.** A resume claims the run before it continues. A second resume of the same run, or a resume of a run that is not `suspended`, rejects with `GraphRunConflict`. A run that does not exist in `scope` rejects with `GraphRunNotFound`.
-- **Rejected resumes change nothing.** Every check in [Wait for a person](#wait-for-a-person), and a pending step outside `maxSteps`, runs before the claim, so the run stays `suspended` and can be answered again.
+- **Rejected resumes change nothing.** Every check in [Wait for a person](#wait-for-a-person) runs before the claim, so the run stays `suspended` and can be answered again.
 - **Checkpoint resumes are not stored.** `{ resume: { checkpoint, answers } }` with a `store` rejects with `InvalidConfiguration`; resume a stored run by `runId`.
 - **Scope.** `get()`, `list()`, `steps()`, `delete()` and a resume only find a run whose scope has every key of the query scope with the same value.
 - **Reading runs.** `store.list({ graphId: "report", status: "suspended", scope })` pages through runs, newest created first (descending `createdAt`, then `runId`). `store.steps("report", runId, { scope })` returns each stored step with its nodes, updates and state.
-- **Recover a crashed run.** A run whose process died stays `running`. Its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs; once that expires, `report.run({ recover: { runId } }, { store, scope })` continues it from the step after its last stored one. A live lease, another status or a second concurrent recover rejects with `GraphRunConflict`, and the old writer, if it still runs, stops at its next write; see [Recover a crashed run](../reference/graph.md#recover-a-crashed-run).
+- **Retry a failed run, or recover a crashed one.** `report.run({ recover: { runId } }, { store, scope })` continues a stored run from the step after its last stored one, as an Agent's `{ recover }` retries a failed execution. For a `failed` run, the step that failed runs again from the state before it. A run whose process died stays `running`: its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs, and the recover can claim it once that expires. A live lease, a `completed`, `stopped` or `cancelled` run, or a second concurrent recover rejects with `GraphRunConflict`, and the old writer of a crashed run, if it still runs, stops at its next write; see [Recover a failed or crashed run](../reference/graph.md#recover-a-failed-or-crashed-run).
 - **Outcomes the store refuses.** If the store cannot save the final state or checkpoint, for example because it is larger than the database accepts, the run is stored and reported as `failed` with the store's error. If the store cannot save even that, or a step write fails, the store's error rejects the call.
 
 ### Database stores
@@ -921,12 +924,12 @@ for await (const event of events) {
 }
 ```
 
-- **The same calls as in process.** `run` answers the outcome that `graph.run()` resolves with, without its checkpoint: `completed`, `suspended` with its `interrupts`, `failed` or `cancelled`, all with HTTP 200. Errors before the run starts keep their status: input, answers or context their schemas reject answer 400; an unknown run or interrupt 404; a `runId` already taken, a run that is not suspended or one already being resumed, 409 `GraphRunConflict`.
+- **The same calls as in process.** `run` answers the outcome that `graph.run()` resolves with, without its checkpoint: `completed`, `suspended` with its `interrupts`, `stopped`, `failed` or `cancelled`, all with HTTP 200. Errors before the run starts keep their status: input, answers or context their schemas reject answer 400; an unknown run or interrupt 404; a `runId` already taken, a run that is not suspended or one already being resumed, 409 `GraphRunConflict`.
 - **Checkpoints stay on the server.** Responses and events never contain one. A client answers a run's `interrupts` with `{ interrupt: { id }, value }` records; the client sends only each interrupt's `id`, so you can pass `run.interrupts[i]` as is.
 - **The stream names its run first.** `POST .../stream` answers with a `tessar-run-id` header before any event, so a client knows the run before it reads; `@tessar/client` exposes it as `events.runId`.
 - **Context is a call option.** Pass it in `options.context`; the graph's `contextSchema` parses it, and the run stores it for its resumes.
 - **Disconnecting does not cancel a run.** It finishes and is stored; read it later with `graph.runs.get(runId).info()`.
-- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404, so `@tessar/client` retries it. `tessar.shutdown()` cancels runs still in progress and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
+- **Abort and shutdown.** `POST .../runs/:runId/abort` stops a run with its `reason`, or `"Cancelled"` without one, and answers once it is stored as `cancelled`; the `run` request waiting on it answers the `cancelled` outcome, and its stream ends with one. It also cancels a `suspended` run, as an Agent abort cancels a waiting execution. A run that ended answers 409 `GraphRunConflict`, as an ended Agent execution answers 409, and an unknown one 404. An abort that arrives while the request is still claiming its run waits for the run to start; one that arrives before a new run is stored answers 404, so `@tessar/client` retries it. `tessar.shutdown()` cancels runs still in progress with the reason `Tessar is shut down` and waits until they are stored as `cancelled`; waiting `run` requests answer the `cancelled` outcome. It never closes your stores.
 
 ## Run graphs from the CLI
 

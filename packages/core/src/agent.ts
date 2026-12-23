@@ -17,7 +17,7 @@ import type {
 } from "./models/contract.js";
 import { refOf, resolveModelSelection } from "./models/selection.js";
 import type { ExecutionOutput, InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
-import type { ToolExecutionRecord } from "./trace/records.js";
+import { TERMINAL_STREAM_STATUSES, type ToolExecutionRecord } from "./trace/records.js";
 import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
@@ -101,7 +101,14 @@ const ERROR_CODE = {
   DISPOSED: "Disposed",
   THREAD_NOT_FOUND: "ThreadNotFound",
   STREAM_NOT_FOUND: "StreamNotFound",
+  ALREADY_TERMINAL: "AlreadyTerminal",
   CANCELLED: "Cancelled",
+} as const;
+/** Execution record kinds that Agent and Session read directly. */
+export const RECORD_KIND = {
+  STREAMS: "streams",
+  TOOLS: "tool_executions",
+  INTERRUPTS: "interrupts",
 } as const;
 const SUSPENDED_STATUS = "suspended";
 const DEFAULT_TOOL_CONCURRENCY = 3;
@@ -296,6 +303,10 @@ export type CallOptionsFor<I, M = ModelSelection, Context = JsonObject, S = z.Zo
   I extends StartInput ? AgentCallOptions<M, Context, S> : ContinuationCallOptions<M, Context, S>;
 /** The options argument: required when the options have a required key (an impossible input, `never`, leaves it optional). */
 export type CallArguments<O> = [O] extends [never] ? [options?: O] : {} extends O ? [options?: O] : [options: O];
+/** @internal A continuation target given by plain JS: an object, not null or an array. */
+export function isTarget(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 /** @internal Plain JS may pass null or a non-object for call options. */
 export function requireCallOptions(options: unknown): void {
   if (options === null || typeof options !== "object")
@@ -452,9 +463,14 @@ export class Agent<
     const { resume, recover } = value as { resume?: ResumeTarget; recover?: RecoverTarget };
     if (resume !== undefined && recover !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
+    if (resume === undefined && recover === undefined) fail(ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
     if ((options as AgentCallOptions).id !== undefined)
       fail(ERROR_CODE.INVALID_CONFIGURATION, "id applies only to new executions");
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");
+    if (recover !== undefined && (!isTarget(recover) || Object.keys(recover).some(key => key !== "threadId" && key !== "streamId")))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
+    if (resume !== undefined && (!isTarget(resume) || !isTarget(resume.interrupt)))
+      fail(ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id, threadId }, value }");
     const threadId = requireId(recover ? recover.threadId : resume?.interrupt?.threadId!, "thread id");
     if (recover) requireId(recover.streamId, "stream id");
     else {
@@ -487,8 +503,11 @@ export class Agent<
     // The engine stores records; the Agent's types say which ones its tools, interruptions and outputSchema produce.
     return this.outcomes.get(stream as Stream)! as Promise<AgentOutcome<Agent<M, T, C>, CallOutput<S>>>;
   }
-  async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
+  async abort(streamId: string, { reason: given, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
+    // An empty reason records the default, as a signal aborted with one does.
+    const reason = cancelReasonOf(given);
     const box = findSignalTarget(this, { streamId });
+    if (!box) await this.notAbortable(streamId, scope);
     if (!box || box.sessionOwned || (scope !== undefined && box.scope !== undefined && !matchesScope(box.scope, scope)))
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     if (scope !== undefined && box.scope === undefined)
@@ -516,6 +535,14 @@ export class Agent<
       return this.abort(streamId, { reason, scope });
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
+  }
+  /** An execution stored as ended in `scope` is AlreadyTerminal (409 over HTTP); one never stored, or outside `scope`, StreamNotFound. */
+  private async notAbortable(streamId: string, scope: Scope | undefined): Promise<never> {
+    const queries = this.controller?.queries;
+    const stream = queries && await queries.backend.executions.get(RECORD_KIND.STREAMS, streamId);
+    if (stream && TERMINAL_STREAM_STATUSES.includes(stream.status) && await queries!.getThread(stream.threadId, { scope }))
+      fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
+    return fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
   }
   async sendSignal(options: SendSignalOptions): Promise<void> {
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");

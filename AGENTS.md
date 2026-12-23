@@ -40,6 +40,7 @@ Use strict TypeScript, explicit type imports and `.js` extensions in relative im
 - When an existing pattern must change, check and update equivalent callers, tests and documentation together. Record any necessary backend exception and its reason.
 - Tessar ships only some implementations of each pluggable capability and cannot cover every need. Define a small public interface first and make the built-in implementations implement it, so developers can write their own (for example `LogTransport` in the logger and `AuthProvider` in the server). Where implementations must behave the same, ship a public conformance suite like core's `storageConformance`. Document which parts Tessar provides and which are left to the developer.
 - Preserve explicit runtime ownership: registering `agents` on Tessar must not create Controllers or Sessions. A Controller owns one Agent; delegation/subagents remain developer/plugin behavior. Server and client layers expose the registered runtime APIs without inventing orchestration.
+- Equivalent operations (Agent, Session and Graph; core, server and client) take the same inputs, return the same shapes and fail the same way. When one side changes, change the others in the same commit, and pin the pair with a type or parity test. Record a deliberate difference and its reason in the docs.
 
 ### Constants
 

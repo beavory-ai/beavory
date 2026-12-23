@@ -97,8 +97,8 @@ An `ErrorInfo` is data, not a class instance. `errorFromInfo(info)` returns the 
 | `InvalidRequest` | The request body, a query parameter or a route parameter is invalid. |
 | `NotFound` | No route or record matches the request. |
 | `PayloadTooLarge`, `UnsupportedMediaType` | The request body is too large or not JSON. See the table below. |
-| `GraphRunConflict` | A graph run abort targets a run this server is not executing. |
-| `Cancelled` | The reason a graph run abort or delete records on the run. |
+| `GraphRunConflict` | A graph run abort targets a run that already ended, or that another server process executes. |
+| `Cancelled` | A call whose `signal` was already aborted when it started. A cancelled graph run records its reason in `reason`, not as an error. |
 | `InvalidConfiguration` | Invalid options passed to the server API. |
 | `Disposed` | The runtime has shut down, or a storage backend, graph store or vector store was closed. |
 | `AlreadyListening` | `tessar.listen()` was called a second time on the same runtime. |
@@ -113,7 +113,7 @@ The server converts any thrown error into `{ "error": ErrorInfo }`. `POST /api/a
 | 401 | `Unauthorized` |
 | 403 | `Forbidden` |
 | 404 | `NotFound`, `AgentNotFound`, `ControllerNotFound`, `GraphNotFound`, `SessionsNotSupported`, `CheckpointNotFound`, `InterruptNotFound`, `StreamNotFound`, `ThreadNotFound`, `GraphRunNotFound` |
-| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict`, `GraphStepLimit`, `EffectKeyConflict`, `RecoveryUnsupported` |
+| 409 | `CommitConflict`, `AgentAlreadyBound`, `AlreadyResumed`, `AlreadyTerminal`, `Cancelled`, `ConsumerAlreadyAttached`, `InvalidTransition`, `ModelContextIncompatible`, `OperationDenied`, `OwnerActive`, `OwnershipLost`, `PluginStateIncompatible`, `RecoveryRequired`, `RegistrationConflict`, `ResumeIncompatible`, `SessionAgentMismatch`, `SessionBusy`, `StreamLimit`, `ThreadBusy`, `ThreadNotDeleted`, `ThreadNotSelected`, `ThreadReferenced`, `ThreadScopeMismatch`, `UnsafeForkPoint`, `GraphRunConflict`, `EffectKeyConflict`, `RecoveryUnsupported` |
 | 413 | `PayloadTooLarge` (body over 16 MiB on Tessar routes; the Fastify adapter uses your app's `bodyLimit`) |
 | 415 | `UnsupportedMediaType` (a `POST`, `PUT` or `PATCH` without a JSON `content-type`) |
 | 429 | `InputQueueFull` |

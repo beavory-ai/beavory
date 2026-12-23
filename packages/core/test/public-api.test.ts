@@ -97,6 +97,7 @@ it("keeps runtime construction helpers out of the package entrypoint", () => {
     "hookKinds",
     "StateView",
     "stateTool",
+    "ProfileResolver",
   ])
     expect(core).not.toHaveProperty(name);
   for (const name of [
@@ -114,6 +115,15 @@ it("keeps runtime construction helpers out of the package entrypoint", () => {
   ]) {
     expect(core).toHaveProperty(name);
   }
+});
+
+it("names the Agent stop reasons", () => {
+  expect(core.STOP_REASON).toEqual({
+    MAX_TURNS: "MaxTurns",
+    MAX_MODEL_ATTEMPTS: "MaxModelAttempts",
+    MAX_TOOL_CALLS: "MaxToolCalls",
+    POLICY_STOPPED: "PolicyStopped",
+  });
 });
 
 it("exports defineTool and not createTool", () => {

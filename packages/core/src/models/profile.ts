@@ -38,6 +38,8 @@ export interface Model {
   readonly ref: Readonly<ModelRef>;
   profile(): Readonly<ModelProfile>;
   refreshProfile(options?: { signal?: AbortSignal }): Promise<ModelProfile>;
+  /** Profiles of the models selectable on the same connection, from data already held: no I/O. */
+  models?(): readonly ModelProfile[];
 }
 export type ProfilePatch = Partial<
   Omit<ModelProfile, "capabilities" | "metadata">

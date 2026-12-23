@@ -1,12 +1,23 @@
-import type { ProfilePatch, ModelPricing } from "./profile.js";
-import type { CatalogSnapshot } from "./catalog.js";
-export function normalizeCatalog(
+import type { ProfilePatch, ModelPricing } from "@tessar/core";
+
+/** models.dev `context_over_200k` rates apply above this many context tokens. */
+const CONTEXT_OVER_200K_TOKENS = 200000;
+const PRICING_CURRENCY = "USD";
+const PRICING_BASIS = "million-tokens";
+
+export interface ProfileData {
+  revision: string;
+  fetchedAt: string;
+  providers: Record<string, { api: string | null; models: Record<string, ProfilePatch> }>;
+}
+/** Normalizes a models.dev `api.json` document; throws when it holds no provider. */
+export function normalizeModelsDev(
   source: unknown,
   identity: { revision: string; fetchedAt: string },
-): CatalogSnapshot {
+): ProfileData {
   if (!source || typeof source !== "object" || Array.isArray(source))
-    throw Error("Invalid model catalog");
-  const entries: CatalogSnapshot["entries"] = {};
+    throw Error("Invalid models.dev document");
+  const providers: ProfileData["providers"] = {};
   const positive = (value: unknown) =>
     typeof value === "number" && Number.isFinite(value) && value > 0
       ? value
@@ -24,18 +35,22 @@ export function normalizeCatalog(
       !provider ||
       typeof provider !== "object" ||
       !provider.models ||
-      typeof provider.models !== "object"
+      typeof provider.models !== "object" ||
+      Array.isArray(provider.models)
     )
       continue;
     const models: Record<string, ProfilePatch> = {};
     for (const [modelId, value] of Object.entries(provider.models)) {
       const model = value as any;
       if (!model || typeof model !== "object") continue;
-      const cost = model.cost,
+      const cost =
+        model.cost && typeof model.cost === "object" && !Array.isArray(model.cost)
+          ? model.cost
+          : null,
         conditions: NonNullable<ModelPricing["tiers"]>[number][] = [];
       if (cost?.context_over_200k)
         conditions.push({
-          condition: { contextTokens: { gt: 200000 } },
+          condition: { contextTokens: { gt: CONTEXT_OVER_200K_TOKENS } },
           rates: cost.context_over_200k,
         });
       if (cost?.tiers)
@@ -58,6 +73,13 @@ export function normalizeCatalog(
             }).filter(([, v]) => v !== undefined),
           ) as any,
         });
+      const rates = {
+        input: rate(cost?.input),
+        output: rate(cost?.output),
+        cacheRead: rate(cost?.cache_read),
+        cacheWrite: rate(cost?.cache_write),
+        reasoning: rate(cost?.reasoning),
+      };
       models[modelId] = {
         name: typeof model.name === "string" ? model.name : null,
         contextWindow: positive(model.limit?.context),
@@ -77,24 +99,25 @@ export function normalizeCatalog(
             ? model.modalities.output.includes("audio")
             : null,
         },
-        pricing: cost
-          ? {
-            currency: "USD",
-            basis: "million-tokens",
-            type: conditions.length ? "tiered" : "flat",
-            input: rate(cost.input),
-            output: rate(cost.output),
-            cacheRead: rate(cost.cache_read),
-            cacheWrite: rate(cost.cache_write),
-            reasoning: rate(cost.reasoning),
-            ...(conditions.length ? { tiers: conditions } : {}),
-          }
-          : null,
+        // A cost without one usable rate or tier says nothing about price.
+        pricing:
+          conditions.length || Object.values(rates).some((value) => value !== null)
+            ? {
+              currency: PRICING_CURRENCY,
+              basis: PRICING_BASIS,
+              type: conditions.length ? "tiered" : "flat",
+              ...rates,
+              ...(conditions.length ? { tiers: conditions } : {}),
+            }
+            : null,
       };
     }
-    entries[providerId] = models;
+    providers[providerId] = {
+      api: typeof provider.api === "string" ? provider.api : null,
+      models,
+    };
   }
-  if (!Object.keys(entries).length)
-    throw Error("Catalog contains no providers");
-  return { ...identity, source: "https://models.dev/api.json", entries };
+  if (!Object.keys(providers).length)
+    throw Error("models.dev document contains no providers");
+  return { ...identity, providers };
 }

@@ -21,7 +21,9 @@ import type { ExecutionReceipt } from "./events/type.js";
 import type { z } from "zod";
 import {
   requireCallOptions,
+  isTarget,
   validateLimits,
+  RECORD_KIND,
   type Agent,
   type AgentCallOptions,
   type AgentEvent,
@@ -48,7 +50,6 @@ import {
 import { inputMessages } from "./messages/codec.js";
 import { InputCapacity } from "./helpers/input-capacity.js";
 import type { Model, ModelProfile } from "./models/profile.js";
-import type { ModelRegistry } from "./models/registry.js";
 import {
   mergeModelOptions,
   snapshotModelOptions,
@@ -65,7 +66,7 @@ import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
 import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
-import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { cancelReasonOf } from "./engine/abort.js";
 import { admitContext } from "./engine/execution-context.js";
 import { requireSchema } from "./helpers/schema-data.js";
 import { retryPosition } from "./engine/resume.js";
@@ -84,11 +85,7 @@ const ERROR_CODE = {
   THREAD_NOT_SELECTED: "ThreadNotSelected",
   SESSION_BUSY: "SessionBusy",
   CANCELLED: "Cancelled",
-} as const;
-const RECORD_KIND = {
-  STREAMS: "streams",
-  TOOLS: "tool_executions",
-  INTERRUPTS: "interrupts",
+  INVALID_CONFIGURATION: "InvalidConfiguration",
 } as const;
 const HYDRATION_PAGE_SIZE = 200;
 const DISCARD_CAUSES: readonly string[] = Object.values(DISCARD_CAUSE);
@@ -315,16 +312,14 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     controller: Controller<A>,
     record: SessionRecord,
     model: Model,
-    modelCatalog: ModelRegistry,
     thread: Thread | null = null,
   ): Session<A> {
-    return new Session(controller, record, model, modelCatalog, thread);
+    return new Session(controller, record, model, thread);
   }
   private constructor(
     readonly controller: Controller<A>,
     private record: SessionRecord,
     model: Model,
-    private readonly modelCatalog: ModelRegistry,
     thread: Thread | null = null,
   ) {
     controller.requireReady();
@@ -395,19 +390,14 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     },
     list: (): readonly SessionModelInfo[] => {
       this.check();
-      const models = new Map(
-        this.modelCatalog
-          .list()
-          .map((model) => [this.modelId(model.ref), model]),
+      const selected = this.model.get();
+      const others = (this.selectedModel.models?.() ?? []).filter(
+        (profile) => this.modelId(profile) !== selected,
       );
-      models.set(this.model.get(), this.selectedModel);
-      return immutable(
-        [...models].map(([id, model]) => ({
-          id,
-          name: model.ref.modelId,
-          profile: model.profile(),
-        })),
-      );
+      return immutable([
+        { id: selected, name: this.model.name(), profile: this.selectedModel.profile() },
+        ...others.map((profile) => ({ id: this.modelId(profile), name: profile.modelId, profile })),
+      ]);
     },
     /** A string is read against the selected model like every `model` option; `modelOptions` apply over its defaults. */
     switch: <S extends ModelSelection>(model: S, modelOptions?: ModelOptionsFor<S>): Promise<void> =>
@@ -1009,6 +999,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>,
   ): Promise<ExecutionReceipt> {
     requireCallOptions(options);
+    if (!isTarget(options.interrupt)) fail(ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id }, value }");
     return this.continue(
       { resume: { interruptId: options.interrupt.id, value: options.value } },
       options,
@@ -1025,8 +1016,10 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     this.check();
     return this.agent.sendSignal({ ...options, threadId: this.selected(), scope: this.scope() });
   }
-  async abort({ reason = DEFAULT_CANCEL_REASON }: { reason?: string } = {}): Promise<void> {
+  async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
+    // An empty reason records the default, as a signal aborted with one does.
+    const reason = cancelReasonOf(options.reason);
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;

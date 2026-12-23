@@ -1,4 +1,4 @@
-import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
+import { Transport, HTTP_METHOD, MIME, isObject, resourceId, type RequestOptions } from "../transport.js";
 import { stateStream, type StateStream } from "../sse.js";
 import { SessionClient } from "./session.js";
 import { RESOURCE } from "./paths.js";
@@ -10,8 +10,12 @@ import type { Scope } from "../wire.js";
 import type { AgentTypes, UntypedAgent } from "../register.js";
 import type { AgentInfo, ToolInfo, AgentInput, Input, CallArguments, CallOutput, ExecutionOptions, ExecutionOptionsFor, GenerateResult, SignalInput, AbortOptions, SessionOptions, SessionInfo, SessionData, ScopedPageOptions, Page, AppendRecordInput, RecordData, RecordsOptions } from "../types.js";
 
-/** What the abort route answers until the call's request reaches core and registers the execution. */
+/**
+ * What the abort route answers until the call's request reaches core and registers the execution: a new input is not
+ * stored yet, and a recovered one is still stored as ended.
+ */
 const NOT_REGISTERED = ["StreamNotFound"] as const;
+const RECOVER_NOT_REGISTERED = [...NOT_REGISTERED, "AlreadyTerminal"] as const;
 
 /** `A` is the registered Agent's types (see `Register`); JSON without a registration. */
 export class AgentClient<A extends AgentTypes = UntypedAgent> {
@@ -22,9 +26,9 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
   /** Aborting `signal` aborts the execution on the server, which then answers the cancelled outcome, as core resolves it. */
   async generate<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<GenerateResult<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
-    const { body, streamId, resume } = executionBody(input as AgentInput, execution, signal);
+    const { body, streamId, resume, recover } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
-    const call = new CallSignal(signal, () => this.abortExecution(streamId, signal!.reason, execution.scope, () => responded));
+    const call = new CallSignal(signal, () => this.abortExecution(streamId, recover, signal!.reason, execution.scope, () => responded));
     try {
       const result = await this.transport.request<GenerateResult>(HTTP_METHOD.POST, [...this.path, RESOURCE.GENERATE], { signal: call.request, body });
       if (execution.outputSchema) result.output = parseOutput(execution.outputSchema, result.status, result.output);
@@ -36,11 +40,11 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
   /** Aborting `signal` aborts the execution on the server; the stream then ends with its cancelled state. Leaving a `for await` loop only closes the stream. */
   async stream<I extends AgentInput<A>, S extends z.ZodType | undefined = undefined>(input: I, ...[options]: CallArguments<ExecutionOptionsFor<I, A, S>>): Promise<StateStream<A, CallOutput<S>>> {
     const { signal, ...execution } = (options ?? {}) as ExecutionOptions;
-    const { body, streamId, resume } = executionBody(input as AgentInput, execution, signal);
+    const { body, streamId, resume, recover } = executionBody(input as AgentInput, execution, signal);
     let responded = false;
     // A continuation without a known stream id learns it from the response headers.
     const named = Promise.withResolvers<string | undefined>();
-    const call = new CallSignal(signal, async () => this.abortExecution(streamId ?? await named.promise, signal!.reason, execution.scope, () => responded));
+    const call = new CallSignal(signal, async () => this.abortExecution(streamId ?? await named.promise, recover, signal!.reason, execution.scope, () => responded));
     try {
       const response = await this.transport.response(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAM], { signal: call.request, body }, MIME.SSE);
       responded = true;
@@ -69,11 +73,11 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, RESOURCE.STREAMS, streamId, RESOURCE.ABORT], { signal, body: { reason, scope } });
   }
   /** Rejects when the execution could not be aborted, so the call closes its request instead. */
-  private async abortExecution(streamId: string | undefined, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
+  private async abortExecution(streamId: string | undefined, recover: boolean, reason: unknown, scope: Scope | undefined, responded: () => boolean): Promise<void> {
     // shortcut: a `{ resume }` through generate without the interrupt's streamId has no stream id before its response; pass the whole interrupt record.
     if (streamId === undefined) throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_STATE, "No stream id to abort");
     // Core waits for an admission, but the call's request may not have reached it yet.
-    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), NOT_REGISTERED, responded);
+    return abortWhenReached(() => this.abort(streamId, { reason: typeof reason === "string" ? reason : undefined, scope }), recover ? RECOVER_NOT_REGISTERED : NOT_REGISTERED, responded);
   }
   /** Sessions of an Agent registered through a Controller; the server answers 404 SessionsNotSupported otherwise. */
   readonly sessions = {
@@ -108,26 +112,35 @@ export class AgentClient<A extends AgentTypes = UntypedAgent> {
  * The request body and the stream id known before the response: a new input with a signal gets `options.id`, so it can be
  * aborted before the server answers; a continuation runs on its target's stream.
  */
-function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "signal">, signal: AbortSignal | undefined): { body: object; streamId?: string; resume: boolean } {
+function executionBody(input: AgentInput, execution: Omit<ExecutionOptions, "signal">, signal: AbortSignal | undefined): { body: object; streamId?: string; resume: boolean; recover: boolean } {
   const target = executionInput(input);
   const wire = wireOptions(execution);
   if ("input" in target) {
     const options = signal && wire.id === undefined ? { ...wire, id: crypto.randomUUID() } : wire;
-    return { body: { ...target, options }, streamId: options.id, resume: false };
+    return { body: { ...target, options }, streamId: options.id, resume: false, recover: false };
   }
   const continuation = input as Exclude<AgentInput, Input>;
-  return { body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId, resume: "resume" in target };
+  return {
+    body: { ...target, options: wire }, streamId: continuation.recover?.streamId ?? continuation.resume?.interrupt.streamId,
+    resume: "resume" in target, recover: "recover" in target,
+  };
 }
 
-/** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core. */
+/** Sends only the wire fields, so an outcome's whole `interrupt` can be passed back as in core; a recover is exactly `{ threadId, streamId }`, as in core. */
 function executionInput(input: AgentInput): { input: AgentInput } | { resume: object } | { recover: object } {
   if (typeof input !== "object" || !("resume" in input || "recover" in input)) return { input };
-  if (input.resume !== undefined && input.recover !== undefined)
+  if ((input.resume === undefined) === (input.recover === undefined))
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "Choose resume or recover");
-  if (input.resume) {
+  if (input.resume !== undefined) {
+    const resume: unknown = input.resume;
+    if (!isObject(resume) || !isObject(resume.interrupt))
+      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "resume takes { interrupt: { id, threadId }, value }");
     const { interrupt: { id, threadId }, value } = input.resume;
     return { resume: { interrupt: { id, threadId }, value } };
   }
+  const recover: unknown = input.recover;
+  if (!isObject(recover) || Object.keys(recover).some(key => key !== "threadId" && key !== "streamId"))
+    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_CONFIGURATION, "recover takes only { threadId, streamId }");
   const { threadId, streamId } = input.recover!;
   return { recover: { threadId, streamId } };
 }

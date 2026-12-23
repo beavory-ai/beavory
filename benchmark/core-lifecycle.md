@@ -154,8 +154,8 @@ invalid input. Local results: `results/input-before.json` / `input-after.json`.
   closing a Session or Controller; this does not characterize busy shutdown.
 - Plugin initialization and disposal order are part of observable behavior.
   They must not be parallelized simply to shorten an empty-fixture benchmark.
-- Model handles and the bundled catalog already have reuse mechanisms; no
-  repeated catalog copy per Controller was found in the inspected constructor.
+- Model handles already have a reuse mechanism, and core holds no model data
+  to copy per Controller.
 
 Beyond the completed changes above, these are measurement targets, not a
 need for Rust. Cold process import, busy cancellation, large observer fanout,

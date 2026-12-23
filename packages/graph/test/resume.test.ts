@@ -134,7 +134,7 @@ describe("node suspend and resume", () => {
       .interruption(ask).start("a");
     const { checkpoint } = suspendedOf(await graph.run({}));
     expect(checkpoint.step).toBe(2);
-    expect(await graph.run({ resume: { checkpoint, answers: [yesAsk("2:approve")] } }, { maxSteps: 3 })).toEqual(failedWith({ code: "GraphStepLimit" }));
+    expect(await graph.run({ resume: { checkpoint, answers: [yesAsk("2:approve")] } }, { maxSteps: 3 })).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null });
   });
 
   it("the suspend payload is parsed by payloadSchema and resolve gets the parsed payload", async () => {
@@ -301,6 +301,36 @@ describe("recover a crashed run", () => {
     expect(() => chain().stream({}, { store: methods as never })).toThrow(code("InvalidConfiguration"));
   });
 
+  it("a run that failed only to store its outcome after its last allowed step completes on recover with the same maxSteps", async () => {
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = chain(counts);
+    let refusals = 1;
+    const store = new MemoryGraphStore();
+    const finish = store.finish.bind(store);
+    store.finish = async (graphId, runId, version, outcome) => {
+      if (outcome.status === "completed" && refusals-- > 0) throw new Error("database down");
+      return finish(graphId, runId, version, outcome);
+    };
+    expect(await graph.run({}, { store, runId: "r1", maxSteps: 3 })).toMatchObject({ status: "failed" });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "failed" });
+    // Nothing is left to run: the recover only writes the outcome.
+    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 3 })).toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } });
+    expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", reason: null, error: null });
+  });
+
+  it("a recover whose next step is past maxSteps ends stopped, as a resume does", async () => {
+    let failures = 1;
+    const graph = new Graph({ id: "late", state: { log: append(z.string()) } })
+      .node("a", () => ({ log: "a" })).node("b", () => { if (failures-- > 0) throw new Error("flaky"); return { log: "b" }; })
+      .edge("a", "b").edge("b", END).start("a");
+    const store = new MemoryGraphStore();
+    expect(await graph.run({}, { store, runId: "r1" })).toMatchObject({ status: "failed", state: { log: ["a"] } });
+    expect(await graph.run({ recover: { runId: "r1" } }, { store, maxSteps: 1 }))
+      .toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, state: { log: ["a"] } });
+    expect(await store.get("late", "r1")).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null });
+  });
+
   it("Review Focus 1: two concurrent recovers, one conflicts", async () => {
     fakeClock();
     const counts = { a: 0, b: 0, c: 0 };
@@ -312,6 +342,50 @@ describe("recover a crashed run", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: code("GraphRunConflict") });
     expect(counts).toEqual({ a: 1, b: 1, c: 1 });
+  });
+
+  it("a failed run is retried from the state before the failed step, as an Agent recover retries a failed execution", async () => {
+    const counts = { a: 0, b: 0, c: 0 };
+    const graph = new Graph({ id: "chain", state: { log: append(z.string()) } })
+      .node("a", () => { counts.a++; return { log: "a" }; })
+      .node("b", () => { if (counts.b++ === 0) throw new Error("flaky"); return { log: "b" }; })
+      .node("c", () => { counts.c++; return { log: "c" }; })
+      .edge("a", "b").edge("b", "c").edge("c", END).start("a");
+    const store = new MemoryGraphStore();
+    const failed = await graph.run({}, { store, runId: "r1" });
+    expect(failed).toMatchObject({ status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } });
+    const events = [];
+    for await (const event of graph.stream({ recover: { runId: "r1" } }, { store })) events.push(event);
+    expect(events.at(-1)).toMatchObject({
+      type: "graph.end", outcome: { runId: "r1", status: "completed", reason: null, error: null, state: { log: ["a", "b", "c"] }, startedAt: failed.startedAt },
+    });
+    // The step that failed runs again; the stored step before it does not.
+    expect(events.find((event) => event.type === "step.start")).toMatchObject({ step: 1, nodes: ["b"] });
+    expect(counts).toEqual({ a: 1, b: 2, c: 1 });
+    expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", reason: null, error: null, leaseExpiresAt: null });
+    expect((await store.steps("chain", "r1")).items.map((step) => step.index)).toEqual([0, 1, 2]);
+  });
+
+  it("a failed run that fails again stays failed and can be retried again; two concurrent retries, one conflicts", async () => {
+    let fail = 2;
+    const graph = new Graph({ id: "g", state: { log: append(z.string()) } })
+      .node("a", () => { if (fail-- > 0) throw new Error("flaky"); return { log: "a" }; }).edge("a", END).start("a");
+    const store = new MemoryGraphStore();
+    await graph.run({}, { store, runId: "r1" });
+    await expect(graph.run({ recover: { runId: "r1" } }, { store })).resolves.toMatchObject({ status: "failed", reason: "GraphNodeFailed" });
+    const results = await Promise.allSettled([graph.run({ recover: { runId: "r1" } }, { store }), graph.run({ recover: { runId: "r1" } }, { store })]);
+    expect(results.find((result) => result.status === "fulfilled")).toMatchObject({ value: { status: "completed", state: { log: ["a"] } } });
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: code("GraphRunConflict") });
+  });
+
+  it("a cancelled or stopped run rejects GraphRunConflict and changes nothing, as an Agent's AlreadyTerminal", async () => {
+    const store = new MemoryGraphStore();
+    for (const [runId, outcome] of [["cancelled", { status: "cancelled", reason: "stop" }], ["stopped", { status: "stopped", reason: "GraphStepLimit" }]] as const) {
+      const run = await store.create({ graphId: "chain", runId, input: {} });
+      const ended = await store.finish("chain", runId, run.version, outcome);
+      await expect(chain().run({ recover: { runId } }, { store })).rejects.toEqual(code("GraphRunConflict"));
+      expect(await store.get("chain", runId)).toEqual(ended);
+    }
   });
 
   it("Review Focus 2: a live lease, a completed run and a missing run reject and change nothing", async () => {
@@ -521,7 +595,7 @@ describe("recover a crashed run", () => {
     await expect(chain().run({}, { store, runId: "r1" })).rejects.toThrow("connection reset");
   });
 
-  it("a renew that fails after the consumer stopped reading arms no retry and renews nothing more", async () => {
+  it("a renew that fails after the consumer stopped reading does not stop the run, and no timer outlives it", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const store = new MemoryGraphStore();
     let failRenew!: (error: Error) => void;
@@ -530,12 +604,10 @@ describe("recover a crashed run", () => {
     await events.next();
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
     expect(renew).toHaveBeenCalledTimes(1);
-    const closed = events.return();
-    // Let return() reach the run's finally, which stops the timers and queues the cancelled outcome behind the renew.
-    await vi.advanceTimersByTimeAsync(0);
+    await events.return();
+    // The run goes on without its consumer; its step writes wait behind the renew.
     failRenew(new Error("db down"));
-    await closed;
-    expect((await store.get("chain", "r1"))!.status).toBe("cancelled");
+    await vi.waitFor(async () => expect(await store.get("chain", "r1")).toMatchObject({ status: "completed", state: { log: ["a", "b", "c"] } }));
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS);
     expect(renew).toHaveBeenCalledTimes(1);

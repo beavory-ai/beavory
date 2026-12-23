@@ -1,5 +1,5 @@
 import { systemClock, TessarError, type JsonObject, type JsonValue } from "@tessar/core";
-import { cancelledError, checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
+import { checkNotAborted, outcomes, outcomeError, withoutUndefined, type Start } from "./engine.js";
 import { GRAPH_ERROR_CODE, TessarGraphError } from "./errors.js";
 import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphCheckpoint, type GraphEventShape, type StepEntry } from "./events.js";
 import type { GraphDefinition } from "./graph.js";
@@ -11,7 +11,6 @@ type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, an
 /** A resumed run's pending step, whose non-suspended nodes' updates its first step record keeps, and the context it runs with. */
 export interface ResumedRun { pending: GraphCheckpoint["pending"]; context: JsonObject | null }
 
-const STOPPED_BY_CONSUMER = "Run stopped by its consumer";
 /** A running run renews its lease three times per lease, so one late renew does not lose it. */
 const LEASE_RENEW_MS = GRAPH_RUN_LEASE_MS / 3;
 /** A renew that failed without a conflict is retried this soon. */
@@ -34,8 +33,8 @@ export async function* storedRun(
 
 /**
  * Stores each step and the outcome of a stored run while its events pass through. An outcome the store refuses is stored
- * and reported as a failure instead when the store accepts that. A consumer that stops reading leaves the run
- * `cancelled`. A store write that fails is thrown, after the run is stored `failed` if the store still accepts it.
+ * and reported as a failure instead when the store accepts that. `Graph.stream` reads this to its end even after its
+ * consumer stopped reading. A store write that fails is thrown, after the run is stored `failed` if the store still accepts it.
  * While it runs, the run's lease is renewed. A write that conflicts means another writer recovered the run: this one
  * is fenced, aborts its nodes, writes nothing more and throws GraphRunConflict.
  */
@@ -154,8 +153,10 @@ export async function* persist(
             ? { status: GRAPH_RUN_STATUS.SUSPENDED, state: jsonOf<JsonObject>(outcome.state), interrupts: [...outcome.interrupts], checkpoint: outcome.checkpoint! }
             : outcome.status === GRAPH_OUTCOME_STATUS.COMPLETED
               ? { status: GRAPH_RUN_STATUS.COMPLETED, state: jsonOf<JsonObject>(outcome.state) }
-              // A failed or cancelled outcome always has its error.
-              : { status: outcome.status, error: outcome.error! });
+              // A failed outcome always has its error, a cancelled or stopped one its reason.
+              : outcome.status === GRAPH_OUTCOME_STATUS.FAILED
+                ? { status: outcome.status, error: outcome.error! }
+                : { status: outcome.status, reason: outcome.reason! });
         } catch (error) {
           if (fenced || outcome.status === GRAPH_OUTCOME_STATUS.FAILED) throw error;
           // A store can refuse a large final state or checkpoint yet accept a small failure, so the run does not stay running.
@@ -164,7 +165,10 @@ export async function* persist(
           catch { throw error; }
           yield {
             type: GRAPH_EVENT.END,
-            outcome: { ...outcome, status: GRAPH_OUTCOME_STATUS.FAILED, interrupts: [], checkpoint: null, error: info, endedAt: outcome.endedAt ?? systemClock.now() },
+            outcome: {
+              ...outcome, status: GRAPH_OUTCOME_STATUS.FAILED, reason: info.code, interrupts: [], checkpoint: null, error: info,
+              endedAt: outcome.endedAt ?? systemClock.now(),
+            },
           };
           return;
         }
@@ -179,7 +183,6 @@ export async function* persist(
     throw error;
   } finally {
     stopHeartbeat();
-    if (!finished && !fenced) await finish({ status: GRAPH_RUN_STATUS.CANCELLED, error: outcomeError(cancelledError(STOPPED_BY_CONSUMER)) });
   }
 }
 

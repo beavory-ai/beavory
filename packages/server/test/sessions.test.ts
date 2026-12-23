@@ -39,6 +39,45 @@ test("PUT model takes { model, modelOptions } and rejects the old { modelId, opt
     expect(await host.request(path, "PUT", body), JSON.stringify(body)).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
 });
 
+test("POST /sessions takes a model id, as core createSession and PUT /model do", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  const path = `/api/agents/${agent.id}/sessions`;
+  const { data: first } = await host.request(path, "POST", {});
+  const { data: [model] } = await host.request(`${path}/${first.id}/models`);
+  const created = await host.request(path, "POST", { model: model.id });
+  expect(created.status).toBe(201);
+  expect((await host.request(`${path}/${created.data.id}/model`)).data).toMatchObject({ id: model.id });
+  expect(await host.request(path, "POST", { model: "" })).toMatchObject({ status: 400, data: { error: { code: "InvalidRequest" } } });
+});
+
+test("Session reads take ?scope like listSessions: a Session outside it is 404, and other query keys stay 400", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", { scope: { team: "a" } });
+  const path = `/api/agents/${agent.id}/sessions/${session.id}`;
+  const { data: thread } = await host.request(path + "/threads", "POST", {});
+  const scope = (value: object) => "?scope=" + encodeURIComponent(JSON.stringify(value));
+  const T = "/threads/" + thread.id;
+  const threadReads = ["/threads", T, T + "/snapshot", T + "/history", T + "/checkpoints", T + "/streams", T + "/turns", T + "/model-attempts", T + "/tool-executions", T + "/interrupts"];
+  for (const suffix of ["", "/queue", "/model", "/models", "/state", "/state/stream", ...threadReads]) {
+    const read = async (query: string) => {
+      const response = await fetch(host.url + path + suffix + query);
+      await response.body?.cancel();
+      return response.status;
+    };
+    expect(await read(scope({ team: "b" })), suffix).toBe(404);
+    expect(await read(scope({ team: "a" })), suffix).toBe(200);
+    expect(await read(""), suffix).toBe(200);
+    expect(await read("?unknown=1"), suffix).toBe(400);
+  }
+  // A Thread read of one record takes ?scope as well, through the same Session lookup: these records do not exist.
+  for (const suffix of [T + "/checkpoints/none", T + "/streams/none", T + "/interrupts/none"]) {
+    for (const query of [scope({ team: "b" }), scope({ team: "a" })]) expect((await host.request(path + suffix + query)).status, suffix).toBe(404);
+    expect((await host.request(path + suffix + "?unknown=1")).status, suffix).toBe(400);
+  }
+});
+
 test("abort with a streamId cancels only that Session call, as its signal does in core: a queued input is discarded, a running one cancelled", async () => {
   const gate = Promise.withResolvers<void>();
   const model = new MockModel([{ text: "A", gate: gate.promise }, { text: "C" }]);

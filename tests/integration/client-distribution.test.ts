@@ -38,7 +38,7 @@ test("client tarball installs alone without core or server, loads without zod an
       private: true, type: "module", packageManager: "pnpm@11.5.3",
       dependencies: { "@tessar/client": `file:${archives[0]}` }
     }));
-    await command(["install", "--offline", "--ignore-scripts"], project);
+    await command(["install", "--prefer-offline", "--ignore-scripts"], project);
     expect(existsSync(join(project, "node_modules/@tessar/server"))).toBe(false);
     expect(existsSync(join(project, "node_modules/@tessar/core"))).toBe(false);
     expect(existsSync(join(project, "node_modules/zod"))).toBe(false);

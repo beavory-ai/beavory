@@ -20,6 +20,8 @@ const INVALID_DATA = "InvalidData";
 // Fixed issues: the data itself never appears in an error.
 const NOT_JSON_ISSUE = "value: expected JSON data";
 const UNSTORABLE_ISSUE = "value: expected text without U+0000 or lone surrogates";
+/** The statuses a claim takes: a crashed or retried run continues, a suspended one resumes. */
+const CLAIMABLE: readonly GraphRunStatus[] = [GRAPH_RUN_STATUS.RUNNING, GRAPH_RUN_STATUS.SUSPENDED, GRAPH_RUN_STATUS.FAILED];
 /** How long a `running` run stays its writer's after its last write; a recover may claim it after that. */
 export const GRAPH_RUN_LEASE_MS = 300_000;
 
@@ -39,18 +41,21 @@ export function prepareGraphRun(run: CreateGraphRun): GraphRun {
     graphId: run.graphId, runId, scope: normalizeScope(run.scope), status: GRAPH_RUN_STATUS.RUNNING,
     // A random start keeps a writer of a deleted run from matching a replacement with the same runId.
     version: Math.floor(Math.random() * MAX_INITIAL_VERSION) + 1,
-    input: run.input, context: run.context ?? null, state: null, interrupts: [], checkpoint: null, error: null, createdAt: now, updatedAt: now,
+    input: run.input, context: run.context ?? null, state: null, interrupts: [], checkpoint: null, reason: null, error: null, createdAt: now, updatedAt: now,
     leaseExpiresAt: leaseFrom(now),
   });
 }
 
-/** A `suspended` run, or a `running` run whose lease expired (or that has none), for a new writer. */
+/**
+ * A `suspended` run, a `failed` run to retry, or a `running` run whose lease expired (or that has none), for a new
+ * writer. A retried run drops the failure's reason and error.
+ */
 export function claimGraphRun(run: GraphRun, version: number): GraphRun {
   if (run.status === GRAPH_RUN_STATUS.RUNNING && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.parse(systemClock.now()))
     graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${run.runId} is running and its lease has not expired`,
       { status: run.status, version: run.version, leaseExpiresAt: run.leaseExpiresAt });
-  expectRun(run, version, run.status === GRAPH_RUN_STATUS.RUNNING ? GRAPH_RUN_STATUS.RUNNING : GRAPH_RUN_STATUS.SUSPENDED);
-  return next({ ...run, status: GRAPH_RUN_STATUS.RUNNING });
+  expectRun(run, version, CLAIMABLE.includes(run.status) ? run.status : GRAPH_RUN_STATUS.SUSPENDED);
+  return next({ ...run, status: GRAPH_RUN_STATUS.RUNNING, reason: null, error: null });
 }
 
 /** Extends a `running` run's lease. It bumps the version like every write, so it and a claim at one version never both win. */
@@ -82,7 +87,9 @@ export function finishGraphRun(run: GraphRun, version: number, outcome: GraphRun
     return next({ ...run, status: outcome.status, context, state: outcome.state, interrupts: outcome.interrupts, checkpoint: outcome.checkpoint });
   if (outcome.status === GRAPH_RUN_STATUS.COMPLETED)
     return next({ ...run, status: outcome.status, context, state: outcome.state, interrupts: [], checkpoint: null });
-  return next({ ...run, status: outcome.status, context, interrupts: [], checkpoint: null, error: outcome.error });
+  if (outcome.status === GRAPH_RUN_STATUS.FAILED)
+    return next({ ...run, status: outcome.status, context, interrupts: [], checkpoint: null, reason: outcome.error.code, error: outcome.error });
+  return next({ ...run, status: outcome.status, context, interrupts: [], checkpoint: null, reason: outcome.reason, error: null });
 }
 
 export const graphRunNotFound = (runId: string): never => graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);

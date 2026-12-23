@@ -2,7 +2,6 @@ import type { Plugin, PluginContext } from "@tessar/core";
 import {
   createConnection,
   selectClientOptions,
-  CATALOG_MAPPING_VERSION,
   OpenAIChat,
   type OpenAIAPI,
   type OpenAIChatOptions,
@@ -29,10 +28,6 @@ export class OpenAIPlugin implements Plugin {
     let first: OpenAIChat<OpenAIAPI> | undefined;
     tessar.models.register({
       id,
-      endpoint: connection.endpoint,
-      metadataPartition: options.metadataPartition,
-      catalogModelRef: connection.catalogModelRef,
-      catalogMappingVersion: CATALOG_MAPPING_VERSION,
       create: (model) => {
         first ??= new OpenAIChat<OpenAIAPI>({ ...options, model }, connection);
         return first.ref.modelId === model ? first : first.withModel(model);

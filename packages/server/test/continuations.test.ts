@@ -90,8 +90,9 @@ test("a continuation stream can be aborted through the abort route", async () =>
     const streaming = await post(path + "/stream", { resume: { interrupt: { id: suspended.interrupt.id, threadId: suspended.threadId }, value: "yes" } });
     expect(streaming.status).toBe(200);
     await expect.poll(() => model.calls.length).toBe(2);
-    expect((await post(path + "/streams/" + suspended.streamId + "/abort", { reason: "stop" })).status).toBe(204);
-    expect(frames(await streaming.text()).at(-1)!.payload.state.status).toBe("cancelled");
+    // An empty reason records the default, as in core and for a graph run.
+    expect((await post(path + "/streams/" + suspended.streamId + "/abort", { reason: "" })).status).toBe(204);
+    expect(frames(await streaming.text()).at(-1)!.payload.state).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   } finally { gate.resolve(); }
 });
 
@@ -110,6 +111,18 @@ test("abort accepts a scope filter like signals", async () => {
     expect((await post(abort, { scope: { tenant: "a" } })).status).toBe(204);
     expect(frames(await streaming.text()).at(-1)!.payload.state.status).toBe("cancelled");
   } finally { gate.resolve(); }
+});
+
+test("aborting an ended execution answers 409 AlreadyTerminal, and an unknown one 404, as for a graph run", async () => {
+  const { path } = await controlled([{ text: "done" }]);
+  const finished = await (await post(path + "/generate", { input: "hello", options: { scope: { tenant: "a" } } })).json();
+  const ended = await post(path + "/streams/" + finished.streamId + "/abort", {});
+  expect(ended.status).toBe(409);
+  expect((await ended.json()).error.code).toBe("AlreadyTerminal");
+  expect((await post(path + "/streams/" + finished.streamId + "/abort", { scope: { tenant: "b" } })).status).toBe(404);
+  const missing = await post(path + "/streams/missing/abort", {});
+  expect(missing.status).toBe(404);
+  expect((await missing.json()).error.code).toBe("StreamNotFound");
 });
 
 test("Agent signals accept a scope filter like abort", async () => {

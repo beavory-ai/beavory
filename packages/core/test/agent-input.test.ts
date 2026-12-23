@@ -375,13 +375,27 @@ it("abort racing completion resolves with whatever committed", async () => {
     const done = collect(stream);
     await blocker.running;
     blocker.release("fast");
-    // StreamNotFound is allowed: the run may have finished and been released before abort looked it up.
+    // AlreadyTerminal is allowed: the run may have finished and been released before abort looked it up.
     await agent.abort(stream.id!).catch((error) => {
-      expect(error).toMatchObject({ code: "StreamNotFound" });
+      expect(error).toMatchObject({ code: "AlreadyTerminal" });
     });
     const record = await controller.backend.executions.get("streams", stream.id!);
     expect(["completed", "cancelled", "suspended"]).toContain(record!.status);
     await done;
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("abort of an ended execution rejects AlreadyTerminal, and of an unknown or out-of-scope one StreamNotFound", async () => {
+  const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
+  const controller = await controlled(agent);
+  try {
+    const ended = await agent.generate("go", { scope: { tenant: "a" } });
+    await expect(agent.abort(ended.streamId)).rejects.toMatchObject({ code: "AlreadyTerminal" });
+    await expect(agent.abort(ended.streamId, { scope: { tenant: "a" } })).rejects.toMatchObject({ code: "AlreadyTerminal" });
+    await expect(agent.abort(ended.streamId, { scope: { tenant: "b" } })).rejects.toMatchObject({ code: "StreamNotFound" });
+    await expect(agent.abort("missing")).rejects.toMatchObject({ code: "StreamNotFound" });
   } finally {
     await controller.dispose();
   }

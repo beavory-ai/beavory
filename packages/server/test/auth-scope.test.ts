@@ -44,6 +44,11 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
   expect((await request("alice", path + "/sessions", "POST", { scope: { userId: "bob" } })).status).toBe(403);
   const forged = encodeURIComponent(JSON.stringify({ userId: "alice" }));
   expect((await request("bob", path + "/sessions?scope=" + forged)).status).toBe(403);
+  // Session reads take ?scope like the list: a conflict with the authenticated scope is 403, a narrower one filters.
+  expect((await request("bob", sessionPath + "?scope=" + forged)).status).toBe(403);
+  expect((await request("alice", sessionPath + "?scope=" + forged)).status).toBe(200);
+  const otherProject = encodeURIComponent(JSON.stringify({ project: "mail" }));
+  expect((await request("alice", sessionPath + "/state?scope=" + otherProject)).status).toBe(404);
 });
 
 test("cold Session restoration checks the request scope before resolving the model", async () => {

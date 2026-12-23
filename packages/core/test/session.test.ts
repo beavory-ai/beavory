@@ -725,8 +725,9 @@ it("resumes with { interrupt, value } and aborts with { reason }", async () => {
     expect(resumed).toEqual(receipt);
     await blocker.running;
     expect(provider.calls[0]!.model.modelId).toBe("resumed-model");
-    await session.abort({ reason: "Esc" });
-    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "Esc" });
+    // An empty reason records the default, as agent.abort and a signal aborted with one do.
+    await session.abort({ reason: "" });
+    expect(await thread.getStream(receipt.streamId)).toMatchObject({ status: "cancelled", reason: "Cancelled" });
   } finally { blocker.release("late"); await controller.dispose(); }
 });
 
@@ -1214,4 +1215,15 @@ it("notifies thread.started for the fork before thread.forked when a Session for
   } finally {
     await controller.dispose();
   }
+});
+
+it("rejects a resume without an interrupt object with InvalidConfiguration, as recover rejects a malformed target", async () => {
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
+  try {
+    await controller.initialize();
+    const session = await controller.createSession();
+    for (const input of [{}, { interrupt: null, value: 1 }, { interrupt: "i", value: 1 }] as never[])
+      await expect(session.resume(input), JSON.stringify(input)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id }, value }" });
+    await expect(session.resume(null as never)).rejects.toMatchObject({ code: "InvalidConfiguration", message: "Call options must be an object" });
+  } finally { await controller.dispose(); }
 });

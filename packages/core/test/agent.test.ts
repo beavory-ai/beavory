@@ -98,6 +98,34 @@ it("describes its contextSchema input as contextJsonSchema, null without one", (
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 
+it("rejects a recover that is not an object or has any other key, like Graph and the server", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "recover takes only { threadId, streamId }" });
+  for (const recover of [{ threadId: "t", streamId: "s", extra: 1 }, null, "s", [], 1] as never[]) {
+    await expect(agent.generate({ recover }), JSON.stringify(recover)).rejects.toEqual(invalid);
+    expect(() => agent.stream({ recover }), JSON.stringify(recover)).toThrow(invalid);
+  }
+});
+
+it("rejects both resume and recover, or neither set, with Choose resume or recover", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "Choose resume or recover" });
+  const both = { resume: { interrupt: { id: "i", threadId: "t" }, value: 1 }, recover: { threadId: "t", streamId: "s" } };
+  for (const input of [both, { resume: undefined, recover: undefined }] as never[]) {
+    await expect(agent.generate(input)).rejects.toEqual(invalid);
+    expect(() => agent.stream(input)).toThrow(invalid);
+  }
+});
+
+it("rejects a resume that is not { interrupt: { id, threadId }, value } with one message, like a malformed recover", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
+  const invalid = expect.objectContaining({ code: "InvalidConfiguration", message: "resume takes { interrupt: { id, threadId }, value }" });
+  for (const resume of [null, {}, { interrupt: null, value: 1 }, "s", []] as never[]) {
+    await expect(agent.generate({ resume }), JSON.stringify(resume)).rejects.toEqual(invalid);
+    expect(() => agent.stream({ resume }), JSON.stringify(resume)).toThrow(invalid);
+  }
+});
+
 it("ignores undefined limits on the Agent and on a call, and still rejects invalid ones", async () => {
   const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]), limits: { maxTurns: undefined } });
   expect(agent.getLimits().maxTurns).toBe(32);

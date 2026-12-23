@@ -34,6 +34,7 @@ export { DEFAULT_MAX_STEPS, CHECKPOINT_VERSION } from "./engine.js";
 export {
   GRAPH_EVENT,
   GRAPH_OUTCOME_STATUS,
+  GRAPH_STOP_REASON,
   type GraphOutcomeStatus,
   type GraphCallOptions,
   type GraphResumeTarget,

@@ -167,13 +167,14 @@ describe("Agent outcomes are equal in core, from /generate and at the end of /st
 
 describe("Graph outcomes are equal in core, from /run and in the graph.end event of /stream", () => {
   const approval = defineNodeInterruption({ id: "approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => ({ approved: answer.ok }) });
-  const GRAPH_FIELDS = ["runId", "status", "state", "interrupts"] as const;
+  const GRAPH_FIELDS = ["runId", "status", "reason", "state", "interrupts"] as const;
   let graphs = 0, waiting = 0;
-  /** `mode` picks the path: suspend for approval, throw, or wait until aborted. */
+  /** `mode` picks the path: suspend for approval, throw, throw every other time, or wait until aborted. */
   function review(id: string) {
-    return new Graph({ id, state: { mode: lastValue(z.enum(["ask", "fail", "wait", "done"])), approved: lastValue(z.boolean().optional()), log: append(z.string()) } })
+    let flaky = 0;
+    return new Graph({ id, state: { mode: lastValue(z.enum(["ask", "fail", "flaky", "wait", "done"])), approved: lastValue(z.boolean().optional()), log: append(z.string()) } })
       .node("work", async (state, ctx) => {
-        if (state.mode === "fail") throw new Error("node exploded");
+        if (state.mode === "fail" || (state.mode === "flaky" && flaky++ % 2 === 0)) throw new Error("node exploded");
         if (state.mode === "wait") { waiting++; await new Promise((_resolve, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))); }
         if (state.mode === "ask") return ctx.suspend(approval);
         return { log: "done" };
@@ -182,20 +183,21 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
       .edge("work", "approved").edge("approved", END).interruption(approval).start("work");
   }
   type GraphOutcome = { runId: string; interrupts: readonly { id: string }[] } & object;
-  /** What both core and the client take: a new run's input or a resume answering the approval. */
+  /** What both core and the client take: a new run's input, a resume answering the approval or a recover. */
   type GraphInput =
-    | { mode: "ask" | "fail" | "wait" | "done" }
-    | { resume: { runId: string; answers: readonly { interrupt: { id: string; definitionId: "approve" }; value: { ok: boolean } }[] } };
-  type Run = (input: GraphInput, signal?: AbortSignal) => Promise<GraphOutcome>;
+    | { mode: "ask" | "fail" | "flaky" | "wait" | "done" }
+    | { resume: { runId: string; answers: readonly { interrupt: { id: string; definitionId: "approve" }; value: { ok: boolean } }[] } }
+    | { recover: { runId: string } };
+  type Run = (input: GraphInput, options?: { signal?: AbortSignal; maxSteps?: number }) => Promise<GraphOutcome>;
   async function across(scenario: (run: Run) => Promise<GraphOutcome[]>) {
     const core = review(`parity-core-${++graphs}`), coreStore = new MemoryGraphStore();
     const served = review(`parity-served-${graphs}`);
     const host = await start({ graphs: [{ graph: served, store: new MemoryGraphStore() }] }); server = host.server;
     const client = new TessarClient({ baseURL: host.url }).getGraph(served.id);
-    const inCore = await scenario((input, signal) => core.run(input, { store: coreStore, ...(signal ? { signal } : {}) }));
-    const ran = await scenario((input, signal) => client.run(input, signal ? { signal } : {}));
-    const streamed = await scenario(async (input, signal) => {
-      const events = await client.stream(input, signal ? { signal } : {});
+    const inCore = await scenario((input, options) => core.run(input, { store: coreStore, ...options }));
+    const ran = await scenario((input, options) => client.run(input, options));
+    const streamed = await scenario(async (input, options) => {
+      const events = await client.stream(input, options);
       let outcome: GraphOutcome | undefined;
       for await (const event of events) if (event.type === "graph.end" || event.type === "graph.suspended") outcome = event.outcome;
       // The id header names the run the outcome ends.
@@ -225,19 +227,34 @@ describe("Graph outcomes are equal in core, from /run and in the graph.end event
 
   test("failed (a node throws)", async () => {
     const [failed] = await across(async (run) => [await run({ mode: "fail" })]);
-    expect(failed).toMatchObject({ status: "failed", error: "GraphNodeFailed" });
+    expect(failed).toMatchObject({ status: "failed", reason: "GraphNodeFailed", error: "GraphNodeFailed" });
+  });
+
+  test("failed, then retried with recover", async () => {
+    const [failed, recovered] = await across(async (run) => {
+      const first = await run({ mode: "flaky" });
+      return [first, await run({ recover: { runId: first.runId } })];
+    });
+    expect(failed).toMatchObject({ status: "failed", reason: "GraphNodeFailed", runId: "#0" });
+    expect(recovered).toMatchObject({ status: "completed", reason: null, error: null, state: { log: ["done", "approved:undefined"] }, runId: "#0" });
+  });
+
+  test("stopped (step limit), as an Agent stops at a limit", async () => {
+    const [stopped] = await across(async (run) => [await run({ mode: "done" }, { maxSteps: 1 })]);
+    expect(stopped).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, state: { log: ["done"] } });
   });
 
   test("cancelled (signal)", async () => {
     const [cancelled] = await across(async (run) => {
       const control = new AbortController(), before = waiting;
-      const running = run({ mode: "wait" }, control.signal);
+      const running = run({ mode: "wait" }, { signal: control.signal });
       // Abort once the node runs, so every side cancels a running run.
       await expect.poll(() => waiting).toBeGreaterThan(before);
       control.abort("user left");
       return [await running];
     });
-    expect(cancelled).toMatchObject({ status: "cancelled", error: "Cancelled" });
+    // As an Agent's cancelled outcome: the reason, and no error.
+    expect(cancelled).toMatchObject({ status: "cancelled", reason: "user left", error: null });
   });
 
   test("the client returns the route's values, with the same relationships between their ids", async () => {

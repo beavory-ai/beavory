@@ -15,6 +15,8 @@ import type { ModelResponse, ToolDescription } from "./models/contract.js";
 import type { CheckpointCause, RecordEntry } from "./state/schema.js";
 import {
   createModelAttempt,
+  STOP_REASON,
+  STREAM_STATUS,
   type ModelAttemptRecord,
   type ToolExecutionRecord,
   type TurnRecord,
@@ -100,13 +102,17 @@ export async function loop(
         };
       const result = await context.hook(frame, streamHooks.before, payload);
       if (result?.decision === "stop") {
-        await context.finish(frame, "stopped", result.reason ?? "PolicyStopped");
+        await context.finish(
+          frame,
+          STREAM_STATUS.STOPPED,
+          result.reason ?? STOP_REASON.POLICY_STOPPED,
+        );
         return;
       }
     }
     if (position.phase === ExecutionPhase.BeforeTurn) {
       if (position.budgets.turns >= position.budgets.limits.maxTurns) {
-        await context.finish(frame, "stopped", "MaxTurns");
+        await context.finish(frame, STREAM_STATUS.STOPPED, STOP_REASON.MAX_TURNS);
         return;
       }
       frame.turnStartedAt = performance.now();
@@ -175,13 +181,13 @@ export async function loop(
       if (decision?.decision === "stop") {
         await context.finish(
           frame,
-          "stopped",
-          decision.reason ?? "PolicyStopped",
+          STREAM_STATUS.STOPPED,
+          decision.reason ?? STOP_REASON.POLICY_STOPPED,
         );
         return;
       }
       if (!hadTools && decision?.decision !== "continue") {
-        await context.finish(frame, "completed", null);
+        await context.finish(frame, STREAM_STATUS.COMPLETED, null);
         if (frame.stream.endedAt) return;
       }
       position.phase = ExecutionPhase.BeforeTurn;
@@ -198,7 +204,11 @@ async function callModel(
   const position = frame.cp.execution!,
     budgets = position.budgets;
   if (budgets.modelAttempts >= budgets.limits.maxModelAttempts) {
-    await context.finish(frame, "stopped", "MaxModelAttempts");
+    await context.finish(
+      frame,
+      STREAM_STATUS.STOPPED,
+      STOP_REASON.MAX_MODEL_ATTEMPTS,
+    );
     return false;
   }
   const selection = await context.hook(frame, modelHooks.select, {

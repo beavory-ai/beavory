@@ -50,7 +50,7 @@ The constructor throws `InvalidConfiguration` for invalid limits, tool values, `
 
 ### Limits
 
-`StreamLimits` counts per execution: `maxTurns` (model responses, each with the tool calls it requested), `maxModelAttempts` (model requests, including auxiliary calls made through `context.models`, for example from a tool), `maxToolCalls` and `outputRetries` (repair turns after a final answer fails the call's `outputSchema`; `0` turns repair off). Reaching a limit in the loop ends the execution with status `"stopped"`; the `stream.end` event's `reason` is `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`. Running out of `outputRetries` is different: the answer still fails its schema, so the execution ends `"failed"` with `InvalidData` (`details.target` `"output"`). An auxiliary model call made after the attempt budget is spent throws `StreamLimit` instead.
+`StreamLimits` counts per execution: `maxTurns` (model responses, each with the tool calls it requested), `maxModelAttempts` (model requests, including auxiliary calls made through `context.models`, for example from a tool), `maxToolCalls` and `outputRetries` (repair turns after a final answer fails the call's `outputSchema`; `0` turns repair off). Reaching a limit in the loop ends the execution with status `"stopped"`; the `stream.end` event's `reason` is `"MaxTurns"`, `"MaxModelAttempts"` or `"MaxToolCalls"`, exported as `STOP_REASON.MAX_TURNS`, `STOP_REASON.MAX_MODEL_ATTEMPTS` and `STOP_REASON.MAX_TOOL_CALLS`. Running out of `outputRetries` is different: the answer still fails its schema, so the execution ends `"failed"` with `InvalidData` (`details.target` `"output"`). An auxiliary model call made after the attempt budget is spent throws `StreamLimit` instead.
 
 ### buildInstruction()
 
@@ -94,7 +94,7 @@ if (first.status === "suspended") {
 
 A start input begins a new Thread with no earlier history. To continue a conversation, pass earlier messages yourself or use a [Session](session.md).
 
-Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, `id` with either, or a `resume` without `value` throws `InvalidConfiguration` before anything runs.
+Without a Controller, only executions this Agent still holds in memory can be resumed; others fail with `ThreadNotFound`. An execution that a Session owns throws `StreamNotFound` for `resume` and `recover`, like `abort()`: continue it with [`session.resume()`](session.md#resume) or `session.recover()` so the Session's state and queue stay current. Passing both `resume` and `recover`, `id` with either, a `recover` that is not an object or has any key besides `threadId` and `streamId`, a `resume` that is not an object with an `interrupt` object, or a `resume` without `value` throws `InvalidConfiguration` before anything runs.
 
 ### stream()
 
@@ -120,7 +120,7 @@ for await (const event of run) {
 abort(streamId: string, options?: { reason?: string; scope?: Scope }): Promise<void>
 ```
 
-Cancels a running or suspended execution started or continued by `stream()` or `generate()`. `reason` defaults to `"Cancelled"`. Throws `StreamNotFound` for unknown IDs and for executions owned by a Session (use [`session.abort()`](session.md#abort)). An execution that is registered but not admitted yet, for example one still waiting for its Thread, is cancelled once it is admitted: the call waits for the admission, and resolves without error if the execution ends before it. `stream.abort(reason)` on the handle does the same for one stream. Resolves once the cancellation is committed: the stored stream record and the `stream.end` event already show the final status, which is `completed` if the run finished first, and an execution that was suspended is already cancelled. An abort that arrives while one of the execution's awaited hooks is running, or that a hook of the same execution awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the commit.
+Cancels a running or suspended execution started or continued by `stream()` or `generate()`. `reason` defaults to `"Cancelled"`, and an empty `reason` records it too, as a `signal` aborted with one does. Throws `AlreadyTerminal` for an execution that already ended and is stored, on a Controller-bound Agent, in `scope`; `StreamNotFound` for unknown IDs, executions outside `scope` and executions owned by a Session (use [`session.abort()`](session.md#abort)). An execution that is registered but not admitted yet, for example one still waiting for its Thread, is cancelled once it is admitted: the call waits for the admission, and resolves without error if the execution ends before it. `stream.abort(reason)` on the handle does the same for one stream. Resolves once the cancellation is committed: the stored stream record and the `stream.end` event already show the final status, which is `completed` if the run finished first, and an execution that was suspended is already cancelled. An abort that arrives while one of the execution's awaited hooks is running, or that a hook of the same execution awaits, resolves once the cancel is accepted, not committed, because the execution cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the commit.
 
 ### sendSignal()
 
@@ -303,7 +303,7 @@ A second `for await` on the same stream throws `ConsumerAlreadyAttached`. A cons
 | `threadId` | `string` | Thread of the execution. |
 | `streamId` | `string` | Stream ID. |
 | `status` | `StreamOutcomeStatus` | `"completed"`, `"stopped"`, `"failed"`, `"cancelled"`, `"suspended"` or `"interrupted"`. |
-| `reason` | `string \| null` | Why the execution stopped or failed, for example `"MaxTurns"`; `null` when it completed. |
+| `reason` | `string \| null` | Why the execution stopped or failed, for example `"MaxTurns"`; `null` when it completed. Core's own stop reasons are the values of `STOP_REASON`: `"MaxTurns"`, `"MaxModelAttempts"`, `"MaxToolCalls"`, and `"PolicyStopped"` for a hook that stopped the execution without a reason. |
 | `startedAt` | `string` | When the execution started. |
 | `endedAt` | `string \| null` | When it ended; `null` while suspended. |
 | `messages` | `readonly MessageData[]` | Messages produced by this execution. |

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "../src/index.js";
+import { Agent, DEFAULT_CANCEL_REASON } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
+import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce, TessarGraphError } from "../src/index.js";
 
 const approval = defineNodeInterruption({
   id: "approve",
@@ -55,22 +57,22 @@ describe("run and stream parity", () => {
   it("completed", async () => {
     const outcome = await linear().run({}, same());
     expect(outcome).toEqual(await lastOutcome(linear().stream({}, same())));
-    expect(outcome).toMatchObject({ graphId: "linear", runId: "r1", status: "completed", state: { log: ["a", "b"] }, interrupts: [], checkpoint: null, error: null, endedAt: expect.any(String) });
+    expect(outcome).toMatchObject({ graphId: "linear", runId: "r1", status: "completed", reason: null, state: { log: ["a", "b"] }, interrupts: [], checkpoint: null, error: null, endedAt: expect.any(String) });
     expect(outcome).not.toHaveProperty("steps");
   });
 
   it("suspended", async () => {
     const outcome = await approvalGraph().run({}, same());
     expect(outcome).toEqual(await lastOutcome(approvalGraph().stream({}, same())));
-    expect(outcome).toMatchObject({ status: "suspended", interrupts: [{ id: "0:ask" }], checkpoint: { graphId: "approval" }, error: null, endedAt: null });
+    expect(outcome).toMatchObject({ status: "suspended", reason: null, interrupts: [{ id: "0:ask" }], checkpoint: { graphId: "approval" }, error: null, endedAt: null });
   });
 
-  it("failed: a node that throws resolves with GraphNodeFailed", async () => {
+  it("failed: a node that throws resolves with GraphNodeFailed, its code as the reason, as an Agent's", async () => {
     const graph = () => new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => ({ v: 1 })).node("b", () => { throw new Error("boom"); }).edge("a", "b").edge("b", END).start("a");
     const outcome = await graph().run({}, same());
     expect(outcome).toEqual(await lastOutcome(graph().stream({}, same())));
-    expect(outcome).toMatchObject({ status: "failed", state: { v: 1 }, checkpoint: null, error: { code: "GraphNodeFailed", details: { node: "b", step: 1, cause: { message: "boom" } } } });
+    expect(outcome).toMatchObject({ status: "failed", reason: "GraphNodeFailed", state: { v: 1 }, checkpoint: null, error: { code: "GraphNodeFailed", details: { node: "b", step: 1, cause: { message: "boom" } } } });
     expect(outcome.error!.details).not.toHaveProperty("steps");
     expect(outcome.error!.details).not.toHaveProperty("state");
   });
@@ -82,16 +84,38 @@ describe("run and stream parity", () => {
     const [one, two] = [new AbortController(), new AbortController()];
     const outcome = await graph(one).run({}, { ...same(), signal: one.signal });
     expect(outcome).toEqual(await lastOutcome(graph(two).stream({}, { ...same(), signal: two.signal })));
-    expect(outcome).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "stop" }, endedAt: expect.any(String) });
+    // An Error reason is recorded as the Agent records it: core's default reason, and no error.
+    expect(outcome).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null, endedAt: expect.any(String) });
   });
 
-  it("cancelled: a plain abort() is Cancelled too, with the reason as its cause", async () => {
+  it("cancelled: a plain abort() records core's default reason too", async () => {
     const controller = new AbortController();
     const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
       .node("a", waitForAbort(() => controller.abort())).edge("a", END).start("a");
     const outcome = await graph.run({}, { signal: controller.signal });
-    expect(outcome).toMatchObject({ status: "cancelled", error: { code: "Cancelled", details: { cause: { name: "AbortError" } } } });
+    expect(outcome).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
   });
+
+  it.each([["no reason", undefined], ["an Error reason", new Error("stop")], ["a string reason", "stop"]])(
+    "cancelled with %s records the reason an Agent records, with no error",
+    async (_name, reason) => {
+      const gate = Promise.withResolvers<void>();
+      const model = new MockModel([{ text: "late", gate: gate.promise }]);
+      const agent = new Agent({ id: crypto.randomUUID(), model });
+      try {
+        const agentSignal = new AbortController();
+        const answering = agent.generate("hi", { signal: agentSignal.signal });
+        await vi.waitFor(() => expect(model.calls).toHaveLength(1));
+        agentSignal.abort(reason);
+        const graphSignal = new AbortController();
+        const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
+          .node("a", waitForAbort(() => graphSignal.abort(reason))).edge("a", END).start("a");
+        const [agentOutcome, graphOutcome] = await Promise.all([answering, graph.run({}, { signal: graphSignal.signal })]);
+        expect(agentOutcome).toMatchObject({ status: "cancelled", error: null });
+        expect(graphOutcome).toMatchObject({ status: agentOutcome.status, reason: agentOutcome.reason, error: agentOutcome.error });
+      } finally { await agent.shutdown(); }
+    },
+  );
 
   it("without a store the runId is generated", async () => {
     const [one, two] = [await linear().run({}), await linear().run({})];
@@ -187,7 +211,7 @@ describe("resume", () => {
     expect(parses).toBe(1);
   });
 
-  it("a pending step at maxSteps rejects before the run is claimed", async () => {
+  it("a resume whose pending step is at maxSteps ends stopped, as an Agent resume past its maxTurns", async () => {
     const resolve = vi.fn(approval.resolve);
     const interruption = defineNodeInterruption({ ...approval, resolve });
     const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
@@ -197,11 +221,14 @@ describe("resume", () => {
     const { runId } = await graph.run({}, { store });
     const suspended = await store.get(graph.id, runId);
     const answers = [{ interrupt: { id: "1:ask", definitionId: "approve" as const }, value: { ok: true } }];
-    await expect(graph.run({ resume: { runId, answers } }, { store, maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
-    await expect(graph.run({ resume: { checkpoint: suspended!.checkpoint!, answers } }, { maxSteps: 1 })).rejects.toEqual(code("GraphStepLimit"));
     await expect(graph.run({ resume: { runId, answers } }, { store, maxSteps: 0 })).rejects.toEqual(code("GraphInvalid"));
-    expect(resolve).not.toHaveBeenCalled();
     expect(await store.get(graph.id, runId)).toEqual(suspended);
+    const stopped = { status: "stopped", reason: "GraphStepLimit", error: null, state: suspended!.state, interrupts: [], checkpoint: null };
+    expect(await graph.run({ resume: { checkpoint: suspended!.checkpoint!, answers } }, { maxSteps: 1 })).toMatchObject(stopped);
+    expect(await graph.run({ resume: { runId, answers } }, { store, maxSteps: 1 })).toMatchObject(stopped);
+    // The pending node's answer is never resolved: the step does not run.
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await store.get(graph.id, runId)).toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null, interrupts: [], checkpoint: null });
   });
 });
 
@@ -318,6 +345,10 @@ describe("a stored run", () => {
     expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "failed", error: { message: "document too large" }, state: { log: ["a", "b"] } } });
     const [run] = (await store.list({ graphId: "linear" })).items;
     expect(run).toMatchObject({ status: "failed", error: { message: "document too large" } });
+    // The reason is the error's code, on the outcome and the stored run, as an Agent's failed outcome has it.
+    const { outcome } = events.at(-1) as Extract<(typeof events)[number], { type: "graph.end" }>;
+    expect(outcome.reason).toBe(outcome.error!.code);
+    expect(run!.reason).toBe(run!.error!.code);
   });
 
   it("a store that cannot save any outcome rejects with its error", async () => {
@@ -373,24 +404,45 @@ describe("Review Focus 1: a stored suspended run resumed after the graph changed
 });
 
 describe("Review Focus 2: a consumer that stops reading early", () => {
-  it("leaves the run cancelled and starts no further node", async () => {
+  it("only stops reading, as with an Agent stream: the run goes on and the store keeps its outcome", async () => {
     const next = vi.fn(() => ({ log: "b" }));
     const graph = new Graph({ id: "linear", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", next).edge("a", "b").edge("b", END).start("a");
     const store = new MemoryGraphStore();
     for await (const event of graph.stream({}, { store, runId: "r1" })) if (event.type === "step.end") break;
-    expect(await store.get("linear", "r1")).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "Run stopped by its consumer" } });
-    expect(next).not.toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await store.get("linear", "r1")).toMatchObject({ status: "completed", state: { log: ["a", "b"] }, reason: null }));
+    expect(next).toHaveBeenCalledOnce();
   });
 
   it("right after graph.started, for a run and a resume", async () => {
     const store = new MemoryGraphStore();
     for await (const event of linear().stream({}, { store, runId: "r1" })) if (event.type === "graph.started") break;
-    expect((await store.get("linear", "r1"))!.status).toBe("cancelled");
+    await vi.waitFor(async () => expect((await store.get("linear", "r1"))!.status).toBe("completed"));
     const graph = approvalGraph();
     const runId = await startStored(store, graph);
     for await (const event of graph.stream({ resume: { runId, answers: [yes] } }, { store })) if (event.type === "graph.started") break;
-    expect((await store.get("approval", runId))!.status).toBe("cancelled");
+    await vi.waitFor(async () => expect(await store.get("approval", runId)).toMatchObject({ status: "completed", state: { log: ["yes"] } }));
+  });
+
+  it("a store failure nobody reads any more is reported, as the server reports one; a fenced writer's conflict is not", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => { });
+    try {
+      // The fenced run goes first, so a report of its conflict would come before the other run's.
+      for (const failure of [new TessarGraphError("GraphRunConflict", "fenced"), new Error("database down")]) {
+        const store = new MemoryGraphStore();
+        store.step = async () => { throw failure; };
+        store.finish = async () => { throw failure; };
+        for await (const event of linear().stream({}, { store })) if (event.type === "graph.started") break;
+      }
+      await vi.waitFor(() => expect(report).toHaveBeenCalled());
+      expect(report.mock.calls).toEqual([[expect.objectContaining({ message: "database down" })]]);
+    } finally { report.mockRestore(); }
+  });
+
+  it("a run left before it starts never starts", async () => {
+    const store = new MemoryGraphStore();
+    await linear().stream({}, { store, runId: "r1" }).return();
+    expect(await store.get("linear", "r1")).toBeNull();
   });
 });
 
@@ -462,8 +514,8 @@ describe("Review Focus 5: the signal aborts during a step", () => {
     const running = graph.run({}, { store, runId: "r1", signal: controller.signal });
     await started.promise;
     controller.abort(new Error("stop"));
-    expect(await running).toMatchObject({ status: "cancelled", error: { message: "stop" } });
-    expect(await store.get("slow", "r1")).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "stop" } });
+    expect(await running).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
+    expect(await store.get("slow", "r1")).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -472,7 +524,7 @@ describe("Review Focus 5: the signal aborts during a step", () => {
     const events = collect(graph.stream({}, { store, runId: "r1", signal: controller.signal }));
     await started.promise;
     controller.abort(new Error("stop"));
-    expect((await events).at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "cancelled", error: { message: "stop" } } });
+    expect((await events).at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null } });
     expect((await store.get("slow", "r1"))!.status).toBe("cancelled");
     expect(next).not.toHaveBeenCalled();
   });

@@ -5,7 +5,6 @@ export const GRAPH_ERROR_CODE = {
   UNKNOWN_NODE: "GraphUnknownNode",
   STATE_CONFLICT: "GraphStateConflict",
   JOIN_INCOMPLETE: "GraphJoinIncomplete",
-  STEP_LIMIT: "GraphStepLimit",
   NODE_FAILED: "GraphNodeFailed",
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",

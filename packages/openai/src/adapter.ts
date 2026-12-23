@@ -58,7 +58,6 @@ const SCHEMA_LISTS = ["anyOf", "oneOf", "prefixItems"];
 const SCHEMA_VALUES = ["items", "additionalProperties"];
 export interface OpenAIOptions extends ClientOptions {
   providerId?: string;
-  metadataPartition?: string;
   /** Strict mode for structured output (default true): the provider enforces the schema but rejects schemas strict mode does not support. */
   strictOutput?: boolean;
 }
@@ -131,7 +130,7 @@ function strictSchema(schema: JsonObject): JsonObject {
   return copy;
 }
 export function createClient(options: OpenAIOptions): OpenAI {
-  const { providerId, metadataPartition, strictOutput, ...clientOptions } = options;
+  const { providerId, strictOutput, ...clientOptions } = options;
   return new OpenAI(clientOptions);
 }
 export function validateRequest(

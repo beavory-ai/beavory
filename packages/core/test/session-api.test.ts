@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { HumanMessage, session as events, stream } from "../src/index.js";
+import { HumanMessage, session as events, stream, type Model, type ModelAdapter } from "../src/index.js";
+import { emptyProfile } from "../src/models/resolver.js";
 import { fixture } from "./test-fixture.js";
 
 it("applies generic option ownership equally while leaving provider-specific options to the provider", async () => {
@@ -15,6 +16,33 @@ it("applies generic option ownership equally while leaving provider-specific opt
     expect(provider.calls.map((request) => request.options)).toEqual([options, options]);
     await expect(agent.generate("bad", { modelOptions: { connectionId: "transport" } })).rejects.toMatchObject({ code: "UnsupportedOption" });
     await expect(session.model.switch("test", { connectionId: "transport" })).rejects.toMatchObject({ code: "UnsupportedOption" });
+  } finally { await controller.dispose(); }
+});
+
+it("lists the selected model's models() with the selected first, or only the selected model without models()", async () => {
+  const profile = (modelId: string) => ({ ...emptyProfile({ providerId: "listed", modelId }), name: modelId.toUpperCase() });
+  const listed = (modelId: string): ModelAdapter & Model => ({
+    ref: { providerId: "listed", modelId },
+    validate() { },
+    async *stream() { },
+    profile: () => profile(modelId),
+    refreshProfile: async () => profile(modelId),
+    models: () => [profile("other"), profile(modelId)],
+  });
+  const { controller } = await fixture([], [{
+    id: "listed",
+    setup(tessar) { tessar.models.register({ id: "listed", create: listed }); },
+  }]);
+  try {
+    const session = await controller.createSession();
+    await session.model.switch("mock/other");
+    expect(session.model.list().map(({ id }) => id)).toEqual(["mock/other"]);
+    await session.model.switch("listed/selected");
+    expect(session.model.list()).toEqual([
+      { id: "listed/selected", name: "selected", profile: profile("selected") },
+      { id: "listed/other", name: "other", profile: profile("other") },
+    ]);
+    expect(Object.isFrozen(session.model.list())).toBe(true);
   } finally { await controller.dispose(); }
 });
 

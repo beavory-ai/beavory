@@ -3,7 +3,7 @@ import { body, query, required, ROUTE_PARAM, HTTP_STATUS, SCOPED_PAGE_QUERY_FIEL
 import type { RuntimeRegistry } from "../../runtime/runtime-registry.js";
 import { AGENT_PATH } from "./agents.js";
 import { controllerId } from "./sessions.js";
-import { scoped } from "../access.js";
+import { readScope, scoped } from "../access.js";
 import { DATA_TARGET, TessarError } from "@tessar/core";
 
 const INVALID_DATA = "InvalidData";
@@ -39,7 +39,6 @@ export function registerRecords(app: EndpointRouter, runtimes: () => RuntimeRegi
   });
   app.get(path + "/:recordId", async c => {
     const { records, definition } = resolve(c);
-    const options = query(c, ["scope"]);
-    return json(required(await storedRows(records.get(definition, c.param(ROUTE_PARAM.RECORD_ID)!, { scope: scoped(c.scope, options.scope) }))));
+    return json(required(await storedRows(records.get(definition, c.param(ROUTE_PARAM.RECORD_ID)!, { scope: readScope(c) }))));
   });
 }

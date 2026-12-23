@@ -196,7 +196,7 @@ const graphEvents = [
   { type: "step.end", step: 0, state: { log: ["a"] } },
   {
     type: "graph.end",
-    outcome: { graphId: "g", runId: "r", status: "completed", state: { log: ["a"] }, interrupts: [], error: null, startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:01.000Z" },
+    outcome: { graphId: "g", runId: "r", status: "completed", reason: null, state: { log: ["a"] }, interrupts: [], error: null, startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:01.000Z" },
   },
 ];
 const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
@@ -237,11 +237,19 @@ test("a graph stream without its run id header names the run the call sent; a ma
 
 test("a graph event with a mismatched or unknown type, or an outcome of the wrong status, is rejected", async () => {
   const suspendedAsEnd = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, status: "suspended" } };
-  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }]), graphFrames([suspendedAsEnd])]) {
+  const withoutReason = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, reason: undefined } };
+  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }]), graphFrames([suspendedAsEnd]), graphFrames([withoutReason])]) {
     const client = clientFor(graphResponse(text));
     const stream = await client.getGraph("g").stream({});
     await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });
   }
+});
+
+test("a stopped graph.end is accepted, with its reason", async () => {
+  const stopped = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, status: "stopped", reason: "GraphStepLimit" } };
+  const events = [];
+  for await (const value of await clientFor(graphResponse(graphFrames([stopped]))).getGraph("g").stream({})) events.push(value);
+  expect(events).toEqual([stopped]);
 });
 
 test.each([

@@ -1,0 +1,174 @@
+import { createHash } from "node:crypto";
+import type { ModelProfile, ModelRef, ProfilePatch } from "@tessar/core";
+import bundledData from "./profiles.json" with { type: "json" };
+import { normalizeModelsDev, type ProfileData } from "./models-dev.js";
+import { OPENAI_ENDPOINT } from "./adapter.js";
+
+const MODELS_DEV_URL = "https://models.dev/api.json";
+const REFRESH_TIMEOUT_MS = 3000;
+const MAX_BODY_BYTES = 32 * 1024 * 1024;
+/** models.dev lists OpenAI without an `api` URL, so its endpoint is mapped here. */
+const OPENAI_MODELS_DEV_ID = "openai";
+const PROVENANCE_PREFIX = "models.dev:";
+const bundled = bundledData as unknown as ProfileData;
+
+// Process-wide: every connection reads the newest data this process holds.
+let data: ProfileData;
+let endpoints: Map<string, string>;
+let stale = false;
+let pending: Promise<void> | undefined;
+use(bundled);
+
+function freeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) freeze(child);
+  }
+  return value;
+}
+
+/** Lowercases the host and drops credentials and trailing slashes; `null` for an invalid URL. */
+function normalize(url: string): string | null {
+  try {
+    const address = new URL(url);
+    return address.origin + address.pathname.replace(/\/+$/, "") + address.search + address.hash;
+  } catch {
+    return null;
+  }
+}
+
+function use(next: ProfileData): void {
+  data = freeze(next);
+  endpoints = new Map([[normalize(OPENAI_ENDPOINT)!, OPENAI_MODELS_DEV_ID]]);
+  for (const [id, provider] of Object.entries(data.providers)) {
+    const endpoint = provider.api === null ? null : normalize(provider.api);
+    if (endpoint !== null && !endpoints.has(endpoint)) endpoints.set(endpoint, id);
+  }
+}
+
+/** @internal Restores the bundled data and clears refresh state. */
+export function resetProfilesForTest(): void {
+  use(bundled);
+  stale = false;
+  pending = undefined;
+}
+
+async function download(): Promise<void> {
+  try {
+    const response = await globalThis.fetch(MODELS_DEV_URL, {
+      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
+    });
+    if (!response.ok) throw Error("models.dev answered HTTP " + response.status);
+    if (Number(response.headers.get("content-length")) > MAX_BODY_BYTES)
+      throw Error("models.dev document is too large");
+    const body = await response.text();
+    if (Buffer.byteLength(body) > MAX_BODY_BYTES) throw Error("models.dev document is too large");
+    use(
+      normalizeModelsDev(JSON.parse(body), {
+        revision: "sha256:" + createHash("sha256").update(body).digest("hex"),
+        fetchedAt: new Date().toISOString(),
+      }),
+    );
+    stale = false;
+  } catch {
+    // Profiles are informational: keep the newest data held and report it as stale.
+    stale = true;
+  }
+}
+
+/** Downloads models.dev once for all concurrent callers; never rejects. */
+export function refreshProfiles(signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.resolve();
+  const shared = (pending ??= download().finally(() => {
+    pending = undefined;
+  }));
+  if (!signal) return shared;
+  // The caller's signal ends only its own wait; other callers keep the shared download.
+  return new Promise((resolve) => {
+    const done = () => {
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    signal.addEventListener("abort", done);
+    void shared.then(done);
+  });
+}
+
+/** The models.dev provider serving `baseURL`, or `null` when none matches. */
+export function providerFor(baseURL: string): string | null {
+  const endpoint = normalize(baseURL);
+  return endpoint === null ? null : (endpoints.get(endpoint) ?? null);
+}
+
+function build(ref: ModelRef, patch: ProfilePatch | undefined): ModelProfile {
+  const source = PROVENANCE_PREFIX + data.revision,
+    provenance: Record<string, string> = {};
+  const pick = <T>(key: string, value: T | null | undefined): T | null => {
+    if (value === undefined || value === null) return null;
+    provenance[key] = source;
+    return value;
+  };
+  const capabilities = {} as ModelProfile["capabilities"];
+  for (const key of [
+    "tools",
+    "reasoning",
+    "structuredOutput",
+    "imageInput",
+    "audioInput",
+    "audioOutput",
+  ] as const)
+    capabilities[key] = pick("capabilities." + key, patch?.capabilities?.[key]);
+  const profile: Omit<ModelProfile, "metadata"> = {
+    ...ref,
+    name: pick("name", patch?.name),
+    contextWindow: pick("contextWindow", patch?.contextWindow),
+    maxInputTokens: pick("maxInputTokens", patch?.maxInputTokens),
+    maxOutputTokens: pick("maxOutputTokens", patch?.maxOutputTokens),
+    capabilities,
+    pricing: pick("pricing", patch?.pricing),
+  };
+  const fields = [
+    profile.name,
+    profile.contextWindow,
+    profile.maxInputTokens,
+    profile.maxOutputTokens,
+    profile.pricing,
+    ...Object.values(capabilities),
+  ];
+  const known = fields.some((value) => value !== null);
+  return freeze({
+    ...profile,
+    metadata: {
+      completeness: !known
+        ? "unavailable"
+        : fields.every((value) => value !== null)
+          ? "complete"
+          : "partial",
+      freshness: !known ? "unknown" : stale ? "stale" : "fresh",
+      fetchedAt: known ? data.fetchedAt : null,
+      sourceRevision: known ? data.revision : null,
+      provenance,
+    },
+  });
+}
+
+function modelsAt(baseURL: string): Record<string, ProfilePatch> {
+  const provider = providerFor(baseURL);
+  return (provider === null ? undefined : data.providers[provider]?.models) ?? {};
+}
+
+/** The profile of `ref` on `baseURL` from the newest data held; no I/O. */
+export function profileFor(ref: ModelRef, baseURL: string): ModelProfile {
+  return build(ref, modelsAt(baseURL)[ref.modelId]);
+}
+
+/** The selected model's profile first, then the other models of the matched provider. */
+export function profilesFor(ref: ModelRef, baseURL: string): readonly ModelProfile[] {
+  const models = modelsAt(baseURL);
+  return Object.freeze([
+    build(ref, models[ref.modelId]),
+    ...Object.entries(models)
+      .filter(([modelId]) => modelId !== ref.modelId)
+      .map(([modelId, patch]) => build({ ...ref, modelId }, patch)),
+  ]);
+}

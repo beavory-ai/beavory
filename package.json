@@ -16,6 +16,7 @@
     "test:integration": "vitest run --configLoader native --pool forks tests/integration",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "format": "node scripts/format.mjs",
+    "models:update": "node scripts/update-model-profiles.mjs",
     "test:storage": "node --env-file-if-exists=.env.storage node_modules/vitest/vitest.mjs run plugins/database/postgresql/test plugins/database/mongodb/test --configLoader native --pool threads",
     "test:live": "node --env-file-if-exists=.env.live node_modules/vitest/vitest.mjs run --mode live --configLoader native --pool forks"
   },

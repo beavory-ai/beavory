@@ -109,7 +109,7 @@ it("keeps clone isolation for opaque mutable descendants outside the proven JSON
     modelScripts: [{ text: "answer" }], plugins: [{
       id: "retained-storage",
       setup(context) {
-        // Storage's copy, not the running execution's: changing it must not reach the run or another checkpoint.
+        // The batch that was handed to storage: changing it after the commit must not reach a stored checkpoint.
         context.hook(checkpoint.committed, () => { for (const date of retained) date.setTime(999); });
       },
     }]

@@ -52,6 +52,26 @@ function nextBatch(previous: CommitBatch, suffix: string, messages: CommitBatch[
     checkpoint: { ...checkpoint, id: "cp-" + suffix, parentCheckpointId: checkpoint.id, revision: checkpoint.revision + 1 },
   };
 }
+const streamRecord = (threadId: string, id: string, status: "running" | "completed" = "running"): RecordEntry => ({
+  kind: "streams", id, threadId, data: {
+    id, threadId, scope: { userId: "u" },
+    startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
+    triggerMessageId: null, status, reason: null,
+    outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
+  }
+});
+const positionOf = (streamId: string): NonNullable<Checkpoint["execution"]> => ({
+  streamId, turnId: null, phase: "BeforeTurn", model: { providerId: "test", modelId: "test" },
+  baseInstructions: { sections: [] }, pendingToolExecutionIds: [], pendingInterruptId: null, handlerCursor: null,
+  budgets: { turns: 0, modelAttempts: 0, toolCalls: 0, outputRetries: 0, limits: { maxTurns: 1, maxModelAttempts: 1, maxToolCalls: 1, outputRetries: 0 } },
+  registryManifest: [], context: null, output: null,
+});
+/** Everything a commit on `t1` could have changed. */
+const readThread = async (backend: StorageBackend) => ({
+  thread: await backend.threads.get("t1", { includeDeleted: true }),
+  checkpoints: await backend.checkpoints.list("t1"),
+  streams: await backend.executions.listRecords("streams", "t1"),
+});
 /** The checkpoint a first batch reads back as. */
 const storedCheckpoint = ({ checkpoint, messages }: CommitBatch): Checkpoint =>
   ({ ...checkpoint, state: { ...checkpoint.state, messages: messages.append } });
@@ -60,7 +80,7 @@ export function storageConformance(
   factory: () => Promise<StorageBackend>,
 ): void {
   describe(name, () => {
-    it("rejects missing, foreign and deleted Session selections without publishing", async () => {
+    it("rejects missing, foreign and deleted Session selections without writing", async () => {
       const backend = await factory();
       const harness = await MockRuntime.create({ backend });
       try {
@@ -469,20 +489,8 @@ export function storageConformance(
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
         const valid = initialBatch();
         valid.messages = { keep: 0, append: [human("ask", "m1")] };
-        valid.records = [{
-          kind: "streams", id: "s1", threadId: "t1", data: {
-            id: "s1", threadId: "t1", scope: { userId: "u" },
-            startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
-            triggerMessageId: null, status: "running", reason: null,
-            outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
-          }
-        }];
-        const execution: Checkpoint["execution"] = {
-          streamId: "missing", turnId: null, phase: "BeforeTurn", model: { providerId: "test", modelId: "test" },
-          baseInstructions: { sections: [] }, pendingToolExecutionIds: [], pendingInterruptId: null, handlerCursor: null,
-          budgets: { turns: 0, modelAttempts: 0, toolCalls: 0, outputRetries: 0, limits: { maxTurns: 1, maxModelAttempts: 1, maxToolCalls: 1, outputRetries: 0 } },
-          registryManifest: [], context: null, output: null,
-        };
+        valid.records = [streamRecord("t1", "s1")];
+        const execution = positionOf("missing");
         const refused: [CommitBatch, string][] = [
           [{ ...valid, checkpoint: { ...valid.checkpoint, execution } }, "CommitConflict"],
           [{ ...valid, checkpoint: { ...valid.checkpoint, execution: { ...execution, streamId: "s1", pendingInterruptId: "missing" } } }, "CommitConflict"],
@@ -502,6 +510,151 @@ export function storageConformance(
         // A refused commitId is not used up, and no message or record is left in the way.
         await expect(backend.commits.commit(valid, lease)).resolves.toMatchObject({ revision: 1 });
         expect(await backend.checkpoints.get("cp-t1")).toEqual(storedCheckpoint(valid));
+      } finally { await backend.close(); }
+    });
+    it("leaves the history and records of a Thread as they were when a commit on it is refused", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = {
+          ...initialBatch(), records: [streamRecord("t1", "s1")],
+          messages: { keep: 0, append: ["m1", "m2", "m3"].map((id) => human("text " + id, id)) },
+        };
+        await backend.commits.commit(first, lease);
+        const before = await readThread(backend);
+        const next = nextBatch(first, "next", { keep: 1, append: [human("new", "m4")] });
+        next.records = [streamRecord("t1", "s1", "completed"), streamRecord("t1", "s2")];
+        const refused = { ...next, checkpoint: { ...next.checkpoint, execution: positionOf("missing") } };
+        await expect(backend.commits.commit(refused, lease)).rejects.toMatchObject({ code: "CommitConflict" });
+        expect(await readThread(backend)).toEqual(before);
+        await backend.commits.commit(next, lease);
+        expect((await readThread(backend)).checkpoints.map((cp) => cp.state.messages.map((message) => message.id)))
+          .toEqual([["m1", "m2", "m3"], ["m1", "m4"]]);
+      } finally { await backend.close(); }
+    });
+    it("gives one receipt to the same commit sent twice at once", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")] } };
+        const next = nextBatch(first, "next", { keep: 1, append: [human("more", "m2")] });
+        for (const batch of [first, next]) {
+          const [one, two] = await Promise.all([backend.commits.commit(batch, lease), backend.commits.commit(batch, lease)]);
+          expect(one).toMatchObject({ commitId: batch.commitId, revision: batch.checkpoint.revision });
+          expect(two).toEqual(one);
+        }
+        expect((await backend.checkpoints.list("t1")).map((cp) => cp.state.messages.length)).toEqual([1, 2]);
+      } finally { await backend.close(); }
+    });
+    it("tells a reused commitId by any field of the batch", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = { ...initialBatch(), messages: { keep: 0, append: [human("ask", "m1")] } };
+        await backend.commits.commit(first, lease);
+        const batch = nextBatch(first, "next", { keep: 1, append: [] });
+        batch.records = [streamRecord("t1", "s1")];
+        const receipt = await backend.commits.commit(batch, lease);
+        const before = await readThread(backend);
+        const { checkpoint } = batch, { state } = checkpoint;
+        const pluginState: PluginStateSnapshot = { ownerType: "thread", ownerId: "t1", pluginId: "p", namespace: "n", version: 1, revision: 1, data: null };
+        const changes: Record<string, Partial<CommitBatch>> = {
+          "no records": { records: [] },
+          "record data": { records: [streamRecord("t1", "s1", "completed")] },
+          lineage: { lineage: { parentThreadId: "t1", sourceCheckpointId: "cp-t1" } },
+          deleteThread: { deleteThread: true },
+          keep: { messages: { keep: 0, append: [] } },
+          append: { messages: { keep: 1, append: [human("new", "m2")] } },
+          "checkpoint id": { checkpoint: { ...checkpoint, id: "cp-other" } },
+          parent: { checkpoint: { ...checkpoint, parentCheckpointId: "cp-other" } },
+          createdAt: { checkpoint: { ...checkpoint, createdAt: "2026-10-15T00:00:01.000Z" } },
+          cause: { checkpoint: { ...checkpoint, cause: "Terminal" } },
+          execution: { checkpoint: { ...checkpoint, execution: positionOf("s1") } },
+          scope: { checkpoint: { ...checkpoint, state: { ...state, scope: { userId: "other" } } } },
+          metadata: { checkpoint: { ...checkpoint, state: { ...state, metadata: { title: "new" } } } },
+          instructions: { checkpoint: { ...checkpoint, state: { ...state, instructions: { sections: [] } } } },
+          pluginStates: { checkpoint: { ...checkpoint, state: { ...state, pluginStates: [pluginState] } } },
+        };
+        for (const [field, change] of Object.entries(changes))
+          await expect(backend.commits.commit({ ...batch, ...change }, lease), field).rejects.toMatchObject({ code: "CommitConflict" });
+        expect(await backend.commits.commit(batch, lease)).toEqual(receipt);
+        expect(await readThread(backend)).toEqual(before);
+      } finally { await backend.close(); }
+    });
+    it("fences an older lease of the same owner token", async () => {
+      const backend = await factory();
+      try {
+        const request = { threadId: "t1", ownerToken: "same-owner", ttlMs: 60000 };
+        const old = await backend.ownership.acquire(request);
+        await backend.ownership.release(old);
+        const current = await backend.ownership.acquire(request);
+        await expect(backend.commits.commit(initialBatch(), old)).rejects.toMatchObject({ code: "OwnershipLost" });
+        expect(await backend.threads.get("t1")).toBeNull();
+        await expect(backend.commits.commit(initialBatch(), current)).resolves.toMatchObject({ revision: 1 });
+      } finally { await backend.close(); }
+    });
+    it("goes by the stored expiry of a lease, not by the one in the argument", async () => {
+      const backend = await factory();
+      try {
+        // Long enough to renew over a slow connection before it expires.
+        const ttlMs = 1000;
+        const renewed = await backend.ownership.acquire({ threadId: "renewed", ownerToken: "owner", ttlMs });
+        await backend.ownership.renew(renewed, 60000);
+        const expired = await backend.ownership.acquire({ threadId: "expired", ownerToken: "owner", ttlMs });
+        await new Promise((resolve) => setTimeout(resolve, ttlMs + 300));
+        await expect(backend.commits.commit(initialBatch("renewed"), renewed)).resolves.toMatchObject({ revision: 1 });
+        const edited = { ...expired, expiresAt: new Date(Date.parse(expired.expiresAt) + 3_600_000).toISOString() };
+        await expect(backend.commits.commit(initialBatch("expired"), edited)).rejects.toMatchObject({ code: "OwnershipLost" });
+        expect(await backend.threads.get("expired")).toBeNull();
+      } finally { await backend.close(); }
+    });
+    it("refuses a commit that follows the last revision of a soft-deleted Thread", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = initialBatch(), deleted = nextBatch(first, "deleted", { keep: 0, append: [] });
+        await backend.commits.commit(first, lease);
+        await backend.commits.commit({ ...deleted, deleteThread: true }, lease);
+        const before = await readThread(backend);
+        expect(before.thread).toMatchObject({ deleted: true, revision: 2 });
+        await expect(backend.commits.commit(nextBatch(deleted, "after", { keep: 0, append: [] }), lease))
+          .rejects.toMatchObject({ code: "CommitConflict" });
+        expect(await readThread(backend)).toEqual(before);
+      } finally { await backend.close(); }
+    });
+    it("refuses a fork whose source checkpoint belongs to another Thread or whose parent is deleted", async () => {
+      const backend = await factory();
+      try {
+        const acquire = (threadId: string) => backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
+        const parent = initialBatch("parent"), parentLease = await acquire("parent"), lease = await acquire("child");
+        await backend.commits.commit(parent, parentLease);
+        await backend.commits.commit(initialBatch("stranger"), await acquire("stranger"));
+        const fork = (sourceCheckpointId: string): CommitBatch =>
+          ({ ...initialBatch("child"), lineage: { parentThreadId: "parent", sourceCheckpointId } });
+        await expect(backend.commits.commit(fork("cp-stranger"), lease)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        expect(await backend.threads.get("child")).toBeNull();
+        await backend.commits.commit({ ...nextBatch(parent, "deleted", { keep: 0, append: [] }), deleteThread: true }, parentLease);
+        await expect(backend.commits.commit(fork("cp-parent"), lease)).rejects.toMatchObject({ code: "ThreadNotFound" });
+        expect(await backend.threads.get("child")).toBeNull();
+      } finally { await backend.close(); }
+    });
+    it("validates a batch sent straight to the backend like one from the coordinator", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const batch = initialBatch(), { checkpoint } = batch;
+        const stream = streamRecord("t1", "s1");
+        const invalid: [Partial<CommitBatch>, object][] = [
+          [{ messages: { keep: 0, append: [human("a\u0000b", "m1")] } }, { code: "InvalidMessage" }],
+          [{ messages: { keep: 0, append: [human("one", "m1"), human("two", "m1")] } }, { code: "InvalidMessage" }],
+          [{ checkpoint: { ...checkpoint, state: { ...checkpoint.state, metadata: { note: "\uD800" } } } }, { code: "InvalidData", details: { target: "metadata" } }],
+          [{ records: [stream, stream] }, { code: "InvalidData", details: { target: "record" } }],
+        ];
+        for (const [change, error] of invalid)
+          for (const commits of [backend.commits, new CommitCoordinator(backend)])
+            await expect(commits.commit({ ...batch, ...change }, lease)).rejects.toMatchObject(error);
+        expect(await backend.threads.get("t1")).toBeNull();
+        expect(await backend.commits.lookupCommit(batch.commitId)).toBeNull();
       } finally { await backend.close(); }
     });
     it("stores only the change of the history and reads every revision back in full", async () => {
@@ -730,17 +883,24 @@ export function storageConformance(
       const backend = await factory();
       try {
         const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
-        const first = initialBatch();
+        const history = ["m1", "m2", "m3"].map((id) => human("text " + id, id));
+        const first = { ...initialBatch(), messages: { keep: 0, append: history }, records: [streamRecord("t1", "s1")] };
         await new CommitCoordinator(backend).commit(first, lease);
-        const candidates = ["a", "b"].map((suffix) =>
-          nextBatch(first, suffix, { keep: 0, append: [human(suffix, "m-" + suffix)] }));
+        const candidates = ["a", "b"].map((suffix, index): CommitBatch => ({
+          ...nextBatch(first, suffix, { keep: index + 1, append: [human(suffix, "m-" + suffix)] }),
+          records: [streamRecord("t1", "s-" + suffix)],
+        }));
         const results = await Promise.allSettled(candidates.map((batch) =>
           new CommitCoordinator(backend).commit(batch, lease)));
         expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
         expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "CommitConflict" } });
         expect((await backend.checkpoints.list("t1")).map((cp) => cp.revision)).toEqual([1, 2]);
         const winner = results.findIndex((result) => result.status === "fulfilled");
-        expect((await backend.checkpoints.history("t1", {})).items).toEqual(candidates[winner]!.messages.append);
+        expect((await backend.checkpoints.history("t1", {})).items)
+          .toEqual([...history.slice(0, winner + 1), ...candidates[winner]!.messages.append]);
+        expect((await backend.checkpoints.get("cp-t1"))!.state.messages).toEqual(history);
+        expect((await backend.executions.listRecords("streams", "t1")).map((stream) => stream.id).sort(compareOrdinal))
+          .toEqual([candidates[winner]!.records[0]!.id, "s1"]);
         expect(await backend.checkpoints.get(candidates[1 - winner]!.checkpoint.id)).toBeNull();
         expect(await backend.commits.lookupCommit(candidates[1 - winner]!.commitId)).toBeNull();
       } finally {
@@ -804,14 +964,7 @@ export function storageConformance(
       const backend = await factory();
       try {
         const threadId = "dup";
-        const stream: RecordEntry = {
-          kind: "streams", id: "dup-stream", threadId, data: {
-            id: "dup-stream", threadId, scope: { userId: "u" },
-            startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
-            triggerMessageId: null, status: "completed", reason: null,
-            outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
-          }
-        };
+        const stream = streamRecord(threadId, "dup-stream");
         const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
         await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream, stream] }, lease))
           .rejects.toMatchObject({ code: "InvalidData", details: { target: "record" } });

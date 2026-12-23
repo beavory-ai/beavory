@@ -11,8 +11,9 @@ async function toolHistory() {
   const session = await h.controller.createSession();
   const thread = await session.thread.create();
   const previous = await h.checkpoint(thread.id);
+  const { messages: _messages, ...state } = previous.state;
   const checkpoint = {
-    ...previous, id: "suspended-tools", parentCheckpointId: previous.id, revision: previous.revision + 1,
+    ...previous, state, id: "suspended-tools", parentCheckpointId: previous.id, revision: previous.revision + 1,
     execution: {
       streamId: "active", turnId: "active-turn", phase: ExecutionPhase.Suspended,
       model: h.provider.ref, baseInstructions: h.agent.getInstructions(),

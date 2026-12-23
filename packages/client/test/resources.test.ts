@@ -218,16 +218,17 @@ test("aborting a call's signal aborts the execution with the call's stream id an
   expect(order).toEqual(["/api/agents/a/generate", `/api/agents/a/streams/${id}/abort`, `/api/agents/a/streams/${id}/abort`]);
   expect(JSON.parse(String(fetcher.mock.calls[2]![1]!.body))).toEqual({ reason: "user left", scope: { team: "a" } });
 
-  // Aborted before its response, a stream still opens and ends with the cancelled state.
-  const recover = cancellable();
+  // Aborted before its response, a stream still opens and ends with the cancelled state. Until the recover reaches core,
+  // the abort route answers 409 AlreadyTerminal for the failed execution: the client retries that too.
+  const recover = cancellable([refusal(409, "AlreadyTerminal")]);
   const recovering = new AbortController();
   const recovered = recover.agent.stream({ recover: { threadId: "t", streamId: "failed" } }, { signal: recovering.signal });
   recovering.abort(new DOMException("Stop", "AbortError"));
   const states = [];
   for await (const event of await recovered) states.push(event.payload.state.status);
   expect(states).toEqual(["cancelled"]);
-  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort"]);
-  expect(JSON.parse(String(recover.fetcher.mock.calls[1]![1]!.body))).toEqual({});
+  expect(recover.order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/failed/abort", "/api/agents/a/streams/failed/abort"]);
+  expect(JSON.parse(String(recover.fetcher.mock.calls[2]![1]!.body))).toEqual({});
 
   const resume = cancellable();
   const resuming = new AbortController();

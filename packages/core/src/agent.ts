@@ -17,7 +17,7 @@ import type {
 } from "./models/contract.js";
 import { refOf, resolveModelSelection } from "./models/selection.js";
 import type { ExecutionOutput, InterruptRecord, Scope, StreamLimits } from "./state/schema.js";
-import type { ToolExecutionRecord } from "./trace/records.js";
+import { TERMINAL_STREAM_STATUSES, type ToolExecutionRecord } from "./trace/records.js";
 import type { InterruptionDefinition, InterruptionMap } from "./engine/interrupt.js";
 import { matchesScope, normalizeScope } from "./state/scope.js";
 import type { StorageBackend } from "./state/storage-ports.js";
@@ -101,8 +101,10 @@ const ERROR_CODE = {
   DISPOSED: "Disposed",
   THREAD_NOT_FOUND: "ThreadNotFound",
   STREAM_NOT_FOUND: "StreamNotFound",
+  ALREADY_TERMINAL: "AlreadyTerminal",
   CANCELLED: "Cancelled",
 } as const;
+const STREAMS_KIND = "streams";
 const SUSPENDED_STATUS = "suspended";
 const DEFAULT_TOOL_CONCURRENCY = 3;
 const STREAM_NOT_FOUND_MESSAGE = "Execution is not active or waiting";
@@ -498,6 +500,7 @@ export class Agent<
   }
   async abort(streamId: string, { reason = DEFAULT_CANCEL_REASON, scope }: { reason?: string; scope?: Scope } = {}): Promise<void> {
     const box = findSignalTarget(this, { streamId });
+    if (!box) await this.notAbortable(streamId, scope);
     if (!box || box.sessionOwned || (scope !== undefined && box.scope !== undefined && !matchesScope(box.scope, scope)))
       fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
     if (scope !== undefined && box.scope === undefined)
@@ -525,6 +528,14 @@ export class Agent<
       return this.abort(streamId, { reason, scope });
     }
     await (abortStandalone(this, box.threadId, reason) ?? this.cancel(box.threadId, streamId, reason));
+  }
+  /** An execution stored as ended in `scope` is AlreadyTerminal (409 over HTTP); one never stored, or outside `scope`, StreamNotFound. */
+  private async notAbortable(streamId: string, scope: Scope | undefined): Promise<never> {
+    const queries = this.controller?.queries;
+    const stream = queries && await queries.backend.executions.get(STREAMS_KIND, streamId);
+    if (stream && TERMINAL_STREAM_STATUSES.includes(stream.status) && await queries!.getThread(stream.threadId, { scope }))
+      fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
+    return fail(ERROR_CODE.STREAM_NOT_FOUND, STREAM_NOT_FOUND_MESSAGE);
   }
   async sendSignal(options: SendSignalOptions): Promise<void> {
     if (this.closed) fail(ERROR_CODE.DISPOSED, "Agent closed");

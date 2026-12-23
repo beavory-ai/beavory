@@ -112,6 +112,18 @@ test("abort accepts a scope filter like signals", async () => {
   } finally { gate.resolve(); }
 });
 
+test("aborting an ended execution answers 409 AlreadyTerminal, and an unknown one 404, as for a graph run", async () => {
+  const { path } = await controlled([{ text: "done" }]);
+  const finished = await (await post(path + "/generate", { input: "hello", options: { scope: { tenant: "a" } } })).json();
+  const ended = await post(path + "/streams/" + finished.streamId + "/abort", {});
+  expect(ended.status).toBe(409);
+  expect((await ended.json()).error.code).toBe("AlreadyTerminal");
+  expect((await post(path + "/streams/" + finished.streamId + "/abort", { scope: { tenant: "b" } })).status).toBe(404);
+  const missing = await post(path + "/streams/missing/abort", {});
+  expect(missing.status).toBe(404);
+  expect((await missing.json()).error.code).toBe("StreamNotFound");
+});
+
 test("Agent signals accept a scope filter like abort", async () => {
   const gate = Promise.withResolvers<void>();
   const model = new MockModel([{ gate: gate.promise, text: "later" }]);

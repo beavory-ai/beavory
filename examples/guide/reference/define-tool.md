@@ -109,7 +109,7 @@ const fetchPrice = defineTool({
 });
 ```
 
-With `retry`, a thrown error is retried only when it, or an error in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `ENOTFOUND`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried. Other errors, including HTTP error responses your code turns into exceptions, go to the model without a retry. The same rule makes an error's `ErrorInfo.retryable` `true`; see [Errors](errors.md).
+With `retry`, a thrown error is retried only when it, or an error up to 16 levels deep in its `cause` chain, is named `TimeoutError` or has one of the Node.js network codes `EAI_AGAIN`, `ECONNABORTED`, `ECONNREFUSED`, `ECONNRESET`, `EHOSTUNREACH`, `ENETDOWN`, `ENETUNREACH`, `ENOTFOUND`, `EPIPE`, `ETIMEDOUT`, `UND_ERR_BODY_TIMEOUT`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_HEADERS_TIMEOUT` or `UND_ERR_SOCKET`. A property that throws when read counts as no network failure. An `AbortError`, a cancelled execution and the failures that fail the execution are never retried. Other errors, including HTTP error responses your code turns into exceptions, go to the model without a retry. The same rule makes an error's `ErrorInfo.retryable` `true`; see [Errors](errors.md).
 
 ## Concurrency and side effects
 

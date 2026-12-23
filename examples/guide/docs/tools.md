@@ -253,7 +253,7 @@ const fetchPrice = defineTool({
 
 `maxRetries` counts extra attempts, so `2` allows three runs in total. `delayMs` is the wait between attempts and defaults to 250 ms.
 
-Only network failures are retried: an error, or any error in its `cause` chain, named `TimeoutError` or with a Node.js network code such as `ECONNRESET`, `ECONNREFUSED` or `ETIMEDOUT`. The full list is in the [defineTool reference](../reference/define-tool.md#errors-and-retries). An HTTP error response that your code turns into an exception is not retried, because the server answered; neither is an `AbortError` or a cancelled execution. Retries happen inside one call: the stream shows one `tool.start` and one `tool.end` however many attempts it took. `retry` doesn't apply to `resume`.
+Only network failures are retried: an error, or an error up to 16 levels deep in its `cause` chain, named `TimeoutError` or with a Node.js network code such as `ECONNRESET`, `ECONNREFUSED` or `ETIMEDOUT`. The full list is in the [defineTool reference](../reference/define-tool.md#errors-and-retries). An HTTP error response that your code turns into an exception is not retried, because the server answered; neither is an `AbortError` or a cancelled execution. Retries happen inside one call: the stream shows one `tool.start` and one `tool.end` however many attempts it took. `retry` doesn't apply to `resume`.
 
 ## Give an Agent several tools
 

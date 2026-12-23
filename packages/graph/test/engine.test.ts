@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { append, END, Graph, last, reduce } from "../src/index.js";
+import { outcomeError } from "../src/engine.js";
 
 const deferred = <T = void>() => {
   let resolve!: (value: T) => void;
@@ -235,6 +236,15 @@ describe("superstep engine", () => {
     expect((await graph.run({ n: 1 })).state).toEqual({ n: 2 });
     const updates = (await collect(graph.stream({ n: 1 }))).flatMap((event) => event.type === "node.end" ? [[event.node, event.update]] : []);
     expect(Object.fromEntries(updates)).toEqual({ a: {}, b: { n: 2 } });
+  });
+
+  it("records a failure whose reads throw (a revoked Proxy) instead of throwing while reading it", async () => {
+    const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+    revoke();
+    expect(outcomeError(revoked)).toMatchObject({ name: "Error", code: "Error", message: "" });
+    const graph = new Graph({ id: "g", state: { v: last(z.number().optional()) } })
+      .node("b", () => { throw revoked; }).edge("b", END).start("b");
+    expect(await graph.run({})).toMatchObject({ status: "failed", error: { code: "GraphNodeFailed", details: { cause: { message: "" } } } });
   });
 
   it("a throwing reducer fails with GraphNodeFailed in the merge phase and keeps the cause", async () => {

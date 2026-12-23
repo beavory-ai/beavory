@@ -98,7 +98,9 @@ export async function* outcomes(
 export function outcomeError(error: unknown): ErrorInfo {
   const info = errorInfo(error);
   const details: Record<string, unknown> = { ...info.details };
-  const cause = (error as { cause?: unknown } | null)?.cause;
+  // A thrown value whose reads throw (a revoked Proxy, a throwing getter) has no readable cause, like errorInfo's fields.
+  let cause: unknown;
+  try { cause = (error as { cause?: unknown } | null)?.cause; } catch { cause = undefined; }
   if (cause !== undefined) details.cause = errorInfo(cause);
   return withoutUndefined({ ...info, details: Object.keys(details).length ? details : undefined }) as ErrorInfo;
 }

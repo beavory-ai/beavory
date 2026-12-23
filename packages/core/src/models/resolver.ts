@@ -90,7 +90,11 @@ export const MAX_CACHED_PROFILES = 1024;
 
 export class ProfileResolver {
   /** @internal */ readonly cache = new Map<string, ModelProfile>();
-  private readonly pending = new Map<string, Promise<ModelProfile>>();
+  /** In-flight resolutions; one is shared only by callers with the same registration. */
+  private readonly pending = new Map<
+    string,
+    { provider: ModelProviderRegistration; promise: Promise<ModelProfile> }
+  >();
   private readonly detached = new WeakSet<ModelProviderRegistration>();
   private generation = 0;
   constructor(private readonly options: { clock?: Clock } = {}) { }
@@ -109,9 +113,11 @@ export class ProfileResolver {
     provider: ModelProviderRegistration,
     signal?: AbortSignal,
   ): Promise<ModelProfile> {
+    // A removed registration's late refresh must neither join nor start a shared resolution.
+    if (this.detached.has(provider)) return Promise.resolve(emptyProfile(ref));
     const key = this.key(ref),
       active = this.pending.get(key);
-    if (active) return active;
+    if (active?.provider === provider) return active.promise;
     const generation = this.generation;
     const promise = (async () => {
       let profile = this.current(ref, provider);
@@ -145,9 +151,9 @@ export class ProfileResolver {
       }
       return profile;
     })();
-    this.pending.set(key, promise);
+    this.pending.set(key, { provider, promise });
     void promise.finally(() => {
-      if (this.pending.get(key) === promise) this.pending.delete(key);
+      if (this.pending.get(key)?.promise === promise) this.pending.delete(key);
     }).catch(() => { });
     return promise;
   }

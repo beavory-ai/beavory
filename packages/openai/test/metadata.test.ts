@@ -4,6 +4,7 @@ import { OpenAIPlugin } from "../src/plugin.js";
 import { OpenAIChat } from "../src/provider.js";
 import { resetProfilesForTest } from "../src/profiles.js";
 import { PluginHost } from "../../core/src/plugins/host.js";
+import { ModelRegistry } from "../../core/src/models/registry.js";
 
 const BUNDLED_MODEL = "gpt-4.1";
 const OPENROUTER = "https://openrouter.ai/api/v1";
@@ -102,5 +103,33 @@ it("gives a gateway plugin's Controller-obtained models the gateway's profiles, 
     expect(session.model.list().map(({ id }) => id)).toEqual(["openai/vendor/one", "openai/vendor/two"]);
   } finally {
     await controller.dispose();
+  }
+});
+
+it("hands a gateway plugin's adapter profiles through a registry handle obtained by id", async () => {
+  vi.stubGlobal("fetch", vi.fn<typeof globalThis.fetch>(async () => Response.json({
+    openai: { id: "openai", models: { [BUNDLED_MODEL]: { name: "GPT fixture" } } },
+    openrouter: {
+      id: "openrouter",
+      api: OPENROUTER,
+      models: { "vendor/one": { name: "One", limit: { context: 222 } }, "vendor/two": { name: "Two" } },
+    },
+  })));
+  const { host, provider } = await attach(new OpenAIPlugin({ apiKey: "fixture", baseURL: OPENROUTER }));
+  const registry = new ModelRegistry();
+  try {
+    registry.registerProvider(provider);
+    const model = registry.get({ providerId: "openai", modelId: "vendor/one" });
+    const adapter = provider.create("vendor/one") as OpenAIChat;
+    expect(model.profile()).toMatchObject({ modelId: "vendor/one", name: null, contextWindow: null });
+    expect(model.profile()).toEqual(adapter.profile());
+    expect(model.models?.().map((profile) => profile.modelId)).toEqual(["vendor/one"]);
+    await expect(model.refreshProfile()).resolves.toMatchObject({ name: "One", contextWindow: 222 });
+    expect(model.profile()).toEqual(adapter.profile());
+    expect(model.models?.()).toEqual(adapter.models());
+    expect(model.models?.().map((profile) => profile.modelId)).toEqual(["vendor/one", "vendor/two"]);
+  } finally {
+    registry.dispose();
+    await host.dispose();
   }
 });

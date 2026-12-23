@@ -238,8 +238,19 @@ describe("tessar graph", () => {
     const controller = new AbortController();
     const print = (line: string) => { lines.push(line); if (line.startsWith("step 0")) controller.abort("interrupted"); };
     expect(await graphCommand(tessar, runner, ["run", "waits", "--input", "{}"], { ...io, print, signal: controller.signal })).toBe(1);
-    expect(lines.at(-1)).toMatch(/^cancelled: \S+: interrupted$/);
-    expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
+    // A cancelled run has a reason and no error, as an Agent's.
+    expect(lines.at(-1)).toBe("cancelled: interrupted");
+    expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled", reason: "interrupted" });
+  });
+
+  it("a run that reaches the step limit is stopped, exits 1 and is listed by --status stopped", async () => {
+    const graph = new Graph({ id: "loop", state: { v: last(z.number().optional()) } }).node("a", () => ({ v: 1 })).edge("a", "a").start("a");
+    const { command, lines } = setup([graph]);
+    expect(await command("run", "loop", "--input", "{}")).toBe(1);
+    expect(lines.at(-1)).toBe("stopped: GraphStepLimit");
+    lines.length = 0;
+    expect(await command("runs", "loop", "--status", "stopped")).toBe(0);
+    expect(lines[0]).toMatch(/^\S+  stopped  /);
   });
 
   it("a node progress value that is not JSON fails the run with InvalidData", async () => {

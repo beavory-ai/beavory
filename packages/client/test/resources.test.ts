@@ -414,7 +414,7 @@ test("a Session call aborted before its receipt closes the request after 30 seco
   } finally { vi.useRealTimers(); }
 });
 
-const graphOutcome = { graphId: "g", runId: "x", status: "cancelled", state: {}, interrupts: [], error: null, startedAt: "t", endedAt: "t" };
+const graphOutcome = { graphId: "g", runId: "x", status: "cancelled", reason: "user left", state: {}, interrupts: [], error: null, startedAt: "t", endedAt: "t" };
 /** Like `cancellable`, for graph runs: each call is held until the run's abort route accepts the abort. */
 function cancellableGraph(aborts: Response[] = []) {
   const order: string[] = [];
@@ -467,13 +467,13 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   expect(resume.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort"]);
   expect(JSON.parse(String(resume.fetcher.mock.calls[0]![1]!.body))).toEqual({ resume: { runId: "waiting", answers: [] }, options: {} });
 
-  // A resume's run is stored suspended: until the resume request reaches the runtime, its abort answers 409; that is retried.
+  // A recover's run is stored failed: until the recover request reaches the runtime, its abort answers 409; that is retried.
   const early409 = cancellableGraph([refusal(409, "GraphRunConflict")]);
-  const resuming409 = new AbortController();
-  const waited = early409.graph.run({ resume: { runId: "waiting", answers: [] } }, { signal: resuming409.signal });
-  resuming409.abort("stop");
+  const recovering409 = new AbortController();
+  const waited = early409.graph.run({ recover: { runId: "failed" } }, { signal: recovering409.signal });
+  recovering409.abort("stop");
   expect(await waited).toMatchObject({ status: "cancelled" });
-  expect(early409.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/waiting/abort", "/api/graphs/g/runs/waiting/abort"]);
+  expect(early409.order).toEqual(["/api/graphs/g/run", "/api/graphs/g/runs/failed/abort", "/api/graphs/g/runs/failed/abort"]);
 
   // A new run's 409 is a refusal: another run has its id.
   const refused = cancellableGraph([refusal(409, "GraphRunConflict")]);
@@ -488,6 +488,34 @@ test("aborting a graph call's signal aborts the run through its abort route and 
   aborted.abort("already");
   await expect(early.graph.run({}, { signal: aborted.signal })).rejects.toBe("already");
   expect(early.fetcher).not.toHaveBeenCalled();
+});
+
+test("a graph resume whose abort cancelled the suspended run first rejects with the signal's reason, as an Agent resume does", async () => {
+  for (const method of ["run", "stream"] as const) {
+    const order: string[] = [];
+    let refuse!: () => void;
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) => {
+      const path = new URL(String(url)).pathname;
+      order.push(path);
+      if (path.endsWith("/abort")) { refuse(); return new Response(null, { status: 204 }); }
+      // The abort cancelled the suspended run before this request reached the server: nothing is left to resume.
+      await new Promise<void>(done => { refuse = done; });
+      return refusal(409, "GraphRunConflict");
+    });
+    const graph = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g");
+    const control = new AbortController();
+    const call = graph[method]({ resume: { runId: "waiting", answers: [] } }, { signal: control.signal });
+    control.abort("stop");
+    await expect(call).rejects.toBe("stop");
+    expect(order).toEqual([`/api/graphs/g/${method}`, "/api/graphs/g/runs/waiting/abort"]);
+  }
+  // A new run's own 4xx stays its error.
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async (url) =>
+    new URL(String(url)).pathname.endsWith("/abort") ? new Response(null, { status: 204 }) : refusal(409, "GraphRunConflict"));
+  const control = new AbortController();
+  const call = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").run({}, { signal: control.signal });
+  control.abort("stop");
+  await expect(call).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
 
 test("graph call types: one run/stream pair takes input or a resume, and runs have no resume methods", () => {

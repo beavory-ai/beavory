@@ -25,7 +25,7 @@ export const USAGE = {
   [SUBCOMMAND.RUNS]: "Usage: tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]",
   [SUBCOMMAND.DRAW]: "Usage: tessar graph draw <graphId> [-o <file>]",
 } as const;
-const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "failed", "cancelled"];
+const RUN_STATUSES: readonly string[] = ["running", "suspended", "completed", "stopped", "failed", "cancelled"];
 const LIMIT_PATTERN = /^[1-9]\d*$/;
 const RUN_NOT_FOUND = "GraphRunNotFound";
 const OUTCOME_STATUS_COMPLETED = "completed";
@@ -103,10 +103,10 @@ export async function graphCommand(tessar: Tessar, loadGraphModule: () => Promis
         for (const interrupt of event.outcome.interrupts) io.print(`  ${interrupt.id}  ${JSON.stringify(interrupt.payload)}`);
         io.print(`Resume with: tessar graph resume ${graphId} ${runId} --answer '<json>'`);
       } else if (event.type === "graph.end") {
-        const { status, state, error } = event.outcome;
+        const { status, reason, state, error } = event.outcome;
         if (status === OUTCOME_STATUS_COMPLETED) { io.print(status); io.print(JSON.stringify(state, null, 2)); continue; }
-        // Failed or cancelled.
-        io.print(`${status}: ${error?.code}: ${error?.message}`);
+        // Failed with its error; stopped or cancelled with its reason.
+        io.print(error ? `${status}: ${error.code}: ${error.message}` : `${status}: ${reason}`);
         return FAILED_EXIT_CODE;
       }
     }

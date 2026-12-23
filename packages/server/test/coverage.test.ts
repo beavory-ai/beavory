@@ -117,6 +117,6 @@ test("route inventory covers the reviewed public SDK runtime surface", () => {
   expect(headers(op(sessionPath + "/state/stream", "get"))).toEqual(["tessar-thread-id"]);
   expect(headers(op(graphPath + "/stream", "post"))).toEqual(["tessar-run-id"]);
   expect(json(op(graphPath + "/run", "post"), "200")).toEqual({ $ref: "#/components/schemas/GraphOutcome" });
-  expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"] });
+  expect(document.components.schemas.GraphOutcome).toMatchObject({ required: ["graphId", "runId", "status", "reason", "state", "interrupts", "error", "startedAt", "endedAt"] });
   expect(document.components.schemas.GraphOutcome!.properties).not.toHaveProperty("checkpoint");
 });

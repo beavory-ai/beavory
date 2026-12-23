@@ -32,6 +32,7 @@ type EngineOptions = Pick<GraphCallOptions, "signal" | "maxSteps">;
 /** How a run that did not fail ends. */
 export type Settlement =
   | { status: typeof GRAPH_OUTCOME_STATUS.COMPLETED }
+  | { status: typeof GRAPH_OUTCOME_STATUS.STOPPED; reason: string }
   | { status: typeof GRAPH_OUTCOME_STATUS.SUSPENDED; interrupts: GraphInterrupt[]; checkpoint: GraphCheckpoint };
 /** On resume, the pending step's nodes: either their stored update or the resolution of an answer. */
 export type Resumed = { node: string; value: unknown } | { node: string; resolve: () => unknown };
@@ -45,6 +46,7 @@ export function checkMaxSteps(options: EngineOptions = {}): number {
   return maxSteps;
 }
 
+/** A resume or recover that starts at or past `maxSteps` is rejected before anything is claimed. */
 export function checkStepLimit({ step }: Pick<Cursor, "step">, maxSteps: number): void {
   if (step >= maxSteps) graphError(GRAPH_ERROR_CODE.STEP_LIMIT, `Graph reached its step limit (${maxSteps})`, { step });
 }
@@ -54,13 +56,8 @@ export function checkNotAborted(signal: AbortSignal | undefined): void {
   if (signal?.aborted) fail(CANCELLED, "Run cancelled before it started");
 }
 
-/**
- * A cancelled run's error: core's Cancelled whatever the abort reason. Its message is the reason the Agent records: a
- * nonempty string reason, else core's default. Any other reason is kept as its cause.
- */
-export function cancelledError(reason: unknown): TessarError {
-  return new TessarError(CANCELLED, typeof reason === "string" && reason ? reason : DEFAULT_CANCEL_REASON, typeof reason === "string" ? {} : { cause: reason });
-}
+/** A cancelled run's reason, as the Agent records it: a nonempty string reason, else core's default. */
+const cancelReasonOf = (reason: unknown): string => typeof reason === "string" && reason ? reason : DEFAULT_CANCEL_REASON;
 
 /** A run without a store: a generated runId, started when iteration starts. */
 export async function* unstored(definition: GraphDefinition, start: Start, options: EngineOptions): AsyncGenerator<Event, void> {
@@ -69,8 +66,9 @@ export async function* unstored(definition: GraphDefinition, start: Start, optio
 }
 
 /**
- * `graph.started`, the run's events, then one `graph.suspended` or `graph.end` with the outcome. A failure or an abort
- * after the start is that outcome (`failed`, or `cancelled` when the signal aborted), never a throw.
+ * `graph.started`, the run's events, then one `graph.suspended` or `graph.end` with the outcome. A failure, the step
+ * limit or an abort after the start is that outcome (`failed`, `stopped`, or `cancelled` when the signal aborted), never
+ * a throw.
  */
 export async function* outcomes(
   definition: GraphDefinition,
@@ -80,19 +78,19 @@ export async function* outcomes(
 ): AsyncGenerator<Event, void> {
   const { runId, startedAt } = run;
   yield { type: GRAPH_EVENT.STARTED, graphId: definition.id, runId, startedAt };
-  const ended = (status: GraphOutcomeStatus, error: unknown): GraphOutcomeShape<unknown, GraphInterrupt> => ({
-    graphId: definition.id, runId, status, state: cursor.state, interrupts: [], checkpoint: null,
-    error: error === undefined ? null : outcomeError(error), startedAt, endedAt: systemClock.now(),
+  const ended = (status: GraphOutcomeStatus, reason: string | null, error: ErrorInfo | null = null): GraphOutcomeShape<unknown, GraphInterrupt> => ({
+    graphId: definition.id, runId, status, reason, state: cursor.state, interrupts: [], checkpoint: null, error, startedAt, endedAt: systemClock.now(),
   });
   let outcome: GraphOutcomeShape<unknown, GraphInterrupt>;
   try {
     const settled = yield* execute(definition, cursor, options, resumed);
     outcome = settled.status === GRAPH_OUTCOME_STATUS.SUSPENDED
-      ? { ...ended(settled.status, undefined), interrupts: settled.interrupts, checkpoint: settled.checkpoint, endedAt: null }
-      : ended(GRAPH_OUTCOME_STATUS.COMPLETED, undefined);
+      ? { ...ended(settled.status, null), interrupts: settled.interrupts, checkpoint: settled.checkpoint, endedAt: null }
+      : settled.status === GRAPH_OUTCOME_STATUS.STOPPED ? ended(settled.status, settled.reason) : ended(settled.status, null);
   } catch (error) {
     const { signal } = options;
-    outcome = signal?.aborted ? ended(GRAPH_OUTCOME_STATUS.CANCELLED, cancelledError(signal.reason)) : ended(GRAPH_OUTCOME_STATUS.FAILED, error);
+    const info = outcomeError(error);
+    outcome = signal?.aborted ? ended(GRAPH_OUTCOME_STATUS.CANCELLED, cancelReasonOf(signal.reason)) : ended(GRAPH_OUTCOME_STATUS.FAILED, info.code, info);
   }
   yield { type: outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED ? GRAPH_EVENT.SUSPENDED : GRAPH_EVENT.END, outcome };
 }
@@ -162,7 +160,8 @@ export async function* execute(
         if (cursor.joins.some((join) => join.size)) failRun(GRAPH_ERROR_CODE.JOIN_INCOMPLETE, "A join never received all its sources");
         return { status: GRAPH_OUTCOME_STATUS.COMPLETED };
       }
-      checkStepLimit(cursor, maxSteps);
+      // The limit stops the run as a limit stops an Agent: `stopped`, not a failure.
+      if (cursor.step >= maxSteps) return { status: GRAPH_OUTCOME_STATUS.STOPPED, reason: GRAPH_ERROR_CODE.STEP_LIMIT };
       yield { type: GRAPH_EVENT.STEP_START, step: cursor.step, nodes: [...cursor.active] };
       signal?.throwIfAborted();
       const step = yield* runStep(definition, cursor, signal);

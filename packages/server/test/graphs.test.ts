@@ -54,8 +54,8 @@ describe("graph registration", () => {
     await running;
     await tessar.shutdown();
     const [stored] = (await store.list({ graphId: "slow" })).items;
-    // Like an Agent cancelled with a string reason, the run records why it stopped.
-    expect(stored).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "Tessar is shut down" } });
+    // Like an Agent cancelled with a string reason, the run records why it stopped, with no error.
+    expect(stored).toMatchObject({ status: "cancelled", reason: "Tessar is shut down", error: null });
     expect(close).not.toHaveBeenCalled();
     await run;
     await expect(runtimeFor(tessar).track("slow", "r2", async () => undefined)).rejects.toMatchObject({ code: "Disposed" });
@@ -118,7 +118,7 @@ describe("graph routes", () => {
     const { status, data } = await call("/api/graphs/tenant/run", "POST", { input: {}, options: { runId: "r1", context: { tenant: "acme" } } });
     expect(status).toBe(200);
     expect(data).toEqual({
-      graphId: "tenant", runId: "r1", status: "completed", state: { tenant: "acme" }, interrupts: [], error: null,
+      graphId: "tenant", runId: "r1", status: "completed", reason: null, state: { tenant: "acme" }, interrupts: [], error: null,
       startedAt: expect.any(String), endedAt: expect.any(String),
     });
     expect((await call("/api/graphs/tenant/runs/r1")).data).toMatchObject({ status: "completed", context: { tenant: "acme" } });
@@ -173,6 +173,32 @@ describe("graph routes", () => {
       const streamed = await fetch(url + "/api/graphs/chain/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r2" } }) });
       expect(streamed.headers.get("tessar-run-id")).toBe("r2");
       expect(parseEvents(await streamed.text()).at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: "r2", status: "completed" } });
+    });
+
+    it("retries a failed run, as an Agent recover retries a failed execution; a completed, cancelled or stopped run is 409", async () => {
+      let failures = 2;
+      const graph = new Graph({ id: "flaky", state: { log: append(z.string()) } })
+        .node("a", () => ({ log: "a" }))
+        .node("b", () => { if (failures-- > 0) throw new Error("flaky"); return { log: "b" }; }).edge("a", "b").edge("b", END).start("a");
+      const store = new MemoryGraphStore();
+      const { call, url } = await serve([{ graph, store }]);
+      expect(await call("/api/graphs/flaky/run", "POST", { input: {}, options: { runId: "r1" } }))
+        .toMatchObject({ status: 200, data: { status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } } });
+      expect((await call("/api/graphs/flaky/runs/r1")).data).toMatchObject({ status: "failed", reason: "GraphNodeFailed", error: { code: "GraphNodeFailed" } });
+      // Fails again from the step that failed, then succeeds; the stream names the run in its header.
+      expect(await call("/api/graphs/flaky/run", "POST", { recover: { runId: "r1" } }))
+        .toMatchObject({ status: 200, data: { runId: "r1", status: "failed", reason: "GraphNodeFailed", state: { log: ["a"] } } });
+      const streamed = await fetch(url + "/api/graphs/flaky/stream", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ recover: { runId: "r1" } }) });
+      expect(streamed.headers.get("tessar-run-id")).toBe("r1");
+      expect(parseEvents(await streamed.text()).at(-1))
+        .toMatchObject({ type: "graph.end", outcome: { runId: "r1", status: "completed", reason: null, error: null, state: { log: ["a", "b"] } } });
+      expect((await call("/api/graphs/flaky/runs/r1")).data).toMatchObject({ status: "completed", reason: null, error: null });
+      expect(await call("/api/graphs/flaky/run", "POST", { recover: { runId: "r1" } })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+      for (const [runId, outcome] of [["c", { status: "cancelled", reason: "stop" }], ["s", { status: "stopped", reason: "GraphStepLimit" }]] as const) {
+        const run = await store.create({ graphId: "flaky", runId, input: {} });
+        await store.finish("flaky", runId, run.version, outcome);
+        expect(await call("/api/graphs/flaky/run", "POST", { recover: { runId } })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+      }
     });
 
     it("refuses a malformed recover body with 400", async () => {
@@ -378,6 +404,7 @@ describe("graph routes", () => {
     await call("/api/graphs/approval/run", "POST", { resume: { runId: first.runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: false } }] } });
     const completed = await call("/api/graphs/approval/runs?status=completed");
     expect(completed.data.items.map((run: { runId: string }) => run.runId)).toEqual([first.runId]);
+    expect(await call("/api/graphs/approval/runs?status=stopped")).toMatchObject({ status: 200, data: { items: [] } });
     const page = await call("/api/graphs/approval/runs?limit=1");
     expect(page.data.items).toHaveLength(1);
     const next = await call("/api/graphs/approval/runs?limit=1&cursor=" + encodeURIComponent(page.data.nextCursor));
@@ -440,9 +467,10 @@ describe("graph routes", () => {
     expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
     // Nodes see the reason as an Agent's tools do: the string given.
     expect(observed).toBe("user left");
-    expect((await store.get("waits", runId))).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
-    // Like every outcome on the wire, its error is a safe error, without the message.
-    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
+    expect((await store.get("waits", runId))).toMatchObject({ status: "cancelled", reason: "user left", error: null });
+    // Like an Agent's cancelled outcome: the reason, and no error.
+    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", reason: "user left", error: null } });
+    expect((await call(`/api/graphs/waits/runs/${runId}`, "GET", undefined, "u1")).data).toMatchObject({ status: "cancelled", reason: "user left", error: null });
     expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
     const done = (await call("/api/graphs/linear/run", "POST", { input: {} }, "u1")).data;
     expect((await call(`/api/graphs/linear/runs/${done.runId}/abort`, "POST", {}, "u1")).status).toBe(409);
@@ -458,8 +486,24 @@ describe("graph routes", () => {
     await expect.poll(async () => (await store.list({ graphId: "waits" })).items.length).toBe(1);
     const { runId } = (await store.list({ graphId: "waits" })).items[0]!;
     expect((await call(`/api/graphs/waits/runs/${runId}/abort`, "POST", {})).status).toBe(204);
-    expect(await store.get("waits", runId)).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: DEFAULT_CANCEL_REASON } });
+    expect(await store.get("waits", runId)).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
     expect((await pending).status).toBe(200);
+  });
+
+  it("an abort of a suspended run cancels it, as an Agent abort cancels a waiting execution; then it is 409", async () => {
+    const store = new MemoryGraphStore();
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    const path = `/api/graphs/approval/runs/${runId}/abort`;
+    expect((await call(path, "POST", { reason: "no answer" })).status).toBe(204);
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "no answer", error: null, interrupts: [], checkpoint: null, leaseExpiresAt: null });
+    expect(await call(path, "POST", {})).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    const resume = { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] };
+    expect(await call("/api/graphs/approval/run", "POST", { resume })).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });
+    const other = (await call("/api/graphs/approval/run", "POST", { input: {} })).data.runId;
+    expect((await call(`/api/graphs/approval/runs/${other}/abort`, "POST", {})).status).toBe(204);
+    expect(await store.get("approval", other)).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON });
+    expect(await call("/api/graphs/approval/runs/missing/abort", "POST", {})).toMatchObject({ status: 404 });
   });
 
   it("an abort that arrives before a resumed run starts waits for its start, then cancels it", async () => {
@@ -483,8 +527,8 @@ describe("graph routes", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     release();
     expect((await aborted).status).toBe(204);
-    expect(await resumed).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
-    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", error: { message: "too late" } });
+    expect(await resumed).toMatchObject({ status: 200, data: { runId, status: "cancelled", reason: "too late", error: null } });
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "too late" });
   });
 
   it("an abort before a new run is stored answers 404, so a client can retry it", async () => {
@@ -525,7 +569,7 @@ describe("graph routes", () => {
     expect(after).toBe(true);
     expect(await store.get("waits", runId)).toBeNull();
     // The outcome was captured before the delete removed the run.
-    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
+    expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", reason: "Graph run deleted", error: null } });
     expect(await store.get("waits", runId)).toBeNull();
   });
 
@@ -543,14 +587,15 @@ describe("graph routes", () => {
     const streamed = await streamEvents(url + "/api/graphs/three/stream", { input: {}, options: { runId: "order-43" } });
     expect(streamed[0]).toMatchObject({ type: "graph.started", runId: "order-43" });
     for (const runId of [".", "", 5, "\ud800"]) expect((await call("/api/graphs/three/run", "POST", { input: {}, options: { runId } })).status).toBe(400);
+    // Reaching the limit stops the run, as a limit stops an Agent: 200 with the stopped outcome, not a failure.
     expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { maxSteps: 2 } }))
-      .toMatchObject({ status: 200, data: { status: "failed", error: { code: "GraphStepLimit" } } });
+      .toMatchObject({ status: 200, data: { status: "stopped", reason: "GraphStepLimit", error: null, state: { log: ["a", "b"] } } });
     expect(await call("/api/graphs/three/run", "POST", { input: {}, options: { maxSteps: 0 } }))
       .toMatchObject({ status: 400, data: { error: { code: "GraphInvalid", message: "maxSteps must be a positive integer" } } });
     const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {}, options: { maxSteps: 5 } })).data;
     const resume = { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] };
     expect((await call("/api/graphs/approval/run", "POST", { resume, options: { maxSteps: 1 } })).data)
-      .toMatchObject({ status: "failed", error: { code: "GraphStepLimit" } });
+      .toMatchObject({ status: "stopped", reason: "GraphStepLimit", error: null });
   });
 
   it("graph errors raised before a run starts answer 4xx with their message", async () => {
@@ -579,7 +624,7 @@ describe("graph routes", () => {
     await tessar.shutdown();
     const response = await pending;
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+    expect(await response.json()).toMatchObject({ status: "cancelled", reason: "Tessar is shut down", error: null });
     expect((await store.list({ graphId: "waits" })).items[0]).toMatchObject({ status: "cancelled" });
   });
 

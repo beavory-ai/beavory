@@ -57,22 +57,22 @@ describe("run and stream parity", () => {
   it("completed", async () => {
     const outcome = await linear().run({}, same());
     expect(outcome).toEqual(await lastOutcome(linear().stream({}, same())));
-    expect(outcome).toMatchObject({ graphId: "linear", runId: "r1", status: "completed", state: { log: ["a", "b"] }, interrupts: [], checkpoint: null, error: null, endedAt: expect.any(String) });
+    expect(outcome).toMatchObject({ graphId: "linear", runId: "r1", status: "completed", reason: null, state: { log: ["a", "b"] }, interrupts: [], checkpoint: null, error: null, endedAt: expect.any(String) });
     expect(outcome).not.toHaveProperty("steps");
   });
 
   it("suspended", async () => {
     const outcome = await approvalGraph().run({}, same());
     expect(outcome).toEqual(await lastOutcome(approvalGraph().stream({}, same())));
-    expect(outcome).toMatchObject({ status: "suspended", interrupts: [{ id: "0:ask" }], checkpoint: { graphId: "approval" }, error: null, endedAt: null });
+    expect(outcome).toMatchObject({ status: "suspended", reason: null, interrupts: [{ id: "0:ask" }], checkpoint: { graphId: "approval" }, error: null, endedAt: null });
   });
 
-  it("failed: a node that throws resolves with GraphNodeFailed", async () => {
+  it("failed: a node that throws resolves with GraphNodeFailed, its code as the reason, as an Agent's", async () => {
     const graph = () => new Graph({ id: "boom", state: { v: last(z.number().optional()) } })
       .node("a", () => ({ v: 1 })).node("b", () => { throw new Error("boom"); }).edge("a", "b").edge("b", END).start("a");
     const outcome = await graph().run({}, same());
     expect(outcome).toEqual(await lastOutcome(graph().stream({}, same())));
-    expect(outcome).toMatchObject({ status: "failed", state: { v: 1 }, checkpoint: null, error: { code: "GraphNodeFailed", details: { node: "b", step: 1, cause: { message: "boom" } } } });
+    expect(outcome).toMatchObject({ status: "failed", reason: "GraphNodeFailed", state: { v: 1 }, checkpoint: null, error: { code: "GraphNodeFailed", details: { node: "b", step: 1, cause: { message: "boom" } } } });
     expect(outcome.error!.details).not.toHaveProperty("steps");
     expect(outcome.error!.details).not.toHaveProperty("state");
   });
@@ -84,22 +84,20 @@ describe("run and stream parity", () => {
     const [one, two] = [new AbortController(), new AbortController()];
     const outcome = await graph(one).run({}, { ...same(), signal: one.signal });
     expect(outcome).toEqual(await lastOutcome(graph(two).stream({}, { ...same(), signal: two.signal })));
-    // An Error reason is recorded as the Agent records it: core's default message, with the Error kept as its cause.
-    expect(outcome).toMatchObject({
-      status: "cancelled", error: { code: "Cancelled", message: DEFAULT_CANCEL_REASON, details: { cause: { message: "stop" } } }, endedAt: expect.any(String),
-    });
+    // An Error reason is recorded as the Agent records it: core's default reason, and no error.
+    expect(outcome).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null, endedAt: expect.any(String) });
   });
 
-  it("cancelled: a plain abort() is Cancelled too, with the reason as its cause", async () => {
+  it("cancelled: a plain abort() records core's default reason too", async () => {
     const controller = new AbortController();
     const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
       .node("a", waitForAbort(() => controller.abort())).edge("a", END).start("a");
     const outcome = await graph.run({}, { signal: controller.signal });
-    expect(outcome).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: DEFAULT_CANCEL_REASON, details: { cause: { name: "AbortError" } } } });
+    expect(outcome).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
   });
 
   it.each([["no reason", undefined], ["an Error reason", new Error("stop")], ["a string reason", "stop"]])(
-    "cancelled with %s records the message an Agent records as its reason",
+    "cancelled with %s records the reason an Agent records, with no error",
     async (_name, reason) => {
       const gate = Promise.withResolvers<void>();
       const model = new MockModel([{ text: "late", gate: gate.promise }]);
@@ -113,8 +111,8 @@ describe("run and stream parity", () => {
         const graph = new Graph({ id: "slow", state: { v: last(z.number().optional()) } })
           .node("a", waitForAbort(() => graphSignal.abort(reason))).edge("a", END).start("a");
         const [agentOutcome, graphOutcome] = await Promise.all([answering, graph.run({}, { signal: graphSignal.signal })]);
-        expect(agentOutcome.status).toBe("cancelled");
-        expect(graphOutcome.error!.message).toBe(agentOutcome.reason);
+        expect(agentOutcome).toMatchObject({ status: "cancelled", error: null });
+        expect(graphOutcome).toMatchObject({ status: agentOutcome.status, reason: agentOutcome.reason, error: agentOutcome.error });
       } finally { await agent.shutdown(); }
     },
   );
@@ -344,6 +342,10 @@ describe("a stored run", () => {
     expect(events.at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "failed", error: { message: "document too large" }, state: { log: ["a", "b"] } } });
     const [run] = (await store.list({ graphId: "linear" })).items;
     expect(run).toMatchObject({ status: "failed", error: { message: "document too large" } });
+    // The reason is the error's code, on the outcome and the stored run, as an Agent's failed outcome has it.
+    const { outcome } = events.at(-1) as Extract<(typeof events)[number], { type: "graph.end" }>;
+    expect(outcome.reason).toBe(outcome.error!.code);
+    expect(run!.reason).toBe(run!.error!.code);
   });
 
   it("a store that cannot save any outcome rejects with its error", async () => {
@@ -399,24 +401,30 @@ describe("Review Focus 1: a stored suspended run resumed after the graph changed
 });
 
 describe("Review Focus 2: a consumer that stops reading early", () => {
-  it("leaves the run cancelled and starts no further node", async () => {
+  it("only stops reading, as with an Agent stream: the run goes on and the store keeps its outcome", async () => {
     const next = vi.fn(() => ({ log: "b" }));
     const graph = new Graph({ id: "linear", state: { log: append(z.string()) } })
       .node("a", () => ({ log: "a" })).node("b", next).edge("a", "b").edge("b", END).start("a");
     const store = new MemoryGraphStore();
     for await (const event of graph.stream({}, { store, runId: "r1" })) if (event.type === "step.end") break;
-    expect(await store.get("linear", "r1")).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "Run stopped by its consumer" } });
-    expect(next).not.toHaveBeenCalled();
+    await vi.waitFor(async () => expect(await store.get("linear", "r1")).toMatchObject({ status: "completed", state: { log: ["a", "b"] }, reason: null }));
+    expect(next).toHaveBeenCalledOnce();
   });
 
   it("right after graph.started, for a run and a resume", async () => {
     const store = new MemoryGraphStore();
     for await (const event of linear().stream({}, { store, runId: "r1" })) if (event.type === "graph.started") break;
-    expect((await store.get("linear", "r1"))!.status).toBe("cancelled");
+    await vi.waitFor(async () => expect((await store.get("linear", "r1"))!.status).toBe("completed"));
     const graph = approvalGraph();
     const runId = await startStored(store, graph);
     for await (const event of graph.stream({ resume: { runId, answers: [yes] } }, { store })) if (event.type === "graph.started") break;
-    expect((await store.get("approval", runId))!.status).toBe("cancelled");
+    await vi.waitFor(async () => expect(await store.get("approval", runId)).toMatchObject({ status: "completed", state: { log: ["yes"] } }));
+  });
+
+  it("a run left before it starts never starts", async () => {
+    const store = new MemoryGraphStore();
+    await linear().stream({}, { store, runId: "r1" }).return();
+    expect(await store.get("linear", "r1")).toBeNull();
   });
 });
 
@@ -488,8 +496,8 @@ describe("Review Focus 5: the signal aborts during a step", () => {
     const running = graph.run({}, { store, runId: "r1", signal: controller.signal });
     await started.promise;
     controller.abort(new Error("stop"));
-    expect(await running).toMatchObject({ status: "cancelled", error: { message: DEFAULT_CANCEL_REASON } });
-    expect(await store.get("slow", "r1")).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: DEFAULT_CANCEL_REASON } });
+    expect(await running).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
+    expect(await store.get("slow", "r1")).toMatchObject({ status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null });
     expect(next).not.toHaveBeenCalled();
   });
 
@@ -498,7 +506,7 @@ describe("Review Focus 5: the signal aborts during a step", () => {
     const events = collect(graph.stream({}, { store, runId: "r1", signal: controller.signal }));
     await started.promise;
     controller.abort(new Error("stop"));
-    expect((await events).at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "cancelled", error: { message: DEFAULT_CANCEL_REASON } } });
+    expect((await events).at(-1)).toMatchObject({ type: "graph.end", outcome: { status: "cancelled", reason: DEFAULT_CANCEL_REASON, error: null } });
     expect((await store.get("slow", "r1"))!.status).toBe("cancelled");
     expect(next).not.toHaveBeenCalled();
   });

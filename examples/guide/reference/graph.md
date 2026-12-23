@@ -154,9 +154,9 @@ What a client needs to show, start and answer the graph:
 run(input: GraphInput | { resume: GraphResumeTarget }, options?: GraphCallOptions): Promise<GraphOutcome>
 ```
 
-Starts a run, or continues a suspended one with `{ resume }`, and resolves with its [outcome](#graphoutcome) once it completes, suspends, fails or is cancelled. On a new run, `options` with its `context` is required by the type when the graph's `contextSchema` input has a required key, as on an Agent; a resume may leave both out. `stream()` takes the same arguments. It reads [`stream()`](#stream) to the end, so it checks and rejects exactly as `stream()` does.
+Starts a run, or continues a suspended one with `{ resume }` or a failed or crashed one with `{ recover }`, and resolves with its [outcome](#graphoutcome) once it completes, suspends, stops, fails or is cancelled. On a new run, `options` with its `context` is required by the type when the graph's `contextSchema` input has a required key, as on an Agent; a resume may leave both out. `stream()` takes the same arguments. It reads [`stream()`](#stream) to the end, so it checks and rejects exactly as `stream()` does.
 
-- **Resolves** for every run that started, including a node failure, an invalid update, a step limit and an abort after the start: `status` is `"failed"` or `"cancelled"` and `error` says why.
+- **Resolves** for every run that started, including a node failure, an invalid update, the step limit and an abort after the start: `status` is `"failed"` with `error`, `"stopped"` with reason `"GraphStepLimit"`, or `"cancelled"` with its reason, as an Agent outcome.
 - **Rejects** only when nothing ran or the run could not be stored: see [What rejects](#what-rejects).
 
 ### stream()
@@ -169,7 +169,7 @@ Runs the graph and yields its [events](#events): `graph.started` first, then the
 
 - **Thrown when called.** The wiring (a start, edges to known nodes, an outgoing edge for every node), the options, the `signal`, the input and the context are checked before `stream()` returns, and so are a checkpoint resume's checkpoint and answers. Nothing runs.
 - **Thrown while iterating.** A resume by `runId` reads the stored run when iteration starts, then checks it and its answers before it claims the run. A store failure is thrown, before `graph.started` when the store cannot create or claim the run, and after it when a step write fails or the store refuses the outcome even as `failed`.
-- **Stopping early.** Breaking out of the loop aborts the running nodes, starts no further node and, with a store, leaves the run stored as `cancelled`.
+- **Stopping early.** Breaking out of the loop, or calling `return()`, only stops reading, as with an Agent stream: the run goes on to its end and a store keeps its outcome. Abort the `signal` to cancel it. A stream you leave before its first event never starts the run.
 
 Each input field is set to its schema's output; the other fields start from their reducer's initial value.
 
@@ -190,7 +190,7 @@ The first argument of `run()` and `stream()` is the run input, `{ resume }` or `
 | `GraphInput` | A new run. Parsed by the composed state schema: strict, so a field the state does not have is rejected. Rejected input is `InvalidData` with `details.target` `"input"`. |
 | `{ resume: { runId, answers } }` | Continues a stored suspended run. Needs the `store` option. |
 | `{ resume: { checkpoint, answers } }` | Continues a run from the checkpoint of its suspended outcome. Not stored: a `store` option rejects with `InvalidConfiguration`. |
-| `{ recover: { runId } }` | Continues a stored `running` run whose writer stopped; see [Recover a crashed run](#recover-a-crashed-run). Needs the `store` option. |
+| `{ recover: { runId } }` | Retries a stored `failed` run, or continues a `running` run whose writer stopped; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). Needs the `store` option. |
 
 ```ts
 type GraphResumeTarget = ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly GraphAnswer[] };
@@ -198,28 +198,29 @@ type GraphResumeTarget = ({ runId: string } | { checkpoint: GraphCheckpoint }) &
 
 A target with both or neither of `runId` and `checkpoint` rejects with `InvalidConfiguration`, and so does the `runId` option on a resume: a resume names its run in `resume.runId`.
 
-### Recover a crashed run
+### Recover a failed or crashed run
 
-A stored run stays `running` when its process dies mid-run. While a run is `running`, its writer holds a lease (`GraphRun.leaseExpiresAt`) of 5 minutes, renewed by every step and by a heartbeat every 100 seconds, so a node that runs longer keeps it. Once the lease expires, `{ recover: { runId } }` continues the run:
+`{ recover: { runId } }` retries a stored run that failed, as an Agent's `{ recover }` retries a failed execution, and continues one whose process died mid-run. A run that died stays `running`: its writer holds a lease (`GraphRun.leaseExpiresAt`) of 5 minutes, renewed by every step and by a heartbeat every 100 seconds, so a node that runs longer keeps it, and a recover can take the run once the lease expires:
 
 ```ts
 const run = await store.get("order", runId);
-if (run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) <= Date.now()) {
+const crashed = run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) <= Date.now();
+if (run?.status === "failed" || crashed) {
   const outcome = await order.run({ recover: { runId } }, { store });
 }
 ```
 
 | Behavior | Detail |
 | --- | --- |
-| Where it continues | It replays the stored steps' routes to the step after the last stored one and runs that step again. Nodes of stored steps do not run again. The replay calls conditional routes again, so they must be pure, as the engine expects: a route that reads the time or outside state can rebuild a different next step, and one that throws makes every recover fail. The input is the stored one, which the state schema already parsed, so it is not parsed again. |
-| A crashed resume | A run that crashed inside a resumed step runs that whole step again: its node suspends again at the same interrupt, so the answer must be given again, and its other nodes run again. The context passed to the crashed resume is not kept; pass it to the recover or to the next resume. |
+| Where it continues | It replays the stored steps' routes to the step after the last stored one and runs that step again: for a failed run, the step that failed, from the state before it. Nodes of stored steps do not run again. The retried run drops the failure's `reason` and `error`, and its outcome replaces them. The replay calls conditional routes again, so they must be pure, as the engine expects: a route that reads the time or outside state can rebuild a different next step, and one that throws makes every recover fail. The input is the stored one, which the state schema already parsed, so it is not parsed again. |
+| A failed or crashed resume | A run that failed or crashed inside a resumed step runs that whole step again: its node suspends again at the same interrupt, so the answer must be given again, and its other nodes run again. The context passed to a crashed resume is not kept; pass it to the recover or to the next resume. |
 | Context | The stored context, unless the `context` option gives a new one, as on a resume. |
-| What rejects | A run that is not `running`, or whose lease has not expired, rejects with `GraphRunConflict`; a run that does not exist in `scope` with `GraphRunNotFound`. Of two concurrent recovers, one rejects with `GraphRunConflict`. A rejected recover changes nothing. |
+| What rejects | A `completed`, `stopped`, `cancelled` or `suspended` run, or a `running` one whose lease has not expired, rejects with `GraphRunConflict`, as an Agent recover of an ended execution rejects with `AlreadyTerminal`; a run that does not exist in `scope` with `GraphRunNotFound`. Of two concurrent recovers, one rejects with `GraphRunConflict`. A rejected recover changes nothing. |
 | The old writer | A recover claims the run, so the old writer's next renew or step write conflicts. It aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict`. |
 | Renewals that keep failing | A renew that fails without a conflict, for example while the database is down, is retried every 5 seconds. A writer that still holds no renewed lease 10 seconds before its lease expires stops itself the same way: it aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict` ("lost its lease"), with the last renew error as `cause`. The run stays `running` until a recover after the lease expires. |
 | A write whose answer was lost | A renew, step or finish write that fails without a conflict may still have committed. The writer reads the run back with `get`: if it holds the version that write would have produced and the writer's lease is still more than 10 seconds from expiring, the writer takes it as written and goes on (a recover's claim produces that version too, but only after the lease expired); if it still holds the old version, the write failed as reported; if another writer changed it, this writer stops with `GraphRunConflict`. When the read fails too, a step or finish write fails as reported and a renew is retried as above. |
 | Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a missing `store`. No state field can be named `recover`. |
-| A dropped stream | A `stream()` you stop reading without finishing the loop or calling `return()` never ends, so its heartbeat keeps the lease until the process exits. Leave a `for await` loop with `break`, or call `return()`. |
+| A dropped stream | A `stream()` you stop reading without finishing the loop or calling `return()` never ends, so its heartbeat keeps the lease until the process exits. Leave a `for await` loop with `break`, or call `return()`, and the run goes on to its end. |
 
 A recover compares the stored lease, written from the old writer's clock, with its own clock, so the two machines' clocks must agree within 10 seconds (the margin by which a writer that cannot renew stops early), or the two writers can overlap. A process paused for longer than the lease can be recovered while its node still runs: the node is aborted and fenced at its next write, but what it did until then can happen twice. Make such nodes idempotent.
 
@@ -257,8 +258,8 @@ The second argument of `run()` and `stream()`, for a run and a resume alike:
 | `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: the store rejects a duplicate with `GraphRunConflict`. Needs `store`. A resume rejects it with `InvalidConfiguration`. |
 | `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs `store`. |
 | `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. Required by the type of a new run's options when the `contextSchema` input has a required key, as on an Agent; optional on a resume, which keeps the checkpoint's. See [Run context](#run-context). |
-| `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
-| `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` fails with `GraphStepLimit`. |
+| `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`, also after a stream's consumer stopped reading; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
+| `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` ends `stopped` with reason `GraphStepLimit`, as an Agent stops at a limit. |
 
 `runId` or `scope` without a `store` rejects with `InvalidConfiguration`. Without a store, each run, and each checkpoint resume, gets a generated UUID as its `runId`.
 
@@ -280,15 +281,16 @@ What `run()` resolves with, and the `outcome` of the last event of `stream()`:
 | Field | Type | Description |
 | --- | --- | --- |
 | `graphId`, `runId` | `string` | The run's graph and ID. A stored run's ID, or a generated UUID. |
-| `status` | `GraphOutcomeStatus` | `"completed"`, `"suspended"`, `"failed"` or `"cancelled"`. |
-| `state` | the graph's state | The last merged state. For a suspended, failed or cancelled run, the state before the step that paused or did not finish. |
+| `status` | `GraphOutcomeStatus` | `"completed"`, `"suspended"`, `"stopped"`, `"failed"` or `"cancelled"`: an Agent outcome's statuses, without `"interrupted"`, which a graph node has no equivalent of. |
+| `reason` | `string \| null` | Why the run ended, as an Agent outcome's `reason`: for a cancelled run, a string abort reason, else `"Cancelled"` (core's `DEFAULT_CANCEL_REASON`), an `Error` reason included; `"GraphStepLimit"` for a stopped run; the error's code for a failed run; `null` otherwise. |
+| `state` | the graph's state | The last merged state. For a suspended, stopped, failed or cancelled run, the state before the step that paused or did not run or finish. |
 | `interrupts` | `readonly GraphInterruptOf<typeof graph>[]` | The pending interrupts of a suspended run; `[]` otherwise. |
 | `checkpoint` | `GraphCheckpoint \| null` | Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only: the server never sends it. |
-| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error has core's code `Cancelled`, whatever the abort reason. Its message is the reason an Agent records: a string reason, else `"Cancelled"` (core's `DEFAULT_CANCEL_REASON`); any other reason, such as an `Error`, is kept as `details.cause`. A consumer that stops reading a stored run gets `Cancelled` with the message `Run stopped by its consumer`. |
+| `error` | `ErrorInfo \| null` | Why a failed run failed; `null` otherwise, a stopped or cancelled run included, as for an Agent. It keeps the thrown error as `details.cause` and the `step` it happened in. |
 | `startedAt` | `string` | ISO time. A stored run's `createdAt`. |
 | `endedAt` | `string \| null` | ISO time; `null` while suspended. |
 
-`GRAPH_OUTCOME_STATUS` holds the statuses (`COMPLETED`, `SUSPENDED`, `FAILED`, `CANCELLED`), typed `GraphOutcomeStatus`.
+`GRAPH_OUTCOME_STATUS` holds the statuses (`COMPLETED`, `SUSPENDED`, `STOPPED`, `FAILED`, `CANCELLED`), typed `GraphOutcomeStatus`.
 
 ### What rejects
 
@@ -404,7 +406,7 @@ Returns a frozen `NodeInterruption`, which adds `responseJsonSchema` and `payloa
 | `NODE_END` | `node.end` | `step`, `node`, `update` | A node finished with this update, in finishing order. On resume, an answered node's update from `resolve`. |
 | `STEP_END` | `step.end` | `step`, `state` | The step's updates merged into `state`. |
 | `SUSPENDED` | `graph.suspended` | `outcome` | The last event of a run that paused. The paused step has no `step.end`. |
-| `END` | `graph.end` | `outcome` | The last event of a run that completed, failed or was cancelled. |
+| `END` | `graph.end` | `outcome` | The last event of a run that completed, stopped, failed or was cancelled. |
 
 `GraphEvent<typeof graph>` is the union of these events for that graph: typed `state`, `update` and `outcome`, and `node.progress` narrowed by `node`.
 
@@ -478,7 +480,7 @@ interface GraphStore {
 | Method | Behavior |
 | --- | --- |
 | `create` | Stores a new `running` run. `CreateGraphRun` is `{ graphId, runId?, scope?, input, context? }`. Throws `GraphRunConflict` if the graph already has `runId`. |
-| `claim` | Moves a `suspended` run at `version`, or a `running` run whose lease expired, to `running` with a new lease. |
+| `claim` | Moves a `suspended` or `failed` run at `version`, or a `running` run whose lease expired, to `running` with a new lease; a `failed` run drops its `reason` and `error`. |
 | `renew` | Extends the lease of a `running` run at `version` and bumps its version. Like `step` and `finish`, it takes no `scope`: only the run's writer calls it. |
 | `step` | Stores a step of a `running` run at `version` and sets the run's `state`. Throws `GraphRunConflict` if that step index is stored. |
 | `finish` | Stores the outcome of a `running` run at `version`. An outcome with `context` replaces the run's `context`. |
@@ -495,9 +497,10 @@ How a stored run behaves:
 | Behavior | Detail |
 | --- | --- |
 | Saving | After every step, and the outcome at the end. |
-| A failure | Stored as `failed`; the outcome is `failed`. The error keeps its `cause`. |
-| A caller abort | Stored as `cancelled`; the outcome is `cancelled`. |
-| A consumer that leaves `stream()` early | Stored as `cancelled`; no further node starts. |
+| A failure | Stored as `failed` with its `error`, and its code as `reason`; the outcome is `failed`. The error keeps its `cause`. A recover retries it. |
+| The step limit | Stored as `stopped` with reason `GraphStepLimit`; the outcome is `stopped`. |
+| A caller abort | Stored as `cancelled` with its reason; the outcome is `cancelled`. |
+| A consumer that leaves `stream()` early | Nothing changes: the run goes on to its end and is stored with its outcome. |
 | An outcome the store refuses | Stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects. |
 | A step write that fails | The run is stored as `failed` if the store still accepts that, then the store's error rejects. |
 | A rejected start or resume | Nothing is created or claimed. |
@@ -515,7 +518,8 @@ How a stored run behaves:
 | `state` | `JsonObject \| null` | State after the last stored step or outcome; `null` before the first step. |
 | `interrupts` | `GraphInterrupt[]` | Pending interrupts while `suspended`, otherwise `[]`. |
 | `checkpoint` | `GraphCheckpoint \| null` | Set while `suspended`. |
-| `error` | `ErrorInfo \| null` | Set when `failed` or `cancelled`. |
+| `reason` | `string \| null` | The outcome's `reason` once the run ended `stopped`, `failed` or `cancelled`; `null` otherwise. |
+| `error` | `ErrorInfo \| null` | Set when `failed`. |
 | `createdAt`, `updatedAt` | `string` | ISO times. |
 | `leaseExpiresAt` | `string \| null` | While `running`: until when its writer holds the run, 5 minutes after its last write. `null` otherwise. |
 
@@ -526,10 +530,11 @@ How a stored run behaves:
 | `RUNNING` | `running` | Created, claimed or between steps; a recover may claim it once its lease expires. |
 | `SUSPENDED` | `suspended` | Waiting for answers. |
 | `COMPLETED` | `completed` | Finished. |
-| `FAILED` | `failed` | Failed with `error`. |
-| `CANCELLED` | `cancelled` | Aborted, or its consumer stopped reading. |
+| `STOPPED` | `stopped` | Reached `maxSteps`. |
+| `FAILED` | `failed` | Failed with `error`; a recover may retry it. |
+| `CANCELLED` | `cancelled` | Aborted. |
 
-`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }` or `{ status: "failed" | "cancelled", error }`, each with an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with.
+`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }`, `{ status: "failed", error }` or `{ status: "cancelled" | "stopped", reason }`, each with an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with. A failed run's stored `reason` is its error's code.
 
 ### MemoryGraphStore
 
@@ -558,10 +563,10 @@ Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must writ
 | Function | Description |
 | --- | --- |
 | `prepareGraphRun(run: CreateGraphRun): GraphRun` | Builds a new `running` run with a generated `runId` if none is given, `context` (or `null`), a lease and a random starting version. |
-| `claimGraphRun(run, version): GraphRun` | The claimed run, with a new lease. Throws `GraphRunConflict` unless it is at `version` and `suspended`, or `running` with an expired or missing lease. |
+| `claimGraphRun(run, version): GraphRun` | The claimed run, with a new lease. Throws `GraphRunConflict` unless it is at `version` and `suspended` or `failed`, or `running` with an expired or missing lease. A `failed` run's `reason` and `error` are cleared. |
 | `renewGraphRun(run, version): GraphRun` | The run with a new lease and the next version. Throws `GraphRunConflict` unless it is `running` at `version`. |
 | `stepGraphRun(run, version, step): { run, step }` | The changed run and the `GraphStepRecord` to store. Throws `GraphRunConflict` unless it is `running` at `version`. |
-| `finishGraphRun(run, version, outcome): GraphRun` | The finished run, with the outcome's `context` when it has one. Throws `GraphRunConflict` unless it is `running` at `version`. |
+| `finishGraphRun(run, version, outcome): GraphRun` | The finished run, with the outcome's `context` when it has one, its `reason` (a failed run's error code) and, when failed, its `error`. Throws `GraphRunConflict` unless it is `running` at `version`. |
 | `graphRunNotFound(runId): never` | Throws `GraphRunNotFound`. |
 | `graphRunAlreadyExists(runId): never` | Throws `GraphRunConflict` for a duplicate `runId`. |
 | `graphStepAlreadyExists(runId, index): never` | Throws `GraphRunConflict` for a step index already stored. |
@@ -579,7 +584,7 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 ```
 
-Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, leases (granted by `create`, `claim`, `step` and `renew`, cleared by `finish`), the claim of a `running` run whose lease expired, a claim and a renew that never both win, the old writer's conflicts after such a claim, outcomes and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
+Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, leases (granted by `create`, `claim`, `step` and `renew`, cleared by `finish`), the claim of a `failed` run and of a `running` run whose lease expired, while an ended run cannot be claimed, a claim and a renew that never both win, the old writer's conflicts after such a claim, outcomes with their `reason` and `error`, `stopped` included, and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
 import { MemoryGraphStore } from "@tessar/graph";
@@ -593,7 +598,7 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 [`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
 
 - The body is `{ input, options }`, `{ resume: { runId, answers }, options }` or `{ recover: { runId }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
-- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
+- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `stopped` and `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
 - `stream` sends the `tessar-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
 - An `input` with a `resume` key is refused with 400: over HTTP a resume is the body's `resume`.
 
@@ -606,19 +611,19 @@ graphStoreConformance("memory store", async () => new MemoryGraphStore());
 | `tessar graph list` | Prints each registered graph ID and its node names. |
 | `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
 | `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
-| `tessar graph recover <graphId> <runId>` | Continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a crashed run](#recover-a-crashed-run). |
+| `tessar graph recover <graphId> <runId>` | Retries a `failed` run, or continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a failed or crashed run](#recover-a-failed-or-crashed-run). |
 | `tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]` | Prints one page of runs, newest created first, as `runId status createdAt`, then `Next cursor: <cursor>` when more remain; pass it as `--cursor` with the same graph and `--status`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
-- **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed or cancelled run prints `failed:` or `cancelled:` with the error's code and message.
+- **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed run prints `failed:` with the error's code and message; a stopped or cancelled run prints `stopped:` or `cancelled:` with its reason.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
 - **Stores.** `resume`, `recover` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
-- **Exit code.** A failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
+- **Exit code.** A stopped, failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
 - **Cleanup.** After the command, the CLI calls `tessar.shutdown()` and exits, even if a store connection is still open.
 
 ## Errors
 
-Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes become the outcome's `error`, with `details.step` and, when a node caused them, `details.node`.
+Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes become the outcome's `error`, with `details.step` and, when a node caused them, `details.node`; the step limit is the stopped outcome's `reason`, not an error.
 
 ### Error codes
 
@@ -628,10 +633,10 @@ Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_E
 | `UNKNOWN_NODE` | `GraphUnknownNode` | A route returns a target outside its `targets`. |
 | `STATE_CONFLICT` | `GraphStateConflict` | Two nodes write the same `last()` field in one step. `details` has `field` and `nodes`. |
 | `JOIN_INCOMPLETE` | `GraphJoinIncomplete` | The run ends while a fan-in still waits for some of its sources. |
-| `STEP_LIMIT` | `GraphStepLimit` | The run reaches `maxSteps`, or a resume's pending step is outside it. |
+| `STEP_LIMIT` | `GraphStepLimit` | The `reason` of a run that reached `maxSteps` and ended `stopped`. Thrown when a resume's pending step, or a recover's next step, is outside `maxSteps`. |
 | `NODE_FAILED` | `GraphNodeFailed` | A node, a route (`details.phase: "route"`), a `reduce()` function (`details.phase: "merge"`) or a `resolve` throws. The original error is `cause`. |
 | `RUN_NOT_FOUND` | `GraphRunNotFound` | A resume, a recover or a store method names a run that does not exist in scope. |
-| `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status, a live lease on recover, a second concurrent resume or recover, or a writer whose run another writer recovered. |
+| `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status (such as a recover of a completed, stopped or cancelled run), a live lease on recover, a second concurrent resume or recover, or a writer whose run another writer recovered. |
 
 ### Core errors
 

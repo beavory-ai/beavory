@@ -49,9 +49,9 @@ const schemas: Record<string, Schema> = {
   },
   GraphOutcome: {
     type: "object", properties: {
-      graphId: string, runId: string, status: { enum: ["completed", "suspended", "failed", "cancelled"] }, state: object,
+      graphId: string, runId: string, status: { enum: ["completed", "suspended", "stopped", "failed", "cancelled"] }, reason: nullableString, state: object,
       interrupts: array(object), error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }, startedAt: string, endedAt: nullableString,
-    }, required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"], additionalProperties: true
+    }, required: ["graphId", "runId", "status", "reason", "state", "interrupts", "error", "startedAt", "endedAt"], additionalProperties: true
   },
 };
 

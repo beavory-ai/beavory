@@ -12,9 +12,12 @@ export const GRAPH_EVENT = {
   END: "graph.end",
 } as const;
 
+/** The Agent outcome's statuses, without `interrupted`: a graph node has no unknown outcome. */
 export const GRAPH_OUTCOME_STATUS = {
   COMPLETED: "completed",
   SUSPENDED: "suspended",
+  /** The run reached `maxSteps`, as an Agent stops at a limit. */
+  STOPPED: "stopped",
   FAILED: "failed",
   CANCELLED: "cancelled",
 } as const;
@@ -53,13 +56,18 @@ export interface GraphOutcomeShape<State, Interrupt> {
   graphId: string;
   runId: string;
   status: GraphOutcomeStatus;
-  /** The last merged state; for a failed or cancelled run, the state before the step that did not finish. */
+  /**
+   * Why the run ended, as an Agent outcome's `reason`: the cancel reason of a cancelled run (core's default for one
+   * without a string reason), `GraphStepLimit` for a stopped run and the error's code for a failed run; null otherwise.
+   */
+  reason: string | null;
+  /** The last merged state; for a failed, stopped or cancelled run, the state before the step that did not run or finish. */
   state: State;
   /** The pending interrupts of a suspended run; empty otherwise. */
   interrupts: readonly Interrupt[];
   /** Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only, never on the wire. */
   checkpoint: GraphCheckpoint | null;
-  /** Why a failed or cancelled run ended; null otherwise. */
+  /** Why a failed run failed; null otherwise, a cancelled or stopped run included, as for an Agent. */
   error: ErrorInfo | null;
   startedAt: string;
   /** Null while the run is suspended. */
@@ -74,7 +82,7 @@ export type GraphEventShape<State, Update, Progress extends { node: string }, In
   | { type: "node.end"; step: number; node: string; update: Update }
   | { type: "step.end"; step: number; state: State }
   | { type: "graph.suspended"; outcome: GraphOutcomeShape<State, Interrupt> }
-  /** Completed, failed or cancelled. */
+  /** Completed, stopped, failed or cancelled. */
   | { type: "graph.end"; outcome: GraphOutcomeShape<State, Interrupt> };
 
 /** The second argument of `run` and `stream`. `Context` is what `context` takes: the contextSchema input. */
@@ -87,7 +95,7 @@ export interface GraphCallOptions<Context = unknown> {
   scope?: Scope;
   /** Parsed by the graph's contextSchema (InvalidData, target `context`); a graph without one takes none (InvalidConfiguration). */
   context?: Context;
-  /** Aborting it ends the run `cancelled`. */
+  /** Aborting it ends the run `cancelled`, also after a stream's consumer stopped reading. */
   signal?: AbortSignal;
   maxSteps?: number;
 }

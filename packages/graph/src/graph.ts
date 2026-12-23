@@ -106,7 +106,7 @@ type ProgressOf<P> = { [K in keyof P & string]: { node: K; progress: P[K] extend
 type OutcomeOf<R extends StateShape, I> = GraphOutcomeShape<StateOf<R>, InterruptView<I>>;
 type EventOf<R extends StateShape, P, I> = GraphEventShape<StateOf<R>, UpdateOf<R>, ProgressOf<P>, InterruptView<I>>;
 type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
-/** What `run` and `stream` take: run input, `{ resume }` to continue a suspended run or `{ recover }` a crashed one. */
+/** What `run` and `stream` take: run input, `{ resume }` to continue a suspended run, or `{ recover }` a crashed or failed one. */
 type RunInput<R extends StateShape, I> = InputOf<R> | { resume: GraphResumeTarget<AnswerOf<I>> } | { recover: { runId: string } };
 type Continuation = { resume: unknown } | { recover: unknown };
 /** The input parameter for `In`: a resume or recover as given, or run input checked against the state's input, unknown keys included. */
@@ -242,9 +242,9 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 
   /**
-   * Starts a run, or continues one with `{ resume }`, and resolves with its outcome, which the stream's last event
-   * carries too. A node failure, an invalid update, a step limit or an abort after the start resolves `failed` or
-   * `cancelled`; invalid definitions, options, input, context or answers, and store failures, reject.
+   * Starts a run, or continues one with `{ resume }` or `{ recover }`, and resolves with its outcome, which the stream's
+   * last event carries too. A node failure or an invalid update after the start resolves `failed`, the step limit
+   * `stopped` and an abort `cancelled`; invalid definitions, options, input, context or answers, and store failures, reject.
    */
   async run<In extends RunInput<R, I>>(input: InputFor<In, R>, ...args: CallArguments<RunOptions<In, C>>): Promise<OutcomeOf<R, I>> {
     const [options = {}] = args as [GraphCallOptions?];
@@ -258,12 +258,12 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   /**
    * Streams a run: `graph.started` first, then step and node events, then one `graph.suspended` or `graph.end` with the
    * outcome `run` resolves with. Wiring, options, input, context and a checkpoint's answers are checked before it returns;
-   * a stored run is read, created or claimed when iteration starts. Leaving the loop early stops the run, and a store
-   * keeps it `cancelled`.
+   * a stored run is read, created or claimed when iteration starts. Leaving the loop early only stops reading, as with an
+   * Agent stream: the run goes on to its end, and aborting `signal` cancels it.
    */
   stream<In extends RunInput<R, I>>(input: InputFor<In, R>, ...args: CallArguments<RunOptions<In, C>>): AsyncGenerator<EventOf<R, P, I>, void> {
     const [options = {}] = args as [GraphCallOptions?];
-    return this.#stream(input, options);
+    return detachable(this.#stream(input, options));
   }
 
   #stream(input: unknown, options: GraphCallOptions): AsyncGenerator<EventOf<R, P, I>, void> {
@@ -315,15 +315,17 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
   }
 
   /**
-   * Reads a `running` run whose lease expired, replays its stored steps to find where it stopped, and only then claims
-   * it, so a rejected recover changes nothing. The step it crashed in runs again; a crashed resume suspends again.
+   * Reads a `failed` run, or a `running` run whose lease expired, replays its stored steps to find where it stopped, and
+   * only then claims it, so a rejected recover changes nothing. The step it failed or crashed in runs again from the
+   * state before it, as an Agent recover retries a failed execution; a failed or crashed resume suspends again.
    */
   async *#recoverStored(store: GraphStore, definition: GraphDefinition, runId: string, options: GraphCallOptions): AsyncGenerator<Event, void> {
     const query = { scope: options.scope };
     const run = await store.get(this.id, runId, query);
     if (!run) return graphError(GRAPH_ERROR_CODE.RUN_NOT_FOUND, "Run not found: " + runId);
-    if (run.status !== GRAPH_RUN_STATUS.RUNNING || (run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.now()))
-      graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not running with an expired lease`);
+    const crashed = run.status === GRAPH_RUN_STATUS.RUNNING && !(run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) > Date.now());
+    if (!crashed && run.status !== GRAPH_RUN_STATUS.FAILED)
+      graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not failed or running with an expired lease`);
     const context = this.#resumeContext(run.context, options.context);
     // The stored input is already the schema's output, so it is not parsed again.
     const start: Start = {
@@ -483,6 +485,23 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
 
   #known(name: string): void {
     if (!this.#nodes.has(name)) graphError(GRAPH_ERROR_CODE.INVALID, "Unknown node: " + name);
+  }
+}
+
+/**
+ * `events`, read by the caller; once the caller stops reading (`return()`), they are read to their end without it, so
+ * the run finishes and its store keeps the outcome. A failure after that is not lost: a stored run records it.
+ */
+async function* detachable<E>(events: AsyncGenerator<E, void>): AsyncGenerator<E, void> {
+  let ended = false;
+  try {
+    for (let next = await events.next(); !next.done; next = await events.next()) yield next.value;
+    ended = true;
+  } catch (error) {
+    ended = true;
+    throw error;
+  } finally {
+    if (!ended) void (async () => { for await (const _event of events); })().catch(() => { });
   }
 }
 

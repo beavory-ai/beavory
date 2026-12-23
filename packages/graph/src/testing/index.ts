@@ -40,7 +40,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: { text: "hi" } });
       expect(run).toMatchObject({
         graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
-        state: null, interrupts: [], checkpoint: null, error: null
+        state: null, interrupts: [], checkpoint: null, reason: null, error: null
       });
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
@@ -96,7 +96,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect((await store.steps(GRAPH, run.runId)).items).toHaveLength(1);
     }));
 
-    it("claim takes a suspended run or a running run whose lease expired", withFakeDate(async (store) => {
+    it("claim takes a suspended run, a failed run or a running run whose lease expired", withFakeDate(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
       await expect(store.claim(GRAPH, run.runId, run.version)).rejects.toEqual(code("GraphRunConflict"));
       expect(await store.get(GRAPH, run.runId)).toEqual(run);
@@ -107,6 +107,21 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       await expect(store.claim(GRAPH, run.runId, run.version - 1)).rejects.toEqual(code("GraphRunConflict"));
       await expect(store.claim(GRAPH, run.runId, run.version))
         .resolves.toMatchObject({ status: "running", version: run.version + 1, leaseExpiresAt: leaseFromNow() });
+      // A retry of a failed run starts again without the failure's reason and error.
+      const doomed = await store.create({ graphId: GRAPH, input: null });
+      const stepped = await store.step(GRAPH, doomed.runId, doomed.version, step(0));
+      const failed = await store.finish(GRAPH, doomed.runId, stepped.version, { status: "failed", error: ERROR });
+      const retried = await store.claim(GRAPH, doomed.runId, failed.version);
+      expect(retried).toMatchObject({ status: "running", version: failed.version + 1, state: { v: 0 }, reason: null, error: null, leaseExpiresAt: leaseFromNow() });
+      expect(await store.get(GRAPH, doomed.runId)).toEqual(retried);
+      for (const ended of [
+        { status: "completed", state: {} }, { status: "cancelled", reason: "stop" }, { status: "stopped", reason: "GraphStepLimit" },
+      ] as const) {
+        const other = await store.create({ graphId: GRAPH, input: null });
+        const finished = await store.finish(GRAPH, other.runId, other.version, ended);
+        await expect(store.claim(GRAPH, other.runId, finished.version)).rejects.toEqual(code("GraphRunConflict"));
+        expect(await store.get(GRAPH, other.runId)).toEqual(finished);
+      }
     }));
 
     it("create, claim, step and renew grant a lease; finish clears it", withFakeDate(async (store) => {
@@ -170,12 +185,19 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect(suspended).toMatchObject({ status: "suspended", state: { v: 1 }, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
       const claimed = await store.claim(GRAPH, suspended.runId, suspended.version);
       await expect(store.finish(GRAPH, claimed.runId, claimed.version, { status: "completed", state: { v: 9 } }))
-        .resolves.toMatchObject({ status: "completed", state: { v: 9 }, interrupts: [], checkpoint: null });
-      for (const status of ["failed", "cancelled"] as const) {
+        .resolves.toMatchObject({ status: "completed", state: { v: 9 }, interrupts: [], checkpoint: null, reason: null, error: null });
+      // A failed run's reason is its error's code; a cancelled or stopped run has a reason and no error, as an Agent's.
+      for (const [outcome, stored] of [
+        [{ status: "failed", error: ERROR }, { status: "failed", reason: ERROR.code, error: ERROR }],
+        [{ status: "cancelled", reason: "user left" }, { status: "cancelled", reason: "user left", error: null }],
+        [{ status: "stopped", reason: "GraphStepLimit" }, { status: "stopped", reason: "GraphStepLimit", error: null }],
+      ] as const) {
         const run = await store.create({ graphId: GRAPH, input: null });
-        await expect(store.finish(GRAPH, run.runId, run.version, { status, error: ERROR }))
-          .resolves.toMatchObject({ status, error: ERROR });
-        expect(await store.get(GRAPH, run.runId)).toMatchObject({ status, error: ERROR });
+        const stepped = await store.step(GRAPH, run.runId, run.version, step(0));
+        await expect(store.finish(GRAPH, run.runId, stepped.version, outcome))
+          .resolves.toMatchObject({ ...stored, state: { v: 0 }, interrupts: [], checkpoint: null, leaseExpiresAt: null });
+        expect(await store.get(GRAPH, run.runId)).toMatchObject(stored);
+        expect((await store.list({ graphId: GRAPH, status: outcome.status })).items.map((item) => item.runId)).toContain(run.runId);
       }
     }));
 

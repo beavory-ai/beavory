@@ -530,7 +530,7 @@ export type SignalTarget = {
 };
 
 // Graph runs, as `@tessar/graph` stores them; the server never sends a run's checkpoint.
-export type GraphRunStatus = "running" | "suspended" | "completed" | "failed" | "cancelled";
+export type GraphRunStatus = "running" | "suspended" | "completed" | "stopped" | "failed" | "cancelled";
 
 export interface GraphInterrupt {
   id: string;
@@ -551,6 +551,9 @@ export interface GraphRun {
   context: JsonObject | null;
   state: JsonObject | null;
   interrupts: GraphInterrupt[];
+  /** The ended run's outcome `reason`; null while it runs or is suspended. */
+  reason: string | null;
+  /** A failed run's error; null otherwise. */
   error: ErrorInfo | null;
   createdAt: string;
   updatedAt: string;
@@ -558,14 +561,18 @@ export interface GraphRun {
   leaseExpiresAt: string | null;
 }
 
-export type GraphOutcomeStatus = "completed" | "suspended" | "failed" | "cancelled";
+/** An Agent outcome's statuses without `interrupted`; `stopped` means the run reached `maxSteps`. */
+export type GraphOutcomeStatus = "completed" | "suspended" | "stopped" | "failed" | "cancelled";
 /** What a graph stream's `graph.suspended` or `graph.end` carries; the server never sends its checkpoint. */
 export interface GraphOutcome<State = JsonObject, Interrupt = GraphInterrupt> {
   graphId: string;
   runId: string;
   status: GraphOutcomeStatus;
+  /** As an Agent outcome's: the cancel reason, `GraphStepLimit` when stopped, the error's code when failed; null otherwise. */
+  reason: string | null;
   state: State;
   interrupts: readonly Interrupt[];
+  /** A failed run's error; null otherwise. */
   error: ErrorInfo | null;
   startedAt: string;
   endedAt: string | null;

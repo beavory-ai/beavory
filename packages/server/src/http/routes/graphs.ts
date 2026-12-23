@@ -17,6 +17,8 @@ const GRAPH_PATH = GRAPHS_PATH + "/:graphId";
 const RUNS_SEGMENT = "/runs";
 const RUN_PATH = GRAPH_PATH + RUNS_SEGMENT + "/:runId";
 const RUN_STATUS_RUNNING = "running";
+const RUN_STATUS_SUSPENDED = "suspended";
+const RUN_STATUS_CANCELLED = "cancelled";
 /**
  * `GraphCallOptions` as JSON: the server passes its store and the request's signal; a resume or recover names its run in
  * `resume.runId` or `recover.runId`. `parity.types.test.ts` checks both lists are complete.
@@ -24,12 +26,12 @@ const RUN_STATUS_RUNNING = "running";
 export const GRAPH_CALL_OPTION_FIELDS = ["runId", "maxSteps", "scope", "context"] as const satisfies readonly (keyof GraphCallOptions)[];
 export const GRAPH_RESUME_OPTION_FIELDS = ["maxSteps", "scope", "context"] as const satisfies readonly (keyof GraphCallOptions)[];
 const GRAPH_INPUTS = ["input", "resume", "recover"] as const;
-const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, "suspended", "completed", "failed", "cancelled"];
+const RUN_STATUSES: readonly string[] = [RUN_STATUS_RUNNING, RUN_STATUS_SUSPENDED, "completed", "stopped", "failed", RUN_STATUS_CANCELLED];
 const GRAPH_EVENT = { STARTED: "graph.started", STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end" } as const;
 const OUTCOME_STATUS = { FAILED: "failed" } as const;
 const DELETED_RUN_REASON = "Graph run deleted";
 
-/** A run this runtime is not executing: finished, suspended, or running in another process. */
+/** A run this runtime is not executing: ended, or running in another process. */
 function notRunningHere(run: GraphRun): never {
   throw new TessarServerError(GRAPH_ERROR_CODE.RUN_CONFLICT, run.status === RUN_STATUS_RUNNING
     ? `Run ${run.runId} is not running on this server` : `Run ${run.runId} is ${run.status}, not running`);
@@ -141,9 +143,13 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
         // The graph reports its own failures as outcomes; this is the store's, so it is logged and ends the stream as one.
         console.error(error);
         const { graphId, runId, startedAt } = run!;
+        const info = errorInfo(error);
         send(wireEvent({
           type: GRAPH_EVENT.END,
-          outcome: { graphId, runId, status: OUTCOME_STATUS.FAILED, state, interrupts: [], checkpoint: null, error: errorInfo(error), startedAt, endedAt: systemClock.now() },
+          outcome: {
+            graphId, runId, status: OUTCOME_STATUS.FAILED, reason: info.code, state, interrupts: [], checkpoint: null, error: info,
+            startedAt, endedAt: systemClock.now(),
+          },
         }));
       } finally {
         done = true;
@@ -192,7 +198,14 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
     const run = required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
     // Nodes see the reason as an Agent's tools do: the string given, or core's default.
-    if (!await runtime.abortGraphRun(graph.id, runId, value.reason ?? DEFAULT_CANCEL_REASON)) notRunningHere(run);
+    const reason = value.reason || DEFAULT_CANCEL_REASON;
+    if (await runtime.abortGraphRun(graph.id, runId, reason)) return noContent();
+    if (run.status !== RUN_STATUS_SUSPENDED) notRunningHere(run);
+    // A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
+    // shortcut: claim and finish are two writes; a crash between them leaves the run running until its lease expires,
+    // when a recover suspends it again. Upgrade if a store gains a single-write cancel.
+    const claimed = await store.claim(graph.id, runId, run.version, { scope });
+    await store.finish(graph.id, runId, claimed.version, { status: RUN_STATUS_CANCELLED, reason });
     return noContent();
   });
   app.delete(RUN_PATH, async c => {

@@ -449,10 +449,10 @@ test("a graph run is aborted from the client on the standalone host, and its nod
   const run = client.runs.get((first as { runId: string }).runId);
   await run.abort({ reason: "user left" });
   expect(observed).toBe("user left");
-  expect(await run.info()).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  expect(await run.info()).toMatchObject({ status: "cancelled", reason: "user left", error: null });
   const rest = [];
   for (let next = await iterator.next(); !next.done; next = await iterator.next()) rest.push(next.value);
-  expect(rest.at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: run.id, status: "cancelled", error: { code: "Cancelled" } } });
+  expect(rest.at(-1)).toMatchObject({ type: "graph.end", outcome: { runId: run.id, status: "cancelled", reason: "user left", error: null } });
   expect(JSON.stringify(rest)).not.toContain("checkpoint");
   await expect(run.abort()).rejects.toMatchObject({ status: 409, remote: { code: "GraphRunConflict" } });
 });
@@ -494,7 +494,7 @@ test("a graph runs, suspends and resumes through run and stream with options, an
   const cancelling = review.run({ resume: { runId: slow.runId, answers: [{ interrupt: slow.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
   await expect.poll(async () => (await review.runs.get(slow.runId).info()).status).toBe("running");
   control.abort("not needed");
-  expect(await cancelling).toMatchObject({ runId: slow.runId, status: "cancelled", error: { code: "Cancelled" } });
+  expect(await cancelling).toMatchObject({ runId: slow.runId, status: "cancelled", reason: "not needed", error: null });
   expect(await review.runs.get(slow.runId).info()).toMatchObject({ status: "cancelled" });
 });
 
@@ -548,23 +548,21 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     held = { arrived: arrived.resolve, release: release.promise };
     return { arrived: arrived.promise, release: release.resolve };
   };
-  // A resume: its run is stored suspended, so the abort answers 409 until the request reaches the runtime.
+  // A resume: its run is stored suspended, so the abort cancels it at once, as an Agent abort cancels a waiting
+  // execution; the resume then has nothing to continue, and the call rejects with the signal's reason.
   const waiting = await client.run({});
   const resumeHold = hold();
   const control = new AbortController();
   const resumed = client.run({ resume: { runId: waiting.runId, answers: [{ interrupt: waiting.interrupts[0]!, value: { ok: true } }] } }, { signal: control.signal });
   await resumeHold.arrived;
-  const conflict = answered(409);
-  control.abort("not needed");
-  await conflict;
   const resumeAccepted = answered(204);
-  resumeHold.release();
-  expect(await resumed).toMatchObject({ runId: waiting.runId, status: "cancelled", error: { code: "Cancelled" } });
+  control.abort("not needed");
   await resumeAccepted;
-  expect(aborts[0]).toBe(409);
-  expect(aborts.at(-1)).toBe(204);
+  resumeHold.release();
+  await expect(resumed).rejects.toBe("not needed");
+  expect(aborts).toEqual([204]);
   aborts.length = 0;
-  expect(await client.runs.get(waiting.runId).info()).toMatchObject({ status: "cancelled" });
+  expect(await client.runs.get(waiting.runId).info()).toMatchObject({ status: "cancelled", reason: "not needed", error: null });
 
   // A new run: it is not stored yet, so the abort answers 404 until it is.
   const runHold = hold();
@@ -578,7 +576,7 @@ test("a graph call's signal cancels the run even when it aborts before the serve
   runHold.release();
   const cancelled = await started;
   await runAccepted;
-  expect(cancelled).toMatchObject({ status: "cancelled", error: { code: "Cancelled" } });
+  expect(cancelled).toMatchObject({ status: "cancelled", reason: "stop", error: null });
   expect(aborts[0]).toBe(404);
   expect(aborts.at(-1)).toBe(204);
   expect(await client.runs.get(cancelled.runId).info()).toMatchObject({ status: "cancelled" });

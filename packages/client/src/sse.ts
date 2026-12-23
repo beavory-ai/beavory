@@ -13,8 +13,8 @@ const GRAPH_EVENT = {
   STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_END: "node.end",
   STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end",
 } as const;
-const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
-const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
+const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", STOPPED: "stopped", FAILED: "failed", CANCELLED: "cancelled" } as const;
+const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.STOPPED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
 /** An execution's or Session's state events, with the ids the server sent as headers before the first event; `Output` types a completed call's output. */
 export interface StateStream<A extends AgentTypes = UntypedAgent, Output = JsonValue> extends AsyncIterable<StateEvent<A, Output>> {
   /** The execution's stream id; `null` on a Session state stream. */
@@ -96,6 +96,7 @@ function validGraphEvent(value: Record<string, unknown>): boolean {
 
 function validOutcome(value: unknown): value is Record<string, unknown> {
   return isObject(value) && typeof value.graphId === "string" && typeof value.runId === "string" && isObject(value.state) &&
+    (value.reason === null || typeof value.reason === "string") &&
     Array.isArray(value.interrupts) && (value.error === null || isErrorInfo(value.error)) && typeof value.startedAt === "string";
 }
 

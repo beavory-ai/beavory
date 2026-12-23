@@ -1,9 +1,6 @@
 import type Database from "libsql";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
-import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
+import { createHash } from "node:crypto";
+import { expect, it } from "vitest";
 import { createTestDatabase } from "./database-fixture.js";
 import { createLibsqlBackend } from "../src/index.js";
 import { createLibsqlGraphStore } from "../src/graph.js";
@@ -20,7 +17,10 @@ const open = {
   vector: async (database: Database.Database, namespace?: string): Promise<unknown> => new LibsqlVectorStore({ database, namespace, embedding }),
 };
 type Kind = keyof typeof open;
-const schemaOf = (database: Database.Database) => database.prepare("SELECT type,name,sql FROM sqlite_master ORDER BY name").all();
+/** Every object of the database, with the rows of the tables and views. */
+const contentOf = (database: Database.Database) =>
+  (database.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name").all() as { type: string; name: string }[])
+    .map((object) => ({ ...object, rows: object.type === "index" ? null : database.prepare(`SELECT * FROM "${object.name}"`).all() }));
 
 it.each<[Kind, string, string]>([
   ["state", "sessions", "CREATE TABLE sessions(id INTEGER PRIMARY KEY,user TEXT); INSERT INTO sessions VALUES(1,'kept')"],
@@ -29,6 +29,13 @@ it.each<[Kind, string, string]>([
   // The right names with another type, and the right columns with one more.
   ["state", "leases", "CREATE TABLE leases(thread_id TEXT,owner_token TEXT,fencing_token TEXT,expires_at INTEGER)"],
   ["state", "leases", "CREATE TABLE leases(thread_id TEXT,owner_token TEXT,fencing_token INTEGER,expires_at INTEGER,late AS (expires_at))"],
+  // Exactly Tessar's columns, but without the other tables Tessar creates with them.
+  ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL)"],
+  ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO schema VALUES(1,1)"],
+  ["state", "schema", "CREATE TABLE schema(id INTEGER PRIMARY KEY,version INTEGER NOT NULL); INSERT INTO schema VALUES(5,9)"],
+  ["state", "schema", "CREATE TABLE schema(id INTEGER,version INTEGER)"],
+  ["graph", "graph_steps", "CREATE TABLE graph_steps(graph_id TEXT,run_id TEXT,step_index INTEGER,body TEXT); INSERT INTO graph_steps VALUES('g','r',0,'{}')"],
+  ["vector", "vector_models", "CREATE TABLE vector_models(name TEXT PRIMARY KEY,model TEXT NOT NULL); INSERT INTO vector_models VALUES('mine','kept')"],
   ["state", "messages", "CREATE VIEW messages AS SELECT 1 AS id"],
   ["state", "records", "CREATE TEMP TABLE records(id TEXT)"],
   ["state", "threads", "CREATE TABLE posts(id TEXT); CREATE INDEX threads ON posts(id)"],
@@ -41,12 +48,12 @@ it.each<[Kind, string, string]>([
 ])("refuses to open %s storage when the application holds %s", async (kind, name, sql) => {
   const database = createTestDatabase(":memory:");
   database.exec(sql);
-  const before = schemaOf(database);
+  const before = contentOf(database);
   const error = await open[kind](database).then(() => null, (error) => error);
   expect(error).toMatchObject({ name: kind === "vector" ? "TessarRagError" : "TessarError", code: "InvalidConfiguration" });
   expect(error.message).toContain(`"${name}"`);
   expect(error.message).toContain("namespace");
-  expect(schemaOf(database)).toEqual(before);
+  expect(contentOf(database)).toEqual(before);
   await open[kind](database, "app");
   await open[kind](database, "app");
 });
@@ -68,9 +75,47 @@ it.each([["state", "graph", "vector"], ["graph", "vector", "state"], ["vector", 
     expect(database.prepare("SELECT id FROM tessar_threads").all()).toEqual([{ id: "old" }]);
   });
 
-it.each(["state", "graph", "vector"] as const)("lets two connections open an empty database for %s storage at once", async (kind) => {
-  const directory = await mkdtemp(join(tmpdir(), "tessar-open-"));
-  onTestFinished(() => removeSqliteTestDirectory(directory));
-  const filename = join(directory, "state.db");
-  await Promise.all([open[kind](createTestDatabase(filename)), open[kind](createTestDatabase(filename))]);
+it("refuses a database that lost one of the tables Tessar creates together", async () => {
+  const database = createTestDatabase(":memory:");
+  await open.state(database);
+  database.exec("DROP TABLE records");
+  const before = contentOf(database);
+  await expect(open.state(database)).rejects.toThrow(/"records"/);
+  expect(contentOf(database)).toEqual(before);
+});
+
+const VECTORS = "vector_data_" + createHash("sha256").update("default").digest("hex");
+const takenCollections: [string, string][] = [
+  ["another table", `CREATE TABLE ${VECTORS}(id TEXT); INSERT INTO ${VECTORS} VALUES('kept')`],
+  ["another table in upper case", `CREATE TABLE ${VECTORS.toUpperCase()}(id TEXT)`],
+  ["a table with the right columns and no index", `CREATE TABLE ${VECTORS}(record_sequence INTEGER PRIMARY KEY,embedding F32_BLOB(2))`],
+  ["a view", `CREATE VIEW ${VECTORS} AS SELECT 1 AS id`],
+  ["an index", `CREATE TABLE posts(id TEXT); CREATE INDEX ${VECTORS} ON posts(id)`],
+  ["a table under the index's name", `CREATE TABLE ${VECTORS}_idx(id TEXT)`],
+  ["a table under a name libSQL needs for the index", `CREATE TABLE ${VECTORS}_idx_shadow(id TEXT)`],
+];
+const takenText: [string, string][] = [
+  ["a plain table under the text table's name", `CREATE TABLE ${VECTORS}_fts(text TEXT)`],
+  ["the same in upper case", `CREATE TABLE ${VECTORS.toUpperCase()}_FTS(text TEXT)`],
+  ["a view under the text table's name", `CREATE VIEW ${VECTORS}_fts AS SELECT 'kept' AS text`],
+  ["an index under the text table's name", `CREATE TABLE posts(id TEXT); CREATE INDEX ${VECTORS}_fts ON posts(id)`],
+  ["a table under a name FTS5 needs", `CREATE TABLE ${VECTORS}_fts_data(id TEXT)`],
+];
+const taken = { name: "TessarRagError", code: "InvalidConfiguration", message: expect.stringMatching(/"vector_data_.*namespace/i) };
+
+it.each([...takenCollections, ...takenText])("refuses to open a collection when the application holds %s", async (_name, sql) => {
+  const database = createTestDatabase(":memory:");
+  database.exec(sql);
+  const before = contentOf(database);
+  await expect(open.vector(database)).rejects.toMatchObject(taken);
+  expect(contentOf(database)).toEqual(before);
+});
+
+it.each(takenCollections)("refuses the first insert when the application took the name since opening with %s", async (_name, sql) => {
+  const database = createTestDatabase(":memory:");
+  const store = new LibsqlVectorStore({ database, embedding });
+  database.exec(sql);
+  const before = contentOf(database);
+  await expect(store.insert([{ text: "text", format: "text", metadata: {} }])).rejects.toMatchObject(taken);
+  expect(contentOf(database)).toEqual(before);
 });

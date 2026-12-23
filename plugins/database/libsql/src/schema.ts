@@ -6,6 +6,7 @@ export { recordTables };
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
+const TEXT_TABLE = /^CREATE VIRTUAL TABLE .* USING fts5\(text\)$/s;
 
 interface Table {
   name: string;
@@ -37,31 +38,51 @@ function createTables(db: Database, tables: readonly Table[]): void {
   }
 }
 
+interface DatabaseObject { key: string; type: string; name: string; tbl_name: string; sql: string }
+
 /**
- * The database is the application's, so a name can be taken. Tables, views and indexes share one case-insensitive name
- * space, and a temporary table hides a stored one of the same name.
+ * The tables, views and indexes whose names begin with `start`, by lower-case name: they share one case-insensitive name
+ * space. A temporary table comes last, because it hides a stored one of the same name.
  */
-function assertNames(db: Database, tables: readonly Table[]): void {
-  const objects = new Map((db.prepare(`SELECT type,name,tbl_name FROM sqlite_master WHERE type IN ('table','view','index')
-    UNION ALL SELECT 'temporary '||type,name,tbl_name FROM sqlite_temp_master WHERE type IN ('table','view')`)
-    .all() as { type: string; name: string; tbl_name: string }[]).map((row) => [row.name.toLowerCase(), row]));
-  const check = (name: string, isOurs: (object: { type: string; tbl_name: string }) => boolean) => {
-    const object = objects.get(name);
-    if (object && !isOurs(object))
-      fail(INVALID_CONFIGURATION, `The database already has a ${object.type} "${object.name}" that Tessar did not create; set the namespace option to give Tessar's tables other names`);
-  };
-  for (const { name, columns, indexes = [] } of tables) {
-    const table = db.prefix + name;
-    check(table, ({ type }) => type === "table" && hasColumns(db, table, columns));
-    for (const index of indexes)
-      check(`${table}_${index.name}`, ({ type, tbl_name }) => type === "index" && tbl_name.toLowerCase() === table);
-  }
+function readObjects(db: Database, start: string): Map<string, DatabaseObject> {
+  const rows = db.prepare(`SELECT lower(name) AS key,type,name,tbl_name,sql FROM sqlite_master
+    WHERE type IN ('table','view','index') AND substr(lower(name),1,length(?))=?
+    UNION ALL SELECT lower(name),'temporary '||type,name,tbl_name,sql FROM sqlite_temp_master
+    WHERE type IN ('table','view') AND substr(lower(name),1,length(?))=?`).all(start, start, start, start) as DatabaseObject[];
+  return new Map(rows.map((row) => [row.key, row]));
 }
 
-function hasColumns(db: Database, table: string, columns: readonly string[]): boolean {
-  const found = db.prepare("SELECT name,type FROM pragma_table_xinfo(?)").all(table) as { name: string; type: string }[];
-  return found.length === columns.length
-    && found.every(({ name, type }, index) => columns[index]!.split(" ", 2).join(" ") === `${name} ${type}`);
+function taken({ type, name }: DatabaseObject, reason = "that Tessar did not create"): never {
+  fail(INVALID_CONFIGURATION, `The database already has a ${type} "${name}" ${reason}; set the namespace option to give Tessar's tables other names`);
+}
+
+const isIndexOn = (object: DatabaseObject | undefined, table: string) =>
+  object?.type === "index" && object.tbl_name.toLowerCase() === table;
+
+/**
+ * The database is the application's, so a name can be taken. One transaction creates all `tables`, so they are Tessar's
+ * only when every one exists with its columns; a single table that looks right can be the application's.
+ */
+function assertNames(db: Database, tables: readonly Table[]): void {
+  const objects = readObjects(db, db.prefix);
+  for (const { name, columns, indexes = [] } of tables) {
+    const table = db.prefix + name, object = objects.get(table);
+    if (object && !(object.type === "table" && readColumns(db, table).join() === columns.map((column) => column.split(" ", 2).join(" ")).join()))
+      taken(object);
+    for (const { name } of indexes) {
+      const index = objects.get(`${table}_${name}`);
+      if (index && !isIndexOn(index, table)) taken(index);
+    }
+  }
+  const present = tables.flatMap(({ name }) => objects.get(db.prefix + name) ?? []);
+  const missing = tables.find(({ name }) => !objects.has(db.prefix + name));
+  if (present[0] && missing) taken(present[0], `without "${db.prefix}${missing.name}", which Tessar creates with it`);
+}
+
+/** Each column's name and type, generated and hidden ones included. */
+function readColumns(db: Database, table: string): string[] {
+  return (db.prepare("SELECT name,type FROM pragma_table_xinfo(?)").all(table) as { name: string; type: string }[])
+    .map(({ name, type }) => `${name} ${type}`);
 }
 
 function stateTables(prefix: string): Table[] {
@@ -123,7 +144,9 @@ function stateTables(prefix: string): Table[] {
       ],
       indexes: [{ name: "page", on: "(agent_id,created_at,id)" }, { name: "thread", on: "(selected_thread_id)" }],
     },
-    versioned("messages", [{ name: "history", on: "(thread_id,position,from_revision)" }]),
+    versioned("messages", [
+      { name: "history", on: "(thread_id,position,from_revision)" },
+    ]),
     // executions.get(kind, id) without a Thread looks records up by ID alone.
     ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),
   ];
@@ -162,6 +185,26 @@ export function initializeVectorSchema(db: Database): void {
       indexes: [{ name: "collection_sequence", on: "(collection,sequence)" }],
     },
   ]);
+}
+
+/** Whether the collection's vector table exists, with vectors of any size. It is Tessar's only together with its index. */
+export function hasVectorIndex(db: Database, table: string): boolean {
+  const objects = readObjects(db, table), index = `${table}_idx`;
+  if (objects.get(table)?.type === "table" && isIndexOn(objects.get(index), table)
+    && /^record_sequence INTEGER,embedding F32_BLOB\(\d+\)$/.test(readColumns(db, table).join())) return true;
+  // libSQL keeps the index in tables named after it.
+  const object = [...objects.values()].find(({ key }) => key === table || key.startsWith(index));
+  if (object) taken(object);
+  return false;
+}
+
+/** Whether the collection's FTS5 table exists. */
+export function hasTextIndex(db: Database, table: string): boolean {
+  const objects = readObjects(db, table), text = objects.get(table);
+  if (text?.type === "table" && TEXT_TABLE.test(text.sql)) return true;
+  // FTS5 keeps its data in tables named after this one.
+  for (const object of objects.values()) taken(object);
+  return false;
 }
 
 /** One collection's `F32_BLOB` table and its cosine index, created once the collection's dimensions are known. */

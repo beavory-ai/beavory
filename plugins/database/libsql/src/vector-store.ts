@@ -1,6 +1,6 @@
 import { openDatabase, type Database, type LibsqlStorageOptions } from "./database.js";
 import { transaction } from "./transaction.js";
-import { createTextIndex, createVectorIndex, initializeVectorSchema } from "./schema.js";
+import { createTextIndex, createVectorIndex, hasTextIndex, hasVectorIndex, initializeVectorSchema } from "./schema.js";
 import { createHash } from "node:crypto";
 import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
 import {
@@ -74,8 +74,8 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
       this.#db.prepare(`INSERT INTO ${this.#db.prefix}vector_models(name,model) VALUES(?,?) ON CONFLICT(name) DO NOTHING`)
         .run(this.#collection, canonicalJson(this.#model));
       if (dimensions !== null) this.#ensureIndex(dimensions);
-      const textIndexed = this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#textTable);
-      if (!textIndexed) {
+      else rag(() => hasVectorIndex(this.#db, this.#indexTable));
+      if (!rag(() => hasTextIndex(this.#db, this.#textTable))) {
         createTextIndex(this.#db, this.#textTable);
         this.#db.prepare(`INSERT INTO "${this.#textTable}"(rowid,text)
           SELECT sequence,json_extract(content,'$.text') FROM ${this.#db.prefix}vectors WHERE collection=?`)
@@ -260,7 +260,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
       .run(this.#collection, dimensions);
     const expected = this.#dimensions();
     if (expected !== dimensions) invalid("Embedding dimensions do not match the collection");
-    if (!this.#db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(this.#indexTable)) {
+    if (!rag(() => hasVectorIndex(this.#db, this.#indexTable))) {
       createVectorIndex(this.#db, this.#indexTable, dimensions);
       this.#db.prepare(`INSERT INTO "${this.#indexTable}"(record_sequence,embedding)
         SELECT sequence,vector32(vector) FROM ${this.#db.prefix}vectors WHERE collection=?`).run(this.#collection);

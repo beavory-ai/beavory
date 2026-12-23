@@ -1,4 +1,3 @@
-import { createTestDatabase } from "./database-fixture.js";
 import { createTestStore, insert as insertVectors } from "./embedding-fixture.js";
 import Database from "libsql";
 import { DatabaseSync as NativeDatabase } from "node:sqlite";
@@ -6,7 +5,6 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { createLibsqlBackend } from "../src/index.js";
 import { removeSqliteTestDirectory } from "../../../../tests/helpers/sqlite-cleanup.js";
 
 async function fixture() {
@@ -115,16 +113,4 @@ it("rolls back native index deletion if deleting the stored record fails", async
       expect((await store.searchText("keep")).map(r => r.id)).toEqual([id]);
     }
   } finally { inspect.close(); await store.close(); }
-});
-
-it("retains an existing node:sqlite state file when reopening with the new engine", async () => {
-  const filename = await fixture();
-  const native = new NativeDatabase(filename);
-  native.exec(`CREATE TABLE records(namespace TEXT NOT NULL,id TEXT NOT NULL,created_at TEXT NOT NULL,body TEXT NOT NULL,PRIMARY KEY(namespace,id));`);
-  const record = { namespace: "old", id: "kept", createdAt: "2026-10-30T00:00:00.000Z", scope: {}, data: { value: 1 } };
-  native.prepare("INSERT INTO records VALUES(?,?,?,?)").run(record.namespace, record.id, record.createdAt, JSON.stringify(record));
-  native.close();
-  const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
-  try { expect(await backend.records.get("old", "kept")).toEqual(record); }
-  finally { await backend.close(); }
 });

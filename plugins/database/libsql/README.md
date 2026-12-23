@@ -291,15 +291,16 @@ This is an early 0.x release. See the
 ## Schema v1
 
 The current layout is schema v1, recorded in the namespaced `schema`
-metadata table without writing global `PRAGMA user_version`. Initialization
-creates missing tables and indexes transactionally and retains existing data;
-it does not migrate application data. Without `namespace` the names are plain:
+metadata table without writing global `PRAGMA user_version`. The first opening
+creates all tables of state, graph or vector storage in one transaction; a later
+one keeps the data. There is no migration. Without `namespace` the names are plain:
 `threads`, `sessions`, `messages` and so on. `namespace: "app"` creates
 `app_threads`, for example, and prefixes all tables and indexes.
 If one of your own tables, views or indexes already has a name Tessar needs, opening
 state, graph or vector storage fails with `InvalidConfiguration`, names it and
-changes nothing; set `namespace` to resolve it. A table counts as Tessar's when it
-has exactly the columns Tessar creates. Namespaces must match
+changes nothing; set `namespace` to resolve it. The tables of
+one storage count as Tessar's only when all of them exist with the columns Tessar
+creates, so a database that lost one of them is refused too. Namespaces must match
 `[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected, and so are `sqlite`
 and names starting with `sqlite_`, which SQLite reserves.
 
@@ -332,6 +333,5 @@ Independent JSON records are available through the typed `createRecords(backend.
 facade or `tessar.storage.records` after Controller initialization, each namespace
 typed by a `defineRecord` schema. They use one
 `records` table and do not require a Session/Thread or become checkpoint
-state. Initialization adds the table/index to existing stores without resetting
-data. See [independent records](../../../examples/guide/integrations/storage.md)
+state. See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering and cursor pagination.

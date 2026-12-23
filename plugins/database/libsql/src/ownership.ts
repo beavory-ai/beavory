@@ -1,6 +1,7 @@
 import type { Database } from "./database.js";
 import { transaction } from "./transaction.js";
 import { fail, type Lease, type OwnershipPort } from "@tessar/core";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 type LeaseRow = {
   thread_id: string;
   owner_token: string;
@@ -39,7 +40,7 @@ export function createOwnership(db: Database): OwnershipPort {
     acquire: async (request) =>
       transaction(db, () => {
         if (!Number.isFinite(request.ttlMs) || request.ttlMs <= 0)
-          fail("InvalidConfiguration", "Invalid lease duration");
+          fail(INVALID_CONFIGURATION, "Invalid lease duration");
         const previous = db
           .prepare(`SELECT * FROM ${db.prefix}leases WHERE thread_id=?`)
           .get(request.threadId) as LeaseRow | undefined,
@@ -66,7 +67,7 @@ export function createOwnership(db: Database): OwnershipPort {
       transaction(db, () => {
         assertOwnership(db, lease);
         if (!Number.isFinite(ttlMs) || ttlMs <= 0)
-          fail("InvalidConfiguration", "Invalid lease duration");
+          fail(INVALID_CONFIGURATION, "Invalid lease duration");
         const expires = databaseNow(db) + ttlMs;
         db.prepare(
           `UPDATE ${db.prefix}leases SET expires_at=? WHERE thread_id=?`,

@@ -32,13 +32,20 @@ async function leasedExecution(renew: (original: (lease: Lease, ttlMs: number) =
   let release!: () => void;
   const gate = new Promise<void>((done) => { release = done; });
   const harness = await MockRuntime.create({ backend, modelScripts: [{ gate, text: "done" }] });
+  // When the execution's signal aborted, on the fake clock; settling afterwards takes real time the clock may advance by.
+  let abortedAt: number | undefined;
+  const stream = harness.provider.stream.bind(harness.provider);
+  harness.provider.stream = (request, context) => {
+    context.signal.addEventListener("abort", () => { abortedAt = Date.now(); }, { once: true });
+    return stream(request, context);
+  };
   const thread = await harness.createThread();
   watching = true;
-  const stream = harness.admit({
+  const execution = harness.admit({
     kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "mock", modelId: "test" },
   });
   let settledAt: number | undefined;
-  const outcome = harness.collect(stream).then(
+  const outcome = harness.collect(execution).then(
     (events) => ({ status: events.find((event) => event.type === streamHooks.end)?.payload.status as string, error: undefined as unknown }),
     (error: unknown) => ({ status: "error", error }),
   ).finally(() => { settledAt = Date.now(); });
@@ -52,6 +59,7 @@ async function leasedExecution(renew: (original: (lease: Lease, ttlMs: number) =
     harness, renewals, outcome, advance, release, startedAt,
     expiry: () => Date.parse(acquired!.expiresAt),
     settledAt: () => settledAt,
+    abortedAt: () => abortedAt,
   };
 }
 
@@ -78,8 +86,8 @@ it("ends with OwnershipLost before its lease expires when renewals keep failing"
     expect(error).toMatchObject({ code: "OwnershipLost" });
     // It retried after the first failure and stopped only shortly before expiry.
     expect(run.renewals.mock.calls.length).toBeGreaterThan(1);
-    expect(run.settledAt()!).toBeLessThan(expiry);
-    expect(run.settledAt()!).toBeGreaterThan(run.startedAt + LEASE_RENEW_INTERVAL_MS);
+    expect(run.abortedAt()!).toBeLessThan(expiry);
+    expect(run.abortedAt()!).toBeGreaterThan(run.startedAt + LEASE_RENEW_INTERVAL_MS);
     expect(vi.getTimerCount()).toBe(0);
   } finally { run.release(); await run.harness.dispose(); }
 });
@@ -90,7 +98,7 @@ it("ends with OwnershipLost at once when another owner took the thread", async (
     await run.advance(LEASE_TTL_MS);
     expect((await run.outcome).error).toMatchObject({ code: "OwnershipLost" });
     expect(run.renewals).toHaveBeenCalledTimes(1);
-    expect(run.settledAt()! - run.startedAt).toBeLessThan(LEASE_RENEW_INTERVAL_MS * 2);
+    expect(run.abortedAt()! - run.startedAt).toBeLessThan(LEASE_RENEW_INTERVAL_MS + STEP_MS * 2);
   } finally { run.release(); await run.harness.dispose(); }
 });
 

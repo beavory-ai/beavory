@@ -66,11 +66,14 @@ const positionOf = (streamId: string): NonNullable<Checkpoint["execution"]> => (
   budgets: { turns: 0, modelAttempts: 0, toolCalls: 0, outputRetries: 0, limits: { maxTurns: 1, maxModelAttempts: 1, maxToolCalls: 1, outputRetries: 0 } },
   registryManifest: [], context: null, output: null,
 });
-/** Everything a commit on `t1` could have changed. */
+const RECORD_KINDS = ["streams", "turns", "model_attempts", "tool_executions", "interrupts"] as const;
+const SESSION_AGENT = "agent";
+/** Everything a commit on `t1` could have changed, with the Sessions of `SESSION_AGENT`. */
 const readThread = async (backend: StorageBackend) => ({
   thread: await backend.threads.get("t1", { includeDeleted: true }),
   checkpoints: await backend.checkpoints.list("t1"),
-  streams: await backend.executions.listRecords("streams", "t1"),
+  records: await Promise.all(RECORD_KINDS.map((kind) => backend.executions.listRecords(kind, "t1"))),
+  sessions: (await backend.sessions.page({ agentId: SESSION_AGENT })).items,
 });
 /** The checkpoint a first batch reads back as. */
 const storedCheckpoint = ({ checkpoint, messages }: CommitBatch): Checkpoint =>
@@ -530,6 +533,32 @@ export function storageConformance(
         await backend.commits.commit(next, lease);
         expect((await readThread(backend)).checkpoints.map((cp) => cp.state.messages.map((message) => message.id)))
           .toEqual([["m1", "m2", "m3"], ["m1", "m4"]]);
+      } finally { await backend.close(); }
+    });
+    it("leaves a Session's selection as it was when deleting its Thread is refused", async () => {
+      const backend = await factory();
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const first = initialBatch(), { createdAt } = first.checkpoint;
+        await backend.commits.commit(first, lease);
+        await backend.sessions.compareAndSet({
+          id: "s1", agentId: SESSION_AGENT, scope: { userId: "u" }, metadata: {}, selectedThreadId: "t1",
+          selectedModel: { ref: { providerId: "test", modelId: "test" } }, revision: 1, createdAt, updatedAt: createdAt,
+        }, 0);
+        const before = await readThread(backend);
+        expect(before.sessions).toMatchObject([{ selectedThreadId: "t1" }]);
+        const deleted = { ...nextBatch(first, "deleted", { keep: 0, append: [] }), deleteThread: true };
+        const { checkpoint } = deleted;
+        for (const change of [
+          { checkpoint: { ...checkpoint, parentCheckpointId: "missing" } },
+          { checkpoint: { ...checkpoint, execution: positionOf("missing") } },
+          { messages: { keep: 1, append: [] } },
+        ]) {
+          await expect(backend.commits.commit({ ...deleted, ...change }, lease)).rejects.toMatchObject({ code: "CommitConflict" });
+          expect(await readThread(backend)).toEqual(before);
+        }
+        await backend.commits.commit(deleted, lease);
+        expect((await readThread(backend)).sessions).toMatchObject([{ selectedThreadId: null, revision: 2 }]);
       } finally { await backend.close(); }
     });
     it("gives one receipt to the same commit sent twice at once", async () => {

@@ -119,14 +119,14 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
 | `deleteThread` | `true` soft-deletes the Thread. |
 
-`commit` returns `{ commitId, threadId, revision, checkpointId }`. After an error other than `CommitConflict`, Tessar calls `lookupCommit` to find a commit whose answer was lost, so `CommitConflict` must mean that this batch was not stored.
+`commit` returns `{ commitId, threadId, revision, checkpointId }`. After an error other than `CommitConflict`, Tessar calls `lookupCommit` to find a commit whose answer was lost.
 
 - The receipt is checked first: repeating a stored commit returns its receipt, even when the lease was lost or the Thread moved on since. Compare the content with `commitFingerprint()`, stored with the receipt.
 - `CommitConflict` must mean that this batch was not stored: on a unique violation of the commit ID, read the stored receipt and compare its fingerprint before throwing.
-- The batch may change after the call: take a snapshot before the first `await`.
-- It throws `OwnershipLost` if the lease is expired, replaced or for another Thread.
-- It throws `CommitConflict` if the commit ID was used for other content, the head moved, the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
-- It throws `ThreadNotFound` if a fork's source Thread is gone.
+- The batch may change after the call: take a snapshot before the first `await`, then call `validateBatch()` on it. Do not rely on the caller to have done so.
+- It throws `OwnershipLost` if the lease is expired, replaced, released or for another Thread. The stored lease decides: ignore the `expiresAt` of the argument.
+- It throws `CommitConflict` if the commit ID was used for other content, the head moved, the Thread is soft-deleted (also at the right revision), the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
+- It throws `ThreadNotFound` if a fork's source Thread is gone or soft-deleted, or if the source checkpoint is missing or belongs to another Thread.
 - Soft-deleting a Thread clears it from Sessions that select it.
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).

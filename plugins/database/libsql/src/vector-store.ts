@@ -13,7 +13,7 @@ import {
 import type { z } from "zod";
 import {
   callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
-  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, top,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, queryText, rag, top,
 } from "./vector-validation.js";
 import { DISPOSED } from "./closed.js";
 
@@ -64,7 +64,7 @@ export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, Metadat
     this.#indexTable = `${this.#db.prefix}vector_data_` + createHash("sha256").update(this.#collection).digest("hex");
     this.#textTable = this.#indexTable + "_fts";
     transaction(this.#db, () => {
-      initializeVectorSchema(this.#db);
+      rag(() => initializeVectorSchema(this.#db));
       const saved = this.#db.prepare(`SELECT model FROM ${this.#db.prefix}vector_models WHERE name=?`).get(this.#collection) as { model: string } | undefined;
       const dimensions = this.#dimensions();
       if (!saved && dimensions !== null)

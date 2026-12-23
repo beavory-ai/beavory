@@ -295,7 +295,11 @@ metadata table without writing global `PRAGMA user_version`. Initialization
 creates missing tables and indexes transactionally and retains existing data;
 it does not migrate application data. Without `namespace` the names are plain:
 `threads`, `sessions`, `messages` and so on. `namespace: "app"` creates
-`app_threads`, for example, and prefixes all tables and indexes. Namespaces must match
+`app_threads`, for example, and prefixes all tables and indexes.
+If one of your own tables, views or indexes already has a name Tessar needs, opening
+state, graph or vector storage fails with `InvalidConfiguration`, names it and
+changes nothing; set `namespace` to resolve it. A table counts as Tessar's when it
+has exactly the columns Tessar creates. Namespaces must match
 `[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected.
 
 Messages and trace records have revision intervals instead of one copy per

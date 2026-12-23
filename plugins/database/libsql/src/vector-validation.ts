@@ -64,13 +64,13 @@ function snapshot<T>(value: T): T {
   return rag(() => immutable(value) as T);
 }
 
-function rag<T>(action: () => T): T {
+export function rag<T>(action: () => T): T {
   try { return action(); }
   catch (error) { throw ragError(error); }
 }
 
 /** A core validation error as a TessarRagError; other errors unchanged. */
-function ragError(error: unknown): unknown {
+export function ragError(error: unknown): unknown {
   if (TessarError.isInstance(error) && error.constructor === TessarError)
     return new TessarRagError(error.code, error.message, { cause: error, details: error.details });
   return error;

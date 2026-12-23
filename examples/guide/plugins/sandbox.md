@@ -276,8 +276,9 @@ export class MySandbox implements Sandbox {
     // options.args, in options.cwd (default: root; relative to root or absolute inside it,
     // inside it also once links are followed, and a directory commands can enter, else
     // reject with InvalidConfiguration, as for a `file` starting with -), with the sandbox's
-    // base environment plus options.env. A missing program exits 127. Return its stdin, stdout, stderr, an `exited` promise and kill(),
-    // which must stop the whole process tree and reject when it cannot confirm that.
+    // base environment plus options.env. A missing program exits 127. Return its stdin,
+    // stdout, stderr, an `exited` promise and kill(), which must stop the whole process
+    // tree and reject when it cannot confirm that.
     throw new Error(`Not implemented: ${file} ${options.args?.join(" ") ?? ""}`);
   }
 

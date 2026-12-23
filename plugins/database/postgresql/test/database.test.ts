@@ -101,11 +101,10 @@ it("uses repeatable read for reads, read committed and sorted schema-scoped lock
   await transaction(db, async () => 1);
   expect(f.query).toHaveBeenNthCalledWith(1, "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   f.query.mockClear();
-  await transaction(db, async () => 2, ["vector:z", "vector-schema", "vector:z"]);
+  await transaction(db, async () => 2, ["vector:z", "initialize", "vector:z"]);
   expect(f.query.mock.calls).toEqual([
     ["BEGIN ISOLATION LEVEL READ COMMITTED"],
-    ["SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["custom:vector-schema"]],
-    ["SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["custom:vector:z"]],
+    [expect.stringContaining("pg_advisory_xact_lock(hashtextextended(key,0))"), [["custom:initialize", "custom:vector:z"]]],
     ["COMMIT"],
   ]);
 });

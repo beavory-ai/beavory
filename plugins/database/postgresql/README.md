@@ -39,13 +39,16 @@ Use a separate schema per application or environment. Existing application table
 outside that schema are untouched. All backend instances for the same store must
 use the same database and schema.
 
-Publication is transactional and uses resource-scoped PostgreSQL advisory locks
-to coordinate processes. Lease expiry uses PostgreSQL time; fencing tokens survive
+Each commit is one transaction and uses resource-scoped PostgreSQL advisory locks
+to coordinate processes. It writes only the new messages, the changed records, the
+checkpoint, the Thread and a receipt, and reads none of the messages it keeps, so its
+cost does not grow with the Thread. Its number of statements does not depend on how
+many messages and records it writes. A repeated commit returns the stored receipt.
+Lease expiry uses PostgreSQL time; fencing tokens survive
 release and thread purge. Message and execution changes use indexed revision
 intervals, so unchanged history is not copied into each checkpoint. Reads that
 hydrate multiple rows share a repeatable-read snapshot; single-statement reads run
-directly on the pool. Successful publication removes its staging and any of the
-Thread's batches staged against an older revision, which can never publish.
+directly on the pool.
 Thread and Session scope filters use GIN indexes on the stored scope.
 
 Run the repository's `pnpm test:storage` with `TESSAR_TEST_POSTGRES_URL` in the

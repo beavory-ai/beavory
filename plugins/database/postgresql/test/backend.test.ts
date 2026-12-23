@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { Pool } from "pg";
 import {
   type CommitBatch,
+  type MessageData,
   type SessionRecord,
   type StorageBackend,
   type PluginStateSnapshot,
@@ -58,6 +59,7 @@ afterEach(async () => {
 });
 const next = (batch: CommitBatch, suffix: string): CommitBatch => ({
   ...batch,
+  messages: { keep: 0, append: [], openToolCalls: false },
   commitId: "commit-" + suffix,
   expectedRevision: batch.checkpoint.revision,
   checkpoint: {
@@ -67,6 +69,10 @@ const next = (batch: CommitBatch, suffix: string): CommitBatch => ({
     revision: batch.checkpoint.revision + 1,
   },
 });
+/** The checkpoint a first batch reads back as. */
+const stored = ({ checkpoint, messages }: CommitBatch) =>
+  ({ ...checkpoint, state: { ...checkpoint.state, messages: messages.append } });
+const message = (id: string, text = id): MessageData => ({ schemaVersion: 1, id, role: "user", content: [{ type: "text", text }] });
 const session = (
   id: string,
   selectedThreadId: string | null = null,
@@ -141,7 +147,7 @@ describe.skipIf(!connectionString)(
       await f.backend.close();
       const reopened = await f.connect();
       expect(await reopened.checkpoints.get(batch.checkpoint.id)).toEqual(
-        batch.checkpoint,
+        stored(batch),
       );
       expect(
         (
@@ -207,7 +213,7 @@ describe.skipIf(!connectionString)(
       await f.admin.query(`UPDATE "${f.schema}".schema_metadata SET version=1`);
       const reopened = await f.connect();
       expect(await reopened.checkpoints.get(batch.checkpoint.id)).toEqual(
-        batch.checkpoint,
+        stored(batch),
       );
       expect(
         (
@@ -306,7 +312,7 @@ describe.skipIf(!connectionString)(
       await Promise.all([f.backend.close(), second.close()]);
       const reopened = await f.connect();
       expect(await reopened.checkpoints.get("cp-t1")).toEqual(
-        initialBatch().checkpoint,
+        stored(initialBatch()),
       );
       expect(await reopened.commits.lookupCommit("commit-t1")).toMatchObject({
         revision: 1,
@@ -321,41 +327,22 @@ describe.skipIf(!connectionString)(
           ownerToken: "owner",
           ttlMs: 60000,
         });
-      batch.checkpoint.state = {
-        ...batch.checkpoint.state,
-        messages: ["a", "b", "c"].map((id) => ({
-          schemaVersion: 1,
-          id,
-          role: "user",
-          content: [{ type: "text", text: id }],
-        })),
-      };
+      batch.messages = { keep: 0, append: ["a", "b", "c"].map((id) => message(id)), openToolCalls: false };
       const coordinator = new CommitCoordinator(f.backend);
       await coordinator.commit(batch, lease);
       const history = await f.backend.checkpoints.history("t1", { limit: 2 });
       expect(history.items.map((message) => message.id)).toEqual(["b", "c"]);
       const changed = next(batch, "changed");
-      changed.checkpoint.state = {
-        ...batch.checkpoint.state,
-        messages: [
-          batch.checkpoint.state.messages[0]!,
-          {
-            schemaVersion: 1,
-            id: "b",
-            role: "user",
-            content: [{ type: "text", text: "changed" }],
-          },
-        ],
-      };
+      changed.messages = { keep: 1, append: [message("b", "changed")], openToolCalls: false };
       await coordinator.commit(changed, lease);
-      await coordinator.commit(next(changed, "unchanged"), lease);
+      await coordinator.commit({ ...next(changed, "unchanged"), messages: { keep: 2, append: [], openToolCalls: false } }, lease);
       expect(
         (await f.backend.checkpoints.get(batch.checkpoint.id))?.state.messages,
-      ).toEqual(batch.checkpoint.state.messages);
+      ).toEqual(batch.messages.append);
       expect(
         (await f.backend.checkpoints.get(changed.checkpoint.id))?.state
           .messages,
-      ).toEqual(changed.checkpoint.state.messages);
+      ).toEqual([message("a"), message("b", "changed")]);
       expect(
         (
           await f.backend.checkpoints.history("t1", {
@@ -504,7 +491,7 @@ describe.skipIf(!connectionString)(
       ).toBe(3);
     });
 
-    it("publishes concurrent retries once and rejects a competing stale head", async () => {
+    it("stores concurrent retries once and rejects a competing stale head", async () => {
       const f = await fixture(),
         second = await f.connect(),
         batch = initialBatch();
@@ -619,17 +606,7 @@ describe.skipIf(!connectionString)(
       await new CommitCoordinator(f.backend).commit(batch, lease);
       const conflicting = next(batch, "conflict");
       conflicting.checkpoint.id = batch.checkpoint.id;
-      conflicting.checkpoint.state = {
-        ...batch.checkpoint.state,
-        messages: [
-          {
-            id: "message",
-            schemaVersion: 1,
-            role: "user",
-            content: [{ type: "text", text: "rollback" }],
-          },
-        ],
-      };
+      conflicting.messages = { keep: 0, append: [message("message", "rollback")], openToolCalls: false };
       await expect(
         new CommitCoordinator(f.backend).commit(conflicting, lease),
       ).rejects.toMatchObject({ code: "CommitConflict" });
@@ -692,7 +669,7 @@ describe.skipIf(!connectionString)(
       expect((await f.backend.threads.get("t1"))?.revision).toBe(1);
     });
 
-    it("protects retained fork sources and serializes fork publication against source deletion", async () => {
+    it("protects retained fork sources and serializes a fork against source deletion", async () => {
       const f = await fixture(),
         second = await f.connect(),
         parent = initialBatch("parent"),
@@ -735,7 +712,7 @@ describe.skipIf(!connectionString)(
       }
     });
 
-    it("rolls back a publication whose lease expires while SQL is running", async () => {
+    it("rolls back a commit whose lease expires while SQL is running", async () => {
       const f = await fixture();
       await f.admin.query(
         `CREATE FUNCTION "${f.schema}".slow_checkpoint() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.2); RETURN NEW; END $$; CREATE TRIGGER slow_checkpoint BEFORE INSERT ON "${f.schema}".checkpoints FOR EACH ROW EXECUTE FUNCTION "${f.schema}".slow_checkpoint()`,

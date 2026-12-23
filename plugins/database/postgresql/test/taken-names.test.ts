@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
-import { Pool } from "pg";
-import { afterEach, describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import type { Pool } from "pg";
+import { describe, expect, it } from "vitest";
 import { createPostgresqlBackend } from "../src/index.js";
 import { createPostgresqlGraphStore } from "../src/graph.js";
 import { PostgresqlVectorStore } from "../src/vector.js";
+import { connectionString, interceptPool, testDatabase } from "./database-fixture.js";
 
-const connectionString = process.env.TESSAR_TEST_POSTGRES_URL;
 const OPENING_POOLS = 4;
 const EMPTY_SCHEMAS = 5;
 const embedding = {
@@ -22,17 +22,7 @@ const open = {
 type Kind = keyof typeof open;
 const COLLECTION = "v_" + createHash("sha256").update("default").digest("hex").slice(0, 40);
 
-const schemas: string[] = [], pools: Pool[] = [];
-const newSchema = () => {
-  const schema = "tessar_test_" + randomUUID().replaceAll("-", "");
-  schemas.push(schema);
-  return schema;
-};
-const newPool = () => {
-  const pool = new Pool({ connectionString, connectionTimeoutMillis: 5000 });
-  pools.push(pool);
-  return pool;
-};
+const { newPool, newSchema } = testDatabase();
 /** An application's schema, holding what `sql` creates. */
 async function application(sql: string) {
   const pool = newPool(), schema = newSchema();
@@ -49,12 +39,6 @@ async function contentOf(pool: Pool, schema: string) {
   const types = await pool.query("SELECT typname FROM pg_type WHERE typnamespace=$1::regnamespace ORDER BY typname", [`"${schema}"`]);
   return { relations: rows, types: types.rows };
 }
-
-afterEach(async () => {
-  const admin = newPool();
-  for (const schema of schemas.splice(0)) await admin.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-  await Promise.all(pools.splice(0).map((pool) => pool.end()));
-});
 
 describe.skipIf(!connectionString)("PostgreSQL names taken by the application (requires TESSAR_TEST_POSTGRES_URL)", () => {
   it.each<[Kind, string, string]>([
@@ -137,32 +121,25 @@ describe.skipIf(!connectionString)("PostgreSQL names taken by the application (r
   });
 
   it("lets several pools open state, graph and vector storage in the same empty schemas at once", async () => {
-    const opening = Array.from({ length: OPENING_POOLS }, newPool);
+    const opening = Array.from({ length: OPENING_POOLS }, () => newPool());
     for (let index = 0; index < EMPTY_SCHEMAS; index++) {
       const schema = newSchema();
-      await Promise.all(opening.flatMap((pool) => Object.values(open).map((open) => open(pool, schema))));
+      // Wait for all of them: one still opening after a failure would create the schema again after the cleanup.
+      const results = await Promise.allSettled(opening.flatMap((pool) => Object.values(open).map((open) => open(pool, schema))));
+      expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
     }
   });
 
   it("checks the names with one query that reads the catalogs through their indexes", async () => {
     const pool = newPool(), schema = newSchema(), catalog: [string, unknown[]][] = [];
     await open.state(pool, schema);
-    const counted = {
-      connect: async () => {
-        const client = await pool.connect();
-        return {
-          release: client.release.bind(client), query: (sql: string, values: unknown[]) => {
-            if (sql.includes("pg_class")) catalog.push([sql, values]);
-            return client.query(sql, values);
-          }
-        };
-      }
-    } as unknown as Pool;
-    await open.state(counted, schema);
+    await open.state(interceptPool(pool, (send, sql, values = []) => {
+      if (sql.includes("pg_class")) catalog.push([sql, values]);
+      return send();
+    }), schema);
     expect(catalog).toHaveLength(1);
     // The catalogs of a test database are small enough to read whole, so ask for the plan of a large one.
-    const planner = new Pool({ connectionString, options: "-c enable_seqscan=off" });
-    pools.push(planner);
+    const planner = newPool({ options: "-c enable_seqscan=off" });
     const plan = JSON.stringify((await planner.query("EXPLAIN (FORMAT JSON) " + catalog[0]![0], catalog[0]![1])).rows);
     expect(plan).toContain("pg_class_relname_nsp_index");
     expect(plan).toContain("pg_type_typname_nsp_index");

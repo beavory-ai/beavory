@@ -1,4 +1,4 @@
-import { storageTransaction } from "./transaction.js";
+import { isUniqueViolation, KEY_EXISTS, storageTransaction, transaction } from "./transaction.js";
 import type { PoolClient } from "pg";
 
 /** Single-statement reads run on the pool; a statement already sees one snapshot. */
@@ -17,7 +17,6 @@ import {
   limitOf,
   encodeCursor,
   type SessionRecord,
-  type CommitBatch,
   type CommitReceipt,
   type StorageBackend,
   type ThreadInfo,
@@ -34,11 +33,11 @@ import { assertOwnership, createOwnership } from "./ownership.js";
 import { page, scopeFilter } from "./queries.js";
 import {
   readVersions,
-  writeVersions,
+  writeRecords,
   writeCheckpoint,
   hydrate,
 } from "./versions.js";
-import { guardClosed } from "./closed.js";
+import { DISPOSED, guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
@@ -46,6 +45,7 @@ const ERROR_CODE = {
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
 const BACKEND_CLOSED = "Backend closed";
+const UNRESOLVED_TOOL_CALLS = "UnresolvedToolCalls";
 export type { PostgresqlStorageOptions } from "./database.js";
 
 export async function createPostgresqlBackend(
@@ -74,6 +74,16 @@ export async function createPostgresqlBackend(
       `SELECT body FROM ${table("checkpoints")} WHERE id=$1`,
       [id],
     );
+  /** The receipt of a stored commit; one under the same id with another payload is a conflict. */
+  const receipt = async (client: Queryable, id: string, fingerprint: string) => {
+    const { rows: [stored] } = await client.query(
+      `SELECT body,fingerprint FROM ${table("commits")} WHERE id=$1`,
+      [id],
+    );
+    if (stored && stored.fingerprint !== fingerprint)
+      fail(ERROR_CODE.COMMIT_CONFLICT, "commitId reused with different payload");
+    return stored ? (immutable(stored.body) as CommitReceipt) : null;
+  };
   const checkKind = (kind: RecordKind) => {
     if (!recordTables.includes(kind))
       fail(ERROR_CODE.INVALID_CONFIGURATION, "Unknown record kind");
@@ -107,7 +117,7 @@ export async function createPostgresqlBackend(
     id: "postgresql",
     capabilities: {
       durable: true,
-      atomicPublish: true,
+      atomicCommit: true,
       coordination: "multi-process",
     },
     close: async () => {
@@ -263,7 +273,6 @@ export async function createPostgresqlBackend(
               "messages",
               "checkpoints",
               "commits",
-              "staging",
             ])
               await client.query(
                 `DELETE FROM ${table(name)} WHERE thread_id=$1`,
@@ -306,10 +315,10 @@ export async function createPostgresqlBackend(
             revision: row.revision,
             createdAt: row.created_at,
             cause: row.cause,
-            forkable: row.forkable,
-            unsafeReason: row.unsafe_reason,
+            forkable: !row.open_tool_calls,
+            unsafeReason: row.open_tool_calls ? UNRESOLVED_TOOL_CALLS : null,
           }),
-          "id,revision,created_at,cause,forkable,unsafe_reason",
+          "id,revision,created_at,cause,open_tool_calls",
         ),
       history: (threadId, options, query = {}) =>
         storageTransaction(db, async (client) => {
@@ -412,33 +421,107 @@ export async function createPostgresqlBackend(
     },
     ownership: createOwnership(db),
     commits: {
-      stage: async (batch) => {
+      commit: async (batch, lease) => {
         batch = immutable(batch);
+        lease = immutable(lease);
         validateBatch(batch);
         const fingerprint = await commitFingerprint(batch);
-        await storageTransaction(db,
-          async (client) => {
-            const prior = await client.query(
-              `SELECT fingerprint FROM ${table("commits")} WHERE id=$1 UNION ALL SELECT fingerprint FROM ${table("staging")} WHERE id=$1`,
-              [batch.commitId],
-            );
-            if (prior.rows[0]) {
-              if (prior.rows[0].fingerprint !== fingerprint)
-                fail(ERROR_CODE.COMMIT_CONFLICT, "commitId payload mismatch");
-              return;
-            }
-            await client.query(
-              `INSERT INTO ${table("staging")}(id,thread_id,body,fingerprint) VALUES($1,$2,$3,$4)`,
-              [
-                batch.commitId,
-                batch.threadId,
-                canonicalJson(batch),
-                fingerprint,
-              ],
-            );
-          },
-          ["commit:" + batch.commitId],
-        );
+        if (closed) fail(DISPOSED, BACKEND_CLOSED);
+        const cp = batch.checkpoint;
+        try {
+          return await transaction(db,
+            async (client) => {
+              // First, and under the locks: a repeated commit finds its receipt before anything can conflict.
+              const prior = await receipt(client, batch.commitId, fingerprint);
+              if (prior) return prior;
+              if (lease.threadId !== batch.threadId)
+                fail("OwnershipLost", "Lease belongs to another thread");
+              await assertOwnership(db, client, lease);
+              const old = await head(client, batch.threadId);
+              if (
+                (old?.revision ?? 0) !== batch.expectedRevision ||
+                old?.deleted ||
+                cp.parentCheckpointId !== (old?.currentCheckpointId ?? null)
+              )
+                fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
+              if (await checkpoint(client, cp.id))
+                fail(ERROR_CODE.COMMIT_CONFLICT, "Checkpoint ID already exists");
+              if (batch.lineage) {
+                const parent = await head(client, batch.lineage.parentThreadId),
+                  source = await checkpoint(
+                    client,
+                    batch.lineage.sourceCheckpointId,
+                  );
+                if (!parent || parent.deleted || source?.threadId !== parent.id)
+                  fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
+              }
+              for (const entry of batch.records) checkKind(entry.kind);
+              // Look up only the records the checkpoint references, not every current record.
+              const referenced = async <K extends RecordKind>(
+                kind: K,
+                id: string,
+              ): Promise<RecordTypes[K] | null> => {
+                const entry = batch.records.find(
+                  (record) => record.kind === kind && record.id === id,
+                );
+                return entry
+                  ? (entry.data as RecordTypes[K])
+                  : get<RecordTypes[K]>(
+                    client,
+                    `SELECT body FROM ${table(kind)} WHERE thread_id=$1 AND id=$2 AND to_revision IS NULL`,
+                    [batch.threadId, id],
+                  );
+              };
+              const stream = cp.execution
+                ? await referenced("streams", cp.execution.streamId)
+                : null;
+              if (cp.execution && !stream)
+                fail(ERROR_CODE.COMMIT_CONFLICT, "Missing stream reference");
+              if (
+                cp.execution?.pendingInterruptId &&
+                !(await referenced("interrupts", cp.execution.pendingInterruptId))
+              )
+                fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
+              await writeCheckpoint(db, client, batch);
+              await writeRecords(db, client, batch);
+              const info = buildThreadInfo(batch, old, stream);
+              await client.query(
+                `INSERT INTO ${table("threads")}(id,body,created_at,deleted) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
+                [info.id, canonicalJson(info), info.createdAt, info.deleted],
+              );
+              if (info.deleted)
+                await client.query(
+                  `UPDATE ${table("sessions")} SET selected_thread_id=NULL,revision=revision+1,updated_at=$2,body=body || jsonb_build_object('selectedThreadId',NULL,'revision',revision+1,'updatedAt',$2::text) WHERE selected_thread_id=$1`,
+                  [info.id, cp.createdAt],
+                );
+              const stored: CommitReceipt = {
+                commitId: batch.commitId,
+                threadId: batch.threadId,
+                revision: cp.revision,
+                checkpointId: cp.id,
+              };
+              await client.query(
+                `INSERT INTO ${table("commits")}(id,thread_id,body,fingerprint) VALUES($1,$2,$3,$4)`,
+                [batch.commitId, batch.threadId, canonicalJson(stored), fingerprint],
+              );
+              // Writing takes time: a lease that expired meanwhile rolls everything back.
+              await assertOwnership(db, client, lease);
+              return stored;
+            },
+            [
+              "commit:" + batch.commitId,
+              "thread:" + batch.threadId,
+              ...(batch.lineage
+                ? ["thread:" + batch.lineage.parentThreadId]
+                : []),
+            ],
+          );
+        } catch (error) {
+          if (!isUniqueViolation(error)) throw error;
+          // Another writer stored the key first. It can have stored this very commit, which is then no conflict.
+          return await receipt(db.pool, batch.commitId, fingerprint) ??
+            fail(ERROR_CODE.COMMIT_CONFLICT, KEY_EXISTS);
+        }
       },
       lookupCommit: async (id) =>
         get<CommitReceipt>(
@@ -446,143 +529,6 @@ export async function createPostgresqlBackend(
           `SELECT body FROM ${table("commits")} WHERE id=$1`,
           [id],
         ),
-      publish: async (request) => {
-        request = immutable(request);
-        // Staged payloads cannot change; discover the source to lock both fork threads in order.
-        const staged = await get<CommitBatch>(
-          db.pool,
-          `SELECT body FROM ${table("staging")} WHERE id=$1`,
-          [request.commitId],
-        );
-        return storageTransaction(db,
-          async (client) => {
-            const prior = await get<CommitReceipt>(
-              client,
-              `SELECT body FROM ${table("commits")} WHERE id=$1`,
-              [request.commitId],
-            );
-            if (prior) {
-              if (
-                prior.threadId !== request.threadId ||
-                prior.revision !== request.expectedRevision + 1
-              )
-                fail(ERROR_CODE.COMMIT_CONFLICT, "Commit request mismatch");
-              return prior;
-            }
-            if (request.lease.threadId !== request.threadId)
-              fail("OwnershipLost", "Lease belongs to another thread");
-            await assertOwnership(db, client, request.lease);
-            const batch = await get<CommitBatch>(
-              client,
-              `SELECT body FROM ${table("staging")} WHERE id=$1`,
-              [request.commitId],
-            );
-            if (
-              !batch ||
-              batch.threadId !== request.threadId ||
-              batch.expectedRevision !== request.expectedRevision
-            )
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Missing staged batch");
-            if (batch.lineage) {
-              // A stage inserted after discovery must be retried with the source lock.
-              if (
-                staged?.lineage?.parentThreadId !== batch.lineage.parentThreadId
-              )
-                fail(
-                  ERROR_CODE.COMMIT_CONFLICT,
-                  "Fork staging changed; retry publication",
-                );
-              const parent = await head(client, batch.lineage.parentThreadId),
-                source = await checkpoint(
-                  client,
-                  batch.lineage.sourceCheckpointId,
-                );
-              if (!parent || parent.deleted || source?.threadId !== parent.id)
-                fail(ERROR_CODE.THREAD_NOT_FOUND, "Fork source is no longer available");
-            }
-            const old = await head(client, batch.threadId),
-              cp = batch.checkpoint;
-            if (
-              (old?.revision ?? 0) !== batch.expectedRevision ||
-              old?.deleted ||
-              cp.parentCheckpointId !== (old?.currentCheckpointId ?? null)
-            )
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Head changed");
-            const referenced = async <K extends RecordKind>(
-              kind: K,
-              id: string,
-            ): Promise<RecordTypes[K] | null> => {
-              const entry = batch.records.find(
-                (record) => record.kind === kind && record.id === id,
-              );
-              return entry
-                ? (entry.data as RecordTypes[K])
-                : get<RecordTypes[K]>(
-                  client,
-                  `SELECT body FROM ${table(kind)} WHERE thread_id=$1 AND id=$2 AND to_revision IS NULL`,
-                  [cp.threadId, id],
-                );
-            };
-            const stream = cp.execution
-              ? await referenced("streams", cp.execution.streamId)
-              : null;
-            if (cp.execution && !stream)
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Missing stream reference");
-            if (
-              cp.execution?.pendingInterruptId &&
-              !(await referenced("interrupts", cp.execution.pendingInterruptId))
-            )
-              fail(ERROR_CODE.COMMIT_CONFLICT, "Missing interrupt reference");
-            await writeCheckpoint(db, client, cp);
-            for (const kind of recordTables)
-              await writeVersions(
-                db,
-                client,
-                kind,
-                cp.threadId,
-                cp.revision,
-                batch.records
-                  .filter((entry) => entry.kind === kind)
-                  .map((entry) => ({ id: entry.id, data: entry.data })),
-              );
-            const info = buildThreadInfo(batch, old, stream);
-            await client.query(
-              `INSERT INTO ${table("threads")}(id,body,created_at,deleted) VALUES($1,$2,$3,$4) ON CONFLICT(id) DO UPDATE SET body=excluded.body,created_at=excluded.created_at,deleted=excluded.deleted`,
-              [info.id, canonicalJson(info), info.createdAt, info.deleted],
-            );
-            if (info.deleted)
-              await client.query(
-                `UPDATE ${table("sessions")} SET selected_thread_id=NULL,revision=revision+1,updated_at=$2,body=body || jsonb_build_object('selectedThreadId',NULL,'revision',revision+1,'updatedAt',$2::text) WHERE selected_thread_id=$1`,
-                [info.id, cp.createdAt],
-              );
-            // Re-check database time after writing: a lease can expire during a long publish.
-            await assertOwnership(db, client, request.lease);
-            const receipt: CommitReceipt = {
-              commitId: batch.commitId,
-              threadId: batch.threadId,
-              revision: cp.revision,
-              checkpointId: cp.id,
-            };
-            await client.query(
-              `INSERT INTO ${table("commits")}(id,thread_id,body,fingerprint) SELECT id,thread_id,$2::jsonb,fingerprint FROM ${table("staging")} WHERE id=$1`,
-              [batch.commitId, canonicalJson(receipt)],
-            );
-            // Also drop this Thread's batches staged against older revisions: they can never publish.
-            await client.query(
-              `DELETE FROM ${table("staging")} WHERE thread_id=$1 AND (body->>'expectedRevision')::int<$2`,
-              [batch.threadId, cp.revision],
-            );
-            return receipt;
-          },
-          [
-            "commit:" + request.commitId,
-            "thread:" + request.threadId,
-            ...(staged?.lineage
-              ? ["thread:" + staged.lineage.parentThreadId]
-              : []),
-          ],
-        );
-      },
     },
   }, () => closed, BACKEND_CLOSED);
 }

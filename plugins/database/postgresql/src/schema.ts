@@ -144,15 +144,10 @@ function stateTables({ table }: Database): Table[] {
       columns: [
         `id TEXT COLLATE "C" PRIMARY KEY`, `thread_id TEXT NOT NULL REFERENCES ${table("threads")}(id) DEFERRABLE INITIALLY DEFERRED`,
         "revision INTEGER NOT NULL", `created_at TEXT COLLATE "C" NOT NULL`, "cause TEXT NOT NULL", "message_count INTEGER NOT NULL",
-        "forkable BOOLEAN NOT NULL", "unsafe_reason TEXT", "body JSONB NOT NULL",
+        "open_tool_calls BOOLEAN NOT NULL", "body JSONB NOT NULL",
       ],
       constraints: ["UNIQUE(thread_id,revision)"],
       indexes: [{ name: "page", on: "(thread_id,created_at,id)" }],
-    },
-    {
-      name: "staging",
-      columns: ["id TEXT PRIMARY KEY", "thread_id TEXT NOT NULL", "body JSONB NOT NULL", "fingerprint TEXT NOT NULL"],
-      indexes: [{ name: "thread", on: "(thread_id)" }],
     },
     {
       name: "commits",
@@ -179,7 +174,11 @@ function stateTables({ table }: Database): Table[] {
         { name: "scope", on: " USING GIN ((body->'scope'))" },
       ],
     },
-    versioned("messages", [{ name: "history", on: "(thread_id,position,from_revision)" }]),
+    versioned("messages", [
+      { name: "history", on: "(thread_id,position,from_revision)" },
+      // Closing the messages after the kept ones must not read those closed before.
+      { name: "position", on: "(thread_id,position) WHERE to_revision IS NULL" },
+    ]),
     // executions.get(kind, id) without a Thread looks records up by ID alone.
     ...recordTables.map((name) => versioned(name, [{ name: "id", on: "(id) WHERE to_revision IS NULL" }])),
   ];

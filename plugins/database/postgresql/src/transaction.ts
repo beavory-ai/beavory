@@ -2,6 +2,10 @@ import type { PoolClient } from "pg";
 import { fail } from "@tessar/core";
 import type { Database } from "./database.js";
 
+const COMMIT_CONFLICT = "CommitConflict";
+const UNIQUE_VIOLATION = "23505";
+export const KEY_EXISTS = "Storage key already exists";
+
 export async function transaction<T>(
   db: Database,
   action: (client: PoolClient) => Promise<T>,
@@ -16,10 +20,11 @@ export async function transaction<T>(
       keys ? "BEGIN ISOLATION LEVEL READ COMMITTED" : "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
     );
     // Sorted resource locks also serialize creation, where no row exists to lock yet.
-    for (const key of [...new Set(keys ?? [])].sort())
+    // unnest keeps the order of the array, so one statement takes them one after another.
+    if (keys?.length)
       await client.query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-        [db.schema + ":" + key],
+        "SELECT pg_advisory_xact_lock(hashtextextended(key,0)) FROM unnest($1::text[]) AS key",
+        [[...new Set(keys)].sort().map((key) => db.schema + ":" + key)],
       );
     const result = await action(client);
     await client.query("COMMIT");
@@ -44,8 +49,10 @@ export async function storageTransaction<T>(
   try {
     return await transaction(db, action, keys);
   } catch (error) {
-    if ((error as { code?: string }).code === "23505")
-      fail("CommitConflict", "Storage key already exists");
+    if (isUniqueViolation(error)) fail(COMMIT_CONFLICT, KEY_EXISTS);
     throw error;
   }
 }
+
+export const isUniqueViolation = (error: unknown): boolean =>
+  (error as { code?: string } | null)?.code === UNIQUE_VIOLATION;

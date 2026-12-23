@@ -33,6 +33,7 @@ const open = {
   vector: (database: Db): Promise<unknown> => vectors(database).info(),
 };
 const KINDS = ["state", "graph", "vector"] as const;
+type Kind = (typeof KINDS)[number];
 const COLLECTION = { state: "sessions", graph: "graph_steps", vector: "vector_collections" };
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -73,6 +74,45 @@ function beforeCreating(name: string, before: () => Promise<unknown>) {
   });
 }
 
+/** Runs `between` once, after a listing of the collections has been read and before the opening goes on, as soon as `ready`. */
+function afterListing(between: () => Promise<unknown>, ready = () => true) {
+  const listCollections = Db.prototype.listCollections;
+  let done = false;
+  vi.spyOn(Db.prototype, "listCollections").mockImplementation(function (this: Db, ...args: Parameters<Db["listCollections"]>) {
+    const cursor = listCollections.apply(this, args);
+    if (done || !ready()) return cursor;
+    done = true;
+    const toArray = cursor.toArray.bind(cursor);
+    cursor.toArray = async () => {
+      const infos = await toArray();
+      await between();
+      return infos;
+    };
+    return cursor;
+  } as Db["listCollections"]);
+  return () => done;
+}
+
+/** Fails the next `count` creations of a collection; the returned function tells how many are left. */
+function failCreating(error: Error, count: number) {
+  const createCollection = Db.prototype.createCollection;
+  let left = count;
+  vi.spyOn(Db.prototype, "createCollection").mockImplementation(async function (this: Db, ...args) {
+    if (left > 0) {
+      left--;
+      throw error;
+    }
+    return createCollection.apply(this, args);
+  });
+  return () => left;
+}
+
+function serverError(message: string, code: number, transient: boolean) {
+  const error = new MongoServerError({ message, code });
+  if (transient) error.addErrorLabel("TransientTransactionError");
+  return error;
+}
+
 describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   it.each(KINDS)("only reads, from the primary, when %s storage opens on its own collections", async (kind) => {
     const client = newClient({ monitorCommands: true, readPreference: "secondaryPreferred" }), database = client.db(newName());
@@ -87,9 +127,17 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
     expect(commands.length).toBeGreaterThan(0);
     expect(commands.filter(({ commandName }) => !READS.includes(commandName) && commandName !== "aggregate")).toEqual([]);
     if (kind === "vector") expect(commands.filter(({ command }) => command.find === "vector_collections").length).toBeGreaterThan(1);
+  });
+
+  it.each(KINDS)("sends every command of an open of %s storage to the primary, whatever the client prefers", async (kind) => {
+    const client = newClient({ monitorCommands: true, readPreference: "secondaryPreferred" }), database = client.db(newName());
+    const commands = commandsOf(client);
+    await open[kind](database);
+    await open[kind](database);
+    expect(new Set(commands.map(({ commandName }) => commandName))).toContain("listCollections");
     // The driver turns "primary" into "primaryPreferred" on a direct connection.
-    const secondary = commands.filter(({ command }) => (["schema", "vector_collections"].includes(command.find) || command.listIndexes) && !/^primary/.test(command.$readPreference?.mode ?? "primary"));
-    expect(secondary).toEqual([]);
+    const others = commands.filter(({ command }) => !/^primary/.test(command.$readPreference?.mode ?? "primary"));
+    expect(others.map(({ commandName, command }) => [commandName, command.$readPreference])).toEqual([]);
   });
 
   it("creates only an index that is missing", async () => {
@@ -211,22 +259,20 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
       const name = newName(), database = newClient().db(name), other = newClient().db(name);
       // Another kind made the schema collection, so the marker is read after the names were listed.
       await open[kind === "graph" ? "state" : "graph"](database);
-      const listCollections = Db.prototype.listCollections;
-      let done = false;
-      vi.spyOn(Db.prototype, "listCollections").mockImplementation(function (this: Db, ...args: Parameters<Db["listCollections"]>) {
-        const cursor = listCollections.apply(this, args);
-        if (done) return cursor;
-        done = true;
-        const toArray = cursor.toArray.bind(cursor);
-        cursor.toArray = async () => {
-          const infos = await toArray();
-          await open[kind](other);
-          return infos;
-        };
-        return cursor;
-      } as Db["listCollections"]);
+      const done = afterListing(() => open[kind](other));
       await open[kind](database);
-      expect(done).toBe(true);
+      expect(done()).toBe(true);
+    });
+
+    it.each([
+      ["WriteConflict", serverError("Write conflict", 112, true)], ["NamespaceExists", serverError("Collection already exists", 48, false)],
+    ])("opens when two rounds end with %s and another client creates everything during the next look", async (_name, error) => {
+      const name = newName(), database = newClient().db(name), other = newClient().db(name);
+      await open[kind === "graph" ? "state" : "graph"](database);
+      const left = failCreating(error, 2);
+      afterListing(() => open[kind](other), () => left() === 0);
+      await open[kind](database);
+      expect(left()).toBe(0);
     });
 
     it("leaves nothing when its transaction fails in the middle, and opens the next time", async () => {
@@ -241,18 +287,16 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
       await open[kind](database);
     });
 
-    it("tries again when the server gives up waiting for a lock, but not without end", async () => {
-      const database = newDatabase(), createCollection = Db.prototype.createCollection;
-      const error = new MongoServerError({ message: "Unable to acquire lock within 5ms", code: 24 });
-      error.addErrorLabel("TransientTransactionError");
-      let failures = 2;
-      vi.spyOn(Db.prototype, "createCollection").mockImplementation(async function (this: Db, ...args) {
-        if (failures-- > 0) throw error;
-        return createCollection.apply(this, args);
-      });
-      await open[kind](database);
-      failures = Infinity;
-      await expect(open[kind](newDatabase())).rejects.toMatchObject({ message: expect.stringContaining("5ms") });
+    it("tries again when the server gives up waiting for a lock", async () => {
+      const left = failCreating(serverError("Unable to acquire lock within 5ms", 24, true), 2);
+      await open[kind](newDatabase());
+      expect(left()).toBe(0);
+    });
+
+    it("gives up with a configuration error when the server keeps saying that a name is taken", async () => {
+      const error = serverError("Collection already exists", 48, false);
+      failCreating(error, Infinity);
+      await expect(open[kind](newDatabase())).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("already exists") });
     });
   });
 
@@ -269,6 +313,21 @@ describe.skipIf(!uri)("opening MongoDB storage (requires TESSAR_TEST_MONGODB_URL
       return createIndexes.apply(this, args);
     });
     await expect(open.state(database)).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringMatching(/"commits".*"threadId_1"/) });
+  });
+
+  it.each<[Kind, string, string]>([
+    ["state", "checkpoints", "threadId_1_revision_1"], ["vector", "v_", "sequence"],
+  ])("tries a unique index of %s storage over duplicate data in %s only once, and names it", async (kind, start, index) => {
+    const client = newClient({ monitorCommands: true }), database = client.db(newName());
+    await open[kind](database);
+    const name = (await names(database)).find((name) => name.startsWith(start))!;
+    await database.collection(name).dropIndex(index);
+    await database.collection(name).insertMany([{ threadId: "t", revision: 1, sequence: 1 }, { threadId: "t", revision: 1, sequence: 1 }]);
+    const commands = commandsOf(client);
+    await expect(open[kind](database)).rejects.toMatchObject({
+      code: "InvalidConfiguration", message: expect.stringMatching(new RegExp(`"${index}".*"${name}"`)), cause: kind === "vector" ? { cause: { code: 11000 } } : { code: 11000 },
+    });
+    expect(commands.filter(({ commandName }) => commandName === "createIndexes")).toHaveLength(1);
   });
 
   it("reports a configuration error, not the driver's, when an index can never be created", async () => {

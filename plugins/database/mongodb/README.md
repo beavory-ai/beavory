@@ -57,7 +57,9 @@ documents: without them Tessar refuses its own data.
 To provision storage, open it once with a user who may create collections and indexes. Do
 not create the collections yourself. Opening complete storage only reads, so afterwards a
 user who may read and write data, list collections and list indexes is enough. A missing
-index is created again. Several processes can open an empty database at once.
+index is created again; if a unique one cannot be built over duplicate values, opening
+fails with `InvalidConfiguration` and names it. Several processes can open an empty
+database at once.
 
 Each commit is one snapshot transaction with majority acknowledgement. It writes only
 the new messages, the changed records, the checkpoint, the Thread and a receipt, and reads

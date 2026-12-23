@@ -1,9 +1,9 @@
 import { MongoServerError, type Collection, type Document, type IndexDescription } from "mongodb";
-import { canonicalJson, fail } from "@tessar/core";
+import { canonicalJson, fail, TessarError } from "@tessar/core";
 import type { Database } from "./database.js";
 import type { Row } from "./queries.js";
 import { MONGO_ERROR_CODE } from "./error-codes.js";
-import { retryOpening, schemaTransaction } from "./transaction.js";
+import { isDuplicateKey, retryOpening, transaction } from "./transaction.js";
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SCHEMA_VERSION = 1;
@@ -154,42 +154,55 @@ function taken(db: Database, name: string, reason: string): never {
   fail(INVALID_CONFIGURATION, `The MongoDB database already has a collection or view "${db.prefix}${name}" ${reason}; set the namespace option to give Tessar's collections names of their own`);
 }
 
+/** Which of `names` exist, read from the primary as the marks are. Refuses what is no collection. */
+async function presentOf(db: Database, names: readonly string[]): Promise<Set<string>> {
+  const infos = await db.database.listCollections({ name: { $in: names.map((name) => db.prefix + name) } }, { readPreference: "primary" }).toArray();
+  const other = infos.find(({ type }) => type !== COLLECTION_TYPE);
+  if (other) taken(db, other.name.slice(db.prefix.length), `that is a ${other.type}`);
+  return new Set(infos.map(({ name }) => name.slice(db.prefix.length)));
+}
+
 /** Checks the parts, each only after the one before it, then creates what is missing. Complete storage is only read. */
 async function openParts(db: Database, parts: readonly Part[]): Promise<void> {
   const names = [SCHEMA, ...parts.flatMap(({ schemas }) => schemas.map(({ name }) => name))];
-  const infos = await db.database.listCollections({ name: { $in: names.map((name) => db.prefix + name) } }).toArray();
-  const types = new Map(infos.map(({ name, type }) => [name.slice(db.prefix.length), type]));
-  for (const [name, type] of types) if (type !== COLLECTION_TYPE) taken(db, name, `that is a ${type}`);
+  let present = await presentOf(db, names);
   // One more than Tessar's markers: with that many documents, one is not Tessar's.
-  const markers = types.has(SCHEMA) ? await primary<Part["mark"]>(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray() : [];
-  if (types.has(SCHEMA) && (!markers.length || markers.some(({ owner }) => owner !== OWNER))) taken(db, SCHEMA, "that Tessar did not create");
+  const markers = present.has(SCHEMA) ? await primary<Part["mark"]>(db, SCHEMA).find().limit(Object.keys(STORAGE_KIND).length + 1).toArray() : [];
+  if (present.has(SCHEMA) && (!markers.length || markers.some(({ owner }) => owner !== OWNER))) taken(db, SCHEMA, "that Tessar did not create");
   const absent: Part[] = [], existing: CollectionSchema[] = [];
   for (const part of parts) {
     const { schemas, markedIn, mark } = part;
     const found = markedIn === SCHEMA ? markers.find(({ _id }) => _id === mark._id)
-      : types.has(markedIn) && await primary<Part["mark"]>(db, markedIn).findOne({ _id: mark._id });
+      : present.has(markedIn) && await primary<Part["mark"]>(db, markedIn).findOne({ _id: mark._id });
     if (found && markedIn === SCHEMA && found.version !== SCHEMA_VERSION)
       fail(INVALID_CONFIGURATION, `Unsupported MongoDB schema version in "${db.prefix}${SCHEMA}"`);
-    const odd = schemas.find(({ name }) => types.has(name) !== Boolean(found));
-    if (odd && !found) taken(db, odd.name, "that Tessar did not create");
-    if (odd)
-      fail(INVALID_CONFIGURATION, `The MongoDB collection "${db.prefix}${odd.name}" is missing, though "${db.prefix}${markedIn}" says that Tessar created it`);
-    if (found) existing.push(...schemas);
-    else absent.push(part);
+    if (!found) {
+      const foreign = schemas.find(({ name }) => present.has(name));
+      if (foreign) taken(db, foreign.name, "that Tessar did not create");
+      absent.push(part);
+      continue;
+    }
+    const isMissing = ({ name }: CollectionSchema) => !present.has(name);
+    // Another opening can create the part after the list and before its mark is read: a list read after the mark is final.
+    if (schemas.some(isMissing)) present = await presentOf(db, names);
+    const missing = schemas.find(isMissing);
+    if (missing)
+      fail(INVALID_CONFIGURATION, `The MongoDB collection "${db.prefix}${missing.name}" is missing, though "${db.prefix}${markedIn}" says that Tessar created it`);
+    existing.push(...schemas);
   }
   await createMissingIndexes(db, existing);
-  if (absent.length) await createParts(db, absent, !types.has(SCHEMA));
+  if (absent.length) await createParts(db, absent, !present.has(SCHEMA));
 }
 
 /** A collection that someone else creates or fills meanwhile aborts the transaction, which then leaves nothing behind. */
 async function createParts(db: Database, parts: readonly Part[], withSchema: boolean): Promise<void> {
-  await schemaTransaction(db, async (session) => {
+  await transaction(db, async (session) => {
     for (const { name, indexes = [] } of [...(withSchema ? [{ name: SCHEMA }] : []), ...parts.flatMap<CollectionSchema>(({ schemas }) => schemas)]) {
       await db.database.createCollection(db.prefix + name, { session });
       if (indexes.length) await primary(db, name).createIndexes(indexes.map(named), { session });
     }
     for (const { markedIn, mark } of parts) await primary<Part["mark"]>(db, markedIn).insertOne(mark, { session });
-  });
+  }, "local");
 }
 
 const named = (index: IndexDescription) => ({ ...index, name: index.name ?? Object.entries(index.key).flat().join("_") });
@@ -207,7 +220,14 @@ async function createMissingIndexes(db: Database, schemas: readonly CollectionSc
     // A collection can have one text index only, whatever its name.
     const conflict = existing.find((other) => missing.some((index) => other.name === index.name || ("_fts" in other.key && "_fts" in index.key)));
     if (conflict) taken(db, name, `with an index "${conflict.name}" that Tessar did not create`);
-    if (missing.length) creations.push(() => collection.createIndexes(missing));
+    if (missing.length) creations.push(async () => {
+      try { await collection.createIndexes(missing); }
+      catch (error) {
+        if (!isDuplicateKey(error)) throw error;
+        const unique = missing.filter((index) => index.unique).map((index) => `"${index.name}"`).join(", ");
+        throw new TessarError(INVALID_CONFIGURATION, `The missing unique index ${unique} of the MongoDB collection "${db.prefix}${name}" cannot be built, because the collection holds duplicate values`, { cause: error });
+      }
+    });
   }
   for (const create of creations) await create();
 }

@@ -8,7 +8,6 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
   const collections = new Map<string, any>(), created: string[] = [];
   const client = { startSession: vi.fn(), connect: vi.fn(), close: vi.fn() };
   const session = {
-    startTransaction: vi.fn(), commitTransaction: vi.fn().mockResolvedValue(undefined),
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => {
       const snapshots = new Map([...collections].map(([name, c]) => [name, structuredClone(c.rows)]));
       try { return await action(); }
@@ -163,7 +162,8 @@ describe("MongoDBVectorStore", () => {
     await f.store.searchNative('hello -world "phrase"');
     expect(f.data().createIndexes).toHaveBeenLastCalledWith([{ key: { _fts: "text", _ftsx: 1 }, weights: { text: 1 }, name: "native", default_language: "none" }]);
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
-    expect(f.session.withTransaction).toHaveBeenCalledOnce();
+    // One for the opening, one for the insert.
+    expect(f.session.withTransaction).toHaveBeenCalledTimes(2);
   });
 
   it("accepts MongoDB's explicit default string mapping and rejects changed scoring fields", async () => {
@@ -213,7 +213,7 @@ describe("MongoDBVectorStore", () => {
     await expect(f.store.insert([f.content])).rejects.toMatchObject({ code: "InvalidData" });
     expect((await f.store.list()).items).toHaveLength(1);
     expect(f.data().insertMany).toHaveBeenCalledWith(expect.any(Array), { session: f.session, ordered: true });
-    expect(f.session.withTransaction).toHaveBeenCalledWith(expect.any(Function), {
+    expect(f.session.withTransaction).toHaveBeenLastCalledWith(expect.any(Function), {
       readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary",
     });
     expect(f.session.endSession).toHaveBeenCalledTimes(3);
@@ -234,7 +234,8 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); const providerError = new Error("provider");
     f.embedding.embedDocuments.mockRejectedValueOnce(providerError);
     await expect(f.store.insert([f.content])).rejects.toBe(providerError);
-    expect(f.session.withTransaction).not.toHaveBeenCalled();
+    // The one of the opening.
+    expect(f.session.withTransaction).toHaveBeenCalledOnce();
     const driverError = new Error("write"); f.data().insertMany.mockRejectedValueOnce(driverError);
     f.session.endSession.mockRejectedValueOnce(new Error("cleanup"));
     await expect(f.store.insert([f.content])).rejects.toBe(driverError);

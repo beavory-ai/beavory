@@ -10,7 +10,6 @@ function database() {
   const created = new Set<string>();
   const collections = new Map<string, any>();
   const session = {
-    startTransaction: vi.fn(), commitTransaction: vi.fn().mockResolvedValue(undefined),
     withTransaction: vi.fn(async (action: () => Promise<unknown>) => action()),
     endSession: vi.fn().mockResolvedValue(undefined),
   };
@@ -52,13 +51,13 @@ describe("borrowed MongoDB database", () => {
       [(db: Db) => createMongoDBBackend({ database: db }), "commits"],
       [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "graph_steps"],
     ] as const) {
-      const { db, session, collections } = database();
+      const { db, session, rows, collections } = database();
       const denied = new MongoServerError({ message: "denied", code: 13 });
       db.collection(failing);
       collections.get(failing).createIndexes.mockRejectedValue(denied);
       await expect(setup(db)).rejects.toBe(denied);
       expect(collections.get(failing).createIndexes).toHaveBeenCalledOnce();
-      expect(session.commitTransaction).not.toHaveBeenCalled();
+      expect(rows.has("schema")).toBe(false);
       expect(session.endSession).toHaveBeenCalledOnce();
     }
   });

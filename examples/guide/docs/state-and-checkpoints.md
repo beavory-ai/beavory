@@ -162,7 +162,7 @@ A Thread's checkpoints form a chain. Each one has a `revision` one higher than i
 | `Suspended`, `Resumed` | An answer pauses for input, or continues after it |
 | `Terminal` | An answer ends: completed, stopped, failed or cancelled |
 
-Plugins can observe every publication with the `checkpoint.committed` event. One short exchange writes several checkpoints. A plain question and answer writes `InputCommitted`, a few `ExecutionTransition`s, `MessageCommitted` and `Terminal`. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
+Plugins can observe every checkpoint with the `checkpoint.committed` event. One short exchange writes several checkpoints. A plain question and answer writes `InputCommitted`, a few `ExecutionTransition`s, `MessageCommitted` and `Terminal`. You rarely read them one by one; they exist so that Tessar always has a recent, consistent position to continue from.
 
 Each checkpoint is written in one atomic step that also checks the Thread's revision and the writer's lease. Tessar sends only the messages that are new since the previous checkpoint, not the whole history. A checkpoint, the messages it adds and the execution records it changes become visible together or not at all. If two writers race, the second commit fails with `CommitConflict` instead of overwriting the first.
 
@@ -481,7 +481,7 @@ Outside a Controller, for example in a batch job, wrap a backend's untyped recor
 
 ## What each backend guarantees
 
-Every backend stores the same data and passes the same conformance suite: atomic checkpoint publication, compare-and-set on Sessions and owned plugin state, leases with fencing tokens, scope filtering, Thread paging in creation order, duplicate Thread IDs and batch records, forks and their lineage, the purge rules and `Disposed` after `close()`. They differ in durability and in how they coordinate processes:
+Every backend stores the same data and passes the same conformance suite: atomic checkpoint commits, compare-and-set on Sessions and owned plugin state, leases with fencing tokens, scope filtering, Thread paging in creation order, duplicate Thread IDs and batch records, forks and their lineage, the purge rules and `Disposed` after `close()`. They differ in durability and in how they coordinate processes:
 
 | Backend | Survives a restart | Several processes | How writes are coordinated | Limits to know |
 | --- | --- | --- | --- | --- |

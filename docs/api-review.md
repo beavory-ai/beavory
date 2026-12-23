@@ -2654,7 +2654,7 @@ export interface StorageBackend {
     readonly id: string;
     readonly capabilities: {
         durable: boolean;
-        atomicPublish: true;
+        atomicCommit: true;
         coordination: "single-process" | "multi-process";
     };
     readonly threads: ThreadStore;

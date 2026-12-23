@@ -197,7 +197,7 @@ export function createMemoryBackend(
     id: "memory",
     capabilities: {
       durable: false,
-      atomicPublish: true,
+      atomicCommit: true,
       coordination: "single-process",
     },
     threads: {
@@ -403,14 +403,14 @@ export function createMemoryBackend(
         )
           fail(ERROR_CODE.COMMIT_CONFLICT, "Execution references missing interrupt");
         const previous = snapshots.get(cp.parentCheckpointId ?? "")?.state;
-        const history = previous?.messages ?? [], { keep, append } = batch.messages;
+        const history = immutable(previous?.messages ?? []), { keep, append } = batch.messages;
         if (keep > history.length)
           fail(ERROR_CODE.COMMIT_CONFLICT, "Kept messages exceed the parent checkpoint");
         const stream = execution
           ? (merged.get("streams:" + execution.streamId)
             ?.data as RecordTypes["streams"])
           : null;
-        // Unchanged, proven JSON is shared with the previous checkpoint.
+        // Unchanged, proven JSON is shared with the previous checkpoint; `immutable` copies a kept message that is not.
         const checkpoint: Checkpoint = freezeSnapshot({
           ...cp, state: {
             scope: reuse(cp.state.scope, previous?.scope),

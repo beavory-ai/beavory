@@ -80,7 +80,9 @@ export interface CommitPort {
   /**
    * Checks the lease, the expected revision and the parent checkpoint, and writes the whole batch, in one atomic step. The
    * same `commitId` and content again returns the first receipt, whatever the lease and the revision are by then; other
-   * content is `CommitConflict`. A refused commit writes nothing.
+   * content is `CommitConflict`. A refused commit writes nothing. `CommitConflict` must mean "this batch was not stored",
+   * because the caller does not look the commit up after it: a unique violation on the receipt, from the same commit
+   * running twice at once, has to compare the stored receipt first.
    */
   commit(batch: CommitBatch, lease: Lease): Promise<CommitReceipt>;
   lookupCommit(id: string): Promise<CommitReceipt | null>;
@@ -122,7 +124,7 @@ export interface StorageBackend {
   readonly id: string;
   readonly capabilities: {
     durable: boolean;
-    atomicPublish: true;
+    atomicCommit: true;
     coordination: "single-process" | "multi-process";
   };
   readonly threads: ThreadStore;

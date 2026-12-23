@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { queryObjects } from "node:v8";
 import { CommitCoordinator } from "../../src/state/commit.js";
 import { HumanMessage, MessageCodec } from "../../src/index.js";
+import { ThreadService } from "../../src/state/threads.js";
 import { initialBatch } from "../../src/testing/storage-conformance.js";
 import { aggregateUsage } from "../../src/trace/usage.js";
 storageConformance("memory backend", async () => createMemoryBackend());
@@ -57,4 +58,16 @@ it("releases owned plugin state when the backend closes even if its handle is re
   queryObjects(Object);
   expect(state.deref()).toBeUndefined();
   await expect(backend.ownedState.get({ ownerType: "agent", ownerId: "a", pluginId: "test", namespace: "cache" })).rejects.toMatchObject({ code: "Disposed" });
+});
+
+it("clones a kept message that is not proven JSON for the new checkpoint", async () => {
+  const backend = createMemoryBackend(), threads = new ThreadService(backend);
+  const content = Object.assign([{ type: "text" as const, text: "history" }], { extra: new Date(0) });
+  const created = await threads.create({ messages: [MessageCodec.encode(new HumanMessage(content))] });
+  await threads.rename(created.id, "renamed");
+  const extra = async (checkpointId: string) =>
+    ((await backend.checkpoints.get(checkpointId))!.state.messages[0]!.content as unknown as { extra: Date }).extra;
+  (await extra(created.currentCheckpointId)).setTime(999);
+  expect((await extra((await backend.threads.get(created.id))!.currentCheckpointId)).getTime()).toBe(0);
+  await backend.close();
 });

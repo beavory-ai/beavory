@@ -40,7 +40,7 @@ storageConformance("memory", async () => createMemoryBackend());
 createMemoryBackend(options?: { clock?: Clock }): StorageBackend
 ```
 
-A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; like every backend, later calls reject `Disposed`.
+A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicCommit: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; like every backend, later calls reject `Disposed`.
 
 A Controller creates one when no plugin registers a backend, and closes it on `dispose()`.
 
@@ -49,7 +49,7 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | Member | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | Backend name, saved on storage errors as `backendId`. |
-| `capabilities` | `{ durable: boolean; atomicPublish: true; coordination: "single-process" \| "multi-process" }` | `durable` is true when data survives a restart. A commit must be atomic (`atomicPublish`). `multi-process` means leases work across processes. |
+| `capabilities` | `{ durable: boolean; atomicCommit: true; coordination: "single-process" \| "multi-process" }` | `durable` is true when data survives a restart. A commit must be atomic (`atomicCommit`). `multi-process` means leases work across processes. |
 | `threads` | [`ThreadStore`](#threadstore) | Thread heads. |
 | `checkpoints` | [`CheckpointStore`](#checkpointstore) | Checkpoints and message history. |
 | `executions` | [`ExecutionStore`](#executionstore) | Stream, turn, model attempt, tool execution and interrupt records. |
@@ -122,6 +122,7 @@ lookupCommit(commitId: string): Promise<CommitReceipt | null>
 `commit` returns `{ commitId, threadId, revision, checkpointId }`. After an error other than `CommitConflict`, Tessar calls `lookupCommit` to find a commit whose answer was lost, so `CommitConflict` must mean that this batch was not stored.
 
 - The receipt is checked first: repeating a stored commit returns its receipt, even when the lease was lost or the Thread moved on since. Compare the content with `commitFingerprint()`, stored with the receipt.
+- `CommitConflict` must mean that this batch was not stored: on a unique violation of the commit ID, read the stored receipt and compare its fingerprint before throwing.
 - The batch may change after the call: take a snapshot before the first `await`.
 - It throws `OwnershipLost` if the lease is expired, replaced or for another Thread.
 - It throws `CommitConflict` if the commit ID was used for other content, the head moved, the parent is not the current checkpoint, the checkpoint ID exists, `keep` is more than the parent's message count, or the checkpoint names a stream or interrupt record that does not exist.
@@ -170,7 +171,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, refused commits that write nothing, the history read back from each change, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, refused commits that write nothing, a fingerprint over the whole batch, a backend that validates by itself, the history read back from each change, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 

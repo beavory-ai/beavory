@@ -5,7 +5,7 @@ import { GRAPH_EVENT, GRAPH_OUTCOME_STATUS, type GraphCallOptions, type GraphChe
 import type { GraphDefinition } from "./graph.js";
 import { GRAPH_RUN_LEASE_MS } from "./run-state.js";
 import { checkJsonUpdate } from "./state.js";
-import { GRAPH_RUN_STATUS, type CreateGraphRun, type GraphRun, type GraphRunOutcome, type GraphStore } from "./store.js";
+import { GRAPH_RUN_STATUS, type CreateGraphRun, type GraphRun, type GraphRunOutcome, type GraphRunStatus, type GraphStore } from "./store.js";
 
 type Event = GraphEventShape<any, any, { node: string; progress: JsonValue }, any>;
 /** A resumed run's pending step, whose non-suspended nodes' updates its first step record keeps, and the context it runs with. */
@@ -57,22 +57,36 @@ export async function* persist(
   const events = outcomes(definition, start, { ...options, signal }, { runId, startedAt: run.createdAt });
   // Writes run one at a time, so a renew and a step never race for one version.
   let writing: Promise<unknown> = Promise.resolve();
-  const write = (action: () => Promise<GraphRun>): Promise<void> => {
+  /** `status` is the run's status once `action` committed. */
+  const write = (action: () => Promise<GraphRun>, status: GraphRunStatus = GRAPH_RUN_STATUS.RUNNING): Promise<void> => {
     const result = writing.then(async () => {
       if (fenced) throw fenced;
       let written: GraphRun;
       try { written = await action(); }
       catch (error) {
-        if (!TessarError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) throw error;
+        if (!TessarError.isInstance(error) || error.code !== GRAPH_ERROR_CODE.RUN_CONFLICT) written = await committed(error, status);
         // A conflict can also follow this writer's own write whose answer was lost after it committed; either way the
         // stored version is no longer this writer's, so it stops.
-        throw stop(`Run ${runId} was changed by another writer, or by a write of this one whose answer was lost; this writer stopped`, error);
+        else throw stop(`Run ${runId} was changed by another writer, or by a write of this one whose answer was lost; this writer stopped`, error);
       }
       ({ version, leaseExpiresAt } = written);
       watchLease();
     });
     writing = result.catch(() => {});
     return result;
+  };
+  /**
+   * A write that failed without a conflict may still have committed. The stored run decides: the version this write
+   * would have produced is adopted, an unchanged one rethrows `error`, and any other means another writer took the run,
+   * which fences this one. When the run cannot be read, `error` is rethrown and the lease deadline still applies.
+   */
+  const committed = async (error: unknown, status: GraphRunStatus): Promise<GraphRun> => {
+    let stored: GraphRun | null;
+    try { stored = await store.get(graphId, runId); }
+    catch { throw error; }
+    if (!stored || (stored.version === version && stored.status === GRAPH_RUN_STATUS.RUNNING)) throw error;
+    if (stored.version === version + 1 && stored.status === status) return stored;
+    throw stop(`Run ${runId} was changed by another writer; this writer stopped`, error);
   };
   /** Fences this writer: no more writes, its nodes' signal aborts, and the run rejects with GraphRunConflict. */
   const stop = (message: string, cause: unknown): TessarGraphError => {
@@ -119,7 +133,7 @@ export async function* persist(
     stopHeartbeat();
     // The context a resume ran with replaces the stored one.
     if (resumed) outcome = { ...outcome, context: resumed.context };
-    await write(() => store.finish(graphId, runId, version, outcome));
+    await write(() => store.finish(graphId, runId, version, outcome), outcome.status);
   };
   try {
     for await (const event of events) {

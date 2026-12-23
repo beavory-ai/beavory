@@ -5,7 +5,6 @@ import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as 
 import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
-  LEASE_TTL_MS,
   createFrame,
   INITIAL_STREAM_CURSOR,
   loadRecords,
@@ -14,6 +13,7 @@ import {
   type ExecutionFrame,
   type ExecutionRequest,
 } from "./frame.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 import { planRecovery } from "./recovery.js";
 import { recoverTools } from "./tool-executor.js";
 import { TessarError, fail } from "../errors.js";
@@ -226,6 +226,7 @@ export async function restoreFrame(
     checkToolContexts(registry.list("tool"), request.context ?? position.execution.context);
     checkOutput(position.execution, request);
   }
+  const leaseSentAt = Date.now();
   const lease = await backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
@@ -243,6 +244,7 @@ export async function restoreFrame(
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records,
@@ -391,6 +393,7 @@ async function prepareResumeFrame(
   validateManifest(stored.execution.registryManifest, registry, request.model);
   checkToolContexts(registry.list("tool"), request.context ?? stored.execution.context);
   checkOutput(stored.execution, request);
+  const leaseSentAt = Date.now();
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
@@ -440,6 +443,7 @@ async function prepareResumeFrame(
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records,

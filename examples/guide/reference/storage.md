@@ -139,7 +139,7 @@ renew(lease: Lease, ttlMs: number): Promise<Lease>
 release(lease: Lease): Promise<void>
 ```
 
-A `Lease` is `{ threadId, ownerToken, fencingToken, expiresAt }`. `acquire` throws `OwnerActive` while another lease is live; otherwise it returns a lease with a fencing token higher than any before it, even after a purge. `renew` throws `OwnershipLost` for an expired or replaced lease. `release` ignores a lease that is no longer current. A `ttlMs` that is not a positive number throws `InvalidConfiguration`.
+A `Lease` is `{ threadId, ownerToken, fencingToken, expiresAt }`. `acquire` throws `OwnerActive` while another lease is live; otherwise it returns a lease with a fencing token higher than any before it, even after a purge. `renew` throws `OwnershipLost` for an expired or replaced lease, and must use exactly that code: a running execution stops at once only on `OwnershipLost`. It treats any other `renew` error as transient, keeps running and retries every 2 seconds, and stops with `OwnershipLost` only when no renew succeeded by 5 seconds before the lease expires. A backend that reports a lost lease with another code keeps a dead execution running until then. `release` ignores a lease that is no longer current. A `ttlMs` that is not a positive number throws `InvalidConfiguration`.
 
 ### sessions
 

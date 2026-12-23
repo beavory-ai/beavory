@@ -7,7 +7,8 @@ import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/engine/frame.js";
+import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
+import { LEASE_TTL_MS } from "../../src/state/threads.js";
 import { Agent, Controller, defineInterruption } from "../../src/index.js";
 import { MockModel } from "../../src/testing/mock-model.js";
 

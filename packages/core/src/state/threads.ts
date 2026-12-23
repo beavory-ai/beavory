@@ -22,9 +22,10 @@ import type {
 import type { StorageBackend } from "./storage-ports.js";
 import { CommitCoordinator, canonicalJson } from "./commit.js";
 import { normalizeScope } from "./scope.js";
-import { LEASE_TTL_MS } from "../engine/frame.js";
 import { StateQueries } from "./queries.js";
 
+/** How long a thread lease lasts before another owner may take it over; executions renew theirs (engine/frame.ts). */
+export const LEASE_TTL_MS = 30_000;
 const REGISTRATION_CONFLICT = "RegistrationConflict";
 const OWNER_ACTIVE = "OwnerActive";
 // Errors a create gets when another create of the same id won the race.

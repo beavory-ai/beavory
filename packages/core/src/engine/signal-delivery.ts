@@ -7,7 +7,7 @@ import type {
   ExecutionFrame,
   ExecutionRequest,
 } from "./frame.js";
-import { LEASE_TTL_MS } from "./frame.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 import type { ExecutionRuntime } from "./runtime.js";
 import { CommitCoordinator } from "../state/commit.js";
 import type { Scope } from "../state/schema.js";

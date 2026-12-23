@@ -26,14 +26,15 @@ import {
   type DeliveryTarget,
 } from "./delivery.js";
 import {
-  LEASE_TTL_MS,
   createFrame,
   INITIAL_STREAM_CURSOR,
   watchLease,
   type ExecutionContext,
   type ExecutionFrame,
   type ExecutionRequest,
+  OWNERSHIP_LOST,
 } from "./frame.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 import { awaitedHook, eventContext } from "./hooks.js";
 import { Suspension } from "./interrupt.js";
 import { streamOutcome } from "./outcome.js";
@@ -53,7 +54,7 @@ const ERROR_CODE = {
   CANCELLED: "Cancelled",
   STORAGE_UNAVAILABLE: "StorageUnavailable",
   COMMIT_CONFLICT: "CommitConflict",
-  OWNERSHIP_LOST: "OwnershipLost",
+  OWNERSHIP_LOST,
   RECOVERY_REQUIRED: "RecoveryRequired",
 } as const;
 /** Errors that mean another owner may hold the Thread, so this execution cannot finalize it. */
@@ -136,6 +137,7 @@ export async function execute(
       return;
     }
     await execution.runtime.queries.requireIdleThread(request.threadId);
+    const leaseSentAt = Date.now();
     const lease = await execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
@@ -172,6 +174,7 @@ export async function execute(
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records: new Map(),

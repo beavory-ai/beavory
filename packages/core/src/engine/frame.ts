@@ -22,16 +22,16 @@ import type {
   ThreadHookHandle,
 } from "../plugins/context.js";
 import { stream as streamHooks } from "../events/type.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 
-/** How long a thread lease lasts before another owner may take it over. */
-export const LEASE_TTL_MS = 30_000;
 /** How often an active execution renews its lease; well inside LEASE_TTL_MS. */
 export const LEASE_RENEW_INTERVAL_MS = 10_000;
 /** A renew that failed while the execution still owns the thread is retried this soon. */
 const LEASE_RETRY_MS = 2_000;
 /** An execution that could not renew stops this long before its lease expires, so a new owner never runs beside it. */
 const LEASE_MARGIN_MS = 5_000;
-const OWNERSHIP_LOST = "OwnershipLost";
+/** The error code of a lease another owner took or that expired. */
+export const OWNERSHIP_LOST = "OwnershipLost";
 
 export const INITIAL_STREAM_CURSOR: HandlerCursor = {
   eventId: streamHooks.before,
@@ -92,6 +92,8 @@ export interface ExecutionFrame {
   sink: Attachment;
   registry: RegistryLease;
   lease: Lease;
+  /** This process's `Date.now()` just before the lease was acquired or last renewed; its expiry counts from here. */
+  leaseSentAt: number;
   cp: Checkpoint;
   stream: StreamRecord;
   records: Map<string, RecordEntry>;
@@ -166,6 +168,7 @@ export function createFrame(
     | "sink"
     | "registry"
     | "lease"
+    | "leaseSentAt"
     | "cp"
     | "stream"
     | "records"
@@ -263,12 +266,11 @@ export function watchLease(
     frame.sink.controller.abort(OWNERSHIP_LOST);
   };
   // Counted on this process's clock from when the acquire or renew was sent, so it never runs past the stored expiry.
-  // shortcut: the acquire's time is taken as when watching started, a few storage reads later; LEASE_MARGIN_MS covers them.
-  const watchExpiry = (sentAt: number) => {
+  const watchExpiry = () => {
     clearTimeout(deadline);
     deadline = setTimeout(
       () => lose(renewError ?? new TessarError(OWNERSHIP_LOST, "Lease could not be renewed before it expired")),
-      sentAt + LEASE_TTL_MS - LEASE_MARGIN_MS - Date.now(),
+      frame.leaseSentAt + LEASE_TTL_MS - LEASE_MARGIN_MS - Date.now(),
     );
     deadline.unref?.();
   };
@@ -282,8 +284,9 @@ export function watchLease(
       (lease) => {
         if (stopped) return;
         frame.lease = lease;
+        frame.leaseSentAt = sentAt;
         renewError = undefined;
-        watchExpiry(sentAt);
+        watchExpiry();
         schedule(LEASE_RENEW_INTERVAL_MS);
       },
       (error: unknown) => {
@@ -295,8 +298,9 @@ export function watchLease(
     );
   };
   frame.stopHeartbeat = stop;
-  watchExpiry(Date.now());
-  schedule(LEASE_RENEW_INTERVAL_MS);
+  watchExpiry();
+  // Work between the acquire and watching (a resume's commit hooks, say) already used part of the interval.
+  schedule(Math.max(0, frame.leaseSentAt + LEASE_RENEW_INTERVAL_MS - Date.now()));
 }
 
 /** Account only observed attachment time; a crashed open segment is incomplete. */

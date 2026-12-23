@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { TessarError } from "../../src/errors.js";
-import { stream as streamHooks } from "../../src/events/type.js";
+import { checkpoint as checkpointHooks, stream as streamHooks } from "../../src/events/type.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { HumanMessage } from "../../src/messages/message.js";
+import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { Lease } from "../../src/state/storage-ports.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/engine/frame.js";
+import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
+import { LEASE_TTL_MS } from "../../src/state/threads.js";
 import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 // How often the tests advance the fake clock while they wait for an execution to settle.
@@ -124,4 +127,71 @@ it("never runs two renewals at once", async () => {
     run.release();
     expect(await run.outcome).toMatchObject({ status: "completed" });
   } finally { await run.harness.dispose(); }
+});
+
+it("ends with OwnershipLost before its lease expires when a renewal never answers", async () => {
+  const run = await leasedExecution(() => new Promise<Lease>(() => {}));
+  try {
+    const expiry = run.expiry();
+    await run.advance(LEASE_TTL_MS);
+    expect((await run.outcome).error).toMatchObject({ code: "OwnershipLost" });
+    // One renewal, still pending: none overlaps it, and the deadline alone ends the execution.
+    expect(run.renewals).toHaveBeenCalledTimes(1);
+    expect(run.abortedAt()!).toBeLessThan(expiry);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally { run.release(); await run.harness.dispose(); }
+});
+
+it("counts a resumed execution's lease from its acquire, however long the resume took before running", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+  // The margin core keeps before a lease expires, and how long a checkpoint.committed handler takes on resume.
+  const MARGIN_MS = 5_000, SLOW_HANDLER_MS = 8_000;
+  const ask = defineTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.json(),
+    execute: (_input, context) => context.suspend("question"),
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((done) => { release = done; });
+  let slow = false;
+  const harness = await MockRuntime.create({
+    tools: { ask },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } },
+      { gate, text: "done" },
+    ],
+    plugins: [{
+      id: "slow-commit",
+      setup(tessar) {
+        tessar.hook(checkpointHooks.committed, async () => {
+          if (!slow) return;
+          slow = false;
+          await new Promise((done) => setTimeout(done, SLOW_HANDLER_MS));
+        });
+      },
+    }],
+  });
+  // When the execution's signal aborted, on the fake clock; set before the first call, which binds the model.
+  let abortedAt: number | undefined;
+  const stream = harness.provider.stream.bind(harness.provider);
+  harness.provider.stream = (request, context) => {
+    context.signal.addEventListener("abort", () => { abortedAt = Date.now(); }, { once: true });
+    return stream(request, context);
+  };
+  try {
+    const thread = await harness.createThread();
+    const suspended = (await harness.collect(harness.admit({
+      kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: harness.provider.ref,
+    }))).find((event) => event.type === streamHooks.suspended)!.payload.interrupt!;
+    let acquired: Lease | undefined;
+    const acquire = harness.backend.ownership.acquire.bind(harness.backend.ownership);
+    harness.backend.ownership.acquire = async (request) => (acquired ??= await acquire(request));
+    harness.backend.ownership.renew = () => Promise.reject(new TessarError("StorageUnavailable", "database down"));
+    slow = true;
+    let settled = false;
+    const outcome = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId: suspended.id, value: "yes" }))
+      .catch((error: unknown) => error).finally(() => { settled = true; });
+    for (let elapsed = 0; elapsed < LEASE_TTL_MS * 2 && !settled; elapsed += STEP_MS) await vi.advanceTimersByTimeAsync(STEP_MS);
+    expect(await outcome).toMatchObject({ code: "OwnershipLost" });
+    expect(abortedAt!).toBeLessThanOrEqual(Date.parse(acquired!.expiresAt) - MARGIN_MS);
+  } finally { release(); await harness.dispose(); }
 });

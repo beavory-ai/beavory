@@ -10,9 +10,12 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { DockerSandbox, type DockerSandboxOptions } from "../src/index.js";
 
 const UNAVAILABLE_DEADLINE_MS = 5_000;
-// kill() tries 3 times, waiting up to 4 seconds each.
+// kill() tries 3 times, waiting up to 4 seconds each and pausing 500 ms between attempts.
 const KILL_CASE_TIMEOUT_MS = 30_000;
 const KILL_ATTEMPTS = 3;
+const KILL_PAUSE_MS = 500;
+// Timers may fire a millisecond or so before the requested delay, as measured by Date.now().
+const TIMER_SLACK_MS = 20;
 const SIGKILL_EXIT = 137;
 const NOT_FOUND = 404;
 const SERVER_ERROR = 500;
@@ -89,12 +92,11 @@ it("refuses to spawn after close, even with a bad cwd or program name", async ()
   await expect(sandbox.spawn("-l")).rejects.toMatchObject({ code: "SandboxClosed" });
 });
 
-it("rejects a program name that starts with - or a cwd that is not a directory, before contacting Docker", async () => {
-  await writeFile(join(root, "file"), "");
+it("rejects a program name that starts with - or a cwd that leaves root, before contacting Docker", async () => {
   sandbox = new DockerSandbox({ root, socketPath: nowhere() });
   for (const file of ["-l", "", 5 as never])
     await expect(sandbox.spawn(file)).rejects.toMatchObject({ code: "InvalidConfiguration" });
-  for (const cwd of ["missing", "file"])
+  for (const cwd of ["..", "/", "../x"])
     await expect(sandbox.spawn("true", { cwd })).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining(cwd) });
 });
 
@@ -128,8 +130,8 @@ it("asks for a new sandbox when its stopped container cannot start again", async
 });
 
 interface KillBehaviour {
-  /** Every exec after the first fails with a server error. */
-  failKills?: boolean;
+  /** How many execs after the first fail with a server error. Default none. */
+  failedKills?: number;
   /** The exit code the kill script reports. Default 0. */
   killExit?: number;
   /** The kill execs' output never ends. */
@@ -139,11 +141,11 @@ interface KillBehaviour {
 /**
  * Answers just enough of the Engine API to run commands whose output ends at once. `running(execs)` says whether the
  * first exec still runs, given how many execs were created; once `gone` is set, Docker no longer knows the container
- * or its execs. `killSockets` holds the engine's end of each kill exec's connection.
+ * or its execs. `killSockets` holds the engine's end of each kill exec's connection, `killTimes` when each kill exec was asked for.
  */
-async function execEngine(running: (execs: number) => boolean, { failKills = false, killExit = 0, hangKills = false }: KillBehaviour = {}) {
+async function execEngine(running: (execs: number) => boolean, { failedKills = 0, killExit = 0, hangKills = false }: KillBehaviour = {}) {
   const socketPath = nowhere();
-  const state = { execs: 0, gone: false, killSockets: [] as Socket[] };
+  const state = { execs: 0, gone: false, killSockets: [] as Socket[], killTimes: [] as number[] };
   const engine = createServer((incoming, outgoing) => {
     const url = incoming.url ?? "";
     incoming.resume().on("end", () => {
@@ -152,7 +154,8 @@ async function execEngine(running: (execs: number) => boolean, { failKills = fal
       if (url === "/containers/create") return outgoing.end(JSON.stringify({ Id: "running" }));
       if (url === "/containers/running/exec") {
         if (state.gone) return outgoing.writeHead(NOT_FOUND).end(JSON.stringify({ message: "No such container: running" }));
-        if (failKills && state.execs > 0) {
+        if (state.execs > 0) state.killTimes.push(Date.now());
+        if (state.execs > 0 && state.execs <= failedKills) {
           state.execs++;
           return outgoing.writeHead(SERVER_ERROR).end(JSON.stringify({ message: "engine error" }));
         }
@@ -201,6 +204,22 @@ it("resolves kill() once Docker reports the command gone", async () => {
   }
 }, KILL_CASE_TIMEOUT_MS);
 
+it("pauses between kill() attempts, so a short engine hiccup does not use them all", async () => {
+  // The first two kill execs fail at once; the third ends the command.
+  const { socketPath, state, stop } = await execEngine((execs) => execs <= KILL_ATTEMPTS, { failedKills: KILL_ATTEMPTS - 1 });
+  try {
+    sandbox = new DockerSandbox({ root, socketPath });
+    const child = await sandbox.spawn("sleep", { args: ["300"] });
+    await child.kill();
+    expect(await child.exited).toEqual({ exitCode: SIGKILL_EXIT, signal: null });
+    expect(state.killTimes).toHaveLength(KILL_ATTEMPTS);
+    for (let attempt = 1; attempt < KILL_ATTEMPTS; attempt++)
+      expect(state.killTimes[attempt]! - state.killTimes[attempt - 1]!).toBeGreaterThanOrEqual(KILL_PAUSE_MS - TIMER_SLACK_MS);
+  } finally {
+    await stop();
+  }
+}, KILL_CASE_TIMEOUT_MS);
+
 it("rejects kill() with SandboxEngineFailed when the command outlives every attempt", async () => {
   const { socketPath, state, stop } = await execEngine(() => true);
   try {
@@ -214,7 +233,7 @@ it("rejects kill() with SandboxEngineFailed when the command outlives every atte
 }, KILL_CASE_TIMEOUT_MS);
 
 it("rejects kill() when the kill exec keeps failing while the command runs", async () => {
-  const { socketPath, state, stop } = await execEngine(() => true, { failKills: true });
+  const { socketPath, state, stop } = await execEngine(() => true, { failedKills: KILL_ATTEMPTS });
   try {
     sandbox = new DockerSandbox({ root, socketPath });
     const child = await sandbox.spawn("sleep", { args: ["300"] });
@@ -227,7 +246,7 @@ it("rejects kill() when the kill exec keeps failing while the command runs", asy
 
 it("rejects kill() when the kill exec cannot start after the command exited", async () => {
   // Background processes the command left may still run, so an exited command is no proof they are gone.
-  const { socketPath, state, stop } = await execEngine(() => false, { failKills: true });
+  const { socketPath, state, stop } = await execEngine(() => false, { failedKills: KILL_ATTEMPTS });
   try {
     sandbox = new DockerSandbox({ root, socketPath });
     const child = await sandbox.spawn("sleep", { args: ["300"] });

@@ -7,7 +7,7 @@ import { delimiter, isAbsolute, join, relative, sep } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, PERMISSION_ERRORS, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -82,7 +82,6 @@ const COMMAND_NOT_FOUND = 127;
 const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"] as const;
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
-const PERMISSION_ERRORS = ["EACCES", "EPERM"];
 // chmod -R does not follow links it meets (GNU, BSD and uutils alike; not every version accepts -P to say so).
 const UNLOCK_ARGS = ["-R", "u+rwX", "--"];
 const UNLOCK_TIMEOUT_MS = 30_000;
@@ -269,7 +268,7 @@ export class LocalSandbox implements Sandbox {
     if (this.#closed) throw sandboxClosed();
     checkProgram(file);
     const cwd = commandDirectory(this.root, options.cwd, nodePath);
-    checkDirectory(cwd, options.cwd);
+    checkDirectory(this.root, cwd, options.cwd);
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
     const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...this.#caches(started.temporary), ...options.env }, started);

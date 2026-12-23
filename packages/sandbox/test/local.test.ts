@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createServer as createSocketServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -13,6 +13,8 @@ import { commandDirectory } from "../src/options.js";
 
 const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
+const NO_PERMISSIONS = 0o000;
+const OWNER_PERMISSIONS = 0o700;
 let root: string, server: Server, port: number;
 let sandbox: LocalSandbox | undefined;
 
@@ -40,8 +42,8 @@ async function run(child: SandboxProcess) {
   return { stdout, exitCode: exit.exitCode };
 }
 
-function shell(command: string) {
-  return sandbox!.spawn("/bin/sh", { args: ["-c", command] });
+function shell(command: string, cwd?: string) {
+  return sandbox!.spawn("/bin/sh", { args: ["-c", command], ...(cwd === undefined ? {} : { cwd }) });
 }
 
 it.runIf(process.platform === "win32")("rejects Windows, naming the supported platforms", () => {
@@ -96,6 +98,19 @@ it.runIf(SUPPORTED)("refuses to spawn after close", async () => {
   sandbox = new LocalSandbox({ root });
   await sandbox.close();
   await expect(shell("true")).rejects.toMatchObject({ code: "SandboxClosed" });
+});
+
+// root ignores directory permissions, so chmod cannot deny it a directory.
+it.runIf(SUPPORTED && process.getuid?.() !== 0)("rejects a cwd under a directory it cannot enter with InvalidConfiguration", async () => {
+  await mkdir(join(root, "locked", "sub"), { recursive: true });
+  await chmod(join(root, "locked"), NO_PERMISSIONS);
+  try {
+    sandbox = new LocalSandbox({ root });
+    for (const cwd of ["locked/sub", "locked"])
+      await expect(shell("true", cwd)).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining(cwd) });
+  } finally {
+    await chmod(join(root, "locked"), OWNER_PERMISSIONS);
+  }
 });
 
 it.runIf(SUPPORTED)("reaches allowed domains through the proxy and refuses others", async () => {

@@ -5,27 +5,45 @@ const DOMAIN_LABEL_MAX = "a".repeat(63);
 // 254 characters: one more than a host name may have.
 const TOO_LONG = [DOMAIN_LABEL_MAX, DOMAIN_LABEL_MAX, DOMAIN_LABEL_MAX, "a".repeat(62)].join(".");
 
+function expectRejected(entries: readonly string[]) {
+  for (const entry of entries) {
+    let error: unknown;
+    try {
+      domainList(["example.com", entry], "allowedDomains");
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error, JSON.stringify(entry)).toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("sandbox.allowedDomains[1]") });
+    // The message names the entry by index and never repeats its value.
+    expect((error as Error).message, JSON.stringify(entry)).not.toContain(JSON.stringify(entry));
+  }
+}
+
 it("rejects allowed domains that are not host names", () => {
-  const invalid = [
+  expectRejected([
     "*.", "*", "exa mple.com", "-bad.com", "a..b", TOO_LONG,
     // URL parts the host parser would silently drop.
     "example.com/path", "example.com?q", "user@example.com", "example.com:80",
     // A wildcard over an IP address matches nothing a URL can name.
     "*.0.0.1", "*.1.2.3.4", "*.[::1]",
-  ];
-  for (const domain of invalid)
-    expect(() => domainList([domain], "allowedDomains")).toThrow(expect.objectContaining({
-      code: "InvalidConfiguration",
-      message: expect.stringContaining(`sandbox.allowedDomains entry ${JSON.stringify(domain)}`),
-    }));
+  ]);
 });
 
-it("normalises entries the way the proxy sees a request's host", () => {
-  expect(domainList(["0x7f.0.0.1", "1.2.3", "Bücher.de", "*.Bücher.de", "a_b.example.com", "::1", "[0:0::1]", "1.2.3.4"], "allowedDomains"))
-    .toEqual(["127.0.0.1", "1.2.0.3", "xn--bcher-kva.de", "*.xn--bcher-kva.de", "a_b.example.com", "[::1]", "[::1]", "1.2.3.4"]);
+it("rejects entries the URL parser would silently turn into another host", () => {
+  expectRejected([
+    // Percent-encoding is decoded; whitespace, control and format characters are dropped.
+    "ex%61mple.com", "exa\tmple.com", "exa\nmple.com", " example.com", "example.com ", "exa\u00admple.com", "exa\u200bmple.com", "exa\u007fmple.com",
+    // IPv4 shorthand is read as a dotted address.
+    "0", "1.2.3", "127.1", "0x7f.0.0.1", "0x7f000001", "2130706433", "010.0.0.1", "1.2.3.04", "1.2.3.4.",
+  ]);
+});
+
+it("keeps the accepted forms", () => {
+  expect(domainList(["Bücher.de", "*.Bücher.de", "a_b.example.com", "::1", "[0:0::1]", "1.2.3.4", "0.0.0.0", "xn--bcher-kva.de"], "allowedDomains"))
+    .toEqual(["xn--bcher-kva.de", "*.xn--bcher-kva.de", "a_b.example.com", "[::1]", "[::1]", "1.2.3.4", "0.0.0.0", "xn--bcher-kva.de"]);
 });
 
 it("lowercases host names and keeps a leading *. wildcard", () => {
-  expect(domainList(["*.Example.com", "api.test"], "allowedDomains")).toEqual(["*.example.com", "api.test"]);
+  expect(domainList(["*.Example.com", "api.test", "EXAMPLE.COM"], "allowedDomains")).toEqual(["*.example.com", "api.test", "example.com"]);
   expect(domainList(undefined, "allowedDomains")).toEqual([]);
 });

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
-import { extname, isAbsolute, join, posix, relative, sep } from "node:path";
+import { extname, isAbsolute, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, stringList } from "../options.js";
+import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -74,6 +74,8 @@ const POLL_MS = 50;
 // runc starts every exec in its own session, so the wrapper's pid is the group kill() signals.
 const PID_DIRECTORY = "/tmp";
 const WRAPPER = 'echo $$ > "$1" && shift && exec "$@"';
+// Prints the real path of the directory $1 as commands see it, or fails when they cannot enter it.
+const REAL_DIRECTORY = 'cd -- "$1" && pwd -P';
 // Every process an exec starts inherits this variable; kill() also ends those that left the group (setsid, daemons).
 // shortcut: a process that leaves the group and scrubs its environment, or makes it unreadable (prctl PR_SET_DUMPABLE 0), escapes kill() until close().
 const EXEC_MARKER = "TESSAR_EXEC";
@@ -96,6 +98,8 @@ exit 1`;
 const KILL_TIMEOUT_MS = 4_000;
 // kill() rejects once the command outlives this many attempts.
 const KILL_ATTEMPTS = 3;
+// Between attempts, so a short engine hiccup does not use them all within milliseconds.
+const KILL_PAUSE_MS = 500;
 const SIGKILL_EXIT = 137;
 
 /** Changes when a path is replaced, which detaches a mask from it. */
@@ -168,8 +172,6 @@ export class DockerSandbox implements Sandbox {
     if (this.#closed) throw sandboxClosed();
     checkProgram(file);
     const cwd = commandDirectory(this.root, options.cwd, posix);
-    // root is bind-mounted from hostRoot, so the host sees the same directories.
-    checkDirectory(join(this.hostRoot, posix.relative(this.root, cwd)), options.cwd);
     const container = await this.#start();
     if (this.#closed) throw sandboxClosed();
     // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
@@ -179,6 +181,7 @@ export class DockerSandbox implements Sandbox {
     const pidFile = posix.join(PID_DIRECTORY, `.tessar-${marker}.pid`);
     let handle: SandboxProcess;
     try {
+      if (options.cwd !== undefined) await this.#checkDirectory(container, cwd, options.cwd);
       const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], cwd, { ...options.env, [EXEC_MARKER]: marker });
       handle = this.#track(container, exec.id, exec.socket, ["sh", "-c", KILL_SCRIPT, "sh", marker, pidFile]);
     } catch (error) {
@@ -323,6 +326,23 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     return { id: Id, socket: await this.#engine.upgrade(`/exec/${Id}/start`, { Detach: false, Tty: false }) };
   }
 
+  /**
+   * InvalidConfiguration unless commands can enter `cwd` and its real path stays inside root. Resolved in the container,
+   * since links commands create there name container paths (and on Windows the host cannot read them at all).
+   * shortcut: a command that swaps the directory for a link between this check and the exec starts outside root; it
+   * could cd there anyway, so this keeps the contract for honest callers, not a boundary.
+   */
+  async #checkDirectory(container: string, cwd: string, given: string): Promise<void> {
+    const { id, socket } = await this.#exec(container, ["sh", "-c", REAL_DIRECTORY, "sh", cwd], this.root);
+    const { stdout, stderr } = demux(socket);
+    const ended = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id));
+    const [real, , exit] = await Promise.all([new Response(stdout).text(), new Response(stderr).text(), ended]);
+    if (exit.exitCode === null) throw engineFailed(`Docker did not report whether spawn cwd ${given} is a directory`);
+    if (exit.exitCode !== 0) invalidConfiguration(`spawn cwd ${given} must be an existing directory commands can enter`);
+    // pwd ends its output with one newline.
+    if (!isInside(this.root, real.slice(0, -1), posix)) invalidConfiguration(`spawn cwd ${given} must be inside root`);
+  }
+
   #track(container: string, id: string, socket: Socket, killCommand: string[]): SandboxProcess {
     const { stdout, stderr } = demux(socket);
     const exited = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id));
@@ -340,6 +360,7 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
         for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt++) {
+          if (attempt > 0) await sleep(KILL_PAUSE_MS, undefined, { ref: false });
           let killer: Socket | undefined;
           let abandoned = false;
           // Whether every process is gone: the kill script ended them all, or the container itself is gone (close() or

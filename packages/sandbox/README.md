@@ -89,10 +89,11 @@ the sandbox.
 ## What every sandbox guarantees
 
 - Commands start in `root`, or in `cwd` (relative to `root`, or absolute inside
-  it; `spawn` rejects one outside `root`, or one that is not an existing
-  directory, with `InvalidConfiguration`), and can read and write it; a file a
-  command writes
-  there appears at the same relative path on the host. Nothing is written to
+  it; `spawn` rejects with `InvalidConfiguration` one outside `root`, also
+  through a link, as commands would resolve it, and one that is not an
+  existing directory commands can enter, such as one under a directory they
+  may not read), and can read and write it; a file a command writes there
+  appears at the same relative path on the host. Nothing is written to
   the host outside `root`, except, for `LocalSandbox`, its own temporary
   directory (removed by `close()`) and, only with `writableCaches: true`, the
   package caches in your home directory.
@@ -102,13 +103,16 @@ the sandbox.
   (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). Each entry is a host
   name or an IP address, matched without case; a leading `*.`
   (`*.example.com`) matches subdomains of a name but not the name itself.
-  Entries are normalised the way the proxy sees a request's host: a Unicode
-  name becomes its punycode form (`bücher.de` matches as `xn--bcher-kva.de`),
-  IPv4 shorthand becomes dotted (`0x7f.0.0.1` is `127.0.0.1`), and IPv6 is
-  bracketed (`::1` is `[::1]`). Labels hold letters, digits, `-` and `_`, and
-  do not start or end with `-`. Anything else (`*`, `*.`, a URL or a port, a
-  `*.` before an IP address, more than 253 characters) throws
-  `InvalidConfiguration` naming the entry.
+  Entries are normalised the way the proxy sees a request's host: names are
+  lowercased, a Unicode name becomes its punycode form (`bücher.de` matches as
+  `xn--bcher-kva.de`), and IPv6 is bracketed (`::1` is `[::1]`). Labels hold
+  letters, digits, `-` and `_`, and do not start or end with `-`; an IPv4
+  address must be a dotted quad (`127.0.0.1`). Anything else throws
+  `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`):
+  `*`, `*.`, a URL or a port, a `*.` before an IP address, more than 253
+  characters, and entries the proxy would read as another host, such as `%`
+  (`ex%61mple.com`), whitespace, control or format characters, and IPv4
+  shorthand (`0`, `127.1`, `0x7f.0.0.1`, `010.0.0.1`).
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
   `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
   `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of
@@ -257,7 +261,9 @@ directly; it needs neither the Docker CLI nor an SDK.
   image, whose home directory it could not write); `env` can override it.
 - **Paths.** On Linux and macOS `root` is mounted at the same path. On Windows
   it is mounted at `/workspace`: `sandbox.root` is `/workspace` and
-  `sandbox.hostRoot` the Windows path.
+  `sandbox.hostRoot` the Windows path. `spawn` resolves a `cwd` inside the
+  container, where links commands created point, so it runs one short exec
+  before the command when you pass `cwd`.
 - **Network.** With no `allowedDomains` the container has no network at all.
   Otherwise it joins an internal network whose only exit is a proxy sidecar
   container running the same domain filter (a proxy on the host cannot be
@@ -278,8 +284,9 @@ directly; it needs neither the Docker CLI nor an SDK.
 - **Limits of `kill()`.** `kill()` ends the command's process group and every
   process that inherited its marker variable, and resolves only once its kill
   script found nothing left and Docker reports the command gone (or the
-  container itself is gone). It tries 3 times, waiting up to 4 seconds each,
-  then rejects with `SandboxEngineFailed`. A process that leaves the group and
+  container itself is gone). It tries 3 times, waiting up to 4 seconds each
+  and pausing 500 ms between attempts (so a short engine hiccup does not use
+  them all), then rejects with `SandboxEngineFailed`. A process that leaves the group and
   scrubs or hides its environment survives until `close()`.
 - **Docker restarts.** If Docker stops the container (Docker Desktop
   restarted, say), the next `spawn` starts it once and retries. If that start
@@ -314,7 +321,7 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root` or not an existing directory, a `file` that is empty or starts with `-`, and (`LocalSandbox` on Linux) an `env` value containing a NUL byte. |
+| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root` (also through a link) or not an existing directory commands can enter, a `file` that is empty or starts with `-`, and (`LocalSandbox` on Linux) an `env` value containing a NUL byte. |
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
 | `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
@@ -333,7 +340,7 @@ interface Sandbox {
   readonly hostRoot?: string;     // the same directory on the host; required when local
   readonly files?: SandboxFiles;  // read(path) and write(path, data); required when remote
   start(): Promise<void>;         // idempotent; concurrent calls share one start
-  // cwd inside root and an existing directory, file not starting with -, else InvalidConfiguration; a missing program exits 127
+  // cwd inside root (links followed) and a directory commands can enter, file not starting with -, else InvalidConfiguration; a missing program exits 127
   spawn(file: string, options?: { args?: readonly string[]; cwd?: string; env?: Readonly<Record<string, string>> }): Promise<SandboxProcess>;
   close(): Promise<void>;         // idempotent; later start(), spawn() and files reject SandboxClosed
 }
@@ -372,8 +379,9 @@ the sandbox names this machine, where the suite serves the allowed host
 command:
 
 - starts in `root` and reports stdout, stderr and its exit code;
-- runs in a `cwd` inside `root`, given relative or absolute, and that a `cwd`
-  of `..`, `/` or a missing directory rejects with `InvalidConfiguration`;
+- runs in a `cwd` inside `root`, given relative or absolute or through a link
+  to a directory inside `root`, and that a `cwd` of `..`, `/`, a missing
+  directory or a link leading out of `root` rejects with `InvalidConfiguration`;
 - exits with 127 when the program does not exist, and that a program name
   starting with `-` rejects with `InvalidConfiguration`;
 - gets `env` on top of a base environment that keeps `PATH`;
@@ -401,7 +409,7 @@ command:
   `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a
   remote sandbox, `files` reject with `SandboxClosed`.
 
-The probes need `sh` and, for the network checks, one of `node`, `bash`, `curl`,
+The probes need `sh`, `mkdir` and `ln` (the `cwd` check) and, for the network checks, one of `node`, `bash`, `curl`,
 `wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check; `curl`,
 `wget` or `node` for the `allowedDomains` check); a case
 with none of them fails rather than passing untested. Each case allows 120

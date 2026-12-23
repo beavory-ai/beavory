@@ -1,9 +1,10 @@
-import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants as fileConstants, existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
+import * as nodePath from "node:path";
 import { isAbsolute, join, relative, resolve, sep, type PlatformPath } from "node:path";
 import { domainToASCII } from "node:url";
-import { invalidConfiguration } from "./errors.js";
+import { invalidConfiguration, TessarSandboxError } from "./errors.js";
 
 /** Hidden from commands in every sandbox, in addition to `denyRead`. */
 export const DEFAULT_DENY_READ = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gcloud", "~/.kube", "~/.docker", "~/.npmrc", "~/.netrc", "~/.config/gh", "~/.git-credentials"];
@@ -16,10 +17,15 @@ const WILDCARD_PREFIX = "*.";
 const DOMAIN_LABEL = /^(?!-)[a-z0-9_-]{1,63}(?<!-)$/;
 // The URL host parser stops at these, so an entry holding one would silently lose the rest.
 const URL_DELIMITERS = /[/\\?#]/;
+// The URL host parser decodes or drops these, so an entry holding one would silently name another host.
+const REWRITTEN_CHARACTERS = /[%\s\p{Cc}\p{Cf}]/u;
+const IPV4 = 4;
 const IPV6 = 6;
 // A shell's exec reads a program name starting with this as an option.
 const OPTION_PREFIX = "-";
 const MAX_DOMAIN_LENGTH = 253;
+/** What the file system answers for a path the process may not look up or enter. */
+export const PERMISSION_ERRORS = ["EACCES", "EPERM"];
 
 export function stringList(value: unknown, name: string): readonly string[] {
   if (value === undefined) return [];
@@ -30,17 +36,20 @@ export function stringList(value: unknown, name: string): readonly string[] {
 
 /**
  * `stringList` of host names, optionally starting with `*.` to match subdomains, or IP addresses, normalised as the
- * proxy sees a request's host: lowercased, Unicode names in punycode (`xn--`), IPv4 shorthand dotted, IPv6 in brackets.
+ * proxy sees a request's host: lowercased, Unicode names in punycode (`xn--`), IPv6 in brackets. Entries the proxy
+ * would read as another host (`%`, whitespace, control characters, IPv4 shorthand such as `0` or `127.1`) are rejected.
  */
 export function domainList(value: unknown, name: string): readonly string[] {
-  return stringList(value, name).map((entry) => {
+  return stringList(value, name).map((entry, index) => {
     const wildcard = entry.startsWith(WILDCARD_PREFIX);
     const raw = wildcard ? entry.slice(WILDCARD_PREFIX.length) : entry;
-    const host = URL_DELIMITERS.test(raw) ? "" : domainToASCII(isIP(raw) === IPV6 ? `[${raw}]` : raw);
+    const host = URL_DELIMITERS.test(raw) || REWRITTEN_CHARACTERS.test(raw) ? "" : domainToASCII(isIP(raw) === IPV6 ? `[${raw}]` : raw);
     const address = host.startsWith("[") || isIP(host) !== 0;
-    // A wildcard over an address would match names the URL parser rejects, so nothing.
-    const valid = address ? !wildcard : host.length <= MAX_DOMAIN_LENGTH && host.split(".").every((label) => DOMAIN_LABEL.test(label));
-    if (!valid) invalidConfiguration(`sandbox.${name} entry ${JSON.stringify(entry)} must be a host name, optionally starting with *., or an IP address`);
+    // A wildcard over an address would match names the URL parser rejects, so nothing. IPv4 only as a dotted quad:
+    // the parser also reads shorthand (0, 1.2.3, 0x7f.1, leading zeros), which would silently allow another address.
+    const valid = address ? !wildcard && (isIP(host) !== IPV4 || host === raw)
+      : host.length <= MAX_DOMAIN_LENGTH && host.split(".").every((label) => DOMAIN_LABEL.test(label));
+    if (!valid) invalidConfiguration(`sandbox.${name}[${index}] must be a host name, optionally starting with *., or an IP address (IPv4 as a dotted quad), without %, whitespace or control characters`);
     return wildcard ? `${WILDCARD_PREFIX}${host}` : host;
   });
 }
@@ -51,10 +60,30 @@ export function checkProgram(file: string): void {
     invalidConfiguration("spawn needs a program name that is not empty and does not start with -");
 }
 
-/** InvalidConfiguration unless `hostDirectory`, the host path of the `cwd` a command was given, is an existing directory. */
-export function checkDirectory(hostDirectory: string, cwd: string | undefined): void {
-  if (cwd !== undefined && !statSync(hostDirectory, { throwIfNoEntry: false })?.isDirectory())
-    invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`);
+/** Whether `path` is `root` or inside it, compared as written (resolve links first). */
+export function isInside(root: string, path: string, api: PlatformPath = nodePath): boolean {
+  const inner = api.relative(root, path);
+  return inner !== ".." && !inner.startsWith(`..${api.sep}`) && !api.isAbsolute(inner);
+}
+
+/**
+ * InvalidConfiguration unless `directory`, the `cwd` a command was given as resolved by `commandDirectory`, is an
+ * existing directory the commands can enter whose real path (links followed) stays inside `root`, itself a real path.
+ */
+export function checkDirectory(root: string, directory: string, cwd: string | undefined): void {
+  if (cwd === undefined) return;
+  let real: string;
+  try {
+    real = realpathSync(directory);
+    if (!statSync(real).isDirectory()) invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`);
+    accessSync(real, fileConstants.X_OK);
+  } catch (error) {
+    if (error instanceof TessarSandboxError) throw error;
+    if (PERMISSION_ERRORS.includes((error as NodeJS.ErrnoException).code ?? ""))
+      invalidConfiguration(`spawn cwd ${cwd} must be a directory commands can enter`, error);
+    invalidConfiguration(`spawn cwd ${cwd} must be an existing directory`, error);
+  }
+  if (!isInside(root, real)) invalidConfiguration(`spawn cwd ${cwd} must be inside root`);
 }
 
 /** The absolute directory for `cwd` (relative to root, or absolute inside it); InvalidConfiguration when it is not a string or leaves root. */
@@ -62,8 +91,7 @@ export function commandDirectory(root: string, cwd: string | undefined, path: Pl
   if (cwd === undefined) return root;
   if (typeof cwd !== "string") invalidConfiguration("spawn cwd must be a string");
   const directory = path.resolve(root, cwd);
-  const inner = path.relative(root, directory);
-  if (inner === ".." || inner.startsWith(`..${path.sep}`) || path.isAbsolute(inner)) invalidConfiguration(`spawn cwd ${cwd} must be inside root`);
+  if (!isInside(root, directory, path)) invalidConfiguration(`spawn cwd ${cwd} must be inside root`);
   return directory;
 }
 

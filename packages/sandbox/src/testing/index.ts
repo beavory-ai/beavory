@@ -26,6 +26,9 @@ const DEFAULT_HOST_NAME = "localhost";
 const DENIED_HOST = "denied.invalid";
 const COMMAND_DIRECTORY = "sub";
 const MISSING_DIRECTORY = "missing";
+// Links a command creates in root: one to a directory inside root, one leading out of it.
+const INNER_LINK = "inner";
+const ESCAPING_LINK = "escape";
 // A shell's exec would read it as an option.
 const DASH_PROGRAM = "-l";
 const MISSING_PROGRAM_PREFIX = "tessar-missing-";
@@ -115,13 +118,14 @@ export function sandboxConformance(name: string, create: SandboxFactory, options
       expect(exit).toEqual({ exitCode: 3, signal: null });
     }, CASE_TIMEOUT_MS);
 
-    it("runs in a cwd inside root and rejects one outside or missing", async () => {
+    it("runs in a cwd inside root and rejects one outside or missing, also through a link", async () => {
       const current = await open();
-      expect((await output(await shell(current, `mkdir ${COMMAND_DIRECTORY}`))).exit.exitCode).toBe(0);
+      const setup = `mkdir ${COMMAND_DIRECTORY} && ln -s ${COMMAND_DIRECTORY} ${INNER_LINK} && ln -s / ${ESCAPING_LINK}`;
+      expect((await output(await shell(current, setup))).exit.exitCode).toBe(0);
       const expected = posix.join(current.root, COMMAND_DIRECTORY);
-      for (const cwd of [COMMAND_DIRECTORY, expected])
-        expect((await output(await current.spawn("sh", { args: ["-c", "pwd"], cwd }))).stdout.trim()).toBe(expected);
-      for (const cwd of ["..", "/", MISSING_DIRECTORY])
+      for (const cwd of [COMMAND_DIRECTORY, expected, INNER_LINK])
+        expect((await output(await current.spawn("sh", { args: ["-c", "pwd -P"], cwd }))).stdout.trim()).toBe(expected);
+      for (const cwd of ["..", "/", MISSING_DIRECTORY, ESCAPING_LINK, `${ESCAPING_LINK}/tmp`])
         await expect(current.spawn("sh", { args: ["-c", "pwd"], cwd })).rejects.toMatchObject({ code: INVALID_CONFIGURATION });
     }, CASE_TIMEOUT_MS);
 

@@ -83,7 +83,8 @@ test("Agents registered by Controller plugins are not automatically exposed by T
 });
 
 test("independent Agent HTTP streaming retains suspension and resume without a Controller", async () => {
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),
   });

@@ -10,10 +10,12 @@ test("mounts native routes under the app's prefix and preserves host ownership",
   const app = fastify({ bodyLimit: 128 });
   const model = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "assistant", model });
-  const tessar = new Tessar({ agents: [agent], server: {
-    fastifyOptions: { bodyLimit: 1024 },
-    configure() { throw Error("Self-host configuration must not run inside the application"); },
-  } });
+  const tessar = new Tessar({
+    agents: [agent], server: {
+      fastifyOptions: { bodyLimit: 1024 },
+      configure() { throw Error("Self-host configuration must not run inside the application"); },
+    }
+  });
   let server: TessarServer | undefined;
   app.get("/business", async () => ({ business: true }));
   app.register(async scope => {

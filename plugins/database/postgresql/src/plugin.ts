@@ -6,13 +6,13 @@ import {
 
 export class PostgresqlStoragePlugin implements Plugin {
   readonly id = "storage.postgresql";
-  constructor(private readonly options: PostgresqlStorageOptions) {}
+  constructor(private readonly options: PostgresqlStorageOptions) { }
   async setup(tessar: PluginContext): Promise<void> {
     const backend = await createPostgresqlBackend(this.options);
     try {
       tessar.storage.register(backend);
     } catch (error) {
-      await backend.close().catch(() => {});
+      await backend.close().catch(() => { });
       throw error;
     }
   }

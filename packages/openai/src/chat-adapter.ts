@@ -75,15 +75,15 @@ export class OpenAIChatAdapter extends OpenAIAdapter {
           messages: encodeChatMessages(request, this.connection),
           ...(request.tools.length
             ? {
-                tools: request.tools.map((tool) => ({
-                  type: "function" as const,
-                  function: {
-                    name: tool.name,
-                    description: tool.description,
-                    parameters: tool.inputSchema,
-                  },
-                })),
-              }
+              tools: request.tools.map((tool) => ({
+                type: "function" as const,
+                function: {
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.inputSchema,
+                },
+              })),
+            }
             : {}),
           stream: true,
           ...this.outputBody(request, OPENAI_API.CHAT_COMPLETIONS),

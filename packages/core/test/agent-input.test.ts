@@ -18,7 +18,8 @@ import {
 } from "../src/index.js";
 import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
 
-const ask = defineTool({ payloadSchema: z.json(),
+const ask = defineTool({
+  payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -468,7 +469,8 @@ it("abort during a slow tool.progress handler resolves after the commit", async 
   const gate = Promise.withResolvers<void>();
   const running = Promise.withResolvers<void>();
   const release = Promise.withResolvers<string>();
-  const progress = defineTool({ progressSchema: z.json(),
+  const progress = defineTool({
+    progressSchema: z.json(),
     name: "progress",
     description: "Progress",
     inputSchema: z.object({}),

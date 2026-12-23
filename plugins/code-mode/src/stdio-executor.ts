@@ -113,7 +113,7 @@ export class StdioExecutor implements CodeExecutor {
     const child = await new Promise<SandboxProcess>((resolve, reject) => {
       const onAbort = () => {
         reject(signal.reason);
-        launched.then((late) => late.kill(), () => {}).catch(() => {});
+        launched.then((late) => late.kill(), () => { }).catch(() => { });
       };
       signal.addEventListener("abort", onAbort, { once: true });
       launched.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
@@ -137,17 +137,17 @@ export class StdioExecutor implements CodeExecutor {
         finished = true;
         clearTimeout(startup);
         signal.removeEventListener("abort", onAbort);
-        reader.cancel().catch(() => {});
-        writer.abort().catch(() => {});
+        reader.cancel().catch(() => { });
+        writer.abort().catch(() => { });
         drain.abort();
-        child.kill().catch(() => {});
+        child.kill().catch(() => { });
         settle();
       };
       const onAbort = () => finish(() => reject(signal.reason));
       // Stringifies now, so a value JSON cannot encode (BigInt, circular) throws to the caller; one write at a time.
       const send = (message: object) => {
         const bytes = encoder.encode(`${JSON.stringify(message)}${LINE_END}`);
-        writing = writing.then(() => finished ? undefined : writer.write(bytes)).catch(() => {});
+        writing = writing.then(() => finished ? undefined : writer.write(bytes)).catch(() => { });
       };
       const call = async (id: number, name: string, input: JsonValue) => {
         try {
@@ -209,7 +209,7 @@ export class StdioExecutor implements CodeExecutor {
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) onAbort();
       // The child writes only warnings to stderr; it is read so a full pipe cannot block the child.
-      child.stderr.pipeTo(new WritableStream(), { signal: drain.signal }).catch(() => {});
+      child.stderr.pipeTo(new WritableStream(), { signal: drain.signal }).catch(() => { });
       read().catch((error: unknown) => finish(() => reject(error)));
       child.exited.then(
         ({ exitCode, signal: exitSignal }) => finish(() => reject(exitedError(exitCode, exitSignal))),

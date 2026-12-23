@@ -13,7 +13,7 @@ export interface ServerOptions<User extends object = object> {
   prefix?: string;
   openapiPath?: string;
   fastifyOptions?: FastifyHttpOptions<HttpServer> | FastifyHttpsOptions<HttpsServer> |
-    FastifyHttp2Options<Http2Server> | FastifyHttp2SecureOptions<Http2SecureServer>;
+  FastifyHttp2Options<Http2Server> | FastifyHttp2SecureOptions<Http2SecureServer>;
   configure?: (app: FastifyInstance) => void | Promise<void>;
 }
 export type TessarRequestHandler = (request: Request) => Promise<Response>;
@@ -109,5 +109,5 @@ type GraphTypes<X> = X extends { readonly "~types": infer T } ? T : UntypedGraph
  */
 export type TessarTypes<A extends readonly AnyAgent[], C extends readonly AnyController[], G extends readonly GraphRegistration[]> = {
   agents: { [X in RegisteredAgent<A, C> as X["id"]]: AgentTypes<X> };
-  graphs: { [R in G[number] as R["graph"]["id"]]: GraphTypes<R["graph"]> };
+  graphs: { [R in G[number]as R["graph"]["id"]]: GraphTypes<R["graph"]> };
 };

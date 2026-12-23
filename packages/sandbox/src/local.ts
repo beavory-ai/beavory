@@ -313,10 +313,12 @@ export class LocalSandbox implements Sandbox {
     const removeTemporary = removeOnExit(temporary, this.#launcher);
     try {
       const proxy = await this.#listen();
-      return { temporary, ...(proxy ? { proxy } : {}), release: () => {
-        proxy?.release();
-        removeTemporary();
-      } };
+      return {
+        temporary, ...(proxy ? { proxy } : {}), release: () => {
+          proxy?.release();
+          removeTemporary();
+        }
+      };
     } catch (error) {
       removeTemporary();
       throw error;

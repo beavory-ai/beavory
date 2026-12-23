@@ -14,9 +14,11 @@ it("allows detached plugin capabilities to be garbage collected", async () => {
   const host = new PluginHost();
   try {
     for (let index = 0; index < 10; index++) {
-      await host.attach({ id: "reloadable", setup(context) {
-        context.registry.register("cache", "data", new Cache());
-      } });
+      await host.attach({
+        id: "reloadable", setup(context) {
+          context.registry.register("cache", "data", new Cache());
+        }
+      });
       await host.detach("reloadable");
     }
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -98,7 +100,7 @@ it("rolls back setup and retains captured resources until release", async () => 
 });
 it("rejects incompatible hook contracts and plugin IDs and awaits barriers", async () => {
   const host = new PluginHost();
-  await expect(host.attach({ id: "", setup() {} })).rejects.toThrow();
+  await expect(host.attach({ id: "", setup() { } })).rejects.toThrow();
   await host.initialize([
     {
       id: "test",
@@ -118,7 +120,7 @@ it("rejects incompatible hook contracts and plugin IDs and awaits barriers", asy
     host.attach({
       id: "foreign",
       setup(tessar) {
-        tessar.hook("test.barrier", () => {}, { kind: "barrier", version: 2 });
+        tessar.hook("test.barrier", () => { }, { kind: "barrier", version: 2 });
       },
     }),
   ).rejects.toMatchObject({ code: "RegistrationConflict" });
@@ -155,7 +157,7 @@ it("protects shutdown cleanup from notification overrides", async () => {
     host.attach({
       id: "override",
       setup(tessar) {
-        tessar.hook("shutdown", () => {}, {
+        tessar.hook("shutdown", () => { }, {
           kind: "notification",
         });
       },
@@ -191,39 +193,51 @@ it("releases capability IDs on rollback and detach without changing captured lea
   const captured = host.capture();
   try {
     await host.detach("old");
-    await expect(host.attach({ id: "failed", setup(context) {
-      context.registry.register("test", "shared", "failed");
-      throw Error("setup failed");
-    } })).rejects.toThrow("setup failed");
+    await expect(host.attach({
+      id: "failed", setup(context) {
+        context.registry.register("test", "shared", "failed");
+        throw Error("setup failed");
+      }
+    })).rejects.toThrow("setup failed");
     // A retained context from a detached slot must not reserve live IDs.
     stale.registry.register("test", "detached-only", "ignored");
-    await host.attach({ id: "replacement", setup(context) {
-      context.registry.register("test", "shared", "new");
-      context.registry.register("test", "detached-only", "new");
-    } });
+    await host.attach({
+      id: "replacement", setup(context) {
+        context.registry.register("test", "shared", "new");
+        context.registry.register("test", "detached-only", "new");
+      }
+    });
     expect(captured.find("test", "shared")).toBe("old");
     expect(host.registrations().map(value => value.value)).toEqual(["new", "new"]);
     await captured.release();
-    await expect(host.attach({ id: "duplicate", setup(context) {
-      context.registry.register("test", "shared", "conflict");
-    } })).rejects.toMatchObject({ code: "RegistrationConflict" });
+    await expect(host.attach({
+      id: "duplicate", setup(context) {
+        context.registry.register("test", "shared", "conflict");
+      }
+    })).rejects.toMatchObject({ code: "RegistrationConflict" });
   } finally { await captured.release(); await host.dispose(); }
 });
 
 it("keeps capability kind and ID separate and checks initial capabilities", async () => {
-  const host = new PluginHost({ values: [{
-    kind: "initial", id: "shared", value: "builtin", version: 1,
-    pluginId: "builtin", pluginVersion: 1, configurationId: null,
-  }] });
+  const host = new PluginHost({
+    values: [{
+      kind: "initial", id: "shared", value: "builtin", version: 1,
+      pluginId: "builtin", pluginVersion: 1, configurationId: null,
+    }]
+  });
   try {
-    await host.attach({ id: "distinct", setup(context) {
-      context.registry.register("a:b", "c", 1);
-      context.registry.register("a", "b:c", 2);
-      context.registry.register("other", "shared", 3);
-    } });
-    await expect(host.attach({ id: "duplicate", setup(context) {
-      context.registry.register("initial", "shared", "conflict");
-    } })).rejects.toMatchObject({ code: "RegistrationConflict" });
+    await host.attach({
+      id: "distinct", setup(context) {
+        context.registry.register("a:b", "c", 1);
+        context.registry.register("a", "b:c", 2);
+        context.registry.register("other", "shared", 3);
+      }
+    });
+    await expect(host.attach({
+      id: "duplicate", setup(context) {
+        context.registry.register("initial", "shared", "conflict");
+      }
+    })).rejects.toMatchObject({ code: "RegistrationConflict" });
     expect(host.registrations().map(value => value.value)).toEqual(["builtin", 1, 2, 3]);
   } finally { await host.dispose(); }
 });
@@ -231,12 +245,14 @@ it("keeps capability kind and ID separate and checks initial capabilities", asyn
 it("never reuses a handler id after a hook is disposed", async () => {
   const host = new PluginHost();
   try {
-    await host.attach({ id: "ids", setup(tessar) {
-      const first = tessar.hook("test.value", () => {});
-      tessar.hook("test.value", () => {});
-      first();
-      tessar.hook("test.value", () => {});
-    } });
+    await host.attach({
+      id: "ids", setup(tessar) {
+        const first = tessar.hook("test.value", () => { });
+        tessar.hook("test.value", () => { });
+        first();
+        tessar.hook("test.value", () => { });
+      }
+    });
     const lease = host.capture();
     const ids = lease.handlers.map((handler) => handler.id);
     await lease.release();

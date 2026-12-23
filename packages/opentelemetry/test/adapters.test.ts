@@ -306,10 +306,12 @@ it("exports one shared trace through all three adapters without mixing their map
       role: "system", content: [{ type: "text", text: "You are a weather assistant.\n\nUse Celsius." }],
     });
     expect(JSON.parse(String(read(lmTurn.attributes, "lmnr.span.output")))).toEqual([
-      { role: "assistant", content: [
-        { type: "reasoning", text: "The tool reported sunny weather." },
-        { type: "text", text: "It is sunny" },
-      ] },
+      {
+        role: "assistant", content: [
+          { type: "reasoning", text: "The tool reported sunny weather." },
+          { type: "text", text: "It is sunny" },
+        ]
+      },
     ]);
     expect(laminar.some(span => read(span.attributes, "lmnr.span.type") === "TOOL")).toBe(true);
     const lmResource = received.get("/laminar/v1/traces")!.payloads[0]!.resourceSpans[0]!.resource.attributes;
@@ -326,7 +328,7 @@ it("exports one shared trace through all three adapters without mixing their map
     ).toBe("Basic " + Buffer.from("pk-test:sk-test").toString("base64"));
     expect(
       received.get("/api/public/otel/v1/traces")!.headers[
-        "x-langfuse-ingestion-version"
+      "x-langfuse-ingestion-version"
       ],
     ).toBe("4");
     expect(received.get("/laminar/v1/traces")!.headers.authorization).toBe(

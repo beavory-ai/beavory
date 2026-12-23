@@ -68,12 +68,12 @@ describe("run context", () => {
   });
 
   it("rejects a context whose schema output is not an object", () => {
-    const graph = new Graph({ id: "scalar", state, contextSchema: z.string() }).node("a", () => {}).edge("a", END).start("a");
+    const graph = new Graph({ id: "scalar", state, contextSchema: z.string() }).node("a", () => { }).edge("a", END).start("a");
     expect(() => graph.stream({}, { context: "t1" })).toThrow(expect.objectContaining({ code: "InvalidData", details: expect.objectContaining({ target: "context" }) }));
   });
 
   it("rejects a context without a contextSchema as InvalidConfiguration", () => {
-    const graph = new Graph({ id: "plain", state }).node("a", () => {}).edge("a", END).start("a");
+    const graph = new Graph({ id: "plain", state }).node("a", () => { }).edge("a", END).start("a");
     expect(() => graph.stream({}, { context: { tenantId: "t1" } as never })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });
 

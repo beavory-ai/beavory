@@ -88,9 +88,11 @@ test("records stay served after a defining plugin detaches; drifted stored rows 
   const backend = createMemoryBackend();
   const definer = (id: string) => ({ id, setup(tessar: PluginContext) { tessar.storage.records.define(notes); } });
   const agent = new Agent({ id: "drift-agent", model: new MockModel([]) });
-  const controller = new Controller({ id: "drift-controller", agent, plugins: [
-    { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }, definer("first"), definer("second"),
-  ] });
+  const controller = new Controller({
+    id: "drift-controller", agent, plugins: [
+      { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }, definer("first"), definer("second"),
+    ]
+  });
   const host = await start({ controllers: [controller] }); server = host.server;
   const path = `/api/agents/${agent.id}/records/notes`;
   await controller.plugins.detach("first");

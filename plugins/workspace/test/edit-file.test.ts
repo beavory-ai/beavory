@@ -52,10 +52,12 @@ it("matches LF input in a CRLF file while preserving the BOM and untouched bytes
   const path = "order.ts";
   const target = join(root, path);
   await writeFile(target, "\uFEFFfirst\r\nsecond\r\nkeep\nlast");
-  await createEditFile({ root }).execute({ path, edits: [
-    { oldText: "first\nsecond", newText: "mới\nsecond" },
-    { oldText: "last", newText: "" },
-  ] }, context);
+  await createEditFile({ root }).execute({
+    path, edits: [
+      { oldText: "first\nsecond", newText: "mới\nsecond" },
+      { oldText: "last", newText: "" },
+    ]
+  }, context);
   expect(await readFile(target, "utf8")).toBe("\uFEFFmới\r\nsecond\r\nkeep\n");
 });
 
@@ -66,9 +68,11 @@ it("checks all edits and rejects overlap, missing text and ambiguous text before
   await writeFile(target, existing);
   const edit = createEditFile({ root });
   for (const oldText of ["second third", "absent", "repeat"]) {
-    await expect(edit.execute({ path, edits: [
-      { oldText: "first second", newText: "updated" }, { oldText, newText: "replacement" },
-    ] }, context)).rejects.toHaveProperty("code", "InvalidEdit");
+    await expect(edit.execute({
+      path, edits: [
+        { oldText: "first second", newText: "updated" }, { oldText, newText: "replacement" },
+      ]
+    }, context)).rejects.toHaveProperty("code", "InvalidEdit");
     expect(await readFile(target, "utf8")).toBe(existing);
   }
 });
@@ -112,9 +116,11 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   const path = "order.ts";
   await writeFile(join(root, path), "original\n");
   const call = (name: string, args: Record<string, string | { oldText: string; newText: string }[]>) => ({
-    response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: name, toolName: name, arguments: args },
-    ])) },
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolCallId: name, toolName: name, arguments: args },
+      ]))
+    },
   });
   const agent = new Agent({
     id: "standalone-files",

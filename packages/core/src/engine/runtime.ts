@@ -37,7 +37,7 @@ export function standaloneRuntime(
   tools: readonly Tool[],
 ): ExecutionRuntime {
   const backend = guardStorage(createMemoryBackend());
-  const report = () => {};
+  const report = () => { };
   return {
     backend,
     queries: new StateQueries(backend),

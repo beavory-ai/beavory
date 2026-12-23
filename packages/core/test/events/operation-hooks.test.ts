@@ -104,7 +104,7 @@ it.each(["fork", "rename", "delete"] as const)(
           : operation === "delete"
             ? session.thread.delete()
             : session.thread.fork();
-      await expect(callSession().then(() => {})).rejects.toMatchObject({
+      await expect(callSession().then(() => { })).rejects.toMatchObject({
         code: "OperationDenied",
       });
       expect(await getThread(controller, first.id)).not.toBeNull();
@@ -126,8 +126,8 @@ it.each(["fork", "rename", "delete"] as const)(
       await expect(
         operation === "rename"
           ? renameThread(controller, foreign.id, "bad", {
-              scope: { user: "a" },
-            })
+            scope: { user: "a" },
+          })
           : operation === "delete"
             ? deleteThread(controller, foreign.id, { scope: { user: "a" } })
             : forkThread(controller, foreign.id, { scope: { user: "a" } }),
@@ -397,7 +397,7 @@ it.each(["fork", "rename", "delete"] as const)(
           : operation === "rename"
             ? renameThread(controller, thread.id, "new")
             : deleteThread(controller, thread.id)
-        ).then(() => {}),
+        ).then(() => { }),
       ).rejects.toThrow("storage failed");
       expect(seen).toEqual([]);
       expect(await getThread(controller, thread.id)).not.toBeNull();
@@ -423,8 +423,8 @@ it("awaits model policy, keeps selection on denial and exposes the correct Sessi
               expect(context.session).toBe(expectedSession);
               expect(context.session.model.get()).toBe(
                 event.payload.previous.providerId +
-                  "/" +
-                  event.payload.previous.modelId,
+                "/" +
+                event.payload.previous.modelId,
               );
               await Promise.resolve();
               return deny ? { decision: "deny" } : { decision: "allow" };

@@ -15,7 +15,7 @@ it("exports identity metadata without leaking runtime capabilities", () => {
   const event = new EventEnvelope(Notice, "hello", {
     threadId: "t",
     state: { secret: true },
-    effects: { execute: () => {} },
+    effects: { execute: () => { } },
   } as never);
   expect(event.type).toBe(Notice);
   expect(event.threadId).toBe("t");

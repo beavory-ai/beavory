@@ -27,9 +27,13 @@ afterEach(async () => {
 it("reads a line range through a standalone Agent and preserves UTF-8 and CRLF", async () => {
   await writeFile(join(root, "orders.ts"), "first\r\n\u0111\u00e3 tr\u1ea3 \u{1f642}\r\nlast");
   const model = new MockModel([
-    { response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "read", toolName: "look", arguments: { path: "orders.ts", startLine: 2, limit: 1 } },
-    ])) } },
+    {
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "read", toolName: "look", arguments: { path: "orders.ts", startLine: 2, limit: 1 } },
+        ]))
+      }
+    },
     { text: "done" },
   ]);
   const agent = new Agent({ id: "reader", model, tools: { look: createReadFile({ root }) } });

@@ -22,7 +22,7 @@ const start = {
 function adapter(chunks: readonly any[]): ModelAdapter {
   return {
     ref,
-    validate() {},
+    validate() { },
     async *stream() {
       yield* chunks;
     },
@@ -53,7 +53,7 @@ it("keeps a received complete response successful when cancellation arrives afte
   const abort = new AbortController();
   const source: ModelAdapter = {
     ref,
-    validate() {},
+    validate() { },
     async *stream() {
       yield {
         type: "response",
@@ -89,7 +89,7 @@ it.each([false, true])("cancels a stalled adapter with complete response %s", as
   };
   const source: ModelAdapter = {
     ref,
-    validate() {},
+    validate() { },
     stream: () => ({ [Symbol.asyncIterator]: () => iterator }),
   };
   const stream = streamModel(source, request, { signal: abort.signal });

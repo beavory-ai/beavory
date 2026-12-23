@@ -116,7 +116,8 @@ it("rejects a tool call start without its tool name", async () => {
     { type: "tool.call.start", ...identity, startedAt: time, boundary: "observed", toolCallId: "call-1" },
     { type: "tool.call.end", ...identity, startedAt: time, endedAt: time, boundary: "observed", status: "interrupted", toolCallId: "call-1" },
   ] as unknown as import("../../src/models/contract.js").ModelChunk[];
-  const h = await MockRuntime.create({ modelScripts: [
+  const h = await MockRuntime.create({
+    modelScripts: [
       { chunks, response: { message: new AssistantMessage("done", { id: "bad" }) } },
     ],
   });

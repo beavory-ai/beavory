@@ -26,16 +26,18 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     return stage(batch);
   };
   let decisions = 0;
-  const h = await MockRuntime.create({ backend, modelScripts: [{ text: "unexpected" }], plugins: [{
-    id: "stop-first",
-    setup(tessar) {
-      tessar.hook(streamHooks.before, (event) => {
-        expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
-        decisions++;
-        return { decision: "stop", reason: "initial policy" };
-      });
-    },
-  }] });
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ text: "unexpected" }], plugins: [{
+      id: "stop-first",
+      setup(tessar) {
+        tessar.hook(streamHooks.before, (event) => {
+          expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
+          decisions++;
+          return { decision: "stop", reason: "initial policy" };
+        });
+      },
+    }]
+  });
   try {
     const thread = await h.createThread();
     const stream = h.admit({

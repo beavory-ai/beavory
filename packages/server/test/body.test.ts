@@ -7,15 +7,17 @@ import { ServerApplication } from "../src/http/application.js";
 import { start, startServer } from "./helpers.js";
 
 function application() {
-  return { async request(path: string, init: RequestInit) {
-    try {
-      const request = limitBody(new Request("http://test" + path, init));
-      return Response.json(await body({ readJson: () => request.json() }, ["input"]));
-    } catch (error) {
-      const { status, payload } = describeHttpError(error);
-      return Response.json(payload, { status });
+  return {
+    async request(path: string, init: RequestInit) {
+      try {
+        const request = limitBody(new Request("http://test" + path, init));
+        return Response.json(await body({ readJson: () => request.json() }, ["input"]));
+      } catch (error) {
+        const { status, payload } = describeHttpError(error);
+        return Response.json(payload, { status });
+      }
     }
-  } };
+  };
 }
 
 test("rejects an oversized declared body before reading it", async () => {

@@ -46,8 +46,10 @@ function webRequest(request: FastifyRequest, reply: FastifyReply, prefix: string
   else reply.raw.once("close", disconnect);
   const requestSignal = request.signal;
   const signal = requestSignal ? AbortSignal.any([connection.signal, requestSignal]) : connection.signal;
-  return new Request(url, { method: request.method, headers, signal,
-    body: body?.length && !BODYLESS_METHODS.has(request.method) ? new Uint8Array(body) : undefined });
+  return new Request(url, {
+    method: request.method, headers, signal,
+    body: body?.length && !BODYLESS_METHODS.has(request.method) ? new Uint8Array(body) : undefined
+  });
 }
 
 /** Whether Tessar's wildcard route caught a path no Tessar route matches: such a request is the app's to answer. */

@@ -100,7 +100,7 @@ export class BackgroundCommands {
     const child = await launch();
     const file = createWriteStream(outputPath);
     // An I/O error (full disk, removed directory) loses only the log file; command_output keeps the output's tail.
-    file.on("error", () => {});
+    file.on("error", () => { });
     const output = new CommandOutput(this.#maxOutputBytes);
     const reading = new AbortController();
     let written = 0;
@@ -114,15 +114,15 @@ export class BackgroundCommands {
     };
     const exited = Promise.all([
       child.exited.catch(() => ({ exitCode: null })),
-      readOutput(child.stdout, write, reading.signal).catch(() => {}),
-      readOutput(child.stderr, write, reading.signal).catch(() => {}),
+      readOutput(child.stdout, write, reading.signal).catch(() => { }),
+      readOutput(child.stderr, write, reading.signal).catch(() => { }),
     ]).then(async ([{ exitCode }]) => {
       job.running = false;
       job.exitCode = exitCode;
       if (!job.stopped && !session.isDisposed())
         session.followUp(`Background command ${jobId} exited with code ${exitCode}. Read its output with ${this.outputTool}.`)
-          .catch(() => {});
-      await finished(file.end()).catch(() => {});
+          .catch(() => { });
+      await finished(file.end()).catch(() => { });
     });
     const job: Job = {
       sessionId: session.id,
@@ -132,7 +132,7 @@ export class BackgroundCommands {
       output,
       stop: async () => {
         job.stopped = true;
-        await Promise.race([child.kill().catch(() => {}).then(() => exited), delay(STOP_TIMEOUT_MS, undefined, { ref: false })]);
+        await Promise.race([child.kill().catch(() => { }).then(() => exited), delay(STOP_TIMEOUT_MS, undefined, { ref: false })]);
         reading.abort();
         await exited;
       },

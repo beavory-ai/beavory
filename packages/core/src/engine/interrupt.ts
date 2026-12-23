@@ -38,7 +38,7 @@ export interface InterruptionDefinition<
  * Plugin packages declare the interruptions their hooks suspend with here, by id, so typed Agents list them in
  * `InterruptOf`: `declare module "@tessar/core" { interface InterruptionMap { approval: typeof approval } }`.
  */
-export interface InterruptionMap {}
+export interface InterruptionMap { }
 export function defineInterruption<
   R extends z.ZodType,
   D extends ResolvedDecision,

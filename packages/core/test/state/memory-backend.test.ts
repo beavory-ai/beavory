@@ -13,11 +13,13 @@ it("reuses unchanged immutable messages across checkpoints while isolating edits
   const commit = new CommitCoordinator(backend);
   const first = initialBatch();
   first.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("history", { id: "message" }))];
-  first.records = [{ kind: "streams", id: "stream", threadId: "t1", data: {
-    id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
-    reason: null, startedAt: first.checkpoint.createdAt, endedAt: first.checkpoint.createdAt,
-    durationMs: 0, error: null, directUsage: aggregateUsage([]), outputMessageIds: [], output: null,
-  } }];
+  first.records = [{
+    kind: "streams", id: "stream", threadId: "t1", data: {
+      id: "stream", threadId: "t1", scope: {}, status: "completed", triggerMessageId: null,
+      reason: null, startedAt: first.checkpoint.createdAt, endedAt: first.checkpoint.createdAt,
+      durationMs: 0, error: null, directUsage: aggregateUsage([]), outputMessageIds: [], output: null,
+    }
+  }];
   const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
   try {
     await commit.commit(first, lease);

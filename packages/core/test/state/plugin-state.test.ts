@@ -190,10 +190,12 @@ it("parses what migrate returns before storing it", async () => {
 
 it("parses what the fork function returns before storing it in the forked thread", async () => {
   const backend = createMemoryBackend();
-  const source = await new ThreadService(backend).create({}, { pluginStates: [{
-    pluginId: "test", namespace: "labelled", ownerType: "thread", ownerId: "source",
-    version: 1, revision: 1, data: { count: 5, label: "source" },
-  }] });
+  const source = await new ThreadService(backend).create({}, {
+    pluginStates: [{
+      pluginId: "test", namespace: "labelled", ownerType: "thread", ownerId: "source",
+      version: 1, revision: 1, data: { count: 5, label: "source" },
+    }]
+  });
   const definition = definePluginState({
     pluginId: "test", namespace: "labelled", version: 1, schema: labelledSchema, initial: { count: 0 },
     fork: (value) => ({ count: value.count * 2 }),
@@ -212,18 +214,22 @@ it("parses what the fork function returns before storing it in the forked thread
 it("fails to read state stored by an earlier shape of the same version", async () => {
   const memory = createMemoryBackend();
   // Both hosts share the backend; each one closes the backend it registered when it is disposed.
-  const backend = { ...memory, close: async () => {} };
-  const writer: Plugin = { id: "notes", setup(tessar) {
-    const notes = tessar.state.define({ namespace: "notes", version: 1, schema: counterSchema, initial: { count: 0 } });
-    tessar.hook("turn.start", (_event, context) => context.state.update(notes, { count: 1 }));
-  } };
+  const backend = { ...memory, close: async () => { } };
+  const writer: Plugin = {
+    id: "notes", setup(tessar) {
+      const notes = tessar.state.define({ namespace: "notes", version: 1, schema: counterSchema, initial: { count: 0 } });
+      tessar.hook("turn.start", (_event, context) => context.state.update(notes, { count: 1 }));
+    }
+  };
   let failure: unknown;
-  const reader: Plugin = { id: "notes", setup(tessar) {
-    const notes = tessar.state.define({ namespace: "notes", version: 1, schema: z.object({ title: z.string() }), initial: { title: "" } });
-    tessar.hook("turn.start", (_event, context) => {
-      try { context.state.get(notes); } catch (error) { failure = error; }
-    });
-  } };
+  const reader: Plugin = {
+    id: "notes", setup(tessar) {
+      const notes = tessar.state.define({ namespace: "notes", version: 1, schema: z.object({ title: z.string() }), initial: { title: "" } });
+      tessar.hook("turn.start", (_event, context) => {
+        try { context.state.get(notes); } catch (error) { failure = error; }
+      });
+    }
+  };
   const first = await openHarness(backend, writer);
   const thread = await first.createThread();
   try {
@@ -268,10 +274,12 @@ it("rejects at define a schema whose output does not parse again as its input", 
 
 it("migrates the source value before the fork function and stores its result at the current version", async () => {
   const backend = createMemoryBackend();
-  const source = await new ThreadService(backend).create({}, { pluginStates: [{
-    pluginId: "test", namespace: "labelled", ownerType: "thread", ownerId: "source",
-    version: 1, revision: 1, data: 4,
-  }] });
+  const source = await new ThreadService(backend).create({}, {
+    pluginStates: [{
+      pluginId: "test", namespace: "labelled", ownerType: "thread", ownerId: "source",
+      version: 1, revision: 1, data: 4,
+    }]
+  });
   let received: unknown;
   const definition = definePluginState({
     pluginId: "test", namespace: "labelled", version: 2, schema: labelledSchema, initial: { count: 0 },

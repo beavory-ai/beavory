@@ -53,7 +53,7 @@ export function domainList(value: unknown, name: string): readonly string[] {
     const valid = address
       ? !wildcard && (isIP(host) === IPV4 ? host === raw : isIP(literal) === IPV6)
       : (host === lower || domainToUnicode(host) === lower)
-        && host.length <= MAX_DOMAIN_LENGTH && host.split(".").every((label) => DOMAIN_LABEL.test(label));
+      && host.length <= MAX_DOMAIN_LENGTH && host.split(".").every((label) => DOMAIN_LABEL.test(label));
     if (!valid) invalidConfiguration(`sandbox.${name}[${index}] must be a host name as the proxy reads it, optionally starting with *., or an IP address (IPv4 as a dotted quad)`);
     return wildcard ? `${WILDCARD_PREFIX}${host}` : host;
   });

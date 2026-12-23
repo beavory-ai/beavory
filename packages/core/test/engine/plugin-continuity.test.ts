@@ -18,18 +18,26 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
-      tessar.tools.register(defineTool({ name: "work", description: "Work",
-        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
+      tessar.tools.register(defineTool({
+        name: "work", description: "Work",
+        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok"
+      }));
     },
   });
   const harness = await MockRuntime.create({
-    plugins: [plugin(false), { id: "policy", setup(tessar) {
-      tessar.interruptions.register(approval);
-      tessar.hook("tool.before", (_event, context) => context.suspend(approval));
-    } }],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "work", toolName: "work", arguments: {} },
-    ])) } }, { text: "done" }],
+    plugins: [plugin(false), {
+      id: "policy", setup(tessar) {
+        tessar.interruptions.register(approval);
+        tessar.hook("tool.before", (_event, context) => context.suspend(approval));
+      }
+    }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "work", toolName: "work", arguments: {} },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const pending = await harness.agent.generate("work");

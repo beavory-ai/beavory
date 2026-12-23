@@ -27,7 +27,7 @@ it("maps sequential tool calls, structured results and definitions without movin
             spans.push(...batch.map((span) => this.mapSpan(span)));
             done({ code: 0 });
           },
-          async shutdown() {},
+          async shutdown() { },
         };
       }
     })();
@@ -120,7 +120,7 @@ it("exports no prompt, response or tool content when content is false", async ()
     override createExporter(): SpanExporter {
       return {
         export: (batch, done) => { spans.push(...batch); done({ code: 0 }); },
-        async shutdown() {},
+        async shutdown() { },
       };
     }
   }
@@ -134,9 +134,13 @@ it("exports no prompt, response or tool content when content is false", async ()
     instructions: "SECRET-INSTRUCTIONS",
     tools: { lookup },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "c1", toolName: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolCallId: "c1", toolName: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
+          ]))
+        }
+      },
       { text: "SECRET-ANSWER" },
     ],
     plugins: [new OpenTelemetryPlugin({ realtime: true, content: false, adapters: [new Raw()] })],

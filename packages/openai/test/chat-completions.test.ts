@@ -20,7 +20,7 @@ import { encodeInput } from "../src/codec.js";
 function sse(chunks: unknown[]) {
   return new Response(
     chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") +
-      "data: [DONE]\n\n",
+    "data: [DONE]\n\n",
     {
       headers: { "Content-Type": "text/event-stream" },
     },
@@ -163,44 +163,44 @@ it("executes fragmented parallel function calls and replays reasoning/tool ident
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("calls", {
-              role: "assistant",
-              reasoning_content: "reason",
-              tool_calls: [
-                {
-                  index: 1,
-                  id: "call-b",
-                  type: "function",
-                  function: { name: "add", arguments: '{"value":' },
-                },
-                {
-                  index: 0,
-                  id: "call-a",
-                  type: "function",
-                  function: { name: "add", arguments: '{"value":1}' },
-                },
-              ],
-            }),
-            chunk("calls", {
-              reasoning_content: "ing",
-              tool_calls: [{ index: 1, function: { arguments: "2}" } }],
-            }),
-            chunk("calls", {}, "tool_calls"),
-            {
-              id: "calls",
-              choices: [],
-              usage: {
-                prompt_tokens: 100,
-                completion_tokens: 20,
-                total_tokens: 120,
-                prompt_tokens_details: {
-                  cached_tokens: 40,
-                  cache_write_tokens: 30,
-                },
-                completion_tokens_details: { reasoning_tokens: 10 },
+          chunk("calls", {
+            role: "assistant",
+            reasoning_content: "reason",
+            tool_calls: [
+              {
+                index: 1,
+                id: "call-b",
+                type: "function",
+                function: { name: "add", arguments: '{"value":' },
               },
+              {
+                index: 0,
+                id: "call-a",
+                type: "function",
+                function: { name: "add", arguments: '{"value":1}' },
+              },
+            ],
+          }),
+          chunk("calls", {
+            reasoning_content: "ing",
+            tool_calls: [{ index: 1, function: { arguments: "2}" } }],
+          }),
+          chunk("calls", {}, "tool_calls"),
+          {
+            id: "calls",
+            choices: [],
+            usage: {
+              prompt_tokens: 100,
+              completion_tokens: 20,
+              total_tokens: 120,
+              prompt_tokens_details: {
+                cached_tokens: 40,
+                cache_write_tokens: 30,
+              },
+              completion_tokens_details: { reasoning_tokens: 10 },
             },
-          ])
+          },
+        ])
         : completed("done", "answer");
     },
   });
@@ -422,11 +422,11 @@ it.each(["missing", "duplicate"])(
           kind === "missing"
             ? []
             : [0, 1].map((index) => ({
-                index,
-                id: "same-id",
-                type: "function",
-                function: { name: "tool", arguments: "{}" },
-              }));
+              index,
+              id: "same-id",
+              type: "function",
+              function: { name: "tool", arguments: "{}" },
+            }));
         return sse([
           chunk("bad", { tool_calls }),
           chunk("bad", {}, "tool_calls"),
@@ -565,19 +565,19 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("call", {
-              reasoning_content: "Check permission",
-              tool_calls: [
-                {
-                  index: 0,
-                  id: "call-id",
-                  type: "function",
-                  function: { name: "write", arguments: "{}" },
-                },
-              ],
-            }),
-            chunk("call", {}, "tool_calls"),
-          ])
+          chunk("call", {
+            reasoning_content: "Check permission",
+            tool_calls: [
+              {
+                index: 0,
+                id: "call-id",
+                type: "function",
+                function: { name: "write", arguments: "{}" },
+              },
+            ],
+          }),
+          chunk("call", {}, "tool_calls"),
+        ])
         : completed("done", "answer-" + bodies.length);
     },
   });
@@ -678,10 +678,10 @@ it("keeps tool-call identity when a stream repeats it across chunks", async () =
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("calls", { role: "assistant", ...call('{"value":') }),
-            chunk("calls", call("1}")),
-            chunk("calls", {}, "tool_calls"),
-          ])
+          chunk("calls", { role: "assistant", ...call('{"value":') }),
+          chunk("calls", call("1}")),
+          chunk("calls", {}, "tool_calls"),
+        ])
         : completed("done", "answer");
     },
   });
@@ -724,19 +724,23 @@ it("orders draft tool-call parts like the committed message when a lower index l
 });
 
 it("fails a tool call whose identity changes after it started", async () => {
-  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
-    chunk("calls", { role: "assistant", ...toolCallDelta(0, { id: "call-a", name: "add", arguments: "{}" }) }),
-    chunk("calls", toolCallDelta(0, { id: "call-z" })),
-    chunk("calls", {}, "tool_calls"),
-  ])) }).generate("go");
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("calls", { role: "assistant", ...toolCallDelta(0, { id: "call-a", name: "add", arguments: "{}" }) }),
+      chunk("calls", toolCallDelta(0, { id: "call-z" })),
+      chunk("calls", {}, "tool_calls"),
+    ]))
+  }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidModelStream" } });
 });
 
 it("fails a tool call whose identity never completes", async () => {
-  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
-    chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "add", arguments: "{}" }) }),
-    chunk("calls", {}, "tool_calls"),
-  ])) }).generate("go");
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "add", arguments: "{}" }) }),
+      chunk("calls", {}, "tool_calls"),
+    ]))
+  }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { code: "ProviderResponse", message: "Missing function identity" } });
 });
 
@@ -766,18 +770,22 @@ it("skips empty text and reasoning deltas, so they open no part", async () => {
 });
 
 it("still rejects Chat content that is not text", async () => {
-  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
-    chunk("bad", { role: "assistant", content: 1 }),
-    chunk("bad", {}, "stop"),
-  ])) }).generate("go");
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("bad", { role: "assistant", content: 1 }),
+      chunk("bad", {}, "stop"),
+    ]))
+  }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat content must be text" } });
 });
 
 it("rejects a Chat refusal that is not text", async () => {
-  const outcome = await new Agent({ id: randomUUID(), model: chatModel(() => sse([
-    chunk("bad", { role: "assistant", refusal: 1 }),
-    chunk("bad", {}, "stop"),
-  ])) }).generate("go");
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("bad", { role: "assistant", refusal: 1 }),
+      chunk("bad", {}, "stop"),
+    ]))
+  }).generate("go");
   expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat refusal must be text" } });
 });
 
@@ -792,11 +800,11 @@ it("keeps a tool call whose argument deltas are empty strings", async () => {
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("calls", { role: "assistant", tool_calls: [{ index: 0, id: "call-p", type: "function", function: { name: "ping", arguments: "" } }] }),
-            chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "" } }] }),
-            chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }),
-            chunk("calls", {}, "tool_calls"),
-          ])
+          chunk("calls", { role: "assistant", tool_calls: [{ index: 0, id: "call-p", type: "function", function: { name: "ping", arguments: "" } }] }),
+          chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "" } }] }),
+          chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }),
+          chunk("calls", {}, "tool_calls"),
+        ])
         : completed("done", "answer");
     },
   });

@@ -10,7 +10,7 @@ import { createRunCode } from "../src/index.js";
 import { renderToolDeclaration } from "../src/declarations.js";
 import { buildRunCode } from "../src/run-code.js";
 
-const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => { } } as unknown as ToolExecutionContext;
 const empty = z.object({});
 
 const list = defineTool({ name: "list", description: "List numbers", inputSchema: empty, execute: () => [1, 2, 3] });
@@ -105,7 +105,8 @@ describe("createRunCode", () => {
   it("gives inner tools a derived context", async () => {
     const ids: string[] = [];
     const emitted: JsonValue[] = [];
-    const probe = defineTool({ progressSchema: z.json(),
+    const probe = defineTool({
+      progressSchema: z.json(),
       name: "probe",
       description: "Probe",
       inputSchema: empty,
@@ -123,7 +124,8 @@ describe("createRunCode", () => {
 
   it("emits a status before and after each inner call", async () => {
     const emitted: JsonValue[] = [];
-    const probe = defineTool({ progressSchema: z.json(),
+    const probe = defineTool({
+      progressSchema: z.json(),
       name: "probe",
       description: "Probe",
       inputSchema: z.object({ fail: z.boolean() }),
@@ -301,8 +303,8 @@ describe("createRunCode", () => {
       location: "local",
       root: ".",
       hostRoot: ".",
-      start: async () => {},
-      close: async () => {},
+      start: async () => { },
+      close: async () => { },
       spawn: async (file, options) => {
         spawned.push([file, options]);
         return spawnNode([...options!.args!]);
@@ -324,7 +326,7 @@ describe("createRunCode", () => {
     const echo = defineTool({ name: "echo", description: "Echo", inputSchema: z.object({ s: z.string() }), execute: ({ s }) => s.length });
     const timedOut = await buildRunCode({ tools: { t: [list] }, timeoutMs: 50 }, undefined, stubborn()).execute({ code: "" }, context);
     expect(data(timedOut)).toMatchObject({ error: { name: "CodeTimeout" } });
-    const tooLarge = await buildRunCode({ tools: { t: [echo] } }, undefined, stubborn((fns) => void fns["t.echo"]!({ s: "x".repeat(1_000_001) }).catch(() => {})))
+    const tooLarge = await buildRunCode({ tools: { t: [echo] } }, undefined, stubborn((fns) => void fns["t.echo"]!({ s: "x".repeat(1_000_001) }).catch(() => { })))
       .execute({ code: "" }, context);
     expect(data(tooLarge)).toMatchObject({ error: { name: "CodeValueTooLarge" } });
   });

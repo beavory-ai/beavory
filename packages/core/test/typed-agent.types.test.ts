@@ -140,9 +140,9 @@ test("hooks read the execution context as JSON", () => {
 });
 
 const schema = z.object({ tenantId: z.string() });
-class Plain extends Agent {}
-class WithModel extends Agent<ModelRef> {}
-class Support extends Agent<ModelRef, { refund: typeof refund }, typeof schema> {}
+class Plain extends Agent { }
+class WithModel extends Agent<ModelRef> { }
+class Support extends Agent<ModelRef, { refund: typeof refund }, typeof schema> { }
 
 test("subclasses keep their call, outcome and Session types", () => {
   void (async () => {

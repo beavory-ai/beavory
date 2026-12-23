@@ -19,9 +19,13 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
     execute: () => { if (fails) throw Error("Tool failed"); return "done"; },
   });
   const h = await MockRuntime.create({
-    tools: { work }, modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "work", toolCallId: "work", arguments: {} },
-    ])) } }, { text: "answer" }],
+    tools: { work }, modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "work", toolCallId: "work", arguments: {} },
+        ]))
+      }
+    }, { text: "answer" }],
   });
   try {
     const stream = h.agent.stream("work");
@@ -176,11 +180,11 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
     inputSchema: z.object({}),
     execute: async (_input, context) => {
       for await (const _ of context.models.stream({
-          model,
-          instructions: normalizeInstruction(""),
-          messages: [],
-          tools: [],
-        })) {
+        model,
+        instructions: normalizeInstruction(""),
+        messages: [],
+        tools: [],
+      })) {
       }
       return "done";
     },
@@ -192,13 +196,13 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
       new AssistantMessage(
         call === 1
           ? [
-              {
-                type: "tool-call",
-                toolCallId: "work",
-                toolName: "work",
-                arguments: {},
-              },
-            ]
+            {
+              type: "tool-call",
+              toolCallId: "work",
+              toolName: "work",
+              arguments: {},
+            },
+          ]
           : "answer",
       ),
     );

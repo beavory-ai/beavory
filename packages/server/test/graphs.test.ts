@@ -437,7 +437,7 @@ describe("graph routes", () => {
     expect(observed).toBeUndefined();
     expect((await call(path, "POST", { reason: "user left" }, "u1")).status).toBe(204);
     expect(observed).toMatchObject({ code: "Cancelled", message: "user left" });
-    expect((await store.get("waits", runId)) ).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
+    expect((await store.get("waits", runId))).toMatchObject({ status: "cancelled", error: { code: "Cancelled", message: "user left" } });
     // Like every outcome on the wire, its error is a safe error, without the message.
     expect(await pending).toMatchObject({ status: 200, data: { runId, status: "cancelled", error: { code: "Cancelled" } } });
     expect(await call(path, "POST", {}, "u1")).toMatchObject({ status: 409, data: { error: { code: "GraphRunConflict" } } });

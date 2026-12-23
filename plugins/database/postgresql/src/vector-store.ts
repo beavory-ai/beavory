@@ -28,7 +28,7 @@ export interface PostgresqlVectorStoreOptions<Metadata extends JsonObject = Json
 }
 
 export class PostgresqlVectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
-implements VectorStore<Metadata, MetadataInput> {
+  implements VectorStore<Metadata, MetadataInput> {
   readonly #db: Database;
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;

@@ -40,7 +40,8 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const directory = await mkdtemp(join(tmpdir(), "tessar-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
-  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),

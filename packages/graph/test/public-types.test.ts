@@ -33,12 +33,14 @@ if (false) {
   graph.interruption(defineNodeInterruption({ id: "bad", version: 1, responseSchema, resolve: (answer) => ({ team: answer }) }));
   // @ts-expect-error an interruption's resolve may only write declared state fields
   graph.interruption(defineNodeInterruption({ id: "field", version: 1, responseSchema, resolve: () => ({ notAField: 1 }) }));
-  defineNodeInterruption({ id: "typed", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => {
-    const ok: boolean = answer.ok;
-    // @ts-expect-error the answer is typed from responseSchema
-    const text: string = answer.ok;
-    return { team: String(ok) + text };
-  } });
+  defineNodeInterruption({
+    id: "typed", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => {
+      const ok: boolean = answer.ok;
+      // @ts-expect-error the answer is typed from responseSchema
+      const text: string = answer.ok;
+      return { team: String(ok) + text };
+    }
+  });
   // @ts-expect-error a checkpoint's version is the engine's checkpoint version
   const checkpoint: GraphCheckpoint["version"] = 1;
   void checkpoint;

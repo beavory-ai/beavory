@@ -172,7 +172,7 @@ it("keeps a namespace registered for every plugin that defined it when another p
 it("does not make a record definition a continuation requirement", async () => {
   const memory = createMemoryBackend();
   // Both Controllers share the backend; each one closes the backend it registered when it is disposed.
-  const backend = { ...memory, close: async () => {} };
+  const backend = { ...memory, close: async () => { } };
   const storage = { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } };
   const ask = defineTool({
     name: "ask", description: "Ask", inputSchema: z.object({}),
@@ -182,9 +182,13 @@ it("does not make a record definition a continuation requirement", async () => {
   // Untyped, so the stored interrupt resumes on the second Agent.
   const agentFor = (scripts: ConstructorParameters<typeof MockModel>[0]): Agent =>
     new Agent({ id: "agent", tools: { ask }, model: new MockModel(scripts) });
-  const firstAgent = agentFor([{ response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },
-  ])) } }]);
+  const firstAgent = agentFor([{
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },
+      ]))
+    }
+  }]);
   const first = new Controller({ id: "first", agent: firstAgent, plugins: [storage], records: [audit] });
   await first.initialize();
   const suspended = await firstAgent.generate("ask");

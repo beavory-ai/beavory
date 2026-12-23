@@ -103,9 +103,9 @@ export function createTracing(
     span.setAttribute(
       TRACE_ATTRIBUTE.TRACE_NAME,
       options.traceName ??
-        (event.sessionId
-          ? `${event.agentId ?? "agent"} / ${event.threadId}`
-          : (event.agentId ?? "agent")),
+      (event.sessionId
+        ? `${event.agentId ?? "agent"} / ${event.threadId}`
+        : (event.agentId ?? "agent")),
     );
     if (options.tags?.length)
       span.setAttribute(TRACE_ATTRIBUTE.TRACE_TAGS, [...options.tags]);
@@ -278,8 +278,8 @@ export function createTracing(
         : (output ?? state.output),
       metadata: { status },
       ...(status === "suspended" ||
-      status === "cancelled" ||
-      status === "interrupted"
+        status === "cancelled" ||
+        status === "interrupted"
         ? { level: "WARNING" as const }
         : {}),
     });

@@ -6,8 +6,10 @@ import { OpenAIChat, OpenAIPlugin } from "../src/index.js";
 import { encodeInput } from "../src/codec.js";
 
 it.each(["responses", "chat-completions"] as const)("keeps credential-bearing endpoints out of %s connection descriptors", api => {
-  const options = { api, apiKey: "test", model: "fixture", connectionId: "private-gateway",
-    baseURL: "https://demo-user:demo-password@gateway.test/v1?api_key=demo-query" };
+  const options = {
+    api, apiKey: "test", model: "fixture", connectionId: "private-gateway",
+    baseURL: "https://demo-user:demo-password@gateway.test/v1?api_key=demo-query"
+  };
   const model = new OpenAIChat(options);
   expect(model.connection!.endpoint).toMatch(/^sha256:[a-f0-9]{64}$/);
   expect(JSON.stringify(model.connection)).not.toMatch(/demo-user|demo-password|demo-query/);
@@ -19,8 +21,10 @@ it.each(["responses", "chat-completions"] as const)("keeps credential-bearing en
 
 it("uses the original gateway URL for HTTP without copying its secret into persisted output", async () => {
   const urls: string[] = [];
-  const model = new OpenAIChat({ apiKey: "test", model: "fixture", baseURL: "https://gateway.test/v1?api_key=demo-query",
-    fetch: async url => { urls.push(String(url)); return completed(); } });
+  const model = new OpenAIChat({
+    apiKey: "test", model: "fixture", baseURL: "https://gateway.test/v1?api_key=demo-query",
+    fetch: async url => { urls.push(String(url)); return completed(); }
+  });
   const agent = new Agent({ id: randomUUID(), model });
   try {
     const result = await agent.generate("hello");
@@ -34,7 +38,8 @@ it("uses the original gateway URL for HTTP without copying its secret into persi
 it.each(["responses", "chat-completions"] as const)("builds the same native %s connection through OpenAIPlugin", async (api) => {
   const calls: { url: string; body: any }[] = [];
   let registration!: import("@tessar/core").ModelProviderRegistration;
-  const plugin = new OpenAIPlugin({ api, apiKey: "test", baseURL: "https://plugin.test/v1", connectionId: "plugin", temperature: 0.3,
+  const plugin = new OpenAIPlugin({
+    api, apiKey: "test", baseURL: "https://plugin.test/v1", connectionId: "plugin", temperature: 0.3,
     fetch: async (url: any, init: any) => {
       calls.push({ url: String(url), body: JSON.parse(init.body) });
       if (api === "responses") return completed();
@@ -60,28 +65,28 @@ function completed(text = "ok") {
   return new Response(
     [
       "event: response.output_text.delta\ndata: " +
-        JSON.stringify({
-          type: "response.output_text.delta",
-          item_id: "msg",
-          content_index: 0,
-          delta: text,
-        }),
+      JSON.stringify({
+        type: "response.output_text.delta",
+        item_id: "msg",
+        content_index: 0,
+        delta: text,
+      }),
       "event: response.completed\ndata: " +
-        JSON.stringify({
-          type: "response.completed",
-          response: {
-            id: "resp",
-            output: [
-              {
-                id: "msg",
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text, annotations: [] }],
-              },
-            ],
-            usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
-          },
-        }),
+      JSON.stringify({
+        type: "response.completed",
+        response: {
+          id: "resp",
+          output: [
+            {
+              id: "msg",
+              type: "message",
+              role: "assistant",
+              content: [{ type: "output_text", text, annotations: [] }],
+            },
+          ],
+          usage: { input_tokens: 2, output_tokens: 1, total_tokens: 3 },
+        },
+      }),
     ].join("\n\n") + "\n\n",
     { headers: { "Content-Type": "text/event-stream" } },
   );
@@ -206,21 +211,21 @@ it("uses SDK retries for eligible provider failures and does not replay the Agen
       calls++;
       return calls === 1
         ? new Response(
-            JSON.stringify({
-              error: {
-                message: "busy",
-                type: "rate_limit_error",
-                code: "rate_limit_exceeded",
-              },
-            }),
-            {
-              status: 429,
-              headers: {
-                "Content-Type": "application/json",
-                "retry-after-ms": "1",
-              },
+          JSON.stringify({
+            error: {
+              message: "busy",
+              type: "rate_limit_error",
+              code: "rate_limit_exceeded",
             },
-          )
+          }),
+          {
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "retry-after-ms": "1",
+            },
+          },
+        )
         : completed();
     },
   });
@@ -427,18 +432,18 @@ it("does not silently restart a stream after a delta has been emitted", async ()
       return new Response(
         [
           "data: " +
-            JSON.stringify({
-              type: "response.output_text.delta",
-              item_id: "msg",
-              content_index: 0,
-              delta: "partial",
-            }),
+          JSON.stringify({
+            type: "response.output_text.delta",
+            item_id: "msg",
+            content_index: 0,
+            delta: "partial",
+          }),
           "data: " +
-            JSON.stringify({
-              type: "error",
-              code: "server_error",
-              message: "stream failed",
-            }),
+          JSON.stringify({
+            type: "error",
+            code: "server_error",
+            message: "stream failed",
+          }),
         ].join("\n\n") + "\n\n",
         { headers: { "Content-Type": "text/event-stream" } },
       );

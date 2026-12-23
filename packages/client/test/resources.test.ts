@@ -26,9 +26,9 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => agent.generate("hi", { outputSchema: count }), "POST", A + "/generate", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
     [() => agent.stream("hi", { outputSchema: count }).catch(() => undefined), "POST", A + "/stream", { input: "hi", options: { outputJsonSchema: countJsonSchema } }],
     [() => agent.generate({ resume: { interrupt: { id: "i", threadId: "t", payload: { q: 1 } } as never, value: true } }, { limits: { maxTurns: 2 } }), "POST", A + "/generate",
-      { resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: { limits: { maxTurns: 2 } } }],
+    { resume: { interrupt: { id: "i", threadId: "t" }, value: true }, options: { limits: { maxTurns: 2 } } }],
     [() => agent.generate({ recover: { threadId: "t", streamId: "run" } }, { scope: { team: "a" } }), "POST", A + "/generate",
-      { recover: { threadId: "t", streamId: "run" }, options: { scope: { team: "a" } } }],
+    { recover: { threadId: "t", streamId: "run" }, options: { scope: { team: "a" } } }],
     [() => agent.sendSignal({ threadId: "t", content: "hey" }), "POST", A + "/signals", { threadId: "t", content: "hey" }],
     [() => agent.sendSignal({ streamId: "run", scope: { team: "a" }, content: "hey" }), "POST", A + "/signals", { streamId: "run", scope: { team: "a" }, content: "hey" }],
     [() => agent.abort("run", { reason: "stop" }), "POST", A + "/streams/run/abort", { reason: "stop" }],
@@ -45,7 +45,7 @@ test("handles are local and all runtime methods map to the existing routes", asy
     [() => session.resume({ interrupt: { id: "i" }, value: 1 }, { outputSchema: count }), "POST", S + "/resume", { interrupt: { id: "i" }, value: 1, options: { outputJsonSchema: countJsonSchema } }],
     [() => session.recover({ streamId: "run" }, { outputSchema: count }), "POST", S + "/recover", { streamId: "run", options: { outputJsonSchema: countJsonSchema } }],
     [() => session.resume({ interrupt: { id: "i", threadId: "t" } as { id: string }, value: true }, { modelOptions: { temperature: 0 } }), "POST", S + "/resume",
-      { interrupt: { id: "i" }, value: true, options: { modelOptions: { temperature: 0 } } }],
+    { interrupt: { id: "i" }, value: true, options: { modelOptions: { temperature: 0 } } }],
     [() => session.recover({ streamId: "run" }, { limits: { maxTurns: 1 } }), "POST", S + "/recover", { streamId: "run", options: { limits: { maxTurns: 1 } } }],
     [() => session.sendSignal({ content: "note", persist: true }), "POST", S + "/signals", { content: "note", persist: true }],
     [() => session.abort(), "POST", S + "/abort", {}],
@@ -110,7 +110,7 @@ test("graph handles are local and map to the graph routes", async () => {
     [() => graph.run({}, { runId: "order-42", maxSteps: 5, context: { tenant: "a" } }), "POST", G + "/run", { input: {}, options: { runId: "order-42", maxSteps: 5, context: { tenant: "a" } } }],
     // A run's interrupt is passed as is; only its id is sent.
     [() => graph.run({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a", node: "a" } as { id: string }, value: 1 }] } }, { maxSteps: 5 }), "POST", G + "/run",
-      { resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: 1 }] }, options: { maxSteps: 5 } }],
+    { resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: 1 }] }, options: { maxSteps: 5 } }],
     [() => graph.stream({ resume: { runId: "r", answers: [] } }).catch(() => undefined), "POST", G + "/stream", { resume: { runId: "r", answers: [] }, options: {} }],
     [() => graph.run({ recover: { runId: "r" } }, { maxSteps: 5 }), "POST", G + "/run", { recover: { runId: "r" }, options: { maxSteps: 5 } }],
     [() => graph.stream({ recover: { runId: "r" } }).catch(() => undefined), "POST", G + "/stream", { recover: { runId: "r" }, options: {} }],
@@ -593,9 +593,11 @@ test("an outputSchema JSON Schema cannot represent is rejected before any reques
 test("a string format the server checks is sent without its pattern, which the server refuses", async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ status: "cancelled", output: null }));
   const agent = new TessarClient({ baseURL: "http://test", fetch: fetcher }).getAgent("a");
-  await agent.generate("go", { outputSchema: z.object({
-    email: z.email(), id: z.uuid(), at: z.iso.datetime(), date: z.iso.date(), code: z.string().regex(/^a+$/), prefixed: z.string().startsWith("x"),
-  }) });
+  await agent.generate("go", {
+    outputSchema: z.object({
+      email: z.email(), id: z.uuid(), at: z.iso.datetime(), date: z.iso.date(), code: z.string().regex(/^a+$/), prefixed: z.string().startsWith("x"),
+    })
+  });
   const { properties } = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.outputJsonSchema;
   expect(properties).toMatchObject({ email: { format: "email" }, id: { format: "uuid" }, at: { format: "date-time" }, date: { format: "date" } });
   for (const name of ["email", "id", "at", "date"]) expect(properties[name], name).not.toHaveProperty("pattern");

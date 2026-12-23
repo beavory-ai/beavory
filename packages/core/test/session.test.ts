@@ -489,9 +489,13 @@ it("ends an in-flight tool call on explicit abort and keeps the same thread avai
   let calls = 0;
   let reconciliations = 0;
   const { controller, provider } = await fixture([
-    { response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
-    ])) } },
+    {
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
+        ]))
+      }
+    },
     { text: "next answer" },
   ], [{
     id: "cancel-write",

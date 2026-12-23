@@ -131,7 +131,7 @@ export function createExecCommand({
       ? await sandbox.spawn(shell ?? SANDBOX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env })
       : spawnHost(command, { cwd: cwd!, env: hostEnv, shell });
     // Commands read no input.
-    void child.stdin.close().catch(() => {});
+    void child.stdin.close().catch(() => { });
     return child;
   };
 
@@ -186,7 +186,7 @@ export function createExecCommand({
         reads.catch(stop);
         child.exited.then(async ({ exitCode }) => {
           // A process the command left in the background (`npm start &`) may hold the output open: it does not delay the result.
-          await Promise.race([reads, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]).catch(() => {});
+          await Promise.race([reads, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]).catch(() => { });
           if (stopping) return;
           stopping = true;
           cleanup();

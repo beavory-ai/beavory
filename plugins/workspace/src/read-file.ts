@@ -28,7 +28,7 @@ export function createReadFile(location: FileLocation) {
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       return runFileOperation(signal, (check) =>
         readFile(workspace.root, workspace.toHost(path), startLine, Math.min(limit, MAX_PAGE_LINES), check),
-      workspace);
+        workspace);
     },
   });
 }

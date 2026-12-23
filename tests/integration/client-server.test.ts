@@ -309,10 +309,12 @@ test("aborting a call's signal cancels the server execution and the call ends wi
   const model = new MockModel([{ text: "never", gate: hold }, { text: "never", gate: hold }, { text: "kept", gate }, failure, { text: "never", gate: hold }, { text: "never", gate: hold }]);
   const host = await start({ controllers: [new Controller({ id: "cancelling", agent: new Agent({ id: "cancel", model }) })] }); server = host.server;
   const generated: string[] = [];
-  const client = new TessarClient({ baseURL: host.url, fetch: async (url, init) => {
-    if (String(url).endsWith("/generate")) generated.push(JSON.parse(String(init!.body)).options.id);
-    return fetch(url, init);
-  } });
+  const client = new TessarClient({
+    baseURL: host.url, fetch: async (url, init) => {
+      if (String(url).endsWith("/generate")) generated.push(JSON.parse(String(init!.body)).options.id);
+      return fetch(url, init);
+    }
+  });
   const agent = client.getAgent("cancel");
 
   const streaming = new AbortController();
@@ -392,12 +394,14 @@ test("a resume whose abort reaches the server before its request rejects with th
     const host = await start(controlled ? { controllers: [new Controller({ id: "resuming", agent })] } : { agents: [agent] }); server = host.server;
     // The abort cancels the suspended stream first; the resume request then fails (404 standalone, 409 under a Controller).
     let aborted!: () => void;
-    const client = new TessarClient({ baseURL: host.url, fetch: async (url, init) => {
-      if (String(init?.body).includes('"resume"')) await new Promise<void>(done => { aborted = done; });
-      const response = await fetch(url, init);
-      if (String(url).endsWith("/abort")) aborted();
-      return response;
-    } });
+    const client = new TessarClient({
+      baseURL: host.url, fetch: async (url, init) => {
+        if (String(init?.body).includes('"resume"')) await new Promise<void>(done => { aborted = done; });
+        const response = await fetch(url, init);
+        if (String(url).endsWith("/abort")) aborted();
+        return response;
+      }
+    });
     const handle = client.getAgent("ask");
     for (const method of ["generate", "stream"] as const) {
       const outcome = await handle.generate("ask");
@@ -488,12 +492,16 @@ test("a graph call's signal cancels the run even when it aborts before the serve
     .edge("ask", "done").edge("done", END).interruption(approval).start("ask");
   // A slow authentication holds the next run request before the server parses it; its abort requests pass at once.
   let held: { arrived: () => void; release: Promise<void> } | undefined;
-  const auth = { provider: { async authenticate(request: Request) {
-    const hold = new URL(request.url).pathname.endsWith("/run") ? held : undefined;
-    held = undefined;
-    if (hold) { hold.arrived(); await hold.release; }
-    return { id: "user" };
-  } } };
+  const auth = {
+    provider: {
+      async authenticate(request: Request) {
+        const hold = new URL(request.url).pathname.endsWith("/run") ? held : undefined;
+        held = undefined;
+        if (hold) { hold.arrived(); await hold.release; }
+        return { id: "user" };
+      }
+    }
+  };
   const host = await start({ graphs: [{ graph, store: new MemoryGraphStore() }], server: { auth } }); server = host.server;
   // Records the abort route's answers, so the test waits for the refusal the client retries past, and for the abort's
   // acceptance, which can arrive after the call resolved, instead of sleeping.

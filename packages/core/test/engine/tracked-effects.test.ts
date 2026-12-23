@@ -38,11 +38,11 @@ it("tracks auxiliary model attempts under their originating tool", async () => {
               inputSchema: z.object({}),
               execute: async (_input, context) => {
                 for await (const _chunk of context.models.stream({
-                    model,
-                    instructions: normalizeInstruction("aux"),
-                    messages: [],
-                    tools: [],
-                  })) {
+                  model,
+                  instructions: normalizeInstruction("aux"),
+                  messages: [],
+                  tools: [],
+                })) {
                 }
                 return "aux completed";
               },

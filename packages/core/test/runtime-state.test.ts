@@ -175,7 +175,8 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
 });
 
 it("projects tool progress and committed output without requiring a Session", async () => {
-  const tool = defineTool({ progressSchema: z.json(),
+  const tool = defineTool({
+    progressSchema: z.json(),
     name: "search",
     description: "Search",
     inputSchema: z.object({}),
@@ -279,7 +280,8 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
 });
 
 it("restores suspended tools and resumes the same conversation without duplicate messages", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),

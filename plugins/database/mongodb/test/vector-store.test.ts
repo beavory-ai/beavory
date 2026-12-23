@@ -288,8 +288,10 @@ describe("MongoDBVectorStore", () => {
     const arrays = fixture(z.any().transform(() => [1]));
     const error = await arrays.store.insert([{ text: "a", format: "text", metadata: {} }]).catch((error: unknown) => error);
     expect(TessarRagError.isInstance(error)).toBe(true);
-    expect(error).toMatchObject({ code: "InvalidData", message: "metadata does not match its schema: result: expected object",
-      details: { target: "metadata", issues: ["result: expected object"], index: 0 } });
+    expect(error).toMatchObject({
+      code: "InvalidData", message: "metadata does not match its schema: result: expected object",
+      details: { target: "metadata", issues: ["result: expected object"], index: 0 }
+    });
     expect(arrays.data().insertMany).not.toHaveBeenCalled();
   });
 
@@ -345,7 +347,7 @@ describe("MongoDBVectorStore", () => {
       { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
     ] as VectorFilter[])
       for (const call of [() => f.store.list({ filter }), () => f.store.search("a", { filter }), () => f.store.searchText("a", { filter }),
-        () => f.store.searchNative("a", { filter }), () => f.store.delete({ filter })])
+      () => f.store.searchNative("a", { filter }), () => f.store.delete({ filter })])
         await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.db.createCollection).not.toHaveBeenCalled();
   });

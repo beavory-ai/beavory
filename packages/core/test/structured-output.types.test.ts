@@ -133,7 +133,7 @@ test("Session calls take outputSchema and return receipts; the shared state keep
   });
 });
 
-class Support extends Agent<ModelRef, { approve: typeof approve }, typeof contextSchema> {}
+class Support extends Agent<ModelRef, { approve: typeof approve }, typeof contextSchema> { }
 
 test("a typed Agent subclass types the call's output", () => {
   void (async () => {

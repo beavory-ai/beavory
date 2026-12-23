@@ -33,7 +33,7 @@ it("infers the public plugin type map and discriminated event union", () => {
         // @ts-expect-error Native requests belong to provider, not model
         model.request;
         // @ts-expect-error The normalized model.request hook was removed
-        tessar.hook("model.request", () => {});
+        tessar.hook("model.request", () => { });
       }
       tessar.hook(toolHooks.before, (event) => {
         const name: string = event.payload.tool.name;

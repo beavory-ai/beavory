@@ -58,17 +58,23 @@ it.each([
   });
   const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
-      ? { plugins: [{
+      ? {
+        plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
             return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
-        }] }
+        }]
+      }
       : { tools: { [name]: interruptFirstCall(createEditFile({ root, reconcileEdit })) } }),
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "edit-order", toolName: name, arguments: input },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "edit-order", toolName: name, arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();
@@ -100,7 +106,7 @@ it.each([
       if (event.type === "stream.end") completed.resolve();
       if (event.type === "stream.error") completed.reject(new Error(event.payload.error.message));
     });
-    void completed.promise.catch(() => {});
+    void completed.promise.catch(() => { });
     try {
       await session.recover({ streamId });
       await completed.promise;
@@ -163,17 +169,23 @@ it.each([
   });
   const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
-      ? { plugins: [{
+      ? {
+        plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
             return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
-        }] }
+        }]
+      }
       : { tools: { [name]: interruptFirstCall(createApplyPatch({ root, reconcilePatch })) } }),
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "patch-order", toolName: name, arguments: { patch } },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "patch-order", toolName: name, arguments: { patch } },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();

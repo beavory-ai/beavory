@@ -153,7 +153,7 @@ it("never runs two renewals at once", async () => {
 });
 
 it("ends with OwnershipLost before its lease expires when a renewal never answers", async () => {
-  const run = await leasedExecution(() => new Promise<Lease>(() => {}));
+  const run = await leasedExecution(() => new Promise<Lease>(() => { }));
   try {
     const expiry = run.expiry();
     await run.advance(LEASE_TTL_MS);

@@ -33,9 +33,11 @@ afterEach(async () => {
 
 let calls = 0;
 const call = (name: string, args: JsonObject): MockModelScript => ({
-  response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: `${name}-${++calls}`, toolName: name, arguments: args },
-  ])) },
+  response: {
+    message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolCallId: `${name}-${++calls}`, toolName: name, arguments: args },
+    ]))
+  },
 });
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;
 const background = (script: string) => ({ command: node(script), reason: "Run in the background", background: true });
@@ -198,7 +200,7 @@ function heldOpen(): SandboxProcess {
     kill: async () => exit(),
   };
 }
-const fakeSession = (id: string) => ({ id, isDisposed: () => false, followUp: async () => {} }) as unknown as SessionHookHandle;
+const fakeSession = (id: string) => ({ id, isDisposed: () => false, followUp: async () => { } }) as unknown as SessionHookHandle;
 const STOP_DEADLINE_MS = 5_000;
 
 it("reports no progress for a background command", async () => {
@@ -246,10 +248,12 @@ it("keeps running and reporting output when the job's log file cannot be written
   unwritableLog.on = true;
   await commands.start("start", async () => {
     let exit!: () => void;
-    const stdout = new ReadableStream<Uint8Array>({ start: (controller) => {
-      controller.enqueue(new TextEncoder().encode("still here\n"));
-      finish = () => { controller.close(); exit(); };
-    } });
+    const stdout = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode("still here\n"));
+        finish = () => { controller.close(); exit(); };
+      }
+    });
     return {
       stdin: new WritableStream(), stdout, stderr: new ReadableStream({ start: (controller) => controller.close() }),
       exited: new Promise((resolve) => exit = () => resolve({ exitCode: 0, signal: null })),

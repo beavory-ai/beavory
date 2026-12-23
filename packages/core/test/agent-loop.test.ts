@@ -74,13 +74,13 @@ it.each(["stop", "throw"] as const)(
         mode === "stop"
           ? { status: "stopped", reason: "policy stopped" }
           : {
-              status: "failed",
-              error: {
-                source: "plugin",
-                pluginId: "policy",
-                message: "policy unavailable",
-              },
+            status: "failed",
+            error: {
+              source: "plugin",
+              pluginId: "policy",
+              message: "policy unavailable",
             },
+          },
       );
       expect(records.turns[0]!.status).toBe(
         mode === "stop" ? "stopped" : "failed",

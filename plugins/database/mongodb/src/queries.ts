@@ -40,16 +40,16 @@ export async function mongoPage<T>(
     limit = limitOf(options.limit);
   const pageFilter = after
     ? {
-        $and: [
-          filter,
-          {
-            $or: [
-              { sortDate: { $gt: after[0] } },
-              { sortDate: after[0], id: { $gt: after[1] } },
-            ],
-          },
-        ],
-      }
+      $and: [
+        filter,
+        {
+          $or: [
+            { sortDate: { $gt: after[0] } },
+            { sortDate: after[0], id: { $gt: after[1] } },
+          ],
+        },
+      ],
+    }
     : filter;
   const rows = await collection
     .find(pageFilter, { session, collation: SIMPLE_COLLATION })

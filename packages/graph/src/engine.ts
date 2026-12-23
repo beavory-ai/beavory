@@ -192,7 +192,7 @@ async function* runStep(definition: GraphDefinition, cursor: Cursor, callerSigna
   const signal = callerSignal ? AbortSignal.any([callerSignal, controller.signal]) : controller.signal;
   const snapshot = cursor.state;
   const queue: Event[] = [];
-  let wake = () => {};
+  let wake = () => { };
   const push = (event: Event) => { queue.push(event); wake(); };
   const results = new Map<string, unknown>();
   let failure: StepFailure | undefined;

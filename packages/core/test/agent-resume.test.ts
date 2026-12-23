@@ -39,10 +39,12 @@ it("an abort issued before admission cancels the execution once it is admitted, 
 
 it("an abort before an admission that fails resolves without error", async () => {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "refuse",
-    setup(plugin) { plugin.hook(input.prepare, async () => { throw new Error("refused"); }); },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "refuse",
+      setup(plugin) { plugin.hook(input.prepare, async () => { throw new Error("refused"); }); },
+    }]
+  });
   try {
     await controller.initialize();
     const result = agent.generate("work", { id: "refused" });
@@ -55,15 +57,17 @@ it("an abort before an admission that fails resolves without error", async () =>
 it("an abort before admission from input.prepare does not block the hook and lands once admitted", async () => {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
   let early: unknown;
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "early-abort",
-    setup(plugin) {
-      plugin.hook(input.prepare, async event => {
-        early = await Promise.race([agent.abort(event.streamId!, { reason: "from the hook" }).then(() => "accepted"), delay(250, "pending")]);
-        return event.payload;
-      });
-    },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "early-abort",
+      setup(plugin) {
+        plugin.hook(input.prepare, async event => {
+          early = await Promise.race([agent.abort(event.streamId!, { reason: "from the hook" }).then(() => "accepted"), delay(250, "pending")]);
+          return event.payload;
+        });
+      },
+    }]
+  });
   try {
     await controller.initialize();
     const result = await agent.generate("work");
@@ -76,13 +80,15 @@ it("an abort before admission from input.prepare does not block the hook and lan
 async function failingAdmission(onError: (streamId: string, agent: Agent) => Promise<void>, tools: Tool[] = []) {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "a" }, { text: "b" }]) });
   const state = { armed: false };
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "on-error",
-    setup(plugin) {
-      for (const tool of tools) plugin.tools.register(tool);
-      plugin.hook(events.error, async event => { if (state.armed) await onError(event.streamId!, agent); });
-    },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "on-error",
+      setup(plugin) {
+        for (const tool of tools) plugin.tools.register(tool);
+        plugin.hook(events.error, async event => { if (state.armed) await onError(event.streamId!, agent); });
+      },
+    }]
+  });
   await controller.initialize();
   return { agent, controller, state };
 }
@@ -127,17 +133,19 @@ it("an abort from outside a hook resolves while a run that failed before its fra
 async function failingSessionAdmission(tools: Tool[] = [], plugins: Plugin[] = []) {
   const agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "a" }]) });
   const state: { session?: Session; aborted?: string } = {};
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [...plugins, {
-    id: "session-abort",
-    setup(plugin) {
-      for (const tool of tools) plugin.tools.register(tool);
-      plugin.hook(events.error, async () => {
-        if (!state.session) return;
-        state.aborted = "pending";
-        await state.session.abort().then(() => { state.aborted = "resolved"; }, (error) => { state.aborted = "rejected " + error.code; });
-      });
-    },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [...plugins, {
+      id: "session-abort",
+      setup(plugin) {
+        for (const tool of tools) plugin.tools.register(tool);
+        plugin.hook(events.error, async () => {
+          if (!state.session) return;
+          state.aborted = "pending";
+          await state.session.abort().then(() => { state.aborted = "resolved"; }, (error) => { state.aborted = "rejected " + error.code; });
+        });
+      },
+    }]
+  });
   await controller.initialize();
   const session = await controller.createSession();
   await session.thread.create();
@@ -184,7 +192,8 @@ async function collect(stream: Stream) {
 }
 function fixture() {
   let calls = 0;
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -345,7 +354,8 @@ it("consumes competing standalone responses once and ignores stale abort handles
 });
 
 it("isolates simultaneous standalone questions and releases retained runtimes on completion and shutdown", async () => {
-  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -538,14 +548,20 @@ it("agent.abort cancels a running tool with its reason like session.abort", asyn
     async execute() { running.resolve(); return toolReturn.promise; },
     recovery: { idempotencyKey: (_, { id }) => id, async reconcile() { return { status: "unknown" }; } },
   });
-  const model = new MockModel([{ response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
-  ])) } }]);
+  const model = new MockModel([{
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "write", toolCallId: "write-1", arguments: {} },
+      ]))
+    }
+  }]);
   const agent: Agent = new Agent({ id: randomUUID(), model, tools: { write } });
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "cancel-observer",
-    setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "cancel-observer",
+      setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
+    }]
+  });
   try {
     await controller.initialize();
     const stream = agent.stream("write");
@@ -683,10 +699,12 @@ it.each(["handle", "signal"] as const)(
   async (method) => {
     const { agent } = fixture();
     const cancels: string[] = [];
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-      id: "cancel-observer",
-      setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
-    }] });
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [{
+        id: "cancel-observer",
+        setup(plugin) { plugin.hook(events.cancel, event => { cancels.push(event.payload.reason); }); },
+      }]
+    });
     try {
       await controller.initialize();
       const control = new AbortController();
@@ -754,9 +772,11 @@ it.each([
     // A valid response is held once it owns the Thread lease; an invalid one fails before taking it.
     if (value === false) backend.threads.get = async (...args) => { await held(); return getThread(...args); };
     else backend.ownership.acquire = async (...args) => { const lease = await acquire(...args); await held(); return lease; };
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [
-      { id: "held-lease", setup(plugin) { plugin.storage.register(backend); } },
-    ] });
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [
+        { id: "held-lease", setup(plugin) { plugin.storage.register(backend); } },
+      ]
+    });
     try {
       await controller.initialize();
       const first = agent.stream("ask");
@@ -784,13 +804,18 @@ it.each([
 it.each(["handle", "signal"] as const)(
   "the old Controller %s cannot cancel a Session-owned execution that suspends again after the Session resumed it",
   async (method) => {
-    const ask = defineTool({ payloadSchema: z.json(),
+    const ask = defineTool({
+      payloadSchema: z.json(),
       name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
       execute: (_input, context) => context.suspend({ question: "Choose" }),
     });
-    const askCall = (id: string) => ({ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "ask", toolCallId: id, arguments: {} },
-    ])) } });
+    const askCall = (id: string) => ({
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "ask", toolCallId: id, arguments: {} },
+        ]))
+      }
+    });
     const agent: Agent = new Agent({ id: randomUUID(), model: new MockModel([askCall("one"), askCall("two"), { text: "done" }]), tools: { ask } });
     const controller = new Controller({ id: randomUUID(), agent });
     try {
@@ -847,14 +872,16 @@ it("a successful recover of a suspended Controller stream takes over its handle 
 it("a stream.cancel handler awaiting abort on the suspended stream it cancels does not deadlock", async () => {
   const { agent } = fixture();
   let inner: unknown = "not called";
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "abort-in-cancel",
-    setup(plugin) {
-      plugin.hook(events.cancel, async (event) => {
-        inner = await Promise.race([agent.abort(event.streamId!).then(() => "resolved", (error) => error), delay(1000, "pending")]);
-      });
-    },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "abort-in-cancel",
+      setup(plugin) {
+        plugin.hook(events.cancel, async (event) => {
+          inner = await Promise.race([agent.abort(event.streamId!).then(() => "resolved", (error) => error), delay(1000, "pending")]);
+        });
+      },
+    }]
+  });
   try {
     await controller.initialize();
     const first = await agent.generate("ask");
@@ -879,16 +906,18 @@ it.each([
     let target = "";
     let inner: unknown = "not called";
     let errorStreamId: string | null | undefined;
-    const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-      id: "abort-on-error",
-      setup(plugin) {
-        plugin.hook(events.error, async (event) => {
-          if (!target) return;
-          errorStreamId = event.streamId;
-          inner = await Promise.race([agent.abort(target, { reason: "leave" }).then(() => "resolved", (error) => error), delay(2000, "pending")]);
-        });
-      },
-    }] });
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [{
+        id: "abort-on-error",
+        setup(plugin) {
+          plugin.hook(events.error, async (event) => {
+            if (!target) return;
+            errorStreamId = event.streamId;
+            inner = await Promise.race([agent.abort(target, { reason: "leave" }).then(() => "resolved", (error) => error), delay(2000, "pending")]);
+          });
+        },
+      }]
+    });
     try {
       await controller.initialize();
       const first = await agent.generate("ask");
@@ -917,13 +946,15 @@ it("an interruption whose resolve throws fails InvalidData and keeps the thrown 
   });
   // The plugin's interruption has no InterruptionMap entry, so the resume goes through the untyped Agent.
   const agent: Agent = new Agent({ id: randomUUID(), model: new MockModel([{ text: "done" }]) });
-  const controller = new Controller({ id: randomUUID(), agent, plugins: [{
-    id: "boom",
-    setup(plugin) {
-      plugin.interruptions.register(question);
-      plugin.hook(events.before, (_event, context) => context.suspend(question));
-    },
-  }] });
+  const controller = new Controller({
+    id: randomUUID(), agent, plugins: [{
+      id: "boom",
+      setup(plugin) {
+        plugin.interruptions.register(question);
+        plugin.hook(events.before, (_event, context) => context.suspend(question));
+      },
+    }]
+  });
   try {
     await controller.initialize();
     const first = await agent.generate("ask");

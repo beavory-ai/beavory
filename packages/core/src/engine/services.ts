@@ -82,10 +82,10 @@ async function* auxiliary(
   if (!position.turnId)
     fail("UnsupportedBoundary", "Auxiliary calls require an active turn");
   const adapter = selectAdapter(
-      frame.registry,
-      supplied.model,
-      frame.request.adapter,
-    ),
+    frame.registry,
+    supplied.model,
+    frame.request.adapter,
+  ),
     options = mergeModelOptions(adapter.options, supplied.options),
     request = immutable(options ? { ...supplied, options } : supplied);
   // Reserve after awaited hooks so concurrent auxiliary calls cannot oversubscribe.

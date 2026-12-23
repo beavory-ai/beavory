@@ -93,10 +93,10 @@ export interface BoxAnswer {
 export type AnswerFor<Q extends Question> = Q extends NoulQuestion
   ? NoulAnswer
   : Q extends ChoiceQuestion
-    ? ChoiceAnswer<Extract<keyof Q["criteria"], string>>
-    : Q extends ScoreQuestion
-      ? ScoreAnswer
-      : BoxAnswer;
+  ? ChoiceAnswer<Extract<keyof Q["criteria"], string>>
+  : Q extends ScoreQuestion
+  ? ScoreAnswer
+  : BoxAnswer;
 export interface TypeSafeResponse<Q extends Questions = Questions> {
   readonly model: string;
   readonly answers: { readonly [K in keyof Q]: AnswerFor<Q[K]> };

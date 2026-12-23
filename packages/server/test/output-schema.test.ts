@@ -109,9 +109,15 @@ test.each([
   ["a three-branch anyOf", { type: "object", properties: { a: { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }] } } }, invalid("anyOf", "at /properties/a")],
   ["an anyOf without a null branch", { type: "object", properties: { a: { anyOf: [{ type: "string" }, { type: "number" }] } } }, invalid("anyOf", "at /properties/a")],
   // Every failed branch keeps one issue per array element: 1400 branches over a long answer exhausted the heap.
-  ["an anyOf of many array branches", { type: "object", properties: { r: { anyOf: [
-    ...Array.from({ length: 1399 }, () => ({ type: "array", items: { const: "x" } })), { type: "array", items: { type: "integer" } },
-  ] } } }, invalid("anyOf", "at /properties/r")],
+  ["an anyOf of many array branches", {
+    type: "object", properties: {
+      r: {
+        anyOf: [
+          ...Array.from({ length: 1399 }, () => ({ type: "array", items: { const: "x" } })), { type: "array", items: { type: "integer" } },
+        ]
+      }
+    }
+  }, invalid("anyOf", "at /properties/r")],
   // An anyOf beside `type` converts to an intersection that runs both sides over the whole answer.
   ["an anyOf beside type", { type: "object", anyOf: [{ type: "object" }, { type: "null" }] }, unsupported("type", 'beside "anyOf" at the root')],
   ["doubling intersections through $defs", doubling(7), unsupported("type", 'beside "anyOf" at /$defs/L1')],
@@ -296,9 +302,11 @@ test("a provider-style strict schema runs", async () => {
     properties: {
       title: { type: "string", minLength: 1, maxLength: 200 },
       severity: { type: "string", enum: ["low", "medium", "high"] },
-      steps: { type: "array", minItems: 1, maxItems: 20, items: {
-        type: "object", properties: { action: { type: "string" }, expected: { type: "string" } }, required: ["action", "expected"], additionalProperties: false,
-      } },
+      steps: {
+        type: "array", minItems: 1, maxItems: 20, items: {
+          type: "object", properties: { action: { type: "string" }, expected: { type: "string" } }, required: ["action", "expected"], additionalProperties: false,
+        }
+      },
       assignee: { anyOf: [{ type: "string", format: "email" }, { type: "null" }] },
       owner: { $ref: "#/$defs/Person" },
       estimate: { type: ["number", "null"], minimum: 0, exclusiveMaximum: 100, multipleOf: 0.5 },
@@ -381,7 +389,9 @@ test("value sets of any JSON scalars run, nullable or described", async () => {
   const response = await post(path + "/generate", { input: "go", options: { outputJsonSchema } });
   expect(await response.json()).toMatchObject({ status: "completed", output });
   // The provider is asked for the same value sets, descriptions kept.
-  expect(model.calls[0]!.output!.jsonSchema).toMatchObject({ properties: {
-    a: { enum: ["x", 1, true, null], description: "mixed" }, b: { enum: [1, "two", null] }, d: { enum: ["one", "two"], description: "a name" },
-  } });
+  expect(model.calls[0]!.output!.jsonSchema).toMatchObject({
+    properties: {
+      a: { enum: ["x", 1, true, null], description: "mixed" }, b: { enum: [1, "two", null] }, d: { enum: ["one", "two"], description: "a name" },
+    }
+  });
 });

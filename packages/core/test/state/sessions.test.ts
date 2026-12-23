@@ -10,16 +10,20 @@ import { session as sessionHooks, thread as threadHooks } from "../../src/events
 it("allows retrying Session creation when initial Thread preparation fails", async () => {
   let failPreparation = true;
   const created: (string | null)[] = [];
-  const h = await MockRuntime.create({ plugins: [{ id: "prepare-thread", setup(tessar) {
-    tessar.hook(threadHooks.prepare, (event, context) => {
-      expect(context.session?.id).toBe("session");
-      if (failPreparation) throw Error("could not prepare Thread");
-      return event.payload;
-    });
-    tessar.hook(sessionHooks.created, (_event, context) => {
-      created.push(context.session.thread.getId());
-    });
-  } }] });
+  const h = await MockRuntime.create({
+    plugins: [{
+      id: "prepare-thread", setup(tessar) {
+        tessar.hook(threadHooks.prepare, (event, context) => {
+          expect(context.session?.id).toBe("session");
+          if (failPreparation) throw Error("could not prepare Thread");
+          return event.payload;
+        });
+        tessar.hook(sessionHooks.created, (_event, context) => {
+          created.push(context.session.thread.getId());
+        });
+      }
+    }]
+  });
   try {
     const options = { id: "session", threadId: "first" };
     await expect(h.controller.createSession(options)).rejects.toThrow("could not prepare Thread");

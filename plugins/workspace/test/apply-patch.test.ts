@@ -93,10 +93,12 @@ it("checks every hunk before publishing changes", async () => {
 it("uses context across hunks and preserves BOM and original line endings", async () => {
   const target = join(root, "order.ts");
   await writeFile(target, "\uFEFFfirst\r\nstatus\r\nsecond\nstatus");
-  await createApplyPatch({ root }).execute({ patch: patch(
-    "*** Update File: order.ts", "@@", " first", "-status", "+paid",
-    "@@", " second", "-status", "+shipped",
-  ) }, context);
+  await createApplyPatch({ root }).execute({
+    patch: patch(
+      "*** Update File: order.ts", "@@", " first", "-status", "+paid",
+      "@@", " second", "-status", "+shipped",
+    )
+  }, context);
   expect(await readFile(target, "utf8")).toBe("\uFEFFfirst\r\npaid\r\nsecond\nshipped");
 });
 
@@ -139,10 +141,12 @@ it.skipIf(process.platform !== "win32")("checks Windows filenames before writing
   await writeFile(target, "before\n");
   const write = createApplyPatch({ root });
   for (const path of ["bad*file.ts", "CON.txt", "NUL"]) {
-    await expect(write.execute({ patch: patch(
-      "*** Update File: order.ts", "@@", "-before", "+after",
-      `*** Add File: ${path}`, "+bad",
-    ) }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
+    await expect(write.execute({
+      patch: patch(
+        "*** Update File: order.ts", "@@", "-before", "+after",
+        `*** Add File: ${path}`, "+bad",
+      )
+    }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
     expect(await readFile(target, "utf8")).toBe("before\n");
   }
 });

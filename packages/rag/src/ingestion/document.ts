@@ -49,7 +49,7 @@ export class DocumentReader {
     const completion = Promise.withResolvers<Content[]>();
     // A task may reject before an application calls result(). Preserve the
     // original rejecting promise while preventing unhandled-rejection noise.
-    void completion.promise.catch(() => {});
+    void completion.promise.catch(() => { });
     let settled = false;
     const work = Promise.resolve()
       .then(async () => {

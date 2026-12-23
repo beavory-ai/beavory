@@ -28,26 +28,38 @@ function transport() {
     const responses = String(url).endsWith("/responses");
     if (bodies.length === 1)
       return responses
-        ? sse([{ type: "response.completed", response: { id, status: "completed", output: [
-            { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "thinking" }], encrypted_content: "secret" },
-            { type: "function_call", id: "fc_1", call_id: "call-1", name: "lookup", arguments: '{"q":"x"}' },
-          ] } }], true)
+        ? sse([{
+          type: "response.completed", response: {
+            id, status: "completed", output: [
+              { type: "reasoning", id: "rs_1", summary: [{ type: "summary_text", text: "thinking" }], encrypted_content: "secret" },
+              { type: "function_call", id: "fc_1", call_id: "call-1", name: "lookup", arguments: '{"q":"x"}' },
+            ]
+          }
+        }], true)
         : sse([
-            { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: null, delta: {
-              role: "assistant", reasoning_content: "thinking",
-              tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "lookup", arguments: '{"q":"x"}' } }],
-            } }] },
-            { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: "tool_calls", delta: {} }] },
-          ], false);
+          {
+            id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{
+              index: 0, logprobs: null, finish_reason: null, delta: {
+                role: "assistant", reasoning_content: "thinking",
+                tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "lookup", arguments: '{"q":"x"}' } }],
+              }
+            }]
+          },
+          { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: "tool_calls", delta: {} }] },
+        ], false);
     const text = "reply " + answers;
     return responses
-      ? sse([{ type: "response.completed", response: { id, status: "completed", output: [
-          { type: "message", id: "msg-" + answers, role: "assistant", content: [{ type: "output_text", text, annotations: [] }] },
-        ] } }], true)
+      ? sse([{
+        type: "response.completed", response: {
+          id, status: "completed", output: [
+            { type: "message", id: "msg-" + answers, role: "assistant", content: [{ type: "output_text", text, annotations: [] }] },
+          ]
+        }
+      }], true)
       : sse([
-          { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: null, delta: { role: "assistant", content: text } }] },
-          { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: "stop", delta: {} }] },
-        ], false);
+        { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: null, delta: { role: "assistant", content: text } }] },
+        { id, object: "chat.completion.chunk", model: "m", created: 1, choices: [{ index: 0, logprobs: null, finish_reason: "stop", delta: {} }] },
+      ], false);
   };
   return { bodies, fetch };
 }

@@ -33,14 +33,19 @@ it("rejects a response schema JSON Schema cannot represent when defined", () => 
   ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 it("keeps an interrupt pending when a JavaScript resolver returns a decision for another boundary", async () => {
-  const invalid = defineInterruption({ id: "invalid-decision", version: 1,
+  const invalid = defineInterruption({
+    id: "invalid-decision", version: 1,
     responseSchema: z.unknown(),
     resolve: () => ({ decision: "retry" as const }),
   });
-  const h = await MockRuntime.create({ plugins: [{ id: "invalid", setup(tessar) {
-    tessar.interruptions.register(invalid);
-    tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
-  } }] });
+  const h = await MockRuntime.create({
+    plugins: [{
+      id: "invalid", setup(tessar) {
+        tessar.interruptions.register(invalid);
+        tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
+      }
+    }]
+  });
   try {
     const thread = await h.createThread();
     const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "mock", modelId: "test" } });
@@ -205,9 +210,9 @@ it.each([
     modelScripts:
       boundary === modelHooks.recover
         ? [
-            { error: new TessarError("ProviderError", "fixture failure") },
-            { text: "done" },
-          ]
+          { error: new TessarError("ProviderError", "fixture failure") },
+          { text: "done" },
+        ]
         : [{ text: "done" }],
     plugins: [
       {
@@ -309,10 +314,12 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
   });
   const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
-    plugins: [{ id: "pause", setup(tessar) {
-      tessar.interruptions.register(pause);
-      tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause));
-    } }],
+    plugins: [{
+      id: "pause", setup(tessar) {
+        tessar.interruptions.register(pause);
+        tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause));
+      }
+    }],
   });
   try {
     const thread = await harness.createThread(),

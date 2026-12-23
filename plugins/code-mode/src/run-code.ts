@@ -426,14 +426,16 @@ export function buildRunCode(options: CodeModeOptions, journal?: CallJournal, ex
         return capped(path, toolValue(completed));
       });
     };
-    const fns: CodeFunctions = { ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
-      const result = queue.then(() => call(path, tool, seq++, input));
-      queue = result.catch(() => {});
-      // A Tessar error such as InvalidData reaches the script with its code as the name.
-      return result.catch((error: unknown) => {
-        throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
-      });
-    }])) };
+    const fns: CodeFunctions = {
+      ...discovery, ...Object.fromEntries([...byPath].map(([path, tool]) => [path, (input: JsonValue) => {
+        const result = queue.then(() => call(path, tool, seq++, input));
+        queue = result.catch(() => { });
+        // A Tessar error such as InvalidData reaches the script with its code as the name.
+        return result.catch((error: unknown) => {
+          throw TessarError.isInstance(error) ? scriptError(error.code, error.message) : error;
+        });
+      }]))
+    };
 
     const timer = setTimeout(
       () => stop.abort(new TessarCodeModeError(CODE_TIMEOUT, `The script ran longer than ${timeoutMs} ms.`)),

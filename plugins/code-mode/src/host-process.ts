@@ -21,7 +21,7 @@ export function spawnNode(args: readonly string[]): SandboxProcess {
     // --permission stops the child from starting processes, so killing it ends the tree.
     kill: async () => {
       child.kill(FORCE_KILL);
-      await exited.catch(() => {});
+      await exited.catch(() => { });
     },
   };
 }

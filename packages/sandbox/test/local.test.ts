@@ -342,13 +342,15 @@ it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("c
   const directory = join(WSL_SHARED, `tessar-late-${randomUUID()}`);
   const socket = join(directory, "late.sock");
   const host = createSocketServer((connection) => connection.end());
-  const child = await sandbox.spawn(process.execPath, { args: ["-e", `
+  const child = await sandbox.spawn(process.execPath, {
+    args: ["-e", `
     process.stdout.write("ready\\n");
     process.stdin.once("data", () => {
       const connection = require("node:net").connect(process.argv[1]);
       connection.on("connect", () => { process.stdout.write("CONNECTED\\n"); connection.destroy(); process.exit(); });
       connection.on("error", (error) => { process.stdout.write(error.code + "\\n"); process.exit(); });
-    });`, socket] });
+    });`, socket]
+  });
   try {
     const reader = child.stdout.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe("ready\n");

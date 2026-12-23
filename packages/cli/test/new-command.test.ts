@@ -36,7 +36,7 @@ it("removes a partly written project so the command can be rerun", async () => {
   await expect(runNew("demo", {
     cwd,
     metadata,
-    print: () => {},
+    print: () => { },
     chooseProject: async () => ({ ...defaultProjectOptions }),
   })).rejects.toBe(failure);
   expect(await readdir(cwd)).toEqual([]);

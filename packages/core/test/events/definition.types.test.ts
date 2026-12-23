@@ -30,9 +30,9 @@ it("infers hook payload and result from the string type map", async () => {
           // @ts-expect-error payload inferred from event map
           tessar.emit("typed.value", { count: "wrong" });
           // @ts-expect-error no legacy registration alias
-          tessar.on(streamHooks.started, () => {});
+          tessar.on(streamHooks.started, () => { });
           // @ts-expect-error typo is not a registered event name
-          tessar.hook("tool.befor", () => {});
+          tessar.hook("tool.befor", () => { });
         }
       },
     },

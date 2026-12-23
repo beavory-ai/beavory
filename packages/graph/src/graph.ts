@@ -326,10 +326,12 @@ export class Graph<R extends StateShape, N extends string = never, I extends Nod
       graphError(GRAPH_ERROR_CODE.RUN_CONFLICT, `Run ${runId} is ${run.status}, not running with an expired lease`);
     const context = this.#resumeContext(run.context, options.context);
     // The stored input is already the schema's output, so it is not parsed again.
-    const start: Start = { cursor: {
-      state: stateOf(this.#reducers, (run.input ?? {}) as Record<string, unknown>), context, step: 0,
-      active: [...definition.nodes.keys()].filter((node) => definition.start.includes(node)), joins: definition.joins.map(() => new Set<string>()),
-    } };
+    const start: Start = {
+      cursor: {
+        state: stateOf(this.#reducers, (run.input ?? {}) as Record<string, unknown>), context, step: 0,
+        active: [...definition.nodes.keys()].filter((node) => definition.start.includes(node)), joins: definition.joins.map(() => new Set<string>()),
+      }
+    };
     // Routes are replayed page by page, so only the latest step's state is held; they must be pure, as the engine requires.
     let cursor: string | undefined;
     do {

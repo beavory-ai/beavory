@@ -30,14 +30,14 @@ export interface Stream<Event = StreamEvent> extends AsyncIterable<Event> {
 export type DeliveryTarget =
   | { kind: "iterator" }
   | {
-      kind: "observer";
-      observe: (event: StreamEvent) => void;
-      admitted?: (receipt: { streamId: string; threadId: string }) => void;
-      rejected?: (error: ErrorInfo) => void;
-      closed?: () => void;
-      /** True when the owner reports a failed admission itself, as a cancellation that won before admission. */
-      withdrawn?: () => boolean;
-    };
+    kind: "observer";
+    observe: (event: StreamEvent) => void;
+    admitted?: (receipt: { streamId: string; threadId: string }) => void;
+    rejected?: (error: ErrorInfo) => void;
+    closed?: () => void;
+    /** True when the owner reports a failed admission itself, as a cancellation that won before admission. */
+    withdrawn?: () => boolean;
+  };
 export interface Attachment {
   stream: Stream;
   controller: AbortController;
@@ -65,16 +65,16 @@ export function createDelivery(
   ids: IdGenerator,
   target: DeliveryTarget,
   external?: AbortSignal,
-  diagnostics: (error: ErrorInfo, context?: EventContext) => void = () => {},
+  diagnostics: (error: ErrorInfo, context?: EventContext) => void = () => { },
   limits = { maxEvents: MAX_BUFFERED_EVENTS, maxBytes: MAX_BUFFERED_BYTES },
   initialId?: string,
-  changed: (state: RuntimeState, context: EventContext) => void = () => {},
+  changed: (state: RuntimeState, context: EventContext) => void = () => { },
   failed: (
     event: EventEnvelope<
       PayloadOf<typeof streamHooks.error>,
       typeof streamHooks.error
     >,
-  ) => void = () => {},
+  ) => void = () => { },
 ): Attachment {
   const view = new StateView();
   const controller = new AbortController(),
@@ -259,7 +259,7 @@ export function createDelivery(
       if (id && target.kind === "observer")
         target.admitted?.({ streamId: id, threadId });
     },
-    admissionFailed() {},
+    admissionFailed() { },
     rejected(error) {
       if (target.kind === "observer") target.rejected?.(error);
     },

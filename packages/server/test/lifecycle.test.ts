@@ -78,7 +78,8 @@ test("host shutdown leaves the developer database connection open", async () => 
 
 test("invalid adapter configuration during standalone startup disposes its runtime", async () => {
   let disposed = 0;
-  const controller = new Controller({ id: crypto.randomUUID(),
+  const controller = new Controller({
+    id: crypto.randomUUID(),
     agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "owned", setup(context) { context.defer(() => { disposed++; }); } }],
   });

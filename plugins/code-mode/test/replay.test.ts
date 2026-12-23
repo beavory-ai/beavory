@@ -40,7 +40,8 @@ function fixture() {
       return "ok";
     },
   });
-  const ask = defineTool({ payloadSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -106,7 +107,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
     const thread = await harness.createThread();
     const pending: JsonValue[] = [];
     let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
-    for (;;) {
+    for (; ;) {
       const collected = await harness.collect(stream);
       for (const e of collected) if (e.type === toolHooks.progress) progress.push((e.payload as { progress: JsonValue }).progress);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;

@@ -186,7 +186,7 @@ export function validateRequest(
     fail(
       UNSUPPORTED_OPTION,
       (api === OPENAI_API.RESPONSES ? OUTPUT_KEY[api] + "." + RESPONSES_FORMAT_KEY : OUTPUT_KEY[api]) +
-        OUTPUT_OWNED_MESSAGE,
+      OUTPUT_OWNED_MESSAGE,
     );
   validateLoopOptions(request.options ?? {}, api);
 }
@@ -264,11 +264,11 @@ export class OpenAIAdapter implements ModelAdapter {
     const developer = request.options?.[OUTPUT_KEY[api]];
     return api === OPENAI_API.RESPONSES
       ? {
-          [OUTPUT_KEY[api]]: {
-            ...(isSchema(developer) ? developer : {}),
-            [RESPONSES_FORMAT_KEY]: { type: JSON_SCHEMA_FORMAT, ...format },
-          },
-        }
+        [OUTPUT_KEY[api]]: {
+          ...(isSchema(developer) ? developer : {}),
+          [RESPONSES_FORMAT_KEY]: { type: JSON_SCHEMA_FORMAT, ...format },
+        },
+      }
       : { [OUTPUT_KEY[api]]: { type: JSON_SCHEMA_FORMAT, json_schema: format } };
   }
   protected async prepareBody(

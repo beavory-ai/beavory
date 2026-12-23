@@ -45,5 +45,5 @@ export class Suspend {
   constructor(
     readonly definition: NodeInterruption,
     readonly payload: JsonValue,
-  ) {}
+  ) { }
 }

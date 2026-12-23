@@ -229,8 +229,10 @@ it("parses async metadataSchema refinements and transforms, and names target and
   const arrays = new PostgresqlVectorStore({ pool: f.pool, embedding: f.embedding, metadataSchema: z.any().transform(() => [1]) as never });
   const error = await arrays.insert([content]).catch((error: unknown) => error);
   expect(TessarRagError.isInstance(error)).toBe(true);
-  expect(error).toMatchObject({ code: "InvalidData", message: "metadata does not match its schema: result: expected object",
-    details: { target: "metadata", issues: ["result: expected object"], index: 0 } });
+  expect(error).toMatchObject({
+    code: "InvalidData", message: "metadata does not match its schema: result: expected object",
+    details: { target: "metadata", issues: ["result: expected object"], index: 0 }
+  });
 });
 
 const UNSTORABLE = ["value: expected text without U+0000 or lone surrogates"];
@@ -317,7 +319,7 @@ it("rejects filters with unstorable text or an oversized token as InvalidConfigu
     { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
   ] as VectorFilter[])
     for (const call of [() => store.list({ filter }), () => store.search("a", { filter }), () => store.searchText("a", { filter }),
-      () => store.searchNative("a", { filter }), () => store.delete({ filter })])
+    () => store.searchNative("a", { filter }), () => store.delete({ filter })])
       await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
   expect(f.connect).not.toHaveBeenCalled();
 });

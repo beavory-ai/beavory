@@ -22,8 +22,8 @@ declare module "@tessar/core" {
 class TunedModel implements ModelAdapter {
   readonly ref = { providerId: "tuned", modelId: "test" };
   readonly options: { top_k?: number } = {};
-  validate(_request: ModelRequest) {}
-  async *stream(): AsyncIterable<ModelChunk> {}
+  validate(_request: ModelRequest) { }
+  async *stream(): AsyncIterable<ModelChunk> { }
 }
 
 it("types model options by the selected provider", () => {

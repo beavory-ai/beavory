@@ -95,9 +95,11 @@ it("attributes malformed JSON to the provider while preserving body read errors"
   await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response("<html>oops</html>") }).rerank("q", ["one"]))
     .rejects.toMatchObject({ name: "TessarError", code: "InvalidData", source: "provider" });
   const error = new Error("connection lost");
-  await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response(new ReadableStream({
-    start(controller) { controller.error(error); },
-  })) }).rerank("q", ["one"])).rejects.toBe(error);
+  await expect(new sdk.OpenAIReranker({
+    ...options, fetch: async () => new Response(new ReadableStream({
+      start(controller) { controller.error(error); },
+    }))
+  }).rerank("q", ["one"])).rejects.toBe(error);
 });
 
 it("cancels unread HTTP error bodies without masking the status error", async () => {

@@ -172,7 +172,7 @@ it("keeps output null unless completed", async () => {
   } finally { await limited.dispose(); }
 
   const gated = await MockRuntime.create({
-    modelScripts: [{ gate: new Promise<void>(() => {}), text: '{"answer":"late"}' }],
+    modelScripts: [{ gate: new Promise<void>(() => { }), text: '{"answer":"late"}' }],
   });
   try {
     const stream = gated.agent.stream("hi", { outputSchema: schema });
@@ -702,10 +702,12 @@ it("does not repair when no model attempt is left", async () => {
 });
 
 it("sums usage across the answer and its repair turn", async () => {
-  const h = await MockRuntime.create({ modelScripts: [
-    { text: "Sure!", usage: { inputTokens: 5, outputTokens: 2 } },
-    { text: '{"answer":"hi"}', usage: { inputTokens: 7, outputTokens: 3 } },
-  ] });
+  const h = await MockRuntime.create({
+    modelScripts: [
+      { text: "Sure!", usage: { inputTokens: 5, outputTokens: 2 } },
+      { text: '{"answer":"hi"}', usage: { inputTokens: 7, outputTokens: 3 } },
+    ]
+  });
   try {
     const outcome = await h.agent.generate("hi", { outputSchema: schema });
     expect(outcome.status).toBe("completed");

@@ -100,7 +100,7 @@ it("lets developers implement Reranker", () => {
 it("keeps typed filters for metadata with an index signature", () => {
   expect(true).toBe(true);
   if (false) {
-    const open = {} as VectorStore<{ team: string; [key: string]: string }>;
+    const open = {} as VectorStore<{ team: string;[key: string]: string }>;
     open.list({ filter: { metadata: { team: "core" } } });
     // @ts-expect-error known keys keep their value type next to an index signature
     open.list({ filter: { metadata: { team: 1 } } });

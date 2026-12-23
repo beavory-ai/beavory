@@ -49,8 +49,8 @@ if (false) {
 class OtherModel implements ModelAdapter {
   readonly ref = { providerId: "other", modelId: "test" };
   readonly options: { max_tokens?: number; temperature?: number } = {};
-  validate(_request: ModelRequest) {}
-  async *stream(): AsyncIterable<ModelChunk> {}
+  validate(_request: ModelRequest) { }
+  async *stream(): AsyncIterable<ModelChunk> { }
 }
 
 it("infers native model options for defaults, model-ID overrides and other adapters", () => {

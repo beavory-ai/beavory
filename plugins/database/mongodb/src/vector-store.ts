@@ -62,7 +62,7 @@ interface SearchIndex {
 }
 
 export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
-implements VectorStore<Metadata, MetadataInput> {
+  implements VectorStore<Metadata, MetadataInput> {
   readonly #database: Database;
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;

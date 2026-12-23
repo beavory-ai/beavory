@@ -33,7 +33,7 @@ class EchoModel implements ModelAdapter {
   withModel(modelId: string) {
     return new EchoModel({ ...this.ref, modelId }, this.options, this.calls);
   }
-  validate() {}
+  validate() { }
   async *stream(request: ModelRequest): AsyncIterable<ModelChunk> {
     this.calls.push(structuredClone(request));
     await Promise.resolve();
@@ -104,7 +104,7 @@ it("runs tools and the next model step through the existing standalone loop", as
   const calls: ModelRequest[] = [];
   const model: ModelAdapter = {
     ref: { providerId: "tools", modelId: "fixture" },
-    validate() {},
+    validate() { },
     async *stream(request) {
       calls.push(request);
       yield {
@@ -114,13 +114,13 @@ it("runs tools and the next model step through the existing standalone loop", as
             new AssistantMessage(
               calls.length === 1
                 ? [
-                    {
-                      type: "tool-call",
-                      toolCallId: "call-1",
-                      toolName: "add",
-                      arguments: { a: 1, b: 2 },
-                    },
-                  ]
+                  {
+                    type: "tool-call",
+                    toolCallId: "call-1",
+                    toolName: "add",
+                    arguments: { a: 1, b: 2 },
+                  },
+                ]
                 : "done",
             ),
           ),
@@ -154,7 +154,7 @@ it("reports native model errors in a failed outcome and can be reused after a fa
   let calls = 0;
   const model: ModelAdapter = {
     ref: { providerId: "test", modelId: "fixture" },
-    validate() {},
+    validate() { },
     async *stream() {
       if (++calls === 1) throw failure;
       yield {
@@ -215,7 +215,7 @@ it("cleans up an aborted execution and leaves the Agent reusable", async () => {
   let calls = 0;
   const model: ModelAdapter = {
     ref: { providerId: "abort", modelId: "test" },
-    validate() {},
+    validate() { },
     async *stream(_request, context) {
       if (++calls === 1) {
         started();
@@ -256,7 +256,7 @@ it("uses the selected provider defaults when a hook changes connection", async (
   const other: ModelAdapter = {
     ref: { providerId: "other", modelId: "test" },
     options: { temperature: 0.3 },
-    validate() {},
+    validate() { },
     async *stream(request) {
       calls.push(request);
       yield {
@@ -360,7 +360,7 @@ it.each(["resume", "recover"])(
     const other: ModelAdapter = {
       ref: { providerId: "other", modelId: "test" },
       options: { max_tokens: 100 },
-      validate() {},
+      validate() { },
       async *stream(request) {
         calls.push(request);
         yield {
@@ -418,7 +418,7 @@ it.each(["handle", "signal"] as const)(
     let calls = 0;
     const model: ModelAdapter = {
       ref: { providerId: "tools", modelId: "fixture" },
-      validate() {},
+      validate() { },
       async *stream() {
         yield {
           type: "response",

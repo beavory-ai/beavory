@@ -54,9 +54,9 @@ export function registerModelHooks(
         ...(content && { options: request?.options }),
       },
       parent ??
-        (purpose === "auxiliary" && state.currentTurn !== turnId
-          ? state.root
-          : parentTurn(state, event, turnId)),
+      (purpose === "auxiliary" && state.currentTurn !== turnId
+        ? state.root
+        : parentTurn(state, event, turnId)),
       {
         model: event.payload.model.modelId,
         input: request,

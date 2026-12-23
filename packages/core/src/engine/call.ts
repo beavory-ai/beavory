@@ -88,16 +88,16 @@ export function callAgent(
       : retainStandalone(agent, threadId, runtime);
     const prepare = controller
       ? () =>
-          prepareThread(controller, { scope }, threadId).then(
-            () => {},
-          )
+        prepareThread(controller, { scope }, threadId).then(
+          () => { },
+        )
       : () =>
-          new ThreadService(runtime.backend, {
-            next: (kind) =>
-              kind === "thread" ? threadId : agent.ids.next(kind),
-          })
-            .create({ scope })
-            .then(() => {});
+        new ThreadService(runtime.backend, {
+          next: (kind) =>
+            kind === "thread" ? threadId : agent.ids.next(kind),
+        })
+          .create({ scope })
+          .then(() => { });
     const stream = agent.admit(
       {
         kind: "input",

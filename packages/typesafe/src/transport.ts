@@ -67,7 +67,7 @@ export async function sendRequest(
           response.status,
           value as JsonValue,
           response.headers.get("x-request-id") ??
-            response.headers.get("request-id"),
+          response.headers.get("request-id"),
         );
       return { value, raw };
     } catch (error) {

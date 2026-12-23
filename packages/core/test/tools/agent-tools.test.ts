@@ -36,9 +36,13 @@ it("uses Agent tool keys as aliases without mutating the reusable Tool", async (
   const original = defineTool({ name: "original", description: "Shared tool", inputSchema: z.object({}), execute: () => "result" });
   const harness = await MockRuntime.create({
     tools: { first: original, second: original },
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "second", toolCallId: "alias-call", arguments: {} },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "second", toolCallId: "alias-call", arguments: {} },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     expect(original.name).toBe("original");
@@ -139,7 +143,7 @@ async function start(harness: MockRuntime) {
   });
   const collected = harness.collect(stream);
   // Attach immediately so an assertion failure never leaves an unhandled rejection.
-  void collected.catch(() => {});
+  void collected.catch(() => { });
   return { thread, stream, collected };
 }
 
@@ -229,7 +233,7 @@ it("runs direct and plugin tools with a default concurrency of three", async () 
     ]);
   } finally {
     gate.resolve();
-    await execution.collected.catch(() => {});
+    await execution.collected.catch(() => { });
     await harness.dispose();
   }
 });
@@ -274,7 +278,7 @@ it("limits active executions but publishes out-of-order completions in call orde
     ).toEqual(["call-0", "call-1", "call-2", "call-3"]);
   } finally {
     gates.forEach((gate) => gate.resolve());
-    await execution.collected.catch(() => {});
+    await execution.collected.catch(() => { });
     await harness.dispose();
   }
 });
@@ -476,7 +480,7 @@ it("cancels concurrent calls without dispatching queued calls or replaying unkno
     expect(started).toEqual([0, 1]);
   } finally {
     gate.resolve();
-    await execution.collected.catch(() => {});
+    await execution.collected.catch(() => { });
     await harness.dispose();
   }
 });
@@ -493,11 +497,11 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
       if (++ready === 2) gate.resolve();
       await gate.promise;
       for await (const _ of context.models.stream({
-          model,
-          instructions: normalizeInstruction(String(index)),
-          messages: [],
-          tools: [],
-        })) {
+        model,
+        instructions: normalizeInstruction(String(index)),
+        messages: [],
+        tools: [],
+      })) {
       }
       return String(index);
     },
@@ -522,7 +526,7 @@ it("attributes concurrent auxiliary calls to their own tool execution", async ()
     expect(harness.provider.calls).toHaveLength(4);
   } finally {
     gate.resolve();
-    await execution.collected.catch(() => {});
+    await execution.collected.catch(() => { });
     await harness.dispose();
   }
 });
@@ -595,11 +599,11 @@ it("keeps concurrent auxiliary requests inside the model-attempt budget", async 
       if (++ready === 2) gate.resolve();
       await gate.promise;
       for await (const _ of context.models.stream({
-          model,
-          instructions: normalizeInstruction("aux"),
-          messages: [],
-          tools: [],
-        })) {
+        model,
+        instructions: normalizeInstruction("aux"),
+        messages: [],
+        tools: [],
+      })) {
       }
       return "done";
     },
@@ -784,7 +788,8 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
   let emitError: unknown;
   const harness = await MockRuntime.create({
     tools: {
-      work: defineTool({ progressSchema: z.json(),
+      work: defineTool({
+        progressSchema: z.json(),
         name: "work", description: "Work", inputSchema: z.object({}),
         execute: async (_input, context) => {
           try { context.progress({ at: new Date() } as never); } catch (error) { emitError = error; }
@@ -795,9 +800,11 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
       }),
     },
     modelScripts: [response(1), { text: "ok" }],
-    plugins: [{ id: "broken-progress", setup(tessar) {
-      tessar.hook(toolHooks.progress, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
-    } }],
+    plugins: [{
+      id: "broken-progress", setup(tessar) {
+        tessar.hook(toolHooks.progress, () => { throw new TessarError("StorageUnavailable", "progress sink down"); });
+      }
+    }],
   });
   try {
     const thread = await harness.createThread();
@@ -815,7 +822,8 @@ it("rejects non-JSON progress and contains failing tool.progress hooks", async (
 it("publishes tool.progress with the tool's call id and name", async () => {
   const harness = await MockRuntime.create({
     tools: {
-      lookup: defineTool({ progressSchema: z.json(),
+      lookup: defineTool({
+        progressSchema: z.json(),
         name: "lookup", description: "Lookup", inputSchema: z.object({}),
         execute: async (_input, context) => { context.progress({ pct: 50 }); return "done"; },
       }),

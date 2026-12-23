@@ -10,7 +10,7 @@ export async function abortable<T>(
   signal: AbortSignal,
   error: () => Error,
 ): Promise<T> {
-  let onAbort: () => void = () => {};
+  let onAbort: () => void = () => { };
   const aborted = new Promise<never>((_, reject) => {
     onAbort = () => reject(error());
     if (signal.aborted) onAbort();

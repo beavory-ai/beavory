@@ -8,7 +8,7 @@ const INVALID_STATE = "InvalidState";
 /** Runs `query` until `ready` accepts its result; a search index still building (InvalidState) counts as not ready. */
 export async function whenSearchReady<T>(query: () => Promise<T>, ready: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + SEARCH_READY_TIMEOUT_MS;
-  for (;;) {
+  for (; ;) {
     try {
       const value = await query();
       if (ready(value)) return value;

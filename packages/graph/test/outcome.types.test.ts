@@ -65,8 +65,8 @@ it("an untyped outcome or event takes any graph's, optional fields included", ()
 it("an untyped outcome or event accepts a graph with optional fields", () => {
   if (false) {
     void (async () => {
-      const log = (_outcome: GraphOutcome) => {};
-      const onEvent = (_event: GraphEvent) => {};
+      const log = (_outcome: GraphOutcome) => { };
+      const onEvent = (_event: GraphEvent) => { };
       const outcome: GraphOutcome = await graph.run({});
       log(await graph.run({}));
       for await (const event of graph.stream({})) onEvent(event);

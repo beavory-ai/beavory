@@ -46,7 +46,8 @@ function withoutCheckpointId<T extends object>(payload: T): Omit<T, "checkpointI
   return outcome;
 }
 
-const ask = defineTool({ payloadSchema: z.json(),
+const ask = defineTool({
+  payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -84,7 +85,7 @@ function responseUsageOnly(responses: MockModelScript[]): ModelAdapter {
   let index = 0;
   return {
     ref: { providerId: "response-usage", modelId: "test" },
-    validate() {},
+    validate() { },
     async *stream(): AsyncIterable<ModelChunk> {
       const { response, usage } = responses[index++]!;
       yield { type: "response", response: { ...response!, usage: normalizeUsage(usage ?? {}) } };
@@ -445,7 +446,7 @@ describe("a stream that ends with stream.error after admission", () => {
         { kind: "input", threadId: thread.id, model: h.provider.ref, input: [] },
         {
           kind: "observer",
-          observe: () => {},
+          observe: () => { },
           rejected: (error) => rejected.push(error.code),
           closed: () => closed.resolve(),
         },
@@ -527,7 +528,8 @@ it("an interrupted outcome is reported as a diagnostic and its usage equals the 
 
 it("a recovered interrupted stream drops the error it was interrupted with", async () => {
   let calls = 0;
-  const flaky = defineTool({ payloadSchema: z.json(),
+  const flaky = defineTool({
+    payloadSchema: z.json(),
     name: "flaky",
     description: "Flaky",
     inputSchema: z.object({}),
@@ -559,7 +561,7 @@ describe("Session state fields equal generate for the same script", () => {
       inputSchema: z.object({}),
       execute: () => {
         running.resolve();
-        return new Promise<string>(() => {});
+        return new Promise<string>(() => { });
       },
     });
     return { tool, running: running.promise };

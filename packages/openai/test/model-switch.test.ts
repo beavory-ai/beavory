@@ -20,26 +20,26 @@ function answer(source: OpenAIChat<Api>, api: Api): MessageData {
   const message =
     api === "responses"
       ? decodeOutput(
-          [
-            { type: "reasoning", id: "r1", summary: [{ type: "summary_text", text: "thinking" }], encrypted_content: "secret" },
-            { type: "message", id: "m1", role: "assistant", content: [{ type: "output_text", text: "Card 4242", annotations: [] }] },
-            { type: "function_call", id: "f1", call_id: "call-1", name: "lookup", arguments: '{"q":"x"}' },
-          ],
-          source.ref,
-          "answer",
-          source.connection,
-        )
+        [
+          { type: "reasoning", id: "r1", summary: [{ type: "summary_text", text: "thinking" }], encrypted_content: "secret" },
+          { type: "message", id: "m1", role: "assistant", content: [{ type: "output_text", text: "Card 4242", annotations: [] }] },
+          { type: "function_call", id: "f1", call_id: "call-1", name: "lookup", arguments: '{"q":"x"}' },
+        ],
+        source.ref,
+        "answer",
+        source.connection,
+      )
       : decodeChatMessage(
-          {
-            role: "assistant",
-            content: "Card 4242",
-            reasoning_content: "thinking",
-            tool_calls: [{ id: "call-1", type: "function", function: { name: "lookup", arguments: '{"q":"x"}' } }],
-          },
-          source.ref,
-          "answer",
-          source.connection,
-        );
+        {
+          role: "assistant",
+          content: "Card 4242",
+          reasoning_content: "thinking",
+          tool_calls: [{ id: "call-1", type: "function", function: { name: "lookup", arguments: '{"q":"x"}' } }],
+        },
+        source.ref,
+        "answer",
+        source.connection,
+      );
   return JSON.parse(JSON.stringify(MessageCodec.encode(message)));
 }
 

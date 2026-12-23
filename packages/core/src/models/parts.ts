@@ -16,7 +16,7 @@ export class PartLifecycle {
   private readonly parts = new Map<string, OpenPart>();
   private messageId?: string;
   private responded = false;
-  constructor(private readonly now = systemClock.now) {}
+  constructor(private readonly now = systemClock.now) { }
   accept(chunk: ModelChunk): void {
     const invalid = (): never =>
       fail(
@@ -136,10 +136,10 @@ export class PartLifecycle {
             type === "tool.call.start"
               ? { ...common, type: "tool.call.end" }
               : {
-                  ...common,
-                  type: type === "text.start" ? "text.end" : "reasoning.end",
-                  text: part.text,
-                },
+                ...common,
+                type: type === "text.start" ? "text.end" : "reasoning.end",
+                text: part.text,
+              },
           ) as ModelPartChunk,
         );
         part.ended = true;

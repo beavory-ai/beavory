@@ -18,25 +18,25 @@ for (const api of ["responses", "chat-completions"] as const) {
     const message =
       api === "responses"
         ? decodeOutput(
-            [
-              {
-                type: "message",
-                role: "assistant",
-                content: [
-                  { type: "output_text", text: "hello", annotations: [] },
-                ],
-              },
-            ],
-            a.ref,
-            "answer",
-            a.connection,
-          )
+          [
+            {
+              type: "message",
+              role: "assistant",
+              content: [
+                { type: "output_text", text: "hello", annotations: [] },
+              ],
+            },
+          ],
+          a.ref,
+          "answer",
+          a.connection,
+        )
         : decodeChatMessage(
-            { role: "assistant", content: "hello" },
-            a.ref,
-            "answer",
-            a.connection,
-          );
+          { role: "assistant", content: "hello" },
+          a.ref,
+          "answer",
+          a.connection,
+        );
     const request = {
       model: b.ref,
       instructions: normalizeInstruction(""),
@@ -69,23 +69,23 @@ for (const api of ["responses", "chat-completions"] as const)
     const message =
       api === "responses"
         ? decodeOutput(
-            [
-              {
-                type: "message",
-                role: "assistant",
-                content: [
-                  { type: "output_text", text: "old", annotations: [] },
-                ],
-              },
-            ],
-            original.ref,
-            "old",
-          )
+          [
+            {
+              type: "message",
+              role: "assistant",
+              content: [
+                { type: "output_text", text: "old", annotations: [] },
+              ],
+            },
+          ],
+          original.ref,
+          "old",
+        )
         : decodeChatMessage(
-            { role: "assistant", content: "old" },
-            original.ref,
-            "old",
-          );
+          { role: "assistant", content: "old" },
+          original.ref,
+          "old",
+        );
     const request = (
       provider: OpenAIChat<"responses" | "chat-completions">,
     ) => ({

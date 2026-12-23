@@ -34,10 +34,12 @@ it("copies a safe prefix with independent membership, scope and lineage", async 
 
 it("resets forked state from an old checkpoint at the current schema version", async () => {
   const backend = createMemoryBackend();
-  const source = await new ThreadService(backend).create({}, { pluginStates: [{
-    pluginId: "test", namespace: "count", ownerType: "thread", ownerId: "source",
-    version: 1, revision: 1, data: 5,
-  }] });
+  const source = await new ThreadService(backend).create({}, {
+    pluginStates: [{
+      pluginId: "test", namespace: "count", ownerType: "thread", ownerId: "source",
+      version: 1, revision: 1, data: 5,
+    }]
+  });
   const definition = definePluginState({
     pluginId: "test", namespace: "count", version: 2, schema: z.number(),
     initial: 0, fork: "reset", migrate: () => 100,

@@ -72,7 +72,7 @@ export async function* persist(
       ({ version, leaseExpiresAt } = written);
       watchLease();
     });
-    writing = result.catch(() => {});
+    writing = result.catch(() => { });
     return result;
   };
   /**

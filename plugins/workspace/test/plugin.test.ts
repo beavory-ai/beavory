@@ -34,9 +34,9 @@ function fakeSandbox(overrides: Partial<Sandbox> = {}): Sandbox {
     location: "local",
     root: "/workspace",
     hostRoot: root,
-    start: vi.fn(async () => {}),
+    start: vi.fn(async () => { }),
     spawn: vi.fn(async () => { throw new Error("not used"); }),
-    close: vi.fn(async () => {}),
+    close: vi.fn(async () => { }),
     ...overrides,
   };
 }
@@ -45,8 +45,8 @@ async function registered(plugin: WorkspacePlugin): Promise<Map<string, Tool>> {
   const tools = new Map<string, Tool>();
   await plugin.setup({
     tools: { register: (tool: Tool) => tools.set(tool.name, tool) },
-    hook: () => {},
-    defer: () => {},
+    hook: () => { },
+    defer: () => { },
   } as unknown as PluginContext);
   return tools;
 }
@@ -153,8 +153,8 @@ it("fails Controller initialization with the sandbox's start error and registers
   await expect(registered(new WorkspacePlugin({ sandbox }))).rejects.toBe(failure);
   const tools: Tool[] = [];
   await new WorkspacePlugin({ sandbox }).setup({
-    tools: { register: (tool: Tool) => tools.push(tool) }, hook: () => {}, defer: () => {},
-  } as unknown as PluginContext).catch(() => {});
+    tools: { register: (tool: Tool) => tools.push(tool) }, hook: () => { }, defer: () => { },
+  } as unknown as PluginContext).catch(() => { });
   expect(tools).toEqual([]);
 });
 

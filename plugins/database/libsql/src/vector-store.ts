@@ -26,7 +26,7 @@ export interface LibsqlVectorStoreOptions<Metadata extends JsonObject = JsonObje
 }
 
 export class LibsqlVectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
-implements VectorStore<Metadata, MetadataInput> {
+  implements VectorStore<Metadata, MetadataInput> {
   readonly #db: Database;
   readonly #collection: string;
   readonly #embedding: EmbeddingModel;

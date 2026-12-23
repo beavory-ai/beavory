@@ -8,7 +8,7 @@ import { createNew, publish } from "../src/files/publish.js";
 import { readPage } from "../src/files/read.js";
 
 const MAX_PAGE_BYTES = 50 * 1024;
-const never = () => {};
+const never = () => { };
 let directory: string;
 
 beforeEach(async () => {

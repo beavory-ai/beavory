@@ -121,21 +121,25 @@ it.each([
 it("restores output into a restored Session", async () => {
   const memory = createMemoryBackend();
   // Disposing a runtime closes its backend; keep the data open for the restart.
-  const backend = { ...memory, close: async () => {} } as typeof memory;
+  const backend = { ...memory, close: async () => { } } as typeof memory;
   const tools = () => ({
-      a: defineTool({ name: "a", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }) }),
-      b: defineTool({
-        name: "b", description: "d", inputSchema: z.object({}), responseSchema: z.string(),
-        execute: (_input, context) => context.suspend(), resume: (response) => response,
-      }),
+    a: defineTool({ name: "a", description: "d", inputSchema: z.object({}), execute: async () => ({ a: 1 }) }),
+    b: defineTool({
+      name: "b", description: "d", inputSchema: z.object({}), responseSchema: z.string(),
+      execute: (_input, context) => context.suspend(), resume: (response) => response,
+    }),
   });
   const first = await MockRuntime.create({
     backend,
     tools: tools(),
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "a", toolCallId: "call-a", arguments: {} },
-      { type: "tool-call", toolName: "b", toolCallId: "call-b", arguments: {} },
-    ])) } }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "a", toolCallId: "call-a", arguments: {} },
+          { type: "tool-call", toolName: "b", toolCallId: "call-b", arguments: {} },
+        ]))
+      }
+    }],
   });
   let threadId: string;
   try {

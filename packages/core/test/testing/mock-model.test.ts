@@ -191,7 +191,7 @@ it("fails a model call past the last script with ProviderError", async () => {
 });
 
 it("cancels a call that waits on a gate when aborted", async () => {
-  const model = new MockModel([{ text: "never", gate: new Promise<void>(() => {}) }]);
+  const model = new MockModel([{ text: "never", gate: new Promise<void>(() => { }) }]);
   const agent = new Agent({ id: "mock-gate-abort", model });
   try {
     const controller = new AbortController();
@@ -219,7 +219,7 @@ it("throws Cancelled without waiting when the call is already aborted", async ()
   const controller = new AbortController();
   controller.abort();
   const add = vi.spyOn(controller.signal, "addEventListener");
-  const model = new MockModel([{ text: "never", gate: new Promise<void>(() => {}) }]);
+  const model = new MockModel([{ text: "never", gate: new Promise<void>(() => { }) }]);
   const chunks = model.stream(REQUEST, { signal: controller.signal })[Symbol.asyncIterator]();
   await expect(chunks.next()).rejects.toMatchObject({ code: "Cancelled" });
   expect(add).not.toHaveBeenCalled();

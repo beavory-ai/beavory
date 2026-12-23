@@ -36,7 +36,7 @@ async function drive(plugin: Plugin, code: string, responses: JsonValue[] = [], 
     const input = [MessageCodec.encode(new HumanMessage("go"))];
     let stream = harness.admit({ kind: "input", threadId: thread.id, input, model, ...(options.context ? { context: options.context } : {}) });
     let pending = 0;
-    for (;;) {
+    for (; ;) {
       const collected = await harness.collect(stream);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
       if (!interrupt) break;
@@ -167,8 +167,8 @@ function hostSandbox(): Sandbox & { start: ReturnType<typeof vi.fn> } {
     location: "local",
     root: ".",
     hostRoot: ".",
-    start: vi.fn(async () => {}),
-    close: async () => {},
+    start: vi.fn(async () => { }),
+    close: async () => { },
     spawn: async (_file, options) => spawnNode([...options!.args!]),
   };
 }

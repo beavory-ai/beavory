@@ -11,8 +11,8 @@ const ref = {
 };
 const adapter = (value: ModelRef): ModelAdapter => ({
   ref: value,
-  validate() {},
-  async *stream() {},
+  validate() { },
+  async *stream() { },
 });
 
 it.each([

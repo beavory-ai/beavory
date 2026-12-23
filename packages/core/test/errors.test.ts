@@ -24,7 +24,7 @@ class PluginFailure extends TessarError {
     });
   }
 }
-class OtherFailure extends TessarError {}
+class OtherFailure extends TessarError { }
 
 it("inherits a class-specific instance guard without using names or constructing errors", () => {
   const error: unknown = new PluginFailure("read");
@@ -32,7 +32,7 @@ it("inherits a class-specific instance guard without using names or constructing
   expect(PluginFailure.isInstance(error)).toBe(true);
   expect(OtherFailure.isInstance(error)).toBe(false);
   expect(PluginFailure.isInstance(new TessarError("test", "base"))).toBe(false);
-  const SameName = class PluginFailure extends TessarError {};
+  const SameName = class PluginFailure extends TessarError { };
   expect(PluginFailure.isInstance(new SameName("other", "same name"))).toBe(false);
   class Descendant extends PluginFailure { readonly additional = true; }
   expect(PluginFailure.isInstance(new Descendant("write"))).toBe(true);
@@ -95,9 +95,11 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   const diagnostics: ErrorInfo[] = [];
   const host = new PluginHost({ diagnostics: (info) => { diagnostics.push(info); } });
   try {
-    await host.attach({ id: "provider-hook", setup(tessar) {
-      tessar.hook("ready", () => { throw new BoundaryFailure(); });
-    } });
+    await host.attach({
+      id: "provider-hook", setup(tessar) {
+        tessar.hook("ready", () => { throw new BoundaryFailure(); });
+      }
+    });
     // A reserved framework code from a provider must remain a notification failure.
     await expect(host.dispatch("ready", { agentId: "agent" })).resolves.toBeUndefined();
     expect(diagnostics[0]).toMatchObject({ source, pluginId: "provider-hook", eventId: "ready" });
@@ -112,9 +114,11 @@ it("reports a notification hook's unreadable failure instead of throwing while r
   const host = new PluginHost({ diagnostics: (info) => { diagnostics.push(info); } });
   const boom = () => { throw new Error("getter boom"); };
   try {
-    await host.attach({ id: "hostile", setup(tessar) {
-      tessar.hook("ready", () => { throw new Proxy(new TessarError("StorageUnavailable", "m"), { get: boom }); });
-    } });
+    await host.attach({
+      id: "hostile", setup(tessar) {
+        tessar.hook("ready", () => { throw new Proxy(new TessarError("StorageUnavailable", "m"), { get: boom }); });
+      }
+    });
     await expect(host.dispatch("ready", { agentId: "agent" })).resolves.toBeUndefined();
     expect(diagnostics[0]).toMatchObject({ source: "plugin", pluginId: "hostile", eventId: "ready" });
   } finally { await host.dispose(); }
@@ -124,9 +128,11 @@ it.each(["StorageUnavailable", "CommitConflict", "OwnershipLost"])("propagates f
   const error = new TessarError(code, "Recovery required");
   const host = new PluginHost();
   try {
-    await host.attach({ id: "recovery", setup(tessar) {
-      tessar.hook("ready", () => { throw error; });
-    } });
+    await host.attach({
+      id: "recovery", setup(tessar) {
+        tessar.hook("ready", () => { throw error; });
+      }
+    });
     await expect(host.dispatch("ready", { agentId: "agent" })).rejects.toBe(error);
   } finally { await host.dispose(); }
 });

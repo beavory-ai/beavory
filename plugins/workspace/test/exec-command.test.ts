@@ -11,7 +11,7 @@ import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src
 
 const temporaryRoot = resolve(tmpdir());
 const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
-const context = { signal: AbortSignal.any([]), progress: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), progress: () => { } } as unknown as ToolExecutionContext;
 const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
 const LEFTOVER_LIFETIME_MS = 8_000;
@@ -168,9 +168,13 @@ it("exposes the model's reason to the policy hook before execution", async () =>
         });
       },
     }],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const result = await harness.agent.generate("Run the project fixture");
@@ -204,9 +208,13 @@ it("reports stdout and stderr as tool.progress events while the command runs and
         tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
       },
     }],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const result = await harness.agent.generate("Run the project fixture");
@@ -262,9 +270,13 @@ it("keeps a slow stream consumer attached through 8 MB of output", async () => {
   const command = `${node} -e "process.stdout.write('x'.repeat(8 * 1024 * 1024))"`;
   const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root })],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: { command, reason: "Write a lot" } },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: { command, reason: "Write a lot" } },
+        ]))
+      }
+    }, { text: "done" }],
   });
   const seen: string[] = [];
   let progressBytes = 0;
@@ -304,8 +316,8 @@ function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController
     location: "local",
     root: "/workspace",
     hostRoot: root,
-    start: async () => {},
-    close: async () => {},
+    start: async () => { },
+    close: async () => { },
     async spawn(file, options) {
       calls.push({ file, options });
       let stdout!: ReadableStreamDefaultController<Uint8Array>;
@@ -336,7 +348,7 @@ function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController
 }
 
 it("requires exactly one of root or sandbox", () => {
-  const { sandbox } = fakeSandbox(() => {});
+  const { sandbox } = fakeSandbox(() => { });
   expect(() => createExecCommand({ root, sandbox })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   expect(() => createExecCommand({})).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
@@ -355,7 +367,7 @@ it("runs the command through the sandbox's shell with only the configured env", 
 });
 
 it("kills the sandbox process when the command times out", async () => {
-  const { sandbox, kills } = fakeSandbox(() => {});
+  const { sandbox, kills } = fakeSandbox(() => { });
   await expect(createExecCommand({ sandbox, timeoutMs: 50 }).execute({ command: "sleep 9", reason: "Wait" }, context))
     .rejects.toMatchObject({ code: "CommandTimeout", source: "tool" });
   expect(kills).toEqual([1]);

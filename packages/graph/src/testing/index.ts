@@ -38,8 +38,10 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
   describe(name, () => {
     it("create starts a running run", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: { text: "hi" } });
-      expect(run).toMatchObject({ graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
-        state: null, interrupts: [], checkpoint: null, error: null });
+      expect(run).toMatchObject({
+        graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
+        state: null, interrupts: [], checkpoint: null, error: null
+      });
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
       expect((await store.create({ graphId: GRAPH, runId: "fixed", input: null })).runId).toBe("fixed");

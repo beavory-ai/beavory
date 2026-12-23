@@ -87,7 +87,7 @@ export function bindExecutionModel(
     !changed &&
     position.modelConnection &&
     canonicalJson(position.modelConnection) !==
-      canonicalJson(adapter.connection ?? null)
+    canonicalJson(adapter.connection ?? null)
   )
     fail("ModelContextIncompatible", "Execution model connection changed");
   if (changed) delete position.modelOptions;
@@ -167,7 +167,7 @@ export async function* streamModel(
   } finally {
     if (iterator) {
       const open = iterator;
-      void Promise.resolve().then(() => open.return?.()).catch(() => {});
+      void Promise.resolve().then(() => open.return?.()).catch(() => { });
     }
     for (const end of parts.interrupted()) await observe?.(end);
   }

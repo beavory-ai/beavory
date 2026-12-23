@@ -167,7 +167,7 @@ it("validates configuration, pagination and closed handles", async () => {
 
 it("preserves caller data independently and coexists with agent state in the same file", async () => {
   const filename = await file();
-  const backend = await sqlite.createLibsqlBackend({ database: createTestDatabase(filename)});
+  const backend = await sqlite.createLibsqlBackend({ database: createTestDatabase(filename) });
   try {
     const store = open({ filename });
     const original = { ...content("original"), metadata: { nested: { n: 1 } } };

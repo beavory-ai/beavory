@@ -57,7 +57,7 @@ describe("borrowed MongoDB database", () => {
       mock(slow).createIndexes.mockReturnValue(new Promise((done) => { finish = () => done([]); }));
       let settled = false;
       const result = setup(db).finally(() => { settled = true; });
-      result.catch(() => {});
+      result.catch(() => { });
       await vi.waitFor(() => expect(mock(slow).createIndexes).toHaveBeenCalled());
       await new Promise((done) => setTimeout(done, 20));
       expect(settled, failing).toBe(false);

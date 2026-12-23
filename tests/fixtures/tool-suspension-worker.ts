@@ -15,7 +15,8 @@ import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
-const ask = defineTool({ payloadSchema: z.json(),
+const ask = defineTool({
+  payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),

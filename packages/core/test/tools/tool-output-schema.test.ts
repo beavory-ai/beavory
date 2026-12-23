@@ -100,7 +100,8 @@ it("rejects a ToolMessage", async () => {
 });
 
 it("does not validate a suspension", async () => {
-  const tool = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const tool = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -111,7 +112,8 @@ it("does not validate a suspension", async () => {
 });
 
 it("validates resume results", async () => {
-  const tool = defineTool({ payloadSchema: z.json(),
+  const tool = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -126,7 +128,8 @@ it("validates resume results", async () => {
 });
 
 it("validates a resume response that is the result", async () => {
-  const tool = defineTool({ payloadSchema: z.json(),
+  const tool = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -176,9 +179,13 @@ it("reports an invalid result to the model as a tool failure without retrying", 
   const harness = await MockRuntime.create({
     tools: { t },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
+          ]))
+        }
+      },
       { text: "done" },
     ],
   });
@@ -198,7 +205,8 @@ it("reports an invalid result to the model as a tool failure without retrying", 
 
 it("checks a resumed value of a tool without resume", async () => {
   const resumed = async (value: unknown) => {
-    const t = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+    const t = defineTool({
+      payloadSchema: z.json(), responseSchema: z.json(),
       name: "t",
       description: "d",
       inputSchema: z.object({}),
@@ -208,9 +216,13 @@ it("checks a resumed value of a tool without resume", async () => {
     const harness = await MockRuntime.create({
       tools: { t },
       modelScripts: [
-        { response: { message: MessageCodec.encode(new AssistantMessage([
-          { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
-        ])) } },
+        {
+          response: {
+            message: MessageCodec.encode(new AssistantMessage([
+              { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
+            ]))
+          }
+        },
         { text: "done" },
       ],
     });
@@ -242,9 +254,13 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
   const harness = await MockRuntime.create({
     tools: { alias: t },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolName: "alias", toolCallId: "call", arguments: {} },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolName: "alias", toolCallId: "call", arguments: {} },
+          ]))
+        }
+      },
       { text: "done" },
     ],
   });
@@ -259,7 +275,8 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
 });
 
 it("parses the resume result of an aliased tool once", async () => {
-  const alias = await aliased(defineTool({ payloadSchema: z.json(),
+  const alias = await aliased(defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -272,7 +289,8 @@ it("parses the resume result of an aliased tool once", async () => {
 });
 
 it("keeps the configurationId of an aliased tool with only a responseSchema", async () => {
-  const t = defineTool({ payloadSchema: z.json(),
+  const t = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),

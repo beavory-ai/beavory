@@ -139,14 +139,16 @@ test("lets a suspended hook request abort without waiting for itself", async () 
   const ask = defineTool({ payloadSchema: z.json(), name: "ask", description: "Choose", inputSchema: z.object({}), responseSchema: z.string(), execute: (_, context) => context.suspend({ question: "Choose" }) });
   const model = new MockModel([{ response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) } }]);
   const agent = new Agent({ id: crypto.randomUUID(), model, tools: { ask } });
-  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins: [{
-    id: "cancel-on-suspend",
-    setup(context) {
-      context.hook(stream.suspended, async event => {
-        await agent.abort(event.streamId!);
-      });
-    },
-  }] });
+  const controller = new Controller({
+    id: crypto.randomUUID(), agent, plugins: [{
+      id: "cancel-on-suspend",
+      setup(context) {
+        context.hook(stream.suspended, async event => {
+          await agent.abort(event.streamId!);
+        });
+      },
+    }]
+  });
   host = await start({ controllers: [controller], server: { auth } });
   const result = await agent.generate("choose");
   const session = await controller.createSession();

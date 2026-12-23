@@ -139,9 +139,11 @@ test("abort() on a stream without a stream id throws InvalidState and keeps it o
 test("a state stream exposes its ids from the headers and abort() aborts the execution, then closes the stream", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(frame)); }, cancel });
-  const { order, fetcher, client } = abortable(new Response(body, { headers: {
-    "content-type": "text/event-stream", "tessar-stream-id": encodeURIComponent("Việt Nam"), "tessar-thread-id": "t1",
-  } }));
+  const { order, fetcher, client } = abortable(new Response(body, {
+    headers: {
+      "content-type": "text/event-stream", "tessar-stream-id": encodeURIComponent("Việt Nam"), "tessar-thread-id": "t1",
+    }
+  }));
   const stream = await client.getAgent("a").stream("hi", { scope: { team: "a" } });
   expect([stream.id, stream.threadId]).toEqual(["Việt Nam", "t1"]);
   const iterator = stream[Symbol.asyncIterator]();

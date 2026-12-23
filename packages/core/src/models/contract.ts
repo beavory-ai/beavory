@@ -67,33 +67,33 @@ export interface PartTiming {
 }
 export type ModelPartChunk =
   | {
-      [K in "text" | "reasoning"]:
-        | (PartIdentity & PartTiming & { type: `${K}.start` })
-        | (PartIdentity & { type: `${K}.delta`; delta: string })
-        | (PartIdentity &
-            PartTiming & {
-              type: `${K}.end`;
-              endedAt: string;
-              status: "completed" | "interrupted";
-              text: string;
-            });
-    }["text" | "reasoning"]
-  | (PartIdentity &
+    [K in "text" | "reasoning"]:
+    | (PartIdentity & PartTiming & { type: `${K}.start` })
+    | (PartIdentity & { type: `${K}.delta`; delta: string })
+    | (PartIdentity &
       PartTiming & {
-        type: "tool.call.start";
+        type: `${K}.end`;
+        endedAt: string;
+        status: "completed" | "interrupted";
+        text: string;
+      });
+  }["text" | "reasoning"]
+  | (PartIdentity &
+    PartTiming & {
+      type: "tool.call.start";
+      toolCallId: string;
+      toolName: string;
+    })
+  | (PartIdentity &
+    PartTiming & { type: "tool.call.end"; endedAt: string } & (
+      | {
+        status: "completed";
         toolCallId: string;
         toolName: string;
-      })
-  | (PartIdentity &
-      PartTiming & { type: "tool.call.end"; endedAt: string } & (
-        | {
-            status: "completed";
-            toolCallId: string;
-            toolName: string;
-            arguments: JsonObject;
-          }
-        | { status: "interrupted"; toolCallId: string; toolName: string }
-      ));
+        arguments: JsonObject;
+      }
+      | { status: "interrupted"; toolCallId: string; toolName: string }
+    ));
 type PartPayload<C> = C extends ModelPartChunk ? Omit<C, "type"> : never;
 export type PartEvent<N extends ModelPartChunk["type"]> = PartPayload<
   Extract<ModelPartChunk, { type: N }>
@@ -138,7 +138,7 @@ export type ModelSelection = ModelAdapter | Model | ModelRef | string;
  * Provider packages declare the request options of the provider ids they register here, so `modelOptions` of a
  * `"provider/model"` selection is typed: `declare module "@tessar/core" { interface ModelOptionsMap { acme: AcmeOptions } }`.
  */
-export interface ModelOptionsMap {}
+export interface ModelOptionsMap { }
 type ProviderOptions<P> = P extends keyof ModelOptionsMap ? Partial<ModelOptionsMap[P]> : JsonObject;
 /**
  * The `modelOptions` of a selection: an adapter's own options type, else its provider's `ModelOptionsMap` entry for a
@@ -147,7 +147,7 @@ type ProviderOptions<P> = P extends keyof ModelOptionsMap ? Partial<ModelOptions
 export type ModelOptionsFor<S> = S extends { readonly options: infer O }
   ? Partial<O>
   : S extends { readonly providerId: infer P }
-    ? ProviderOptions<P>
-    : S extends `${infer P}/${string}`
-      ? ProviderOptions<P>
-      : JsonObject;
+  ? ProviderOptions<P>
+  : S extends `${infer P}/${string}`
+  ? ProviderOptions<P>
+  : JsonObject;

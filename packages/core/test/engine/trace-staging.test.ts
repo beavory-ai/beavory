@@ -16,12 +16,15 @@ it("stages changed execution records without replaying historical traces", async
       expect(version).not.toBe(versions.get(key));
       versions.set(key, version);
     }
-    batches.push({ records: batch.records.length, bytes: JSON.stringify(batch.records).length,
+    batches.push({
+      records: batch.records.length, bytes: JSON.stringify(batch.records).length,
       messageBytes: JSON.stringify(batch.checkpoint.state.messages).length,
-      ids: batch.records.map(record => record.id) });
+      ids: batch.records.map(record => record.id)
+    });
     return stage(batch);
   };
-  const h = await MockRuntime.create({ backend,
+  const h = await MockRuntime.create({
+    backend,
     modelScripts: Array.from({ length: 100 }, () => ({ text: "ok", usage: { inputTokens: 2, outputTokens: 1 } })),
   });
   try {
@@ -30,8 +33,10 @@ it("stages changed execution records without replaying historical traces", async
     let first!: Awaited<ReturnType<typeof h.records>>;
     for (let index = 0; index < 100; index++) {
       const begin = batches.length;
-      const stream = h.admit({ kind: "input", threadId: thread.id,
-        input: [MessageCodec.encode(new HumanMessage("hi"))], model: h.provider.ref });
+      const stream = h.admit({
+        kind: "input", threadId: thread.id,
+        input: [MessageCodec.encode(new HumanMessage("hi"))], model: h.provider.ref
+      });
       await h.collect(stream);
       const records = await h.records(stream.id!);
       expect(records.stream.directUsage.metrics.inputTokens.knownTotal).toBe(2);

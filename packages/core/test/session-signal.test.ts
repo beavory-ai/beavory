@@ -86,7 +86,8 @@ it("receives a closing Thread's next message without making its hook wait", asyn
 
 it("coordinates suspended signal writes with an in-flight resume", async () => {
   const backend = createMemoryBackend();
-  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -163,7 +164,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
       return value;
     });
     resuming = session.resume({ interrupt: { id: interrupt.id }, value: "answer" });
-    void resuming.catch(() => {});
+    void resuming.catch(() => { });
     await entered;
     await agent.sendSignal({ threadId: thread.id, content: "during resume" });
     await new Promise<void>((done) => setImmediate(done));
@@ -177,7 +178,7 @@ it("coordinates suspended signal writes with an in-flight resume", async () => {
     );
   } finally {
     release();
-    await resuming?.catch(() => {});
+    await resuming?.catch(() => { });
     await controller.dispose();
   }
 });
@@ -218,7 +219,8 @@ it("starts an idle selected thread through its Session subscription and model op
 
 it("accepts signals while suspended without resuming and delivers after the waiting tool result", async () => {
   let executions = 0;
-  const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -526,14 +528,16 @@ it("drops a suspended mailbox finished by another process and delivers to the cu
   let asked = false;
   const plugins = [
     { id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } },
-    { id: "pause", setup(tessar: PluginContext) {
-      tessar.interruptions.register(pause);
-      tessar.hook(stream.before, (_event, context) => {
-        if (asked) return;
-        asked = true;
-        return context.suspend(pause);
-      });
-    } },
+    {
+      id: "pause", setup(tessar: PluginContext) {
+        tessar.interruptions.register(pause);
+        tessar.hook(stream.before, (_event, context) => {
+          if (asked) return;
+          asked = true;
+          return context.suspend(pause);
+        });
+      }
+    },
   ];
   const gate = Promise.withResolvers<void>();
   const first = new MockModel([{ gate: gate.promise, text: "second" }, { text: "third" }]);

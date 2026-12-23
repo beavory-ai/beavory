@@ -208,12 +208,14 @@ async function adapterHost(tessar: Tessar, framework: "express" | "fastify") {
     const listener = app.listen(0, hostname);
     await once(listener, "listening");
     const { port } = listener.address() as AddressInfo;
-    return { url: `http://${hostname}:${port}`, shutdown: async () => {
-      await adapter.shutdown();
-      listener.closeAllConnections();
-      await new Promise<void>(resolve => listener.close(() => resolve()));
-      await tessar.shutdown();
-    } };
+    return {
+      url: `http://${hostname}:${port}`, shutdown: async () => {
+        await adapter.shutdown();
+        listener.closeAllConnections();
+        await new Promise<void>(resolve => listener.close(() => resolve()));
+        await tessar.shutdown();
+      }
+    };
   }
   const app = fastify();
   const adapter = new FastifyServer({ app, tessar });

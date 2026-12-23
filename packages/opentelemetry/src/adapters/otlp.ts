@@ -13,7 +13,7 @@ class MappedExporter implements SpanExporter {
   constructor(
     private readonly exporter: SpanExporter,
     private readonly map: (span: ReadableSpan) => ReadableSpan,
-  ) {}
+  ) { }
   export(spans: ReadableSpan[], done: (result: ExportResult) => void): void {
     try {
       this.exporter.export(spans.map(this.map), done);

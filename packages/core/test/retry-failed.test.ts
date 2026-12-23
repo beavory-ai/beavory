@@ -80,9 +80,13 @@ it("retries a failed Controller-bound Agent execution with recover", async () =>
 
 it("retries a failure on a later turn without running its earlier tool again", async () => {
   let runs = 0;
-  const call: MockModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
-  ])) } };
+  const call: MockModelScript = {
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+      ]))
+    }
+  };
   const { controller, provider } = await fixture([call, RATE_LIMITED, ANSWER], [{
     id: "lookup",
     setup(tessar) {
@@ -127,7 +131,7 @@ it("refuses to retry a failed execution once the Thread moved on, and cancel sti
 });
 
 it("still refuses to recover a completed or cancelled execution", async () => {
-  const h = await MockRuntime.create({ modelScripts: [ANSWER, { text: "never", gate: new Promise<void>(() => {}) }] });
+  const h = await MockRuntime.create({ modelScripts: [ANSWER, { text: "never", gate: new Promise<void>(() => { }) }] });
   try {
     const thread = await h.createThread();
     const input = [MessageCodec.encode(new HumanMessage("Hello"))];
@@ -145,19 +149,25 @@ it("still refuses to recover a completed or cancelled execution", async () => {
 });
 
 it("clears the failure's end when a retry ends at a tool whose outcome is unknown", async () => {
-  const call: MockModelScript = { response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolName: "charge", toolCallId: "call", arguments: {} },
-  ])) } };
-  const h = await MockRuntime.create({ modelScripts: [call], plugins: [{
-    id: "charge",
-    setup(tessar) {
-      tessar.tools.register(defineTool({
-        name: "charge", description: "Charge", inputSchema: z.object({}),
-        // A plugin-sourced error escapes the tool and fails the execution while the call is in flight.
-        execute: () => { throw new TessarError("GatewayDown", "gateway down", { source: "plugin" }); },
-      }));
-    },
-  }] });
+  const call: MockModelScript = {
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "charge", toolCallId: "call", arguments: {} },
+      ]))
+    }
+  };
+  const h = await MockRuntime.create({
+    modelScripts: [call], plugins: [{
+      id: "charge",
+      setup(tessar) {
+        tessar.tools.register(defineTool({
+          name: "charge", description: "Charge", inputSchema: z.object({}),
+          // A plugin-sourced error escapes the tool and fails the execution while the call is in flight.
+          execute: () => { throw new TessarError("GatewayDown", "gateway down", { source: "plugin" }); },
+        }));
+      },
+    }]
+  });
   try {
     const thread = await h.createThread();
     const failed = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref, input: [MessageCodec.encode(new HumanMessage("pay"))] });

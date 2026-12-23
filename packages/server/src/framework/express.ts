@@ -28,9 +28,11 @@ async function dispatch(request: ExpressRequest, response: ExpressResponse, url:
       headers.delete(CONTENT_LENGTH);
       headers.delete(CONTENT_ENCODING);
       body = Buffer.isBuffer(request.body) ? new Uint8Array(request.body) : JSON.stringify(request.body);
-    } else body = Readable.toWeb(request, { strategy: {
-      highWaterMark: request.readableHighWaterMark, size: (chunk: Uint8Array) => chunk.byteLength,
-    } }) as unknown as ReadableStream<Uint8Array>;
+    } else body = Readable.toWeb(request, {
+      strategy: {
+        highWaterMark: request.readableHighWaterMark, size: (chunk: Uint8Array) => chunk.byteLength,
+      }
+    }) as unknown as ReadableStream<Uint8Array>;
   }
   const result = await handler(new Request(url, {
     method: request.method, headers, body, signal: connection.signal, duplex: "half",

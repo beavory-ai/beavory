@@ -237,7 +237,7 @@ it("switches registered connections with native slash IDs and replaces nested de
                 reasoning: { effort: "low", summary: "auto" },
                 temperature: 0.1,
               },
-              validate() {},
+              validate() { },
               async *stream() {
                 throw Error("Not executed");
               },

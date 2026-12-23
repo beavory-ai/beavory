@@ -8,7 +8,8 @@ import { createMemoryBackend } from "../../src/state/memory-backend.js";
 import type { Plugin } from "../../src/plugins/context.js";
 
 const schema = z.object({ tenantId: z.string(), plan: z.enum(["free", "pro"]).default("free") });
-const ask = defineTool({ payloadSchema: z.json(), responseSchema: z.json(),
+const ask = defineTool({
+  payloadSchema: z.json(), responseSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
@@ -61,7 +62,7 @@ it("stores the parsed context and hands it to hooks", async () => {
 it("keeps context across suspend and resume in a new Controller", async () => {
   const backend = createMemoryBackend();
   const close = backend.close.bind(backend);
-  backend.close = async () => {}; // The first Controller's dispose must leave the stored Thread for the second.
+  backend.close = async () => { }; // The first Controller's dispose must leave the stored Thread for the second.
   const seen: unknown[] = [];
   // Both Controllers register the same plugins: a continuation only runs the handlers its manifest lists.
   const first = await MockRuntime.create({

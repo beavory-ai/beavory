@@ -17,15 +17,17 @@ export function registerState(app: EndpointRouter, runtimes: () => RuntimeRegist
     const controllerId = controllerOf(runtimes(), c);
     const session = await sessions().get(controllerId, c.param(ROUTE_PARAM.SESSION_ID)!, c.scope);
     await hub.getSnapshot(controllerId, session);
-    return { headers: idHeaders({ threadId: session.thread.getId() }), subscribe: (push, end) => {
-      const off = hub.subscribe(controllerId, session, push, end);
-      try {
-        const state = hub.snapshot(controllerId, session);
-        push(new EventEnvelope(stateChanged, { state }, {
-          controllerId, agentId: session.agent.id, sessionId: session.id, scope: session.scope(), threadId: session.thread.getId() ?? undefined,
-        }));
-      } catch (error) { console.error(error); end(); }
-      return () => { off(); void sessions().prune().catch(error => console.error(error)); };
-    } };
+    return {
+      headers: idHeaders({ threadId: session.thread.getId() }), subscribe: (push, end) => {
+        const off = hub.subscribe(controllerId, session, push, end);
+        try {
+          const state = hub.snapshot(controllerId, session);
+          push(new EventEnvelope(stateChanged, { state }, {
+            controllerId, agentId: session.agent.id, sessionId: session.id, scope: session.scope(), threadId: session.thread.getId() ?? undefined,
+          }));
+        } catch (error) { console.error(error); end(); }
+        return () => { off(); void sessions().prune().catch(error => console.error(error)); };
+      }
+    };
   });
 }

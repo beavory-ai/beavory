@@ -40,11 +40,13 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
           if (event.type === stateChanged) { last = event as StateEvent; viewer?.(last); }
           if (event.type === streamEvents.error && event.payload.target === CONSUMER_TARGET) {
             // Only this viewer failed; do not publish a failure to the shared Thread state.
-            viewer?.(new EventEnvelope(stateChanged, { state: {
-              threadId: event.threadId ?? null, streamId: event.streamId ?? null, messages: [], currentMessage: null,
-              tools: [], interrupt: null, output: null, usage: aggregateUsage([]), reason: null, queuedInputs: 0,
-              ...last?.payload.state, status: FAILED_STATUS, error: event.payload.error,
-            } }, event));
+            viewer?.(new EventEnvelope(stateChanged, {
+              state: {
+                threadId: event.threadId ?? null, streamId: event.streamId ?? null, messages: [], currentMessage: null,
+                tools: [], interrupt: null, output: null, usage: aggregateUsage([]), reason: null, queuedInputs: 0,
+                ...last?.payload.state, status: FAILED_STATUS, error: event.payload.error,
+              }
+            }, event));
             break;
           }
         }
@@ -71,10 +73,12 @@ export function registerAgents(app: EndpointRouter, runtimes: () => RuntimeRegis
       await iterator.return?.();
       throw errorFromInfo(first.value.payload.error);
     }
-    const events = { async *[Symbol.asyncIterator]() {
-      if (!first.done) yield first.value;
-      for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
-    } };
+    const events = {
+      async *[Symbol.asyncIterator]() {
+        if (!first.done) yield first.value;
+        for (let next = await iterator.next(); !next.done; next = await iterator.next()) yield next.value;
+      }
+    };
     const context = first.done ? undefined : first.value;
     return { subscribe: deliver(events), headers: idHeaders({ streamId: context?.streamId, threadId: context?.threadId }) };
   });

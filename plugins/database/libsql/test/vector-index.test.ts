@@ -124,7 +124,7 @@ it("retains an existing node:sqlite state file when reopening with the new engin
   const record = { namespace: "old", id: "kept", createdAt: "2026-10-30T00:00:00.000Z", scope: {}, data: { value: 1 } };
   native.prepare("INSERT INTO tessar_records VALUES(?,?,?,?)").run(record.namespace, record.id, record.createdAt, JSON.stringify(record));
   native.close();
-  const backend = await createLibsqlBackend({ database: createTestDatabase(filename)});
+  const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
   try { expect(await backend.records.get("old", "kept")).toEqual(record); }
   finally { await backend.close(); }
 });

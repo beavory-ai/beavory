@@ -17,7 +17,7 @@ export function guardClosed<T extends object>(target: T, isClosed: () => boolean
         if (isClosed()) fail(DISPOSED, message);
         return value.apply(target, args);
       }
-      : isPlainObject(value) ? guardClosed(value, isClosed, message)
-      : value;
+        : isPlainObject(value) ? guardClosed(value, isClosed, message)
+          : value;
   return copy as T;
 }

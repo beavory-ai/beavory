@@ -103,7 +103,7 @@ async function start(code: string, paths: string[]): Promise<void> {
 }
 
 // A rejection the script leaves unhandled must not crash the child before it reports.
-process.on("unhandledRejection", () => {});
+process.on("unhandledRejection", () => { });
 createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
   const message = JSON.parse(line) as HostMessage;
   if (message.type === MESSAGE.hello) {

@@ -81,15 +81,19 @@ test("preserves request bytes for auth and the established JSON/body error contr
   const bodies: string[] = [];
   const host = await startSelfHost(new Tessar({
     agents: [new Agent({ id: "assistant", model: new MockModel([{ text: "done" }]) })],
-    server: { auth: {
-      provider: { async authenticate(request) {
-        if (!request.headers.has("x-user")) return null;
-        bodies.push(await request.text());
-        return { id: "alice" };
-      } },
-      async authorize({ request }) { bodies.push(await request.text()); return true; },
-      scope: user => ({ owner: user.id }),
-    } },
+    server: {
+      auth: {
+        provider: {
+          async authenticate(request) {
+            if (!request.headers.has("x-user")) return null;
+            bodies.push(await request.text());
+            return { id: "alice" };
+          }
+        },
+        async authorize({ request }) { bodies.push(await request.text()); return true; },
+        scope: user => ({ owner: user.id }),
+      }
+    },
   }));
   const generate = (body: string, authenticated = true) => fetch(host.url + "/api/agents/assistant/generate", {
     method: "POST", headers: { "content-type": "application/json", ...(authenticated ? { "x-user": "alice" } : {}) }, body,
@@ -127,20 +131,23 @@ test("disconnect detaches a viewer, while shutdown closes an open SSE connection
   const gate = Promise.withResolvers<void>();
   const model = new MockModel([{ text: "done", gate: gate.promise }]);
   const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model }) });
-  const host = await startSelfHost(new Tessar({ controllers: [controller], server: { configure(app) {
-      app.addHook("onSend", async (request, reply, payload) => {
-        if (request.headers["x-slow-viewer"]) {
-          const write = reply.raw.write.bind(reply.raw);
-          reply.raw.write = ((chunk: Uint8Array) => {
-            write(chunk);
-            // Simulate Fastify waiting for drain after forwarding the first event.
-            return false;
-          }) as typeof reply.raw.write;
-        }
-        return payload;
-      });
-    },
-  } }));
+  const host = await startSelfHost(new Tessar({
+    controllers: [controller], server: {
+      configure(app) {
+        app.addHook("onSend", async (request, reply, payload) => {
+          if (request.headers["x-slow-viewer"]) {
+            const write = reply.raw.write.bind(reply.raw);
+            reply.raw.write = ((chunk: Uint8Array) => {
+              write(chunk);
+              // Simulate Fastify waiting for drain after forwarding the first event.
+              return false;
+            }) as typeof reply.raw.write;
+          }
+          return payload;
+        });
+      },
+    }
+  }));
   const client = new TessarClient({ baseURL: host.url });
   const session = await client.getAgent("assistant").sessions.create();
   try {
@@ -168,12 +175,18 @@ test("auth sees a disconnect after the POST body has arrived", async () => {
   const release = Promise.withResolvers<void>();
   const host = await startSelfHost(new Tessar({
     agents: [new Agent({ id: "assistant", model: new MockModel([]) })],
-    server: { auth: { provider: { async authenticate(request) {
-      await request.text();
-      began.resolve(request.signal);
-      await release.promise;
-      return null;
-    } } } },
+    server: {
+      auth: {
+        provider: {
+          async authenticate(request) {
+            await request.text();
+            began.resolve(request.signal);
+            await release.promise;
+            return null;
+          }
+        }
+      }
+    },
   }));
   const stop = new AbortController();
   const call = fetch(host.url + "/api/agents/assistant/generate", {

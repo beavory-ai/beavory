@@ -40,9 +40,13 @@ test.each([true, false])("sensitive tool waits for a validated human decision (a
   const h = await MockRuntime.create({
     plugins: [new ToolApprovalPlugin(["send_email"])],
     tools: { send_email: defineTool({ name: "send_email", description: "Send email", inputSchema: z.object({ to: z.string() }), execute: send }) },
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolName: "send_email", toolCallId: "send-1", arguments: { to: "person@example.test" } },
-    ])) } }, { text: "Handled." }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "send_email", toolCallId: "send-1", arguments: { to: "person@example.test" } },
+        ]))
+      }
+    }, { text: "Handled." }],
   });
   try {
     const pending = await h.agent.generate("Send an email");

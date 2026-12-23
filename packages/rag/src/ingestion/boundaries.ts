@@ -36,7 +36,7 @@ export function recursiveParts(
 
 export function codePoints(text: string, span: Span): Span[] {
   const result: Span[] = [];
-  for (let start = span.start; start < span.end; ) {
+  for (let start = span.start; start < span.end;) {
     const end = nextCodePointOffset(text, start);
     result.push({ start, end });
     start = end;

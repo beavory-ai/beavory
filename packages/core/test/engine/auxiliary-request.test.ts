@@ -25,8 +25,8 @@ class OptionsFixture implements ModelAdapter {
         response: { message: MessageCodec.encode(new AssistantMessage("aux")) },
       },
     ],
-  ) {}
-  validate() {}
+  ) { }
+  validate() { }
   async *stream(request: ModelRequest): AsyncIterable<ModelChunk> {
     this.requests.push(request);
     if (this.requests.length > 1) {

@@ -39,7 +39,7 @@ export class LatestStateWriter {
   }
 }
 
-export interface WireEvent { type: string; [key: string]: unknown }
+export interface WireEvent { type: string;[key: string]: unknown }
 export type EventSubscription = (push: (event: WireEvent) => void, end: () => void) => () => void;
 
 /** Writes every event in push order; the ordered counterpart of LatestStateWriter. */

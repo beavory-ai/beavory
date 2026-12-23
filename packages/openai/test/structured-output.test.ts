@@ -343,17 +343,17 @@ for (const api of ["responses", "chat-completions"] as const) {
   it.each(limits)(`${api} fails an incomplete answer (%s) with ProviderIncomplete when output is set`, async (reason) => {
     const reply = () => api === "responses"
       ? responsesEvents([
-          {
-            type: "response.incomplete",
-            response: {
-              id: "r1",
-              status: "incomplete",
-              output: responsesMessage({ type: "output_text", text: '{"ans', annotations: [] }),
-              usage: null,
-              incomplete_details: { reason },
-            },
-          } as { type: string },
-        ])
+        {
+          type: "response.incomplete",
+          response: {
+            id: "r1",
+            status: "incomplete",
+            output: responsesMessage({ type: "output_text", text: '{"ans', annotations: [] }),
+            usage: null,
+            incomplete_details: { reason },
+          },
+        } as { type: string },
+      ])
       : chatChunks({ content: '{"ans' }, reason);
     const typed = fixture(api, {}, reply);
     const agent = new Agent({ id: randomUUID(), model: typed.model });

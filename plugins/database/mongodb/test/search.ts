@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 
 // MongoDB Search builds indexes and shows writes asynchronously; every search test waits this long, polling this often.
-export const SEARCH_READY_TIMEOUT_MS = 90_000;
+const SEARCH_READY_TIMEOUT_MS = 90_000;
 const SEARCH_POLL_MS = 500;
 const INVALID_STATE = "InvalidState";
 

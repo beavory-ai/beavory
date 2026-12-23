@@ -12,7 +12,9 @@ const provider = new GoogleAuth({ clientId: process.env.GOOGLE_CLIENT_ID! });
 ```
 
 `clientId` also takes an array, so one provider accepts ID tokens issued to any of your OAuth
-clients, for example `clientId: [webClientId, iosClientId]`.
+clients, for example `clientId: [webClientId, iosClientId]`. Every client ID must be a nonempty
+trimmed string: an empty or padded value can never match a token's audience, so the constructor
+throws `InvalidConfiguration`. Trim values you read from the environment.
 
 Without `claimsSchema` the user is the verified claims, typed `GoogleUser`. With it, the claims are
 parsed after the signature, issuer, audience and expiry checks: the user is the schema's output,

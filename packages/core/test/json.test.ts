@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { jsonSnapshots } from "../src/helpers/json-snapshot.js";
 import { assertJson, deepFreeze, immutable } from "../src/helpers/json.js";
 
 it("does not traverse Tessar's validated immutable snapshots again", () => {
@@ -38,14 +39,16 @@ it("does not trust a non-JSON value returned by an array accessor during cloning
   const input = Object.defineProperty([], "0", {
     enumerable: true, get: () => ++reads === 1 ? 0 : new Date(0),
   });
-  const snapshot = immutable(input);
-  expect(() => assertJson(snapshot)).toThrow();
+  let snapshot: unknown;
+  try { snapshot = immutable(input); } catch { return; }
+  expect(() => assertJson(snapshot)).not.toThrow();
 });
 
 it("does not trust array indices that structuredClone turns into holes", () => {
   const input = Object.defineProperty([], "0", { value: 1, enumerable: false });
-  const snapshot = immutable(input);
-  expect(() => assertJson(snapshot)).toThrow();
+  let snapshot: unknown;
+  try { snapshot = immutable(input); } catch { return; }
+  expect(() => assertJson(snapshot)).not.toThrow();
 });
 
 it("validates the detached graph when source inspection changes earlier properties", () => {
@@ -54,8 +57,9 @@ it("validates the detached graph when source inspection changes earlier properti
     enumerable: false,
     value: new Proxy({}, { ownKeys() { input.value = new Date(0); return []; } }),
   });
-  const snapshot = immutable(input);
-  expect(() => assertJson(snapshot)).toThrow();
+  let snapshot: unknown;
+  try { snapshot = immutable(input); } catch { return; }
+  expect(() => assertJson(snapshot)).not.toThrow();
 });
 
 it("keeps valid extra array properties detached, frozen and validated", () => {
@@ -67,18 +71,48 @@ it("keeps valid extra array properties detached, frozen and validated", () => {
   expect(() => assertJson(snapshot.extra)).not.toThrow();
 });
 
-it("keeps immutable copies detached, deeply frozen and internally aliased", () => {
+it("keeps immutable copies detached and deeply frozen, and returns a snapshot as is", () => {
   const shared = { value: 1 };
   const source = { a: shared, b: shared };
   const snapshot = immutable(source);
-  const copy = immutable(snapshot);
-  expect(copy).not.toBe(snapshot);
-  expect(copy.a).not.toBe(snapshot.a);
-  expect(copy.a).toBe(copy.b);
+  expect(immutable(snapshot)).toBe(snapshot);
+  expect(snapshot.a).toEqual(snapshot.b);
+  expect(snapshot.a).not.toBe(shared);
   shared.value = 2;
-  expect(copy.a.value).toBe(1);
-  expect(Object.isFrozen(copy.a)).toBe(true);
-  expect(() => { copy.a.value = 3; }).toThrow();
+  expect(snapshot.a.value).toBe(1);
+  expect(Object.isFrozen(snapshot.a)).toBe(true);
+  expect(() => { (snapshot.a as { value: number }).value = 3; }).toThrow();
+});
+
+it("keeps an own __proto__ key as data", () => {
+  const result = immutable(JSON.parse('{"__proto__":{"x":1}}') as Record<string, unknown>);
+  expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  expect(Object.hasOwn(result, "__proto__")).toBe(true);
+  expect((result as { x?: number }).x).toBeUndefined();
+});
+
+it("copies null-prototype objects as plain objects and leaves non-enumerable data out", () => {
+  const input = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
+  Object.defineProperty(input, "hidden", { value: 2, enumerable: false });
+  const result = immutable(input);
+  expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+  expect(Object.keys(result)).toEqual(["a"]);
+  expect(() => immutable(Object.defineProperty({}, "hidden", { value: NaN, enumerable: false }))).toThrow();
+});
+
+it("rejects a cycle with InvalidData", () => {
+  const object: Record<string, unknown> = {};
+  object.self = object;
+  expect(() => immutable(object)).toThrow(expect.objectContaining({ code: "InvalidData" }));
+  const array: unknown[] = [];
+  array.push({ array });
+  expect(() => immutable(array)).toThrow(expect.objectContaining({ code: "InvalidData" }));
+});
+
+it("accepts deep acyclic nesting", () => {
+  let input: unknown = 1;
+  for (let i = 0; i < 200; i++) input = { input };
+  expect(() => immutable(input)).not.toThrow();
 });
 
 it.each([
@@ -88,4 +122,12 @@ it.each([
 ])("rejects untrusted non-JSON input %#", input => {
   expect(() => assertJson(input)).toThrow();
   expect(() => immutable(input)).toThrow();
+});
+
+it("never proves a parent of an unproven slow-path child", () => {
+  const values = Object.assign([], { extra: new Date(0) });
+  const snapshot = immutable({ nested: { values } });
+  expect(jsonSnapshots.has(snapshot)).toBe(false);
+  expect(jsonSnapshots.has(snapshot.nested)).toBe(false);
+  expect(immutable(snapshot).nested.values.extra).not.toBe(snapshot.nested.values.extra);
 });

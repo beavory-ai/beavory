@@ -1,4 +1,4 @@
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidPath } from "./errors.js";
 import { runFileOperation } from "./files/failure.js";
@@ -11,7 +11,7 @@ const MAX_PAGE_LINES = 2_000;
 
 export function createReadFile(location: FileLocation) {
   const workspace = new FileRoot(location);
-  return createTool({
+  return defineTool({
     name: READ_FILE,
     description:
       "Read complete lines from a UTF-8 text file in the workspace. " +
@@ -22,12 +22,13 @@ export function createReadFile(location: FileLocation) {
       startLine: z.int().positive().optional().describe("First line to read, counted from 1"),
       limit: z.int().positive().optional().describe(`Maximum lines to read, defaults to and is capped at ${MAX_PAGE_LINES}`),
     }),
+    outputSchema: z.object({ text: z.string(), nextLine: z.int().nullable() }),
     async execute({ path, startLine = FIRST_LINE, limit = MAX_PAGE_LINES }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
       return runFileOperation(signal, (check) =>
         readFile(workspace.root, workspace.toHost(path), startLine, Math.min(limit, MAX_PAGE_LINES), check),
-      workspace);
+        workspace);
     },
   });
 }

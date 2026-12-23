@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname, delimiter, sep } from "node:path";
 import { existsSync } from "node:fs";
@@ -25,7 +25,7 @@ async function command(args: string[], cwd: string) {
     .catch((error: { message: string; stdout?: string; stderr?: string }) => { throw Error(`${error.message}\n${error.stdout ?? ""}\n${error.stderr ?? ""}`); });
 }
 
-test("client tarball installs alone without core, server or zod and bundles without Node globals", async () => {
+test("client tarball installs alone without core or server, loads without zod and bundles without Node globals", async () => {
   const directory = await mkdtemp(join(tmpdir(), "tessar-client-package-"));
   try {
     const archives: string[] = [];
@@ -44,7 +44,14 @@ test("client tarball installs alone without core, server or zod and bundles with
     expect(existsSync(join(project, "node_modules/zod"))).toBe(false);
     const manifest = JSON.parse(await readFile(join(project, "node_modules/@tessar/client/package.json"), "utf8"));
     expect(Object.keys(manifest.dependencies ?? {})).toEqual([]);
-    expect(Object.keys(manifest.peerDependencies ?? {})).toEqual([]);
+    expect(Object.keys(manifest.peerDependencies ?? {})).toEqual(["zod"]);
+    // Only an outputSchema needs zod, and it calls the schema's own methods: no built module imports zod, and declarations name it only as a type.
+    const dist = join(project, "node_modules/@tessar/client/dist");
+    const modules = (await readdir(dist, { recursive: true })).filter(file => file.endsWith(".js"));
+    const declarations = (await readdir(dist, { recursive: true })).filter(file => file.endsWith(".d.ts"));
+    expect(modules.length).toBeGreaterThan(0);
+    for (const file of modules) expect(await readFile(join(dist, file), "utf8"), file).not.toMatch(/["']zod["']/);
+    for (const file of declarations) expect(await readFile(join(dist, file), "utf8"), file).not.toMatch(/^(?:import|export)\s(?!type\s).*["']zod["']/m);
     expect(await readFile(join(project, "node_modules/@tessar/client/LICENSE"), "utf8")).toContain("Apache");
     const entry = join(project, "usage.ts");
     await writeFile(entry, `

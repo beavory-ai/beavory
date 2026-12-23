@@ -1,14 +1,17 @@
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type LibsqlStorageOptions, type SQLInputValue } from "./database.js";
 import { scopePredicate } from "./queries.js";
 import { GRAPH_TABLE, initializeGraphSchema } from "./schema.js";
 import { transaction } from "./transaction.js";
+import { guardClosed } from "./closed.js";
 
-/** A GraphStore in the developer's libSQL database; `close()` leaves the connection open. */
+const GRAPH_STORE_CLOSED = "Graph store closed";
+
+/** A GraphStore in the developer's libSQL database; `close()` leaves the connection open; later calls reject `Disposed`. */
 export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   await initializeGraphSchema(db);
@@ -24,7 +27,8 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       .run(run.status, run.version, canonicalJson(run), run.graphId, run.runId);
     return run;
   };
-  return {
+  let closed = false;
+  return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
       const result = db.prepare(`INSERT INTO ${runs}(graph_id,run_id,status,version,created_at,body) VALUES(?,?,?,?,?,?) ON CONFLICT DO NOTHING`)
@@ -33,6 +37,8 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
     },
     claim: async (graphId, runId, version, query) =>
       transaction(db, () => save(claimGraphRun(find(graphId, runId, query?.scope) ?? graphRunNotFound(runId), version))),
+    renew: async (graphId, runId, version) =>
+      transaction(db, () => save(renewGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version))),
     step: async (graphId, runId, version, entry) => transaction(db, () => {
       const next = stepGraphRun(find(graphId, runId) ?? graphRunNotFound(runId), version, entry);
       if (db.prepare(`SELECT 1 FROM ${steps} WHERE graph_id=? AND run_id=? AND step_index=?`).get(graphId, runId, next.step.index))
@@ -74,6 +80,8 @@ export async function createLibsqlGraphStore(options: LibsqlStorageOptions): Pro
       db.prepare(`DELETE FROM ${runs} WHERE graph_id=? AND run_id=?`).run(graphId, runId);
       return true;
     }),
-    close: async () => {},
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, GRAPH_STORE_CLOSED);
 }

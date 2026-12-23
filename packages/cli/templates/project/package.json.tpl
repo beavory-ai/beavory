@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@tessar/core": "^{{coreVersion}}",
-    "@tessar/openai": "{{openaiVersion}}",
+    "@tessar/openai": "^{{openaiVersion}}",
     "zod": "{{zodVersion}}"
   },
   "devDependencies": {

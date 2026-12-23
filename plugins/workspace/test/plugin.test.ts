@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import type { PluginContext } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { Tool, ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -34,9 +34,9 @@ function fakeSandbox(overrides: Partial<Sandbox> = {}): Sandbox {
     location: "local",
     root: "/workspace",
     hostRoot: root,
-    start: vi.fn(async () => {}),
+    start: vi.fn(async () => { }),
     spawn: vi.fn(async () => { throw new Error("not used"); }),
-    close: vi.fn(async () => {}),
+    close: vi.fn(async () => { }),
     ...overrides,
   };
 }
@@ -45,14 +45,14 @@ async function registered(plugin: WorkspacePlugin): Promise<Map<string, Tool>> {
   const tools = new Map<string, Tool>();
   await plugin.setup({
     tools: { register: (tool: Tool) => tools.set(tool.name, tool) },
-    hook: () => {},
-    defer: () => {},
+    hook: () => { },
+    defer: () => { },
   } as unknown as PluginContext);
   return tools;
 }
 
 const text = async (tool: Tool | undefined, input: object) =>
-  (((await tool!.execute(input, context)) as { content: unknown }).content as { type: string; data?: { text: string }; text?: string }[])[0];
+  (((await tool!.execute(input, context)) as unknown as { message: { content: unknown } }).message.content as { type: string; data?: { text: string }; text?: string }[])[0];
 
 it("registers every tool by default and drops the command tools with exec_command: false", async () => {
   expect([...(await registered(new WorkspacePlugin({ root }))).keys()])
@@ -71,6 +71,16 @@ it("needs exactly one of root or sandbox", () => {
   expect(() => new WorkspacePlugin({ sandbox: { ...fakeSandbox(), start: undefined } as never })).toThrow(invalid);
   expect(() => new WorkspacePlugin({ root, tools: { exec_command: { sandbox: true } as never } }))
     .toThrow(expect.objectContaining({ code: "InvalidConfiguration", message: expect.stringContaining("LocalSandbox") }));
+});
+
+it("takes true, false or an options object for exec_command", () => {
+  for (const exec_command of [null, 5, [], "yes"])
+    expect(() => new WorkspacePlugin({ root, tools: { exec_command: exec_command as never } })).toThrow(expect.objectContaining({
+      code: "InvalidConfiguration",
+      message: "tools.exec_command must be true, false or an options object",
+    }));
+  for (const exec_command of [true, false, {}, undefined])
+    expect(() => new WorkspacePlugin({ root, tools: { exec_command } })).not.toThrow();
 });
 
 it("rejects a remote sandbox", () => {
@@ -139,12 +149,12 @@ it("still needs a sandbox for a confined file tool beside exec_command", () => {
 it("fails Controller initialization with the sandbox's start error and registers no tools", async () => {
   const failure = new Error("engine unreachable");
   const sandbox = fakeSandbox({ start: vi.fn(async () => { throw failure; }) });
-  await expect(AgentHarness.create({ plugins: [new WorkspacePlugin({ sandbox })] })).rejects.toBe(failure);
+  await expect(MockRuntime.create({ plugins: [new WorkspacePlugin({ sandbox })] })).rejects.toBe(failure);
   await expect(registered(new WorkspacePlugin({ sandbox }))).rejects.toBe(failure);
   const tools: Tool[] = [];
   await new WorkspacePlugin({ sandbox }).setup({
-    tools: { register: (tool: Tool) => tools.push(tool) }, hook: () => {}, defer: () => {},
-  } as unknown as PluginContext).catch(() => {});
+    tools: { register: (tool: Tool) => tools.push(tool) }, hook: () => { }, defer: () => { },
+  } as unknown as PluginContext).catch(() => { });
   expect(tools).toEqual([]);
 });
 

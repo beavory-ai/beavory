@@ -2,7 +2,7 @@ import { openDatabase } from "../src/database.js";
 import { createTestDatabase } from "./database-fixture.js";
 import DatabaseSync from "libsql";
 import { initializeSchema } from "../src/schema.js";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { expect, it } from "vitest";
 import {
   HumanMessage,
@@ -121,7 +121,7 @@ for (const name of ["memory", "sqlite"])
       name === "memory"
         ? createMemoryBackend()
         : await createLibsqlBackend({ database: createTestDatabase(":memory:") });
-    const h = await AgentHarness.create({
+    const h = await MockRuntime.create({
       backend,
       modelScripts: [{ text: "answer" }],
     });

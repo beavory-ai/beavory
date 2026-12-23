@@ -33,7 +33,7 @@ export class CommandOutput {
   #truncated = false;
   #partialHead = { stdout: false, stderr: false };
 
-  constructor(private readonly maxBytes: number) {}
+  constructor(private readonly maxBytes: number) { }
 
   add(stream: OutputStream, data: Buffer): void {
     if (!data.length) return;

@@ -1,58 +1,34 @@
 import type { Controller } from "../controller.js";
-import type {
-  Agent,
-  AgentStreamOptions,
-  AgentInput,
-  GenerateOutcome,
-  ModelSelection,
-} from "../agent.js";
+import type { Agent, AgentCallOptions, StartInput } from "../agent.js";
 import { HumanMessage } from "../messages/message.js";
 import { inputMessages } from "../messages/codec.js";
 import { fail, requireId, errorInfo } from "../errors.js";
-import { immutable } from "../helpers/json.js";
+import { immutable, type JsonObject } from "../helpers/json.js";
 import { isModelAdapter, matchingAdapter } from "../models/stream.js";
-import {
-  snapshotModelOptions,
-  validateModelOptions,
-} from "../models/options.js";
-import type { ModelAdapter, ModelRef } from "../models/contract.js";
+import { mergeModelOptions } from "../models/options.js";
+import { refOf, resolveModelSelection, unreachableProvider, useModelSelection, UNREACHABLE_PROVIDER } from "../models/selection.js";
+import type { ModelAdapter, ModelRef, ModelSelection } from "../models/contract.js";
 import { ThreadService } from "../state/threads.js";
 import { prepareThread } from "../state/thread-operations.js";
-import { standaloneRuntime, type ExecutionRuntime } from "./runtime.js";
+import { standaloneRuntime } from "./runtime.js";
 import type { Stream } from "./delivery.js";
 import { retainStandalone } from "./continuation.js";
 import { normalizeScope } from "../state/scope.js";
 
-export function modelRef(model: ModelSelection): ModelRef {
-  return "ref" in model ? model.ref : model;
-}
+const MISSING_PROVIDER = "MissingProvider";
+const MISSING_PROVIDER_MESSAGE = "Standalone execution requires an executable model instance";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 
+/** Reads the selection against the Agent's default model; an adapter of the same connection changes model itself. */
 function chooseModel(
-  agent: Agent<any>,
-  selection: ModelSelection | string,
+  agent: Agent<any, any, any>,
+  selection: ModelSelection,
+  controller: Controller | undefined,
 ): { ref: ModelRef; adapter?: ModelAdapter } {
-  const model = agent.getModel();
-  if (typeof selection === "string") {
-    requireId(selection, "model id");
-    if (isModelAdapter(model)) {
-      if (selection === model.ref.modelId)
-        return { ref: model.ref, adapter: model };
-      if (!model.withModel)
-        fail(
-          "UnsupportedModelSelection",
-          "This adapter does not support changing the model ID",
-        );
-      const adapter = matchingAdapter(model.withModel(selection), {
-        ...model.ref,
-        modelId: selection,
-      });
-      return { ref: adapter.ref, adapter };
-    }
-    return { ref: { ...modelRef(model), modelId: selection } };
-  }
-  if (isModelAdapter(selection))
-    return { ref: selection.ref, adapter: selection };
-  const ref = modelRef(selection);
+  const model = agent.defaultModel;
+  const resolved = resolveModelSelection(selection, refOf(model));
+  if (isModelAdapter(resolved)) return { ref: resolved.ref, adapter: resolved };
+  const ref = refOf(resolved);
   if (
     isModelAdapter(model) &&
     model.ref.providerId === ref.providerId &&
@@ -64,43 +40,44 @@ function chooseModel(
         ref,
         adapter: matchingAdapter(model.withModel(ref.modelId), ref),
       };
+    if (typeof selection === "string")
+      fail("UnsupportedModelSelection", "This adapter does not support changing the model ID");
   }
-  return { ref };
+  if (!controller && typeof selection === "string")
+    unreachableProvider(INVALID_CONFIGURATION, UNREACHABLE_PROVIDER.STANDALONE, selection, refOf(model));
+  if (!controller) fail(MISSING_PROVIDER, MISSING_PROVIDER_MESSAGE);
+  return { ref: useModelSelection(selection, refOf(model), () => controller.resolveModel(ref)).ref };
+}
+
+/** A continuation's model override, resolved like a start input's but without the Agent default. */
+export function continuationModel(
+  agent: Agent<any, any, any>,
+  options: Pick<AgentCallOptions<any>, "model" | "modelOptions">,
+  controller?: Controller,
+): { model?: ModelRef; adapter?: ModelAdapter; modelOptions?: JsonObject } {
+  const modelOptions = mergeModelOptions(undefined, options.modelOptions);
+  if (options.model === undefined) return { modelOptions };
+  const selected = chooseModel(agent, options.model, controller);
+  return { model: immutable(selected.ref), adapter: selected.adapter, modelOptions };
 }
 
 export function callAgent(
-  agent: Agent<any>,
-  input: AgentInput,
-  options: AgentStreamOptions<any>,
+  agent: Agent<any, any, any>,
+  input: StartInput,
+  options: AgentCallOptions<any>,
   controller?: Controller,
 ): Stream {
-  const selected = chooseModel(agent, options.model ?? agent.getModel());
-  const runtime = controller ?? standaloneRuntime(agent.id, agent.listTool());
+  const selected = chooseModel(agent, options.model ?? agent.getModel(), controller);
+  const runtime = controller ?? standaloneRuntime(agent.id, agent.listTools());
   let lifecycle: ReturnType<typeof retainStandalone> | undefined;
   try {
     controller?.requireReady();
-    if (!controller && !selected.adapter)
-      fail(
-        "MissingProvider",
-        "Standalone execution requires an executable model instance",
-      );
-    const ref = immutable(
-      selected.adapter
-        ? selected.ref
-        : controller!.resolveModel(selected.ref).ref,
-    );
+    const ref = immutable(selected.ref);
     requireId(ref.providerId, "provider id");
     requireId(ref.modelId, "model id");
-    validateModelOptions(options.modelOptions);
-    const overrides = Object.fromEntries(
-      Object.entries(options.modelOptions ?? {}).filter(
-        ([, value]) => value !== undefined,
-      ),
-    );
-    const modelOptions = snapshotModelOptions({
-      ...selected.adapter?.options,
-      ...overrides,
-    });
+    const modelOptions =
+      mergeModelOptions(selected.adapter?.options, options.modelOptions) ??
+      immutable({});
     const messages = inputMessages(
       typeof input === "string" ? new HumanMessage(input) : input,
     );
@@ -111,16 +88,16 @@ export function callAgent(
       : retainStandalone(agent, threadId, runtime);
     const prepare = controller
       ? () =>
-          prepareThread(controller, { scope }, threadId).then(
-            () => {},
-          )
+        prepareThread(controller, { scope }, threadId).then(
+          () => { },
+        )
       : () =>
-          new ThreadService(runtime.backend, {
-            next: (kind) =>
-              kind === "thread" ? threadId : agent.ids.next(kind),
-          })
-            .create({ scope })
-            .then(() => {});
+        new ThreadService(runtime.backend, {
+          next: (kind) =>
+            kind === "thread" ? threadId : agent.ids.next(kind),
+        })
+          .create({ scope })
+          .then(() => { });
     const stream = agent.admit(
       {
         kind: "input",
@@ -132,6 +109,7 @@ export function callAgent(
         adapter: selected.adapter,
         modelOptions,
         context: options.context,
+        outputSchema: options.outputSchema,
         limits: options.limits,
         signal: options.signal,
       },
@@ -154,32 +132,4 @@ export function callAgent(
     }
     throw error;
   }
-}
-
-export async function readOutcome(
-  runtime: ExecutionRuntime,
-  stream: Stream,
-): Promise<GenerateOutcome> {
-  if (!stream.id) fail("AdmissionFailed", "Execution was not admitted");
-  const record = await runtime.queries.getRecord(
-    "streams",
-    stream.threadId,
-    stream.id,
-  );
-  if (!record) fail("StorageUnavailable", "Committed execution missing");
-  const cp = await runtime.queries.snapshot(stream.threadId),
-    pending = cp.execution?.pendingInterruptId;
-  return {
-    threadId: stream.threadId,
-    streamId: record.id,
-    status: record.status,
-    output: cp.state.messages.filter((message) =>
-      record.outputMessageIds.includes(message.id),
-    ),
-    usage: record.directUsage,
-    interrupt: pending
-      ? await runtime.queries.getRecord("interrupts", stream.threadId, pending)
-      : null,
-    error: record.error,
-  };
 }

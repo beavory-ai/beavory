@@ -9,7 +9,7 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   type Plugin,
   type ModelAdapter,
@@ -33,7 +33,7 @@ class EchoModel implements ModelAdapter {
   withModel(modelId: string) {
     return new EchoModel({ ...this.ref, modelId }, this.options, this.calls);
   }
-  validate() {}
+  validate() { }
   async *stream(request: ModelRequest): AsyncIterable<ModelChunk> {
     this.calls.push(structuredClone(request));
     await Promise.resolve();
@@ -58,7 +58,7 @@ it("generates and streams standalone with fresh message context each time", asyn
   const model = new EchoModel(),
     agent = new Agent({ id: randomUUID(), model });
   const result = await agent.generate("hello");
-  expect(result.output[0]!.content[0]).toMatchObject({ text: "first" });
+  expect(result.messages[0]!.content[0]).toMatchObject({ text: "first" });
   const events = [];
   for await (const event of agent.stream(new HumanMessage("again")))
     events.push(event);
@@ -104,7 +104,7 @@ it("runs tools and the next model step through the existing standalone loop", as
   const calls: ModelRequest[] = [];
   const model: ModelAdapter = {
     ref: { providerId: "tools", modelId: "fixture" },
-    validate() {},
+    validate() { },
     async *stream(request) {
       calls.push(request);
       yield {
@@ -114,13 +114,13 @@ it("runs tools and the next model step through the existing standalone loop", as
             new AssistantMessage(
               calls.length === 1
                 ? [
-                    {
-                      type: "tool-call",
-                      toolCallId: "call-1",
-                      name: "add",
-                      arguments: { a: 1, b: 2 },
-                    },
-                  ]
+                  {
+                    type: "tool-call",
+                    toolCallId: "call-1",
+                    toolName: "add",
+                    arguments: { a: 1, b: 2 },
+                  },
+                ]
                 : "done",
             ),
           ),
@@ -128,7 +128,7 @@ it("runs tools and the next model step through the existing standalone loop", as
       };
     },
   };
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "add",
     inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -149,12 +149,12 @@ it("runs tools and the next model step through the existing standalone loop", as
   });
 });
 
-it("preserves native model errors and can be reused after a failed call", async () => {
+it("reports native model errors in a failed outcome and can be reused after a failed call", async () => {
   const failure = new Error("provider down");
   let calls = 0;
   const model: ModelAdapter = {
     ref: { providerId: "test", modelId: "fixture" },
-    validate() {},
+    validate() { },
     async *stream() {
       if (++calls === 1) throw failure;
       yield {
@@ -164,7 +164,10 @@ it("preserves native model errors and can be reused after a failed call", async 
     },
   };
   const agent = new Agent({ id: randomUUID(), model });
-  await expect(agent.generate("one")).rejects.toBe(failure);
+  expect(await agent.generate("one")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", message: "provider down" },
+  });
   expect((await agent.generate("two")).status).toBe("completed");
 });
 
@@ -212,7 +215,7 @@ it("cleans up an aborted execution and leaves the Agent reusable", async () => {
   let calls = 0;
   const model: ModelAdapter = {
     ref: { providerId: "abort", modelId: "test" },
-    validate() {},
+    validate() { },
     async *stream(_request, context) {
       if (++calls === 1) {
         started();
@@ -253,7 +256,7 @@ it("uses the selected provider defaults when a hook changes connection", async (
   const other: ModelAdapter = {
     ref: { providerId: "other", modelId: "test" },
     options: { temperature: 0.3 },
-    validate() {},
+    validate() { },
     async *stream(request) {
       calls.push(request);
       yield {
@@ -300,7 +303,7 @@ function pausePlugin(): Plugin {
     setup(tessar) {
       tessar.interruptions.register(question);
       tessar.hook(streamHooks.before, (_event, context) =>
-        context.suspend(question, {}),
+        context.suspend(question),
       );
     },
   };
@@ -357,7 +360,7 @@ it.each(["resume", "recover"])(
     const other: ModelAdapter = {
       ref: { providerId: "other", modelId: "test" },
       options: { max_tokens: 100 },
-      validate() {},
+      validate() { },
       async *stream(request) {
         calls.push(request);
         yield {
@@ -415,7 +418,7 @@ it.each(["handle", "signal"] as const)(
     let calls = 0;
     const model: ModelAdapter = {
       ref: { providerId: "tools", modelId: "fixture" },
-      validate() {},
+      validate() { },
       async *stream() {
         yield {
           type: "response",
@@ -423,7 +426,7 @@ it.each(["handle", "signal"] as const)(
             message: MessageCodec.encode(
               new AssistantMessage(
                 ++calls === 1
-                  ? [{ type: "tool-call", toolCallId: "call-1", name: "wait", arguments: {} }]
+                  ? [{ type: "tool-call", toolCallId: "call-1", toolName: "wait", arguments: {} }]
                   : "ok",
               ),
             ),
@@ -431,7 +434,7 @@ it.each(["handle", "signal"] as const)(
         };
       },
     };
-    const wait = createTool({
+    const wait = defineTool({
       name: "wait",
       description: "wait",
       inputSchema: z.object({}),

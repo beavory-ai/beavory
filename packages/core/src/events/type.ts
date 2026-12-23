@@ -10,7 +10,8 @@ import type {
 } from "../models/contract.js";
 import type { ErrorInfo } from "../errors.js";
 import type { ModelUsage, UsageSummary } from "../trace/usage.js";
-import type { InterruptRecord, ThreadInfo } from "../state/schema.js";
+import type { StreamOutcomeStatus, StreamStatus, ToolExecutionStatus } from "../trace/records.js";
+import type { InterruptRecord, StructuredOutputMode, ThreadInfo } from "../state/schema.js";
 import type { CreateThreadOptions } from "../state/threads.js";
 import type { DecisionHookContext } from "../engine/interrupt.js";
 import type { ExecutionHookContext } from "../engine/tracked-effects.js";
@@ -18,6 +19,7 @@ import type {
   SessionHookContext,
   ThreadHookContext,
 } from "../plugins/context.js";
+import type { DiscardCause, ResumeReason } from "./payload-values.js";
 import type { ForkOptions } from "../state/fork.js";
 import type { RuntimeState } from "../runtime-state.js";
 export type OperationDecision = { decision: "allow" | "deny"; reason?: string };
@@ -27,10 +29,6 @@ export type OperationEvent =
   | "thread.before-fork"
   | "thread.before-rename"
   | "thread.before-delete";
-export interface QueuedInputReceipt {
-  id: string;
-  threadId: string;
-}
 export interface ExecutionReceipt {
   streamId: string;
   threadId: string;
@@ -76,16 +74,23 @@ export interface ToolPreparation {
   toolExecutionId: string;
   arguments: JsonObject;
 }
-export interface StreamOutcome {
-  /** Logical Stream lifetime; suspension does not finish it. */
-  startedAt?: string;
-  endedAt?: string | null;
-  status: string;
+/** What one execution produced: returned by `generate`, carried by `stream.end` and `stream.suspended`. */
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
+  threadId: string;
+  streamId: string;
+  status: StreamOutcomeStatus;
   reason: string | null;
-  output: readonly MessageData[];
+  /** Logical Stream lifetime; suspension does not finish it, so `endedAt` is null while suspended. */
+  startedAt: string;
+  endedAt: string | null;
+  /** Messages this execution added to the Thread. */
+  messages: readonly MessageData[];
+  /** The validated structured output of a completed execution with an `outputSchema`; null otherwise. */
+  output: Output | null;
   usage: UsageSummary;
+  /** The pending interrupt while suspended. */
+  interrupt: Interrupt | null;
   error: ErrorInfo | null;
-  interrupt: InterruptRecord | null;
 }
 export const ready = "ready";
 export const shutdown = "shutdown";
@@ -169,7 +174,7 @@ export const tool = {
   prepare: "tool.prepare",
   before: "tool.before",
   start: "tool.start",
-  update: "tool.update",
+  progress: "tool.progress",
   end: "tool.end",
   result: "tool.result",
 } as const;
@@ -216,7 +221,7 @@ declare module "./definition.js" {
       ThreadHookContext
     >;
     "thread.before-delete": HookSpec<
-      { threadId: string; permanent?: boolean },
+      { threadId: string; permanent: boolean },
       OperationDecision,
       ThreadHookContext
     >;
@@ -231,7 +236,7 @@ declare module "./definition.js" {
       ThreadHookContext
     >;
     "thread.deleted": HookSpec<
-      { threadId: string; permanent?: boolean },
+      { threadId: string; permanent: boolean },
       void,
       ThreadHookContext
     >;
@@ -256,14 +261,14 @@ declare module "./definition.js" {
       SessionHookContext
     >;
     "session.input.queued": HookSpec<
-      { receipt: QueuedInputReceipt },
+      { receipt: ExecutionReceipt },
       void,
       SessionHookContext
     >;
     "session.input.discarded": HookSpec<
       {
-        receipt: QueuedInputReceipt;
-        cause: string;
+        receipt: ExecutionReceipt;
+        cause: DiscardCause;
       },
       void,
       SessionHookContext
@@ -281,9 +286,11 @@ declare module "./definition.js" {
       StreamDecision
     >;
     "stream.started": HookSpec<{
-      modelRef: ModelRef;
+      model: ModelRef;
       checkpointId: string;
-      startedAt?: string;
+      startedAt: string;
+      /** Null without an outputSchema; "object", or "wrapped" when the root is not an object and the model writes `{ "value": ... }`. With one, `RuntimeState.output` streams partial (unwrapped) values. */
+      structuredOutput: StructuredOutputMode | null;
     }>;
     "stream.end": HookSpec<StreamOutcome>;
     "stream.error": HookSpec<{
@@ -291,24 +298,23 @@ declare module "./definition.js" {
       target?: "execution" | "consumer";
       error: ErrorInfo;
       lastKnownCheckpointId: string | null;
-      persistedStatus: string | null;
-      startedAt?: string;
-      endedAt?: string | null;
+      persistedStatus: StreamStatus | null;
+      startedAt: string | null;
+      endedAt: string | null;
     }>;
-    "stream.suspended": HookSpec<{
-      checkpointId: string;
-      interrupt: InterruptRecord;
-    }>;
+    "stream.suspended": HookSpec<StreamOutcome & { checkpointId: string }>;
     "stream.resumed": HookSpec<{
       checkpointId: string;
       interruptId: string | null;
-      reason: string;
+      reason: ResumeReason;
+      /** Null without an outputSchema; "object", or "wrapped" when the root is not an object and the model writes `{ "value": ... }`. With one, `RuntimeState.output` streams partial (unwrapped) values. */
+      structuredOutput: StructuredOutputMode | null;
     }>;
     "turn.start": HookSpec<
       {
         turnId: string;
         index: number;
-        startedAt?: string;
+        startedAt: string;
       },
       void,
       import("../plugins/context.js").StateHookContext
@@ -316,8 +322,8 @@ declare module "./definition.js" {
     "turn.end": HookSpec<{
       turnId: string;
       usage: UsageSummary;
-      startedAt?: string;
-      endedAt?: string | null;
+      startedAt: string;
+      endedAt: string;
     }>;
     "turn.decision": Decision<
       { turnId: string; hadTools: boolean },
@@ -328,32 +334,32 @@ declare module "./definition.js" {
     "provider.request": Transform<ProviderRequest>;
     "model.start": HookSpec<{
       attemptId: string;
-      startedAt?: string;
+      startedAt: string;
       model: ModelRef;
       request?: ModelRequest;
-      purpose?: "primary" | "auxiliary";
+      purpose: "primary" | "auxiliary";
       turnId?: string;
       parentToolExecutionId?: string | null;
     }>;
     "model.end": HookSpec<{
       attemptId: string;
       response: ModelResponse;
-      purpose?: "primary" | "auxiliary";
-      startedAt?: string;
-      endedAt?: string | null;
+      purpose: "primary" | "auxiliary";
+      startedAt: string;
+      endedAt: string;
     }>;
     "model.response": Transform<ModelResponse>;
     "model.usage": HookSpec<{
       attemptId: string;
       usage: ModelUsage;
-      purpose?: "primary" | "auxiliary";
+      purpose: "primary" | "auxiliary";
     }>;
     "model.error": HookSpec<{
       attemptId: string;
       error: ErrorInfo;
-      purpose?: "primary" | "auxiliary";
-      startedAt?: string;
-      endedAt?: string | null;
+      purpose: "primary" | "auxiliary";
+      startedAt: string;
+      endedAt: string;
     }>;
     "model.recover": Decision<
       { attemptId: string; error: ErrorInfo },
@@ -368,23 +374,31 @@ declare module "./definition.js" {
     "tool.before": Decision<ToolPreparation, ToolDecision>;
     "tool.start": HookSpec<{
       toolExecutionId: string;
-      startedAt?: string | null;
       toolCallId: string;
-      turnId?: string;
-      name?: string;
-      arguments?: JsonObject;
+      toolName: string;
+      turnId: string;
+      arguments: JsonObject;
+      startedAt: string;
     }>;
-    "tool.update": HookSpec<{ toolExecutionId: string; progress: JsonValue }>;
+    "tool.progress": HookSpec<{
+      toolExecutionId: string;
+      toolCallId: string;
+      toolName: string;
+      progress: JsonValue;
+    }>;
     "tool.end": HookSpec<{
       toolExecutionId: string;
       toolCallId: string;
+      toolName: string;
+      status: ToolExecutionStatus;
       result: MessageData;
-      status: string;
+      /** The value the tool returned after outputSchema parsing; null for a ToolMessage result or a failure. */
+      output: JsonValue | null;
       /** Failure details when the tool failed; the model receives `result`. */
       error: ErrorInfo | null;
       /** Execution times; notification may follow ordered result publication. */
-      startedAt?: string | null;
-      endedAt?: string | null;
+      startedAt: string | null;
+      endedAt: string | null;
     }>;
     "tool.result": Transform<MessageData>;
     "stream.cancel": HookSpec<{ reason: string }>;
@@ -450,7 +464,7 @@ export const hookKinds: Readonly<Record<string, EventKind>> = Object.freeze({
   "tool.prepare": "transformation",
   "tool.before": "decision",
   "tool.start": "notification",
-  "tool.update": "notification",
+  "tool.progress": "notification",
   "tool.end": "notification",
   "tool.result": "transformation",
   "checkpoint.committed": "notification",

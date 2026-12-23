@@ -60,7 +60,7 @@ export function spawnHost(command: string, { cwd, env, shell }: HostSpawnOptions
     exited,
     kill: async () => {
       await stopCommand(child);
-      await exited.catch(() => {});
+      await exited.catch(() => { });
     },
   };
 }

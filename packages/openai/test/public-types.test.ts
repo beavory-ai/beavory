@@ -1,12 +1,14 @@
-import { it, expect } from "vitest";
+import { it, expect, expectTypeOf } from "vitest";
 import {
   Agent,
+  type ModelOptionsFor,
+  type Session,
   type ModelAdapter,
   type ModelChunk,
   type ModelRequest,
 } from "@tessar/core";
-import { OpenAIChat, OpenAIEmbedding, type OpenAIChatOptions, type OpenAIEmbeddingOptions } from "../src/index.js";
-import type { EmbeddingModel, Content, Chunk } from "@tessar/rag";
+import { OpenAIChat, OpenAIEmbedding, OpenAIReranker, type OpenAIChatOptions, type OpenAIEmbeddingOptions, type OpenAIModelOptions } from "../src/index.js";
+import type { EmbeddingModel, Content, Chunk, Reranker } from "@tessar/rag";
 
 if (false) {
   const configuration: OpenAIEmbeddingOptions = {
@@ -15,6 +17,11 @@ if (false) {
     timeout: 30000, maxRetries: 2,
   };
   const model: EmbeddingModel = new OpenAIEmbedding(configuration);
+  const reranker: Reranker = new OpenAIReranker({ endpoint: "https://rerank.test", apiKey: "test", model: "fixture" });
+  const { signal } = new AbortController();
+  model.embedDocuments(["one"], { signal });
+  model.embedQuery("query", { signal });
+  reranker.rerank("query", ["one"], { topK: 1, signal });
   const documents: Promise<number[][]> = model.embedDocuments(["one", "two"] as const);
   const query: Promise<number[]> = model.embedQuery("query");
   const contents: Content[] = [{ text: "page content", format: "text", metadata: {} }];
@@ -42,8 +49,8 @@ if (false) {
 class OtherModel implements ModelAdapter {
   readonly ref = { providerId: "other", modelId: "test" };
   readonly options: { max_tokens?: number; temperature?: number } = {};
-  validate(_request: ModelRequest) {}
-  async *stream(): AsyncIterable<ModelChunk> {}
+  validate(_request: ModelRequest) { }
+  async *stream(): AsyncIterable<ModelChunk> { }
 }
 
 it("infers native model options for defaults, model-ID overrides and other adapters", () => {
@@ -124,4 +131,31 @@ it("infers native model options for defaults, model-ID overrides and other adapt
       context_management: [{ type: "compaction" }],
     });
   }
+});
+
+it("types the options of an openai/ model id with the Responses options", () => {
+  expectTypeOf<ModelOptionsFor<"openai/gpt-x">>().toEqualTypeOf<Partial<OpenAIModelOptions>>();
+  const agent = new Agent({ id: "by-id", model: new OtherModel() });
+  if (false) {
+    agent.generate("hi", { model: "openai/gpt-x", modelOptions: { max_output_tokens: 100 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    agent.generate("hi", { model: "openai/gpt-x", modelOptions: { max_tokens: 100 } });
+  }
+});
+
+it("types Session call options by the selected provider", () => {
+  const typed = async (session: Session) => {
+    await session.followUp("hi", { model: "openai/gpt-x", modelOptions: { max_output_tokens: 100 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.followUp("hi", { model: "openai/gpt-x", modelOptions: { max_tokens: 100 } });
+    await session.resume({ interrupt: { id: "i" }, value: true, model: "openai/gpt-x", modelOptions: { max_output_tokens: 1 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.resume({ interrupt: { id: "i" }, value: true, model: "openai/gpt-x", modelOptions: { max_tokens: 1 } });
+    await session.recover({ streamId: "s", model: "openai/gpt-x", modelOptions: { max_output_tokens: 1 } });
+    // @ts-expect-error Chat Completions max_tokens is not a Responses option
+    await session.recover({ streamId: "s", model: "openai/gpt-x", modelOptions: { max_tokens: 1 } });
+    // Without a model, the Session's selected model is unknown to the types: JSON options.
+    await session.followUp("hi", { modelOptions: { max_tokens: 1 } });
+  };
+  void typed;
 });

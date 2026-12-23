@@ -1,18 +1,17 @@
 import { randomUUID } from "node:crypto";
-import OpenAI from "openai";
 import { expect, it } from "vitest";
 import {
   Agent,
   Controller,
   HumanMessage,
   ToolDecision,
-  createTool,
+  defineTool,
   defineInterruption,
-  errorInfo,
   normalizeInstruction,
   stream as streamHooks,
   tool as toolHooks,
   type JsonObject,
+  type ModelChunk,
 } from "@tessar/core";
 import { z } from "zod";
 import { OpenAIChat } from "../src/index.js";
@@ -21,7 +20,7 @@ import { encodeInput } from "../src/codec.js";
 function sse(chunks: unknown[]) {
   return new Response(
     chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("") +
-      "data: [DONE]\n\n",
+    "data: [DONE]\n\n",
     {
       headers: { "Content-Type": "text/event-stream" },
     },
@@ -72,7 +71,7 @@ it("uses Chat Completions with native options, ordered system content and no inj
       ],
     },
   });
-  expect((await agent.generate("hello")).output[0]!.content[0]).toMatchObject({
+  expect((await agent.generate("hello")).messages[0]!.content[0]).toMatchObject({
     text: "ok",
   });
   expect(calls[0]!.url).toBe("https://compatible.test/v1/chat/completions");
@@ -142,14 +141,14 @@ it("keeps protocol and connection for model-ID overrides and allows an execution
     },
   });
   expect(
-    (await agent.generate("override", { model: responses })).output[0]!
+    (await agent.generate("override", { model: responses })).messages[0]!
       .content[0],
   ).toMatchObject({ text: "response" });
 });
 
 it("executes fragmented parallel function calls and replays reasoning/tool identities in native chat history", async () => {
   const bodies: any[] = [];
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),
@@ -164,44 +163,44 @@ it("executes fragmented parallel function calls and replays reasoning/tool ident
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("calls", {
-              role: "assistant",
-              reasoning_content: "reason",
-              tool_calls: [
-                {
-                  index: 1,
-                  id: "call-b",
-                  type: "function",
-                  function: { name: "add", arguments: '{"value":' },
-                },
-                {
-                  index: 0,
-                  id: "call-a",
-                  type: "function",
-                  function: { name: "add", arguments: '{"value":1}' },
-                },
-              ],
-            }),
-            chunk("calls", {
-              reasoning_content: "ing",
-              tool_calls: [{ index: 1, function: { arguments: "2}" } }],
-            }),
-            chunk("calls", {}, "tool_calls"),
-            {
-              id: "calls",
-              choices: [],
-              usage: {
-                prompt_tokens: 100,
-                completion_tokens: 20,
-                total_tokens: 120,
-                prompt_tokens_details: {
-                  cached_tokens: 40,
-                  cache_write_tokens: 30,
-                },
-                completion_tokens_details: { reasoning_tokens: 10 },
+          chunk("calls", {
+            role: "assistant",
+            reasoning_content: "reason",
+            tool_calls: [
+              {
+                index: 1,
+                id: "call-b",
+                type: "function",
+                function: { name: "add", arguments: '{"value":' },
               },
+              {
+                index: 0,
+                id: "call-a",
+                type: "function",
+                function: { name: "add", arguments: '{"value":1}' },
+              },
+            ],
+          }),
+          chunk("calls", {
+            reasoning_content: "ing",
+            tool_calls: [{ index: 1, function: { arguments: "2}" } }],
+          }),
+          chunk("calls", {}, "tool_calls"),
+          {
+            id: "calls",
+            choices: [],
+            usage: {
+              prompt_tokens: 100,
+              completion_tokens: 20,
+              total_tokens: 120,
+              prompt_tokens_details: {
+                cached_tokens: 40,
+                cache_write_tokens: 30,
+              },
+              completion_tokens_details: { reasoning_tokens: 10 },
             },
-          ])
+          },
+        ])
         : completed("done", "answer");
     },
   });
@@ -298,9 +297,10 @@ it("retains Chat SDK errors and retries without restarting partially emitted str
         { status: 429 },
       ),
   });
-  await expect(
-    new Agent({ id: randomUUID(), model: exhausted }).generate("fail"),
-  ).rejects.toBeInstanceOf(OpenAI.RateLimitError);
+  expect(await new Agent({ id: randomUUID(), model: exhausted }).generate("fail")).toMatchObject({
+    status: "failed",
+    error: { source: "provider", name: "RateLimitError" },
+  });
   let partialCalls = 0;
   const partial = new OpenAIChat({
     api: "chat-completions",
@@ -312,13 +312,14 @@ it("retains Chat SDK errors and retries without restarting partially emitted str
       return sse([chunk("partial", { content: "partial" })]);
     },
   });
-  await expect(
-    new Agent({ id: randomUUID(), model: partial }).generate("fail"),
-  ).rejects.toMatchObject({ code: "ProviderIncomplete" });
+  expect(await new Agent({ id: randomUUID(), model: partial }).generate("fail")).toMatchObject({
+    status: "failed",
+    error: { code: "ProviderIncomplete" },
+  });
   expect(partialCalls).toBe(1);
 });
 
-it("rejects protocol overrides, invalid protocol names, multiple choices and incompatible opaque history", async () => {
+it("rejects protocol overrides, invalid protocol names, multiple choices, and rebuilds opaque history for another connection or protocol", async () => {
   let calls = 0;
   const model = new OpenAIChat({
     api: "chat-completions",
@@ -356,7 +357,7 @@ it("rejects protocol overrides, invalid protocol names, multiple choices and inc
   const request = {
     model: model.ref,
     instructions: normalizeInstruction(""),
-    messages: result.output,
+    messages: result.messages,
     tools: [],
   };
   const other = new OpenAIChat({
@@ -364,13 +365,11 @@ it("rejects protocol overrides, invalid protocol names, multiple choices and inc
     apiKey: "other",
     model: "fixture",
   });
-  expect(() => other.validate({ ...request, model: other.ref })).toThrowError(
-    expect.objectContaining({ code: "UnsupportedContext" }),
-  );
+  expect(() => other.validate({ ...request, model: other.ref })).not.toThrow();
   const responses = new OpenAIChat({ apiKey: "test", model: "fixture" });
   expect(() =>
     responses.validate({ ...request, model: responses.ref }),
-  ).toThrowError(expect.objectContaining({ code: "UnsupportedContext" }));
+  ).not.toThrow();
 });
 
 it("rejects malformed streamed function arguments as provider response errors", async () => {
@@ -393,15 +392,10 @@ it("rejects malformed streamed function arguments as provider response errors", 
         chunk("bad", {}, "tool_calls"),
       ]),
   });
-  try {
-    await new Agent({ id: randomUUID(), model }).generate("bad");
-    throw Error("Expected failure");
-  } catch (error) {
-    expect(errorInfo(error)).toMatchObject({
-      code: "ProviderResponse",
-      source: "provider",
-    });
-  }
+  expect(await new Agent({ id: randomUUID(), model }).generate("bad")).toMatchObject({
+    status: "failed",
+    error: { code: "ProviderResponse", source: "provider" },
+  });
 });
 
 it.each(["missing", "duplicate"])(
@@ -409,7 +403,7 @@ it.each(["missing", "duplicate"])(
   async (kind) => {
     let executions = 0,
       requests = 0;
-    const tool = createTool({
+    const tool = defineTool({
       name: "tool",
       description: "Fixture",
       inputSchema: z.object({}),
@@ -428,22 +422,21 @@ it.each(["missing", "duplicate"])(
           kind === "missing"
             ? []
             : [0, 1].map((index) => ({
-                index,
-                id: "same-id",
-                type: "function",
-                function: { name: "tool", arguments: "{}" },
-              }));
+              index,
+              id: "same-id",
+              type: "function",
+              function: { name: "tool", arguments: "{}" },
+            }));
         return sse([
           chunk("bad", { tool_calls }),
           chunk("bad", {}, "tool_calls"),
         ]);
       },
     });
-    await expect(
-      new Agent({ id: randomUUID(), model, tools: { tool } })
-        .generate("bad")
-        .then(() => undefined),
-    ).rejects.toMatchObject({ code: "ProviderResponse" });
+    expect(await new Agent({ id: randomUUID(), model, tools: { tool } }).generate("bad")).toMatchObject({
+      status: "failed",
+      error: { code: "ProviderResponse" },
+    });
     expect(executions).toBe(0);
   },
 );
@@ -572,19 +565,19 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("call", {
-              reasoning_content: "Check permission",
-              tool_calls: [
-                {
-                  index: 0,
-                  id: "call-id",
-                  type: "function",
-                  function: { name: "write", arguments: "{}" },
-                },
-              ],
-            }),
-            chunk("call", {}, "tool_calls"),
-          ])
+          chunk("call", {
+            reasoning_content: "Check permission",
+            tool_calls: [
+              {
+                index: 0,
+                id: "call-id",
+                type: "function",
+                function: { name: "write", arguments: "{}" },
+              },
+            ],
+          }),
+          chunk("call", {}, "tool_calls"),
+        ])
         : completed("done", "answer-" + bodies.length);
     },
   });
@@ -594,7 +587,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const write = createTool({
+  const write = defineTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -603,7 +596,8 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       return "written";
     },
   });
-  const agent = new Agent({ id: randomUUID(), model, tools: { write } });
+  // The plugin's approval interruption is not declared in InterruptionMap: resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: randomUUID(), model, tools: { write } });
   const controller = new Controller({
     id: "host",
     agent,
@@ -613,7 +607,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
         setup(tessar) {
           tessar.interruptions.register(approval);
           tessar.hook(toolHooks.before, (_event, context) =>
-            context.suspend(approval, {}),
+            context.suspend(approval),
           );
         },
       },
@@ -641,7 +635,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
       });
     });
     await session.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: {},
     });
     await done;
@@ -667,7 +661,7 @@ it("preserves native Chat reasoning and tool history through Session suspension,
 
 it("keeps tool-call identity when a stream repeats it across chunks", async () => {
   const bodies: any[] = [];
-  const add = createTool({
+  const add = defineTool({
     name: "add",
     description: "Add one",
     inputSchema: z.object({ value: z.number() }),
@@ -684,10 +678,10 @@ it("keeps tool-call identity when a stream repeats it across chunks", async () =
       bodies.push(JSON.parse(init!.body as string));
       return bodies.length === 1
         ? sse([
-            chunk("calls", { role: "assistant", ...call('{"value":') }),
-            chunk("calls", call("1}")),
-            chunk("calls", {}, "tool_calls"),
-          ])
+          chunk("calls", { role: "assistant", ...call('{"value":') }),
+          chunk("calls", call("1}")),
+          chunk("calls", {}, "tool_calls"),
+        ])
         : completed("done", "answer");
     },
   });
@@ -696,4 +690,126 @@ it("keeps tool-call identity when a stream repeats it across chunks", async () =
   expect(assistant.tool_calls).toEqual([
     { id: "call-a", type: "function", function: { name: "add", arguments: '{"value":1}' } },
   ]);
+});
+
+function chatModel(response: () => Response) {
+  return new OpenAIChat({ api: "chat-completions", apiKey: "test", model: "fixture", fetch: async () => response() });
+}
+async function chatChunks(model: ReturnType<typeof chatModel>) {
+  const chunks: ModelChunk[] = [];
+  for await (const item of model.stream(
+    { model: model.ref, instructions: normalizeInstruction("system"), messages: [new HumanMessage("go")], tools: [] },
+    { signal: new AbortController().signal },
+  ))
+    chunks.push(item);
+  return chunks;
+}
+const toolCallDelta = (index: number, fields: { id?: string; name?: string; arguments?: string }) => ({
+  tool_calls: [{ index, ...(fields.id ? { id: fields.id } : {}), type: "function", function: { name: fields.name, arguments: fields.arguments ?? "" } }],
+});
+
+it("orders draft tool-call parts like the committed message when a lower index learns its id late", async () => {
+  const chunks = await chatChunks(chatModel(() => sse([
+    chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "first", arguments: "{}" }) }),
+    chunk("calls", toolCallDelta(1, { id: "call-b", name: "second", arguments: "{}" })),
+    chunk("calls", toolCallDelta(0, { id: "call-a" })),
+    chunk("calls", {}, "tool_calls"),
+  ])));
+  const starts = chunks.flatMap((c) => (c.type === "tool.call.start" ? [{ id: c.toolCallId, index: c.partIndex }] : []));
+  const response = chunks.find((c) => c.type === "response");
+  const committed = (response?.type === "response" ? response.response.message.content : [])
+    .flatMap((part) => (part.type === "tool-call" ? [part.toolCallId] : []));
+  expect(committed).toEqual(["call-a", "call-b"]);
+  expect([...starts].sort((a, b) => a.index - b.index).map((start) => start.id)).toEqual(committed);
+});
+
+it("fails a tool call whose identity changes after it started", async () => {
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("calls", { role: "assistant", ...toolCallDelta(0, { id: "call-a", name: "add", arguments: "{}" }) }),
+      chunk("calls", toolCallDelta(0, { id: "call-z" })),
+      chunk("calls", {}, "tool_calls"),
+    ]))
+  }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { code: "InvalidModelStream" } });
+});
+
+it("fails a tool call whose identity never completes", async () => {
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("calls", { role: "assistant", ...toolCallDelta(0, { name: "add", arguments: "{}" }) }),
+      chunk("calls", {}, "tool_calls"),
+    ]))
+  }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { code: "ProviderResponse", message: "Missing function identity" } });
+});
+
+it("completes with the usage of a chunk that has no choices, as some compatible servers send", async () => {
+  const model = chatModel(() => sse([
+    chunk("usage", { role: "assistant", content: "ok" }),
+    chunk("usage", {}, "stop"),
+    { id: "usage", object: "chat.completion.chunk", model: "fixture", created: 1, usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } },
+  ]));
+  const result = await new Agent({ id: randomUUID(), model }).generate("go");
+  expect(result).toMatchObject({ status: "completed" });
+  expect(result.usage.metrics.inputTokens.knownTotal).toBe(3);
+  expect(result.usage.metrics.outputTokens.knownTotal).toBe(2);
+});
+
+it("skips empty text and reasoning deltas, so they open no part", async () => {
+  const chunks = await chatChunks(chatModel(() => sse([
+    chunk("empty", { role: "assistant", content: "", reasoning_content: "" }),
+    chunk("empty", { reasoning: "", refusal: "" }),
+    chunk("empty", { content: "hi" }),
+    chunk("empty", { content: "" }, "stop"),
+  ])));
+  expect(chunks.filter((c) => c.type.endsWith(".delta"))).toEqual([expect.objectContaining({ type: "text.delta", delta: "hi" })]);
+  expect(chunks.filter((c) => c.type.endsWith(".start")).map((c) => c.type)).toEqual(["text.start"]);
+  const response = chunks.find((c) => c.type === "response");
+  expect(response?.type === "response" && response.response.message.content).toEqual([{ type: "text", text: "hi" }]);
+});
+
+it("still rejects Chat content that is not text", async () => {
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("bad", { role: "assistant", content: 1 }),
+      chunk("bad", {}, "stop"),
+    ]))
+  }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat content must be text" } });
+});
+
+it("rejects a Chat refusal that is not text", async () => {
+  const outcome = await new Agent({
+    id: randomUUID(), model: chatModel(() => sse([
+      chunk("bad", { role: "assistant", refusal: 1 }),
+      chunk("bad", {}, "stop"),
+    ]))
+  }).generate("go");
+  expect(outcome).toMatchObject({ status: "failed", error: { message: "Chat refusal must be text" } });
+});
+
+it("keeps a tool call whose argument deltas are empty strings", async () => {
+  const bodies: any[] = [];
+  const ping = defineTool({ name: "ping", description: "Ping", inputSchema: z.object({}), execute: () => "pong" });
+  const model = new OpenAIChat({
+    api: "chat-completions",
+    apiKey: "test",
+    model: "fixture",
+    fetch: async (_url, init) => {
+      bodies.push(JSON.parse(init!.body as string));
+      return bodies.length === 1
+        ? sse([
+          chunk("calls", { role: "assistant", tool_calls: [{ index: 0, id: "call-p", type: "function", function: { name: "ping", arguments: "" } }] }),
+          chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "" } }] }),
+          chunk("calls", { tool_calls: [{ index: 0, function: { arguments: "{}" } }] }),
+          chunk("calls", {}, "tool_calls"),
+        ])
+        : completed("done", "answer");
+    },
+  });
+  await expect(new Agent({ id: randomUUID(), model, tools: { ping } }).generate("ping")).resolves.toMatchObject({ status: "completed" });
+  const assistant = bodies[1].messages.find((message: any) => message.role === "assistant");
+  expect(assistant.tool_calls).toEqual([{ id: "call-p", type: "function", function: { name: "ping", arguments: "{}" } }]);
+  expect(bodies[1].messages.filter((message: any) => message.role === "tool")).toEqual([{ role: "tool", tool_call_id: "call-p", content: "pong" }]);
 });

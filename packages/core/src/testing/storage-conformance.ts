@@ -2,13 +2,22 @@ import { describe, expect, it } from "vitest";
 import type { StorageBackend, CommitBatch } from "../state/storage-ports.js";
 import { CommitCoordinator } from "../state/commit.js";
 import { ThreadService } from "../state/threads.js";
-import type { RecordEntry } from "../state/schema.js";
+import type { PluginStateSnapshot, RecordEntry, SessionRecord } from "../state/schema.js";
+import { ForkService } from "../state/fork.js";
+import { randomIds } from "../helpers/json.js";
 import { compareOrdinal } from "../state/queries.js";
 import { Thread } from "../thread.js";
 import { MessageCodec } from "../messages/codec.js";
-import { HumanMessage } from "../messages/message.js";
+import { AssistantMessage, HumanMessage } from "../messages/message.js";
+import { defineTool } from "../tools/tool.js";
+import { z } from "zod";
 import { aggregateUsage, normalizeUsage } from "../trace/usage.js";
-import { AgentHarness } from "./harness.js";
+import { MockRuntime } from "./mock-runtime.js";
+import { definePluginState, PluginStateAccess } from "../state/plugin-state.js";
+import { createRecords, defineRecord } from "../state/records.js";
+
+const DECISION_RECORD = defineRecord({ namespace: "decisions", schema: z.object({ answer: z.string(), score: z.number().optional() }) });
+const NOTES_STATE = definePluginState({ pluginId: "conformance", namespace: "notes", version: 1, schema: z.string().nullable(), initial: null });
 export function initialBatch(threadId = "t1"): CommitBatch {
   return {
     commitId: "commit-" + threadId,
@@ -41,7 +50,7 @@ export function storageConformance(
   describe(name, () => {
     it("rejects missing, foreign and deleted Session selections without publishing", async () => {
       const backend = await factory();
-      const harness = await AgentHarness.create({ backend });
+      const harness = await MockRuntime.create({ backend });
       try {
         const session = await harness.controller.createSession({ scope: { userId: "one" } });
         const previous = (await backend.sessions.get(session.id))!;
@@ -60,9 +69,44 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("retries a failed execution from its last position, rewinding its rows from failed to running", async () => {
+      const backend = await factory();
+      let runs = 0;
+      const lookup = defineTool({
+        name: "lookup", description: "Lookup", inputSchema: z.object({}),
+        execute: () => { runs++; return "found"; },
+      });
+      const call = MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+      ]));
+      const harness = await MockRuntime.create({
+        backend, plugins: [{ id: "lookup", setup: (tessar) => tessar.tools.register(lookup) }], modelScripts: [
+          { response: { message: call } }, { error: new Error("429 Provider returned error") }, { text: "answer" },
+        ]
+      });
+      try {
+        const thread = await harness.createThread();
+        const input = [MessageCodec.encode(new HumanMessage("ask"))];
+        const failed = harness.admit({ kind: "input", threadId: thread.id, model: harness.provider.ref, input });
+        await harness.collect(failed);
+        expect((await harness.records(failed.id!)).stream.status).toBe("failed");
+        await harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: failed.id! }));
+        const records = await harness.records(failed.id!);
+        expect(records.stream).toMatchObject({ status: "completed", endedAt: expect.any(String), error: null });
+        expect(records.turns.map((turn) => turn.status)).toEqual(["completed", "completed"]);
+        expect(records.tools.map((tool) => tool.status)).toEqual(["succeeded"]);
+        expect(records.attempts.map((attempt) => attempt.status).sort()).toEqual(["failed", "succeeded", "succeeded"]);
+        expect(records.messages.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant"]);
+        expect(runs).toBe(1);
+      } finally {
+        await harness.dispose();
+        await backend.close();
+      }
+    });
     it("lists execution records across a Thread with status-bound paging and isolation", async () => {
       const backend = await factory();
-      const harness = await AgentHarness.create({ backend });
+      const storedOutput = { answer: "kept", sources: ["a", "b"], score: 0.5, extra: null, nested: { ok: true } };
+      const harness = await MockRuntime.create({ backend });
       try {
         for (const threadId of ["listed", "other"]) {
           const records: RecordEntry[] = [];
@@ -76,31 +120,40 @@ export function storageConformance(
               endedAt: null, durationMs: null, error: null,
             };
             batch.records.push(
-              { kind: "streams", id: streamId, threadId, data: {
-                ...timing, id: streamId, threadId, scope: { userId: "u" },
-                triggerMessageId: null, status, stopReason: null,
-                outputMessageIds: [], directUsage: aggregateUsage([]),
-              } },
-              { kind: "turns", id: turnId, threadId, data: {
-                ...timing, id: turnId, streamId, scope: { userId: "u" },
-                index, contextRevision: 1, assistantMessageId: null,
-                status, stopReason: null, usage: aggregateUsage([]),
-              } },
-              { kind: "model_attempts", id: `${threadId}-attempt-${index}`, threadId, data: {
-                ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
-                scope: { userId: "u" }, callId: `${threadId}-call-${index}`,
-                attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
-                providerId: "scripted", modelId: "test", providerRequestId: null,
-                responseMessageId: null, contextRevision: 1, firstOutputAt: null,
-                timeToFirstOutputMs: null, status, finishReason: null, usage: normalizeUsage({}),
-              } },
-              { kind: "tool_executions", id: `${threadId}-tool-${index}`, threadId, data: {
-                ...timing, id: `${threadId}-tool-${index}`, streamId, turnId,
-                scope: { userId: "u" }, toolCallId: `${threadId}-tool-call-${index}`,
-                parentToolExecutionId: null, toolName: "test", arguments: {},
-                policyDecision: { decision: "allowed" }, status: index === 0 ? "failed" : "succeeded",
-                resultMessageId: null, result: null, idempotencyKey: null,
-              } },
+              {
+                kind: "streams", id: streamId, threadId, data: {
+                  ...timing, id: streamId, threadId, scope: { userId: "u" },
+                  triggerMessageId: null, status, reason: null,
+                  outputMessageIds: [], directUsage: aggregateUsage([]),
+                  output: index === 2 ? storedOutput : null,
+                }
+              },
+              {
+                kind: "turns", id: turnId, threadId, data: {
+                  ...timing, id: turnId, streamId, scope: { userId: "u" },
+                  index, contextRevision: 1, assistantMessageId: null,
+                  status, reason: null, usage: aggregateUsage([]),
+                }
+              },
+              {
+                kind: "model_attempts", id: `${threadId}-attempt-${index}`, threadId, data: {
+                  ...timing, id: `${threadId}-attempt-${index}`, streamId, turnId,
+                  scope: { userId: "u" }, callId: `${threadId}-call-${index}`,
+                  attemptIndex: 0, purpose: "primary", parentToolExecutionId: null,
+                  providerId: "mock", modelId: "test", providerRequestId: null,
+                  responseMessageId: null, contextRevision: 1, firstOutputAt: null,
+                  timeToFirstOutputMs: null, status: index === 0 ? "failed" : "succeeded", finishReason: null, usage: normalizeUsage({}),
+                }
+              },
+              {
+                kind: "tool_executions", id: `${threadId}-tool-${index}`, threadId, data: {
+                  ...timing, id: `${threadId}-tool-${index}`, streamId, turnId,
+                  scope: { userId: "u" }, toolCallId: `${threadId}-tool-call-${index}`,
+                  parentToolExecutionId: null, toolName: "test", arguments: {},
+                  policyDecision: { decision: "allowed" }, status: index === 0 ? "failed" : "succeeded",
+                  resultMessageId: null, result: null, output: null, idempotencyKey: null,
+                }
+              },
             );
           }
           const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
@@ -120,7 +173,8 @@ export function storageConformance(
           expect(new Set(all.items.map((record) => "streamId" in record ? record.streamId : record.id)).size).toBe(3);
           if (method === "listModelAttempts" || method === "listToolExecutions")
             expect(new Set(all.items.map((record) => "turnId" in record ? record.turnId : null)).size).toBe(3);
-          const status = method === "listToolExecutions" ? "succeeded" : "completed";
+          // The method union intersects every status type; each kind filters by its own value.
+          const status = (method === "listStreams" || method === "listTurns" ? "completed" : "succeeded") as never;
           const first = await thread[method]({ status, limit: 1 });
           expect(first.items).toEqual([all.items[1]]);
           expect(first.nextCursor).not.toBeNull();
@@ -134,6 +188,8 @@ export function storageConformance(
           expect((await other[method]()).items.every((record) => record.id.startsWith("other-"))).toBe(true);
           await expect(wrongScope[method]()).rejects.toMatchObject({ code: "ThreadNotFound" });
         }
+        expect((await thread.getStream("listed-stream-2"))!.output).toEqual(storedOutput);
+        expect((await thread.getStream("listed-stream-1"))!.output).toBeNull();
       } finally {
         await harness.dispose();
         await backend.close();
@@ -225,12 +281,31 @@ export function storageConformance(
         expect(await backend.records.get("audit", record.id)).toEqual(record);
       } finally { await backend.close(); }
     });
+    it("reads records the same through the typed facade and the raw port", async () => {
+      const backend = await factory();
+      try {
+        const records = createRecords(backend.records);
+        records.define(DECISION_RECORD);
+        const typed = await records.append(DECISION_RECORD, { id: "typed", scope: { userId: "a" }, data: { answer: "allow" } });
+        expect(await backend.records.get("decisions", "typed")).toEqual(typed);
+        const raw = await backend.records.append({ namespace: "decisions", id: "raw", scope: { userId: "a" }, data: { answer: "deny", score: 0.5 } });
+        expect(await records.get(DECISION_RECORD, "raw")).toEqual(raw);
+        expect((await records.list(DECISION_RECORD, { scope: { userId: "a" } })).items).toEqual(
+          (await backend.records.list({ namespace: "decisions", scope: { userId: "a" } })).items,
+        );
+      } finally { await backend.close(); }
+    });
     it("validates standalone record identities, JSON and scope before writing", async () => {
       const backend = await factory();
       try {
         await expect(backend.records.append({ namespace: "", data: {} })).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.append({ namespace: "decisions", id: "", data: {} })).rejects.toMatchObject({ code: "InvalidConfiguration" });
-        await expect(backend.records.append({ namespace: "decisions", data: Number.NaN })).rejects.toMatchObject({ code: "InvalidData" });
+        await expect(backend.records.append({ namespace: "decisions", data: Number.NaN })).rejects.toMatchObject({
+          code: "InvalidData", details: { target: "record", namespace: "decisions", issues: ["value: expected JSON data"] },
+        });
+        await expect(backend.records.append({ namespace: "decisions", data: { text: "a\u0000b" } })).rejects.toMatchObject({
+          code: "InvalidData", details: { target: "record", namespace: "decisions", issues: ["value: expected text without U+0000 or lone surrogates"] },
+        });
         await expect(backend.records.append({ namespace: "decisions", data: {}, scope: { invalid: Number.POSITIVE_INFINITY } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.get("", "id")).rejects.toMatchObject({ code: "InvalidConfiguration" });
         await expect(backend.records.list({ namespace: "" })).rejects.toMatchObject({ code: "InvalidConfiguration" });
@@ -269,6 +344,7 @@ export function storageConformance(
               durationMs: null,
               resultMessageId: null,
               result: null,
+              output: null,
               error: null,
               idempotencyKey: null,
               ...(status === "resuming"
@@ -291,7 +367,7 @@ export function storageConformance(
             definitionVersion: 1,
             pluginId: "tools",
             payload: { question: "Choose" },
-            responseSchema: { type: "string" },
+            responseJsonSchema: { type: "string" },
             actionRef: {
               toolExecutionId: "suspended",
               toolName: "ask",
@@ -527,6 +603,37 @@ export function storageConformance(
         await backend.close();
       }
     });
+    it("rejects lone surrogates like U+0000 in every kind of stored data before the backend stores it", async () => {
+      const backend = await factory();
+      const harness = await MockRuntime.create({ backend });
+      try {
+        const lease = await backend.ownership.acquire({ threadId: "t1", ownerToken: "owner", ttlMs: 60000 });
+        const message = initialBatch();
+        message.checkpoint.state.messages = [MessageCodec.encode(new HumanMessage("a\uD800b", { id: "m" }))];
+        await expect(new CommitCoordinator(backend).commit(message, lease)).rejects.toMatchObject({ code: "InvalidMessage" });
+        for (const text of ["\uDC00", "\u0000"]) {
+          const metadata = initialBatch();
+          metadata.checkpoint.state.metadata = { note: text };
+          await expect(new CommitCoordinator(backend).commit(metadata, lease)).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(backend.records.append({ namespace: "notes", data: { [`k${text}`]: 1 } })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(backend.records.append({ namespace: "notes", scope: { userId: text }, data: 1 })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(harness.controller.createSession({ scope: { userId: text } })).rejects.toMatchObject({ code: "InvalidData" });
+          await expect(harness.controller.createSession({ metadata: { note: text } })).rejects.toMatchObject({ code: "InvalidData" });
+          const owned = new PluginStateAccess([NOTES_STATE], { type: "thread", id: "t1" }, [], undefined, undefined, backend.ownedState)
+            .owned({ type: "session", id: "s1" });
+          await expect(owned.update(NOTES_STATE, 0, text)).rejects.toMatchObject({ code: "InvalidData" });
+          expect((await owned.read(NOTES_STATE)).revision).toBe(0);
+        }
+        expect(await backend.threads.get("t1")).toBeNull();
+        const paired = initialBatch();
+        paired.checkpoint.state.metadata = { note: "😀" };
+        await new CommitCoordinator(backend).commit(paired, lease);
+        expect((await backend.threads.get("t1"))!.metadata).toEqual({ note: "😀" });
+      } finally {
+        await harness.dispose();
+        await backend.close();
+      }
+    });
     it("discards staged batches of a Thread once its revision has moved past them", async () => {
       const backend = await factory();
       try {
@@ -598,6 +705,163 @@ export function storageConformance(
       } finally {
         await backend.close();
       }
+    });
+    it("creating a Thread id that exists is RegistrationConflict, also when two creates race", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend);
+        await threads.create({ id: "live" });
+        await expect(threads.create({ id: "live" })).rejects.toMatchObject({ code: "RegistrationConflict" });
+        await threads.create({ id: "deleted" });
+        await threads.delete("deleted");
+        await expect(threads.create({ id: "deleted" })).rejects.toMatchObject({ code: "RegistrationConflict" });
+        const results = await Promise.allSettled([
+          new ThreadService(backend).create({ id: "race" }),
+          new ThreadService(backend).create({ id: "race" }),
+        ]);
+        expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+        expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "RegistrationConflict" } });
+      } finally { await backend.close(); }
+    });
+    it("rejects duplicate record entries in one batch with InvalidData and stores nothing", async () => {
+      const backend = await factory();
+      try {
+        const threadId = "dup";
+        const stream: RecordEntry = {
+          kind: "streams", id: "dup-stream", threadId, data: {
+            id: "dup-stream", threadId, scope: { userId: "u" },
+            startedAt: "2026-10-15T00:00:00.000Z", endedAt: null, durationMs: null, error: null,
+            triggerMessageId: null, status: "completed", reason: null,
+            outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
+          }
+        };
+        const lease = await backend.ownership.acquire({ threadId, ownerToken: "owner", ttlMs: 60000 });
+        await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream, stream] }, lease))
+          .rejects.toMatchObject({ code: "InvalidData", details: { target: "record" } });
+        expect(await backend.threads.get(threadId)).toBeNull();
+        await expect(new CommitCoordinator(backend).commit({ ...initialBatch(threadId), records: [stream] }, lease))
+          .resolves.toMatchObject({ revision: 1 });
+      } finally { await backend.close(); }
+    });
+    it("stores owned state with compare-and-set by owner key", async () => {
+      const backend = await factory();
+      try {
+        const key = { ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n" } as const;
+        const state = (patch: Partial<PluginStateSnapshot> = {}): PluginStateSnapshot =>
+          ({ ...key, version: 1, revision: 1, data: { count: 1 }, ...patch });
+        expect(await backend.ownedState.get(key)).toBeNull();
+        await backend.ownedState.compareAndSet(state(), 0);
+        expect(await backend.ownedState.get(key)).toEqual(state());
+        await expect(backend.ownedState.compareAndSet(state({ revision: 2 }), 0)).rejects.toMatchObject({ code: "CommitConflict" });
+        await expect(backend.ownedState.compareAndSet(state({ revision: 3 }), 1)).rejects.toMatchObject({ code: "CommitConflict" });
+        await backend.ownedState.compareAndSet(state({ revision: 2, data: { count: 2 } }), 1);
+        for (const ownerType of ["thread", "stream", "turn"] as const)
+          await expect(backend.ownedState.compareAndSet(state({ ownerType, revision: 1 }), 0))
+            .rejects.toMatchObject({ code: "InvalidConfiguration" });
+        for (const patch of [{ ownerType: "session" }, { ownerId: "b" }, { pluginId: "q" }, { namespace: "m" }] as const) {
+          expect(await backend.ownedState.get({ ...key, ...patch })).toBeNull();
+          await backend.ownedState.compareAndSet(state({ ...patch, data: JSON.stringify(patch) }), 0);
+          expect(await backend.ownedState.get({ ...key, ...patch })).toEqual(state({ ...patch, data: JSON.stringify(patch) }));
+        }
+        expect(await backend.ownedState.get(key)).toEqual(state({ revision: 2, data: { count: 2 } }));
+      } finally { await backend.close(); }
+    });
+    it("pages and lists live Threads by scope in creation order", async () => {
+      const backend = await factory();
+      try {
+        let second = 0;
+        const threads = new ThreadService(backend, randomIds, { now: () => `2026-10-15T00:00:0${second}.000Z` });
+        const scope = { userId: "pager" };
+        await threads.create({ id: "thread-z", scope });
+        // Same createdAt: the id breaks the tie by code point ("Z" < "a" < "é"), not by insertion.
+        second = 1;
+        for (const id of ["thread-é", "thread-Z", "thread-a"]) await threads.create({ id, scope });
+        await threads.create({ id: "thread-other", scope: { userId: "other" } });
+        second = 2;
+        await threads.create({ id: "thread-deleted", scope });
+        await threads.delete("thread-deleted");
+        const expected = ["thread-z", "thread-Z", "thread-a", "thread-é"];
+        const seen: string[] = [];
+        let cursor: string | undefined;
+        do {
+          const page = await backend.threads.page({ scope, limit: 2, cursor });
+          seen.push(...page.items.map((thread) => thread.id));
+          cursor = page.nextCursor ?? undefined;
+        } while (cursor);
+        expect(seen).toEqual(expected);
+        expect((await backend.threads.list({ scope })).map((thread) => thread.id)).toEqual(expected);
+        expect((await backend.threads.list()).map((thread) => thread.id).sort(compareOrdinal))
+          .toEqual([...expected, "thread-other"].sort(compareOrdinal));
+        const first = await backend.threads.page({ scope, limit: 2 });
+        await expect(backend.threads.page({ scope: { userId: "other" }, cursor: first.nextCursor! }))
+          .rejects.toMatchObject({ code: "InvalidCursor" });
+        for (const limit of [0, 201])
+          await expect(backend.threads.page({ scope, limit })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+        expect(await backend.threads.get("thread-deleted")).toBeNull();
+        expect(await backend.threads.get("thread-deleted", { includeDeleted: true })).toMatchObject({ id: "thread-deleted", deleted: true });
+      } finally { await backend.close(); }
+    });
+    it("forks at safe points and keeps the source while a fork references it", async () => {
+      const backend = await factory();
+      try {
+        const threads = new ThreadService(backend), forks = new ForkService(backend);
+        await expect(forks.fork("missing-thread")).rejects.toMatchObject({ code: "ThreadNotFound" });
+        const source = await threads.create({
+          scope: { userId: "u" }, messages: [MessageCodec.encode(new HumanMessage("ask", { id: "m1" }))],
+        });
+        const call = MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "lookup", toolCallId: "call", arguments: {} },
+        ], { id: "m2" }));
+        await threads.mutate(source.id, (cp) => ({ ...cp, state: { ...cp.state, messages: [...cp.state.messages, call] } }));
+        await expect(forks.fork(source.id, { atCheckpointId: "missing-checkpoint" })).rejects.toMatchObject({ code: "CheckpointNotFound" });
+        await expect(forks.fork(source.id, { atMessageId: "m2" })).rejects.toMatchObject({ code: "UnsafeForkPoint" });
+        const fork = await forks.fork(source.id, { atMessageId: "m1" });
+        expect(fork).toMatchObject({ parentThreadId: source.id, sourceCheckpointId: source.currentCheckpointId, scope: { userId: "u" } });
+        await threads.delete(source.id);
+        await expect(backend.threads.purge(source.id)).rejects.toMatchObject({ code: "ThreadReferenced" });
+        expect(await backend.threads.get(source.id, { includeDeleted: true })).toMatchObject({ id: source.id });
+      } finally { await backend.close(); }
+    });
+    it("close is idempotent and every later call rejects Disposed", async () => {
+      const backend = await factory();
+      await Promise.all([backend.close(), backend.close()]);
+      await backend.close();
+      const lease = { threadId: "t1", ownerToken: "o", fencingToken: 1, expiresAt: "2026-10-15T00:01:00.000Z" };
+      const session: SessionRecord = {
+        id: "s1", agentId: "agent", scope: {}, metadata: {}, selectedThreadId: null,
+        selectedModel: { ref: { providerId: "test", modelId: "test" } }, revision: 1,
+        createdAt: "2026-10-15T00:00:00.000Z", updatedAt: "2026-10-15T00:00:00.000Z",
+      };
+      const owned: PluginStateSnapshot = { ownerType: "agent", ownerId: "a", pluginId: "p", namespace: "n", version: 1, revision: 1, data: null };
+      // Every port method, writes included: a backend that guards only reads fails here.
+      for (const call of [
+        () => backend.records.append({ namespace: "ns", data: null }),
+        () => backend.records.get("ns", "r1"),
+        () => backend.records.list({ namespace: "ns" }),
+        () => backend.sessions.get("s1"),
+        () => backend.sessions.page({ agentId: "agent" }),
+        () => backend.sessions.compareAndSet(session, 0),
+        () => backend.ownedState.get(owned),
+        () => backend.ownedState.compareAndSet(owned, 0),
+        () => backend.threads.purge("t1"),
+        () => backend.threads.get("t1"),
+        () => backend.threads.page({}),
+        () => backend.threads.list(),
+        () => backend.executions.page("streams", "t1", {}),
+        () => backend.executions.get("streams", "s1"),
+        () => backend.executions.listRecords("streams", "t1"),
+        () => backend.checkpoints.page("t1", {}),
+        () => backend.checkpoints.history("t1", {}),
+        () => backend.checkpoints.get("cp-t1"),
+        () => backend.checkpoints.list("t1"),
+        () => backend.commits.stage(initialBatch()),
+        () => backend.commits.publish({ commitId: "commit-t1", threadId: "t1", expectedRevision: 0, lease }),
+        () => backend.commits.lookupCommit("c1"),
+        () => backend.ownership.acquire({ threadId: "t1", ownerToken: "o", ttlMs: 1000 }),
+        () => backend.ownership.renew(lease, 1000),
+        () => backend.ownership.release(lease),
+      ])
+        await expect(call()).rejects.toMatchObject({ code: "Disposed" });
     });
   });
 }

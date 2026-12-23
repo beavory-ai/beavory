@@ -1,4 +1,4 @@
-import { createTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPatch } from "./errors.js";
 import { applyPatch, findPatchTargets } from "./files/patch.js";
@@ -32,11 +32,12 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
   // File headers are the only patch lines that start with "***"; hunk lines start with a space, - or +.
   const hostPatch = (patch: string) => patch.split("\n").map((line) =>
     line.replace(FILE_HEADER, (_line, header: string, path: string, end: string) => header + workspace.toHost(path) + end)).join("\n");
-  return createTool({
+  return defineTool({
     name: APPLY_PATCH,
     exclusive: true,
     description: "Create or edit workspace files. " + PATCH_INSTRUCTIONS,
     inputSchema: z.object({ patch: z.string().min(1) }),
+    outputSchema: z.object({ paths: z.array(z.string()) }),
     async execute({ patch }, { signal }) {
       signal.throwIfAborted();
       if (!patch.isWellFormed()) invalidPatch("Patch must be UTF-8 text");
@@ -44,7 +45,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
       return { paths };
     },
     recovery: {
-      idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+      idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { patch } }) {
         if (!reconcilePatch || !patch.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await writes.run(undefined, (root) => findPatchTargets(root, hostPatch(patch))).catch(() => []);
@@ -58,7 +59,7 @@ export function createApplyPatch({ reconcilePatch, ...location }: ApplyPatchOpti
         ) {
           const confirmed = new Set(decision.paths);
           if (paths.every((path) => confirmed.has(path)))
-            return { status: RECOVERY.COMPLETED, result: { paths } };
+            return { status: RECOVERY.COMPLETED, output: { paths } };
         }
         return { status: RECOVERY.UNKNOWN };
       },

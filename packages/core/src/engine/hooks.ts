@@ -1,7 +1,8 @@
 import { ExecutionPhase } from "../state/schema.js";
-import { stream as streamHooks } from "../events/type.js";
+import { stream as streamHooks, tool as toolHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable, type JsonValue } from "../helpers/json.js";
+import { parsePayload } from "../helpers/schema-data.js";
 import {
   type ControlDecision,
   type SuspendDecision,
@@ -17,6 +18,7 @@ import type { ToolExecutionRecord } from "../trace/records.js";
 import { Suspension, type InterruptionDefinition } from "./interrupt.js";
 import { phaseForEvent } from "./resume.js";
 import type { ExecutionContext, ExecutionFrame } from "./frame.js";
+import { streamOutcome } from "./outcome.js";
 
 export function eventContext(
   execution: ExecutionContext,
@@ -37,6 +39,16 @@ export function eventContext(
       }
       : {}),
   };
+}
+
+/** Track a dispatch the execution awaits, so an abort requested from a handler does not wait for the end. */
+export function awaitedHook<T>(frame: ExecutionFrame | undefined, dispatch: () => Promise<T>): Promise<T> {
+  if (!frame) return dispatch();
+  // Counted before dispatching: a handler's synchronous first step can already call abort().
+  frame.hooksRunning = (frame.hooksRunning ?? 0) + 1;
+  let running: Promise<T>;
+  try { running = dispatch(); } catch (error) { running = Promise.reject(error); }
+  return running.finally(() => frame.hooksRunning!--);
 }
 
 export async function hook<D extends AnyEvent>(
@@ -72,7 +84,7 @@ export async function hook<D extends AnyEvent>(
       }
       : {}),
     signal: frame.sink.controller.signal,
-    context: frame.request.kind === "input" ? frame.request.context : undefined,
+    context: frame.cp.execution?.context ?? frame.endedContext ?? null,
     turnId: frame.cp.execution?.turnId,
     streamId: frame.stream.id,
     threadId: frame.cp.threadId,
@@ -85,7 +97,7 @@ export async function hook<D extends AnyEvent>(
       kind === "decision"
         ? (
           def: InterruptionDefinition,
-          data: unknown,
+          data?: unknown,
         ): SuspendDecision => {
           phaseForEvent(definition);
           const binding = frame.registry.find<{
@@ -103,7 +115,7 @@ export async function hook<D extends AnyEvent>(
             definitionVersion: def.version,
             pluginId: binding.pluginId,
             payload: immutable(
-              def.payloadSchema ? def.payloadSchema.parse(data) : data,
+              parsePayload(def.payloadSchema, data, { interruption: def.id }),
             ) as JsonValue,
           };
         }
@@ -134,12 +146,9 @@ export async function hook<D extends AnyEvent>(
         }
         : undefined,
   };
-  const value = await execution.runtime.hooks.dispatch(
-    definition,
-    payload,
-    context,
-    frame.registry,
-  );
+  // tool.progress is dispatched without being awaited, so nothing on the outcome's path waits for it.
+  const dispatch = () => execution.runtime.hooks.dispatch(definition, payload, context, frame.registry);
+  const value = await (definition === toolHooks.progress ? dispatch() : awaitedHook(frame, dispatch));
   if (execution.runtime.hooks.kind(definition) === "decision") {
     if ((value as ControlDecision | undefined)?.decision === "suspend")
       await suspend(
@@ -184,7 +193,8 @@ async function suspend(
     definitionVersion: decision.definitionVersion,
     pluginId: decision.pluginId,
     payload: decision.payload,
-    responseSchema: binding.definition.responseJsonSchema,
+    kind: "decision" as const,
+    responseJsonSchema: binding.definition.responseJsonSchema,
     actionRef: tool
       ? {
         toolExecutionId: tool.id,
@@ -204,9 +214,10 @@ async function suspend(
   position.phase = ExecutionPhase.Suspended;
   frame.stream.status = "suspended";
   await execution.commit(frame, "Suspended");
+  await execution.updateUsage(frame);
   await execution.hook(frame, streamHooks.suspended, {
+    ...streamOutcome(frame, interrupt),
     checkpointId: frame.cp.id,
-    interrupt,
   });
   throw new Suspension();
 }

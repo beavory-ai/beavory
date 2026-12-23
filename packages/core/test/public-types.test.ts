@@ -1,17 +1,21 @@
 import { text } from "../src/events/type.js";
-import { tool as toolHooks, message as messageHooks, provider, model } from "../src/index.js";
+import { tool as toolHooks, provider, model } from "../src/index.js";
 import { it, expect } from "vitest";
 import {
   Agent,
   Controller,
   type Plugin,
-  type HookSpec,
   type Stream,
   type StreamEvent,
 } from "../src/index.js";
 declare module "../src/events/definition.js" {
   interface EventMap {
     "example.progress": HookSpec<{ count: number }>;
+  }
+}
+declare module "@tessar/core" {
+  interface CapabilityMap {
+    "memory-search": { search(query: string): string };
   }
 }
 it("infers the public plugin type map and discriminated event union", () => {
@@ -29,7 +33,7 @@ it("infers the public plugin type map and discriminated event union", () => {
         // @ts-expect-error Native requests belong to provider, not model
         model.request;
         // @ts-expect-error The normalized model.request hook was removed
-        tessar.hook("model.request", () => {});
+        tessar.hook("model.request", () => { });
       }
       tessar.hook(toolHooks.before, (event) => {
         const name: string = event.payload.tool.name;
@@ -38,17 +42,14 @@ it("infers the public plugin type map and discriminated event union", () => {
       tessar.hook("example.progress", (event, context) => {
         const count: number = event.payload.count;
         void count;
-        const memory = context.registry.get<{ search(query: string): string }>(
-          "memory",
-          "project",
-        );
+        const memory = context.registry.get("memory-search", "project");
         const memories: readonly { search(query: string): string }[] =
-          context.registry.list("memory");
+          context.registry.list("memory-search");
         void memory;
         void memories;
         if (false) {
           // @ts-expect-error Hook registry only exposes reads
-          context.registry.register("memory", "other", {});
+          context.registry.register("memory-search", "other", {});
           // @ts-expect-error Capability lists are readonly
           memories.push({ search: () => "" });
         }

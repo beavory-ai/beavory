@@ -1,13 +1,16 @@
 import { model as modelHooks, stream as streamHooks } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it, vi } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { TessarError } from "../../src/errors.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../../src/state/lease.js";
+import { LEASE_RENEW_INTERVAL_MS } from "../../src/engine/frame.js";
+import { LEASE_TTL_MS } from "../../src/state/threads.js";
+import { Agent, Controller, defineInterruption } from "../../src/index.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 
 it.each([false, true])("honors stream.before after recovery with saved decision %s", async (saved) => {
   const backend = createMemoryBackend();
@@ -23,16 +26,18 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     return stage(batch);
   };
   let decisions = 0;
-  const h = await AgentHarness.create({ backend, modelScripts: [{ text: "unexpected" }], plugins: [{
-    id: "stop-first",
-    setup(tessar) {
-      tessar.hook(streamHooks.before, (event) => {
-        expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
-        decisions++;
-        return { decision: "stop", reason: "initial policy" };
-      });
-    },
-  }] });
+  const h = await MockRuntime.create({
+    backend, modelScripts: [{ text: "unexpected" }], plugins: [{
+      id: "stop-first",
+      setup(tessar) {
+        tessar.hook(streamHooks.before, (event) => {
+          expect(event.payload.input.map((message) => message.id)).toEqual(["initial"]);
+          decisions++;
+          return { decision: "stop", reason: "initial policy" };
+        });
+      },
+    }]
+  });
   try {
     const thread = await h.createThread();
     const stream = h.admit({
@@ -43,7 +48,7 @@ it.each([false, true])("honors stream.before after recovery with saved decision 
     await h.collect(h.admit({ kind: "recover", threadId: thread.id, streamId: stream.id! }));
     expect(h.provider.calls).toHaveLength(0);
     expect(decisions).toBe(saved ? 1 : 2);
-    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", stopReason: "initial policy" });
+    expect((await h.records(stream.id!)).stream).toMatchObject({ status: "stopped", reason: "initial policy" });
   } finally {
     await h.dispose();
   }
@@ -67,14 +72,14 @@ it("reuses a committed model response instead of issuing it again after attachme
     )
       failNext = true;
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [
       {
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -95,7 +100,7 @@ it("reuses a committed model response instead of issuing it again after attachme
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -111,7 +116,7 @@ it("reuses a committed model response instead of issuing it again after attachme
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await expect(harness.collect(stream)).rejects.toMatchObject({
       code: "StorageUnavailable",
@@ -165,7 +170,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
       armed = true;
     }
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [
       {
@@ -189,7 +194,7 @@ it.each([0, 1])("recovers interrupted model attempt %i by index even when loaded
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await expect(harness.collect(stream)).rejects.toThrow();
     await harness.collect(
@@ -216,8 +221,8 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
   let effects = 0;
   let time = Date.now();
   const backend = createMemoryBackend({ clock: { now: () => new Date(time).toISOString() } });
-  if (outcome === "slow") vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-  const harness = await AgentHarness.create({
+  if (outcome === "slow") vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const harness = await MockRuntime.create({
     backend,
     limits: { maxToolCalls: 1 },
     plugins: [
@@ -225,7 +230,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -235,7 +240,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
                 return "retried";
               },
               recovery: {
-                idempotencyKey: (_input, identity) => identity.toolExecutionId,
+                idempotencyKey: (_input, identity) => identity.id,
                 reconcile: async () => {
                   if (outcome === "safeToRetry") return { status: outcome };
                   if (outcome === "slow") {
@@ -244,7 +249,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
                       await vi.advanceTimersByTimeAsync(LEASE_RENEW_INTERVAL_MS);
                     }
                   }
-                  return { status: "completed", result: "already wrote" };
+                  return { status: "completed", output: "done" };
                 },
               },
             }),
@@ -260,7 +265,7 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -276,9 +281,11 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
-    await expect(harness.collect(stream)).rejects.toThrow();
+    expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
+    });
     await harness.collect(
       harness.admit({
         kind: "recover",
@@ -291,6 +298,8 @@ it.each(["completed", "safeToRetry", "slow"] as const)("recovers a %s tool at th
     expect(result.tools[0]!.status).toBe(
       "succeeded",
     );
+    expect(result.tools[0]!.idempotencyKey).toBe(result.tools[0]!.id);
+    if (outcome !== "safeToRetry") expect(JSON.stringify(result.tools[0]!.result)).toContain("done");
     expect(result.stream.status).toBe("completed");
   } finally {
     await harness.dispose();
@@ -301,18 +310,18 @@ it("closes recovery with an unknown tool result and accepts another message in t
   let effects = 0;
   let reconciled = 0;
   const cancellation = Promise.withResolvers<void>();
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
               recovery: {
-                idempotencyKey: (_, { toolExecutionId }) => toolExecutionId,
+                idempotencyKey: (_, { id }) => id,
                 reconcile: async () => {
                   reconciled++;
                   return { status: "unknown" };
@@ -339,7 +348,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -355,9 +364,11 @@ it("closes recovery with an unknown tool result and accepts another message in t
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
-    await expect(harness.collect(stream)).rejects.toThrow();
+    expect((await harness.collect(stream)).find((event) => event.type === streamHooks.end)?.payload).toMatchObject({
+      status: "interrupted", endedAt: null, error: { code: "StorageUnavailable" },
+    });
     const session = await harness.controller.createSession();
     await session.thread.switch(thread.id);
     const recoveredReceipt = await session.recover({ streamId: stream.id! });
@@ -370,7 +381,7 @@ it("closes recovery with an unknown tool result and accepts another message in t
     const recovered = await harness.records(stream.id!);
     expect(recovered.stream).toMatchObject({
       status: "cancelled",
-      stopReason: "ToolOutcomeUnknown",
+      reason: "ToolOutcomeUnknown",
     });
     expect(recovered.tools[0]).toMatchObject({ status: "interrupted", result: { toolCallId: "c" } });
     expect(session.thread.getId()).toBe(thread.id);
@@ -384,3 +395,215 @@ it("closes recovery with an unknown tool result and accepts another message in t
     await harness.dispose();
   }
 });
+
+/** A backend whose first execution crashes after committing a running model attempt, so its stream needs recover. */
+function crashingModelCall() {
+  const backend = createMemoryBackend(), stage = backend.commits.stage;
+  let failCleanup = false, armed = false;
+  backend.commits.stage = async (batch) => {
+    if (failCleanup) {
+      failCleanup = false;
+      throw new TessarError("StorageUnavailable", "crash before error checkpoint");
+    }
+    await stage(batch);
+    if (!armed && batch.checkpoint.execution?.phase === "ModelPending" &&
+      batch.records.some((r) => r.kind === "model_attempts" && r.data.status === "running")) {
+      failCleanup = true;
+      armed = true;
+    }
+  };
+  return backend;
+}
+const RetryApproval = defineInterruption({ id: "retry.approve", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: () => ({ decision: "retry" as const }) });
+const withinOneSecond = <T>(promise: Promise<T>) =>
+  Promise.race([promise, new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 1000))]);
+
+it("a recover whose model.recover suspends ends suspended, without a stream.error", async () => {
+  const backend = crashingModelCall();
+  let recovering = false;
+  const harness = await MockRuntime.create({
+    backend,
+    plugins: [{
+      id: "ask-before-retry",
+      setup(tessar) {
+        tessar.interruptions.register(RetryApproval);
+        tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+      },
+    }],
+    modelScripts: [{ error: new TessarError("ProviderError", "failed") }, { text: "done" }],
+  });
+  try {
+    const thread = await harness.createThread();
+    const first = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("ask"))], model: { providerId: "mock", modelId: "test" } });
+    await expect(harness.collect(first)).rejects.toThrow();
+    recovering = true;
+    const events = await withinOneSecond(harness.collect(harness.admit({ kind: "recover", threadId: thread.id, streamId: first.id! })));
+    expect(events === "hung" ? events : events.map((event) => event.type).filter((type) => type.startsWith("stream."))).toEqual([streamHooks.suspended]);
+    expect((await harness.records(first.id!)).stream.status).toBe("suspended");
+  } finally {
+    await harness.dispose();
+  }
+});
+
+it("a Session recover whose model.recover suspends resolves, and its state reads suspended like storage", async () => {
+  const backend = crashingModelCall();
+  let recovering = false;
+  const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+  const controller = new Controller({
+    id: "session-recover-suspend",
+    agent: new Agent({ id: "session-recover-suspend", model: { providerId: "mock", modelId: "test" } }),
+    plugins: [
+      { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
+      { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+      {
+        id: "ask-before-retry",
+        setup(tessar) {
+          tessar.interruptions.register(RetryApproval);
+          tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+        },
+      },
+    ],
+  });
+  await controller.initialize();
+  try {
+    const session = await controller.createSession();
+    const thread = await session.thread.create();
+    const reports: string[] = [];
+    session.subscribe((event) => { if (event.type.startsWith("stream.")) reports.push(event.type); });
+    const first = await session.followUp("ask");
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    reports.length = 0;
+    recovering = true;
+    const recovered = await withinOneSecond(session.recover({ streamId: first.streamId }));
+    expect(recovered).toEqual({ streamId: first.streamId, threadId: thread.id });
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    expect(reports).toEqual([streamHooks.suspended]);
+    const stored = await backend.executions.get("streams", first.streamId, { threadId: thread.id });
+    expect(stored?.status).toBe("suspended");
+    expect(session.state.get()).toMatchObject({ status: "suspended", error: null, interrupt: { definitionId: "retry.approve" } });
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it.each(["an Agent call", "a closed Session"] as const)(
+  "agent.abort cancels a recover that model.recover suspended, on a Thread from %s, once the cancel is committed",
+  async (origin) => {
+    const backend = crashingModelCall();
+    let recovering = false;
+    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "unused" }]);
+    const agent = new Agent({ id: "abort-recover-suspend", model: { providerId: "mock", modelId: "test" } });
+    const controller = new Controller({
+      id: "abort-recover-suspend",
+      agent,
+      plugins: [
+        { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
+        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+        {
+          id: "ask-before-retry",
+          setup(tessar) {
+            tessar.interruptions.register(RetryApproval);
+            tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+          },
+        },
+      ],
+    });
+    await controller.initialize();
+    try {
+      let threadId: string, streamId: string;
+      if (origin === "an Agent call") {
+        const first = agent.stream("ask");
+        try { for await (const _event of first); } catch { /* the crash may end the stream with an error */ }
+        [threadId, streamId] = [first.threadId, first.id!];
+      } else {
+        const session = await controller.createSession();
+        threadId = (await session.thread.create()).id;
+        streamId = (await session.followUp("ask")).streamId;
+        await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+        await session.dispose();
+      }
+      recovering = true;
+      expect(await agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "suspended", streamId });
+      const stored = async () => (await backend.executions.get("streams", streamId, { threadId }))?.status;
+      expect(await stored()).toBe("suspended");
+      await agent.abort(streamId, { reason: "stop" });
+      expect(await stored()).toBe("cancelled");
+    } finally {
+      await controller.dispose();
+    }
+  },
+);
+
+it.each(["Agent", "Session"] as const)(
+  "a signal sent as soon as model.recover suspended a recover is stored and reaches the resumed model (%s)",
+  async (via) => {
+    const backend = crashingModelCall();
+    let recovering = false, streamId = "";
+    let sent: Promise<string> | undefined;
+    const provider = new MockModel([{ error: new TessarError("ProviderError", "failed") }, { text: "done" }]);
+    // Untyped, like the fixture's: the test's interruption is not in InterruptionMap.
+    const agent: Agent = new Agent({ id: "recover-suspend-signal", model: { providerId: "mock", modelId: "test" } });
+    let session: Awaited<ReturnType<Controller["createSession"]>> | undefined;
+    // Sends as soon as the suspended stream takes signals: on each microtask until one is accepted.
+    const sendWhenOpen = async () => {
+      for (let attempt = 0; attempt < 1000; attempt++) {
+        await Promise.resolve();
+        const accepted = await (via === "Agent"
+          ? agent.sendSignal({ streamId, content: "late news" })
+          : session!.sendSignal({ content: "late news" })).then(() => true, () => false);
+        if (accepted) return "accepted";
+      }
+      return "refused";
+    };
+    const controller = new Controller({
+      id: "recover-suspend-signal",
+      agent,
+      plugins: [
+        { id: "storage", setup(tessar) { tessar.storage.register(backend); } },
+        { id: "provider", setup(tessar) { tessar.models.register({ id: "mock", create: (id) => provider.withModel(id) }); } },
+        {
+          id: "ask-before-retry",
+          setup(tessar) {
+            tessar.interruptions.register(RetryApproval);
+            tessar.hook(modelHooks.recover, (_event, context) => recovering ? context.suspend(RetryApproval) : { decision: "retry" as const });
+            tessar.hook(streamHooks.suspended, () => { if (recovering) sent ??= sendWhenOpen(); });
+          },
+        },
+      ],
+    });
+    await controller.initialize();
+    try {
+      let threadId: string;
+      if (via === "Agent") {
+        const first = agent.stream("ask");
+        try { for await (const _event of first); } catch { /* the crash may end the stream with an error */ }
+        [threadId, streamId] = [first.threadId, first.id!];
+        recovering = true;
+        expect(await agent.generate({ recover: { threadId, streamId } })).toMatchObject({ status: "suspended" });
+      } else {
+        session = await controller.createSession();
+        threadId = (await session.thread.create()).id;
+        streamId = (await session.followUp("ask")).streamId;
+        await vi.waitFor(() => expect(session!.isIdle()).toBe(true));
+        recovering = true;
+        await session.recover({ streamId });
+        await vi.waitFor(() => expect(session!.state.get().status).toBe("suspended"));
+      }
+      expect(await sent).toBe("accepted");
+      const pending = async () => (await backend.checkpoints.get((await backend.threads.get(threadId))!.currentCheckpointId))
+        ?.execution?.pendingSignals?.map((message) => message.content);
+      await vi.waitFor(async () => expect(await pending()).toEqual([[{ type: "text", text: "late news" }]]));
+      expect(controller.diagnostics.map((entry) => entry.code)).not.toContain("OwnershipLost");
+      recovering = false;
+      const interrupt = (await backend.executions.page("interrupts", threadId, { streamId, limit: 10 })).items.find((record) => record.status === "pending")!;
+      if (via === "Agent") expect(await agent.generate({ resume: { interrupt: { id: interrupt.id, threadId }, value: { ok: true } } })).toMatchObject({ status: "completed" });
+      else {
+        await session!.resume({ interrupt: { id: interrupt.id }, value: { ok: true } });
+        await vi.waitFor(() => expect(session!.state.get().status).toBe("completed"));
+      }
+      expect(JSON.stringify(provider.calls.at(-1)!.messages)).toContain("late news");
+    } finally {
+      await controller.dispose();
+    }
+  },
+);

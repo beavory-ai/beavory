@@ -243,13 +243,13 @@ it("assembles fragmented function arguments using ordered authoritative complete
         {
           type: "tool-call",
           toolCallId: "call_1",
-          name: "lookup",
+          toolName: "lookup",
           arguments: { x: 42 },
         },
         {
           type: "tool-call",
           toolCallId: "call_2",
-          name: "next",
+          toolName: "next",
           arguments: {},
         },
       ]);
@@ -344,4 +344,33 @@ it("names why a response is incomplete", async () => {
     code: "ProviderIncomplete",
     message: expect.stringContaining("max_output_tokens"),
   });
+});
+it("completes a response whose reasoning item has no summary", async () => {
+  const items = [
+    { type: "reasoning", id: "rs_1", encrypted_content: "opaque" },
+    output[1],
+  ];
+  const adapter = new OpenAIAdapter(
+    {
+      apiKey: "fixture",
+      fetch: async () =>
+        fixture([
+          {
+            type: "response.completed",
+            sequence_number: 1,
+            response: { id: "resp_1", status: "completed", output: items },
+          },
+        ]),
+    },
+    ref,
+  );
+  const chunks: ModelChunk[] = [];
+  for await (const chunk of adapter.stream(request, {
+    signal: new AbortController().signal,
+  }))
+    chunks.push(chunk);
+  const response = chunks.find((c) => c.type === "response")!;
+  expect(response.type === "response" && response.response.message.content).toEqual([
+    { type: "text", text: "answer" },
+  ]);
 });

@@ -2,6 +2,8 @@ import { TessarError, errorInfo, MessageCodec, normalizeContent, normalizeScope,
 import type { EndpointRequest } from "./endpoint.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { isDotSegment } from "../runtime/validation.js";
+import { outputSchemaFromJson } from "./output-schema.js";
+import { echo } from "./echo.js";
 
 export const HTTP_STATUS = {
   OK: 200,
@@ -14,6 +16,7 @@ export const HTTP_STATUS = {
   NOT_FOUND: 404,
   CONFLICT: 409,
   PAYLOAD_TOO_LARGE: 413,
+  UNSUPPORTED_MEDIA_TYPE: 415,
   TOO_MANY_REQUESTS: 429,
   INTERNAL_SERVER_ERROR: 500,
   BAD_GATEWAY: 502,
@@ -27,6 +30,7 @@ export const HTTP_ERROR_CODE = {
   INPUT_QUEUE_FULL: "InputQueueFull",
   SESSION_BUSY: "SessionBusy",
   PAYLOAD_TOO_LARGE: "PayloadTooLarge",
+  UNSUPPORTED_MEDIA_TYPE: "UnsupportedMediaType",
 } as const;
 
 export const HTTP_ERROR_MESSAGE = {
@@ -34,6 +38,9 @@ export const HTTP_ERROR_MESSAGE = {
   REQUEST_FAILED: "Runtime request failed",
   INPUT_REQUIRED: "input is required",
   CONTINUATION_REQUIRED: "Missing continuation fields",
+  ONE_EXECUTION_INPUT: "Provide exactly one of input, resume or recover",
+  ONE_GRAPH_INPUT: "Provide exactly one of input, resume or recover",
+  CONTENT_REQUIRED: "content is required",
   REASON_MUST_BE_STRING: "reason must be a string",
 } as const;
 
@@ -58,49 +65,86 @@ export const ROUTE_PARAM = {
 export const GRAPH_ERROR_CODE = {
   RUN_NOT_FOUND: "GraphRunNotFound",
   RUN_CONFLICT: "GraphRunConflict",
-  INVALID_INPUT: "GraphInvalidInput",
-  INVALID_RESUME: "GraphInvalidResume",
+  INVALID: "GraphInvalid",
+  STEP_LIMIT: "GraphStepLimit",
 } as const;
 
 export const PAGE_QUERY_FIELDS = ["limit", "cursor"] as const;
 export const SCOPED_PAGE_QUERY_FIELDS = ["scope", ...PAGE_QUERY_FIELDS] as const;
-const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "modelId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName"];
+const STRING_FIELDS = ["id", "threadId", "interruptId", "streamId", "level", "atCheckpointId", "atMessageId", "reason", "title", "tagName"];
 const EMPTY_STRING_FIELDS = ["reason", "title"];
 const OBJECT_FIELDS = ["metadata", "scope", "options", "modelOptions", "context", "limits", "attributes"];
 export const MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024;
 const CONTENT_LENGTH_HEADER = "content-length";
+export const CONTENT_TYPE_HEADER = "content-type";
+/** Stream responses name their ids before the first event. */
+export const ID_HEADER = { STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id", RUN_ID: "tessar-run-id" } as const;
+/** Percent-encoded, so an id outside ISO-8859-1 still fits in a header; absent ids are left out. */
+export function idHeaders(ids: { streamId?: string | null; threadId?: string | null; runId?: string }): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (ids.streamId) headers[ID_HEADER.STREAM_ID] = encodeURIComponent(ids.streamId);
+  if (ids.threadId) headers[ID_HEADER.THREAD_ID] = encodeURIComponent(ids.threadId);
+  if (ids.runId) headers[ID_HEADER.RUN_ID] = encodeURIComponent(ids.runId);
+  return headers;
+}
+/** The only request body media type Tessar routes accept, besides `application/*+json`. */
+export const JSON_MEDIA_TYPE = "application/json";
+const JSON_MEDIA_TYPE_PREFIX = "application/";
+const JSON_MEDIA_TYPE_SUFFIX = "+json";
+const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const ERROR_STATUS_BY_CODE = new Map<string, number>([
   [SERVER_ERROR_CODE.UNAUTHORIZED, HTTP_STATUS.UNAUTHORIZED],
   [SERVER_ERROR_CODE.FORBIDDEN, HTTP_STATUS.FORBIDDEN],
   [HTTP_ERROR_CODE.INPUT_QUEUE_FULL, HTTP_STATUS.TOO_MANY_REQUESTS],
   [HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE, HTTP_STATUS.PAYLOAD_TOO_LARGE],
+  [HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE],
   ...[
     HTTP_ERROR_CODE.INVALID_REQUEST, "InvalidConfiguration", "InvalidCursor", "InvalidData", "InvalidEvent",
-    "InvalidMessage", "InvalidResumeResponse", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
+    "InvalidMessage", "InvalidUsage", "SchemaIncompatible", "UnknownTool",
     "UnsupportedBoundary", "UnsupportedModelSelection", "UnsupportedOption",
-    GRAPH_ERROR_CODE.INVALID_INPUT, GRAPH_ERROR_CODE.INVALID_RESUME,
+    GRAPH_ERROR_CODE.INVALID,
   ].map(code => [code, HTTP_STATUS.BAD_REQUEST] as const),
   ...[
     HTTP_ERROR_CODE.NOT_FOUND, SERVER_ERROR_CODE.AGENT_NOT_FOUND, SERVER_ERROR_CODE.CONTROLLER_NOT_FOUND,
     SERVER_ERROR_CODE.GRAPH_NOT_FOUND, SERVER_ERROR_CODE.SESSIONS_NOT_SUPPORTED,
-    "CheckpointNotFound", "InterruptNotFound", "StreamNotFound", "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
+    "CheckpointNotFound", "InterruptNotFound", SERVER_ERROR_CODE.STREAM_NOT_FOUND, "ThreadNotFound", GRAPH_ERROR_CODE.RUN_NOT_FOUND,
   ].map(code => [code, HTTP_STATUS.NOT_FOUND] as const),
   ...[
-    HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", "Cancelled",
+    HTTP_ERROR_CODE.COMMIT_CONFLICT, "AgentAlreadyBound", "AlreadyResumed", "AlreadyTerminal", SERVER_ERROR_CODE.CANCELLED,
     "ConsumerAlreadyAttached", "InvalidTransition", "ModelContextIncompatible", "OperationDenied", "OwnerActive",
     "OwnershipLost", "PluginStateIncompatible", "RecoveryRequired", "RegistrationConflict", "ResumeIncompatible",
     "SessionAgentMismatch", HTTP_ERROR_CODE.SESSION_BUSY, "StreamLimit", "ThreadBusy", "ThreadNotDeleted", "ThreadNotSelected",
-    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT,
+    "ThreadReferenced", "ThreadScopeMismatch", "UnsafeForkPoint", GRAPH_ERROR_CODE.RUN_CONFLICT, GRAPH_ERROR_CODE.STEP_LIMIT,
+    "EffectKeyConflict", "RecoveryUnsupported",
   ].map(code => [code, HTTP_STATUS.CONFLICT] as const),
+  // A provider adapter yielded parts out of order or with broken identity: an upstream fault, like provider errors.
+  ["InvalidModelStream", HTTP_STATUS.BAD_GATEWAY],
+  // Developer errors (a hook or tool returned an invalid result, or an engine invariant broke): the caller cannot fix them.
+  ...["AdmissionFailed", "InvalidHookResult", "InvalidToolResult"].map(code => [code, HTTP_STATUS.INTERNAL_SERVER_ERROR] as const),
   ...[
     "ControllerNotReady", SERVER_ERROR_CODE.DISPOSED, "MissingModel", "MissingProvider", "StorageUnavailable",
   ].map(code => [code, HTTP_STATUS.SERVICE_UNAVAILABLE] as const),
 ]);
 
 export function bad(message: string): never { throw new TessarServerError(HTTP_ERROR_CODE.INVALID_REQUEST, message); }
+/** Decodes a path parameter taken from a raw URL. */
+export function routeParam(value: string | undefined): string | undefined {
+  if (value === undefined) return;
+  try { return decodeURIComponent(value); } catch { return bad("Invalid route parameter"); }
+}
 export function required<T>(value: T | null | undefined): T {
   if (value == null) throw new TessarServerError(HTTP_ERROR_CODE.NOT_FOUND, HTTP_ERROR_MESSAGE.NOT_FOUND);
   return value;
+}
+/**
+ * Write routes accept only JSON, even when they ignore the body: a cross-site form or simple `fetch` can send
+ * `text/plain`, form or bodyless POSTs without a CORS preflight, so checking the type first stops those before auth.
+ */
+export function requireJsonContent(method: string, contentType: string | null | undefined): void {
+  if (!BODY_METHODS.has(method)) return;
+  const type = contentType?.split(";")[0]!.trim().toLowerCase() ?? "";
+  if (type === JSON_MEDIA_TYPE || (type.startsWith(JSON_MEDIA_TYPE_PREFIX) && type.endsWith(JSON_MEDIA_TYPE_SUFFIX))) return;
+  throw new TessarServerError(HTTP_ERROR_CODE.UNSUPPORTED_MEDIA_TYPE, `Expected ${JSON_MEDIA_TYPE} request body`);
 }
 export function limitBody(request: Request): Request {
   const overflow = () => payloadTooLarge(MAX_REQUEST_BODY_BYTES);
@@ -130,8 +174,9 @@ export async function body(request: Pick<EndpointRequest, "readJson">, allowed: 
     if (TessarServerError.isInstance(error) && error.code === HTTP_ERROR_CODE.PAYLOAD_TOO_LARGE) throw error;
     return bad("Expected JSON object");
   }
-  if (!value || typeof value !== "object" || Array.isArray(value) ||
-    Object.keys(value).some(key => !allowed.includes(key))) bad("Unexpected request fields");
+  if (!value || typeof value !== "object" || Array.isArray(value)) bad("Expected JSON object");
+  const unexpected = unexpectedKey(value, allowed);
+  if (unexpected !== undefined) bad("Unexpected request field " + echo(unexpected));
   const data = value as Record<string, any>;
   if (validate) validateFields(data);
   return data;
@@ -140,6 +185,8 @@ export function validateFields(data: Record<string, unknown>): void {
   for (const [key, field] of Object.entries(data)) {
     if (STRING_FIELDS.includes(key) &&
       (typeof field !== "string" || (!EMPTY_STRING_FIELDS.includes(key) && !field.trim()))) bad(key + " must be a string");
+    // A lone surrogate cannot be percent-encoded into the stream id headers; refuse it before anything starts.
+    if (STRING_FIELDS.includes(key) && !(field as string).isWellFormed()) bad(key + " must be well-formed Unicode");
     if (key === "id" && isDotSegment(field)) bad("id must be an addressable URL segment");
     if (OBJECT_FIELDS.includes(key) &&
       (!field || typeof field !== "object" || Array.isArray(field))) bad(key + " must be an object");
@@ -152,6 +199,31 @@ export function validateFields(data: Record<string, unknown>): void {
     }
     if (key === "content") normalizeContent(field as Parameters<typeof normalizeContent>[0]);
   }
+}
+/** AgentCallOptions as JSON, with `outputJsonSchema` for `outputSchema`; Sessions own `id` and `scope`, so their calls take the smaller list. */
+export const SESSION_CALL_OPTION_FIELDS = ["model", "modelOptions", "context", "limits", "outputJsonSchema"] as const;
+export const AGENT_CALL_OPTION_FIELDS = [...SESSION_CALL_OPTION_FIELDS, "scope", "id"] as const;
+export function callOptions(options: unknown, allowed: readonly string[]): Record<string, any> {
+  if (options === undefined) return {};
+  if (!options || typeof options !== "object" || Array.isArray(options)) bad("options must be an object");
+  const unexpected = unexpectedKey(options, allowed);
+  if (unexpected !== undefined) bad("Unexpected options field " + echo(unexpected));
+  wireModel((options as Record<string, unknown>).model, true);
+  validateFields(options as Record<string, unknown>);
+  const { outputJsonSchema, ...call } = options as Record<string, any>;
+  if (outputJsonSchema === undefined) return call;
+  try { return { ...call, outputSchema: outputSchemaFromJson(outputJsonSchema) }; }
+  catch (error) { return bad("options.outputJsonSchema " + (error as Error).message); }
+}
+function unexpectedKey(value: object, allowed: readonly string[]): string | undefined {
+  return Object.keys(value).find(key => !allowed.includes(key));
+}
+/** The body field `name` must have exactly these fields; their types are checked by `validateFields`. */
+export function continuationTarget(value: unknown, name: string, fields: readonly string[]): Record<string, any> {
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== fields.length ||
+    fields.some(field => !Object.hasOwn(value, field))) bad(`${name} must be exactly { ${fields.join(", ")} }`);
+  validateFields(value as Record<string, unknown>);
+  return value as Record<string, any>;
 }
 export function validateInput(value: unknown): void {
   if (typeof value === "string") return;

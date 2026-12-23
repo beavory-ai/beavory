@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Span } from "@opentelemetry/api";
 import type { SpanExporter } from "@opentelemetry/sdk-trace-base";
 import type { JsonObject, MessageData, ModelUsage } from "@tessar/core";
@@ -40,10 +41,8 @@ interface TurnTrace {
   span: Span;
   output: MessageData[];
 }
-export type ThreadTraceState = {
-  turnCount: number;
-  turnId: string;
-};
+export const THREAD_TRACE_SCHEMA = z.object({ turnCount: z.number(), turnId: z.string() });
+export type ThreadTraceState = z.output<typeof THREAD_TRACE_SCHEMA>;
 export interface ExecutionTrace {
   root: Span;
   link?: ThreadTraceState;

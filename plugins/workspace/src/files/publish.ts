@@ -40,12 +40,12 @@ export async function createNew(temp: string, target: string, text: string, link
   try {
     await file.writeFile(text);
   } catch (error) {
-    await file.close().catch(() => {});
+    await file.close().catch(() => { });
     // Do not leave a partly written new file behind.
-    await unlink(target).catch(() => {});
+    await unlink(target).catch(() => { });
     throw error;
   }
-  await file.close().catch(() => {});
+  await file.close().catch(() => { });
 }
 
 /** Stages the text in a temporary file beside the target and publishes it, then records the path. */
@@ -60,12 +60,12 @@ export async function publish(write: PendingWrite, paths: string[], check: Check
       await file.writeFile(write.text);
       if (write.mode !== undefined) await file.chmod(write.mode);
     } finally {
-      await file.close().catch(() => {});
+      await file.close().catch(() => { });
     }
     check();
     await (write.mode === undefined ? createNew(temp, write.target, write.text) : rename(temp, write.target));
   } catch (error) {
-    await unlink(temp).catch(() => {});
+    await unlink(temp).catch(() => { });
     throw error;
   }
   paths.push(write.path);

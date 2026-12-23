@@ -19,7 +19,7 @@ class NativeFixture implements ModelAdapter {
   readonly ref = { providerId: "native", modelId: "fixture" };
   readonly bodies: JsonObject[] = [];
   readonly requests: ModelRequest[] = [];
-  validate() {}
+  validate() { }
   async *stream(
     request: ModelRequest,
     context: ModelCallContext,

@@ -1,19 +1,20 @@
-import { AssistantMessage, createTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, type JsonValue } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { AssistantMessage, defineTool, HumanMessage, MessageCodec, stream as events, tool as toolHooks, ToolSuspension, type JsonValue, type ToolMessage } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { createCallEffect } from "../src/journal.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 import type { ToolSearch } from "../src/search.js";
 
-const model = { providerId: "scripted", modelId: "test" };
+const unwrapped = (done: unknown) => done instanceof ToolSuspension ? done : (done as { message: ToolMessage }).message;
+const model = { providerId: "mock", modelId: "test" };
 const any = z.looseObject({});
 
 function callRunCode(code: string, id: string) {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "codemode", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, toolName: "codemode", arguments: { code } }]),
       ),
     },
   };
@@ -21,7 +22,7 @@ function callRunCode(code: string, id: string) {
 
 function fixture() {
   const calls: Record<string, JsonValue[]> = { read: [], send: [], ask: [] };
-  const read = createTool({
+  const read = defineTool({
     name: "read",
     description: "Read",
     inputSchema: any,
@@ -30,7 +31,7 @@ function fixture() {
       return 42;
     },
   });
-  const send = createTool({
+  const send = defineTool({
     name: "send",
     description: "Send",
     inputSchema: any,
@@ -39,11 +40,12 @@ function fixture() {
       return "ok";
     },
   });
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (input, context) => {
       calls.ask!.push(input);
       return context.suspend({ question: "?" });
@@ -63,7 +65,7 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
   const outcomes: Array<{ key: string; stored?: unknown; threw?: true }> = [];
   const progress: JsonValue[] = [];
   const scripts = [codes].flat().map((code, i) => callRunCode(code, `call-${i}`));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [...scripts, { text: "done" }],
     plugins: [{
       id: "code-mode-test",
@@ -88,12 +90,15 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
         };
         const first = buildRunCode(options, journal);
         const later = buildRunCode(resumeOptions, journal);
-        tessar.tools.register(createTool({
+        tessar.tools.register(defineTool({
           name: first.name,
+          progressSchema: first.progressSchema,
+          payloadSchema: first.payloadSchema,
+          responseSchema: first.responseSchema,
           description: first.description,
           inputSchema: first.inputSchema,
-          execute: (input, context) => first.execute(input, context),
-          resume: (response, input, context) => later.resume!(response, input, context),
+          execute: async (input, context) => unwrapped(await first.execute(input, context)),
+          resume: async (response, input, context) => unwrapped(await later.resume!(response as never, input, context)),
         }));
       },
     }],
@@ -102,17 +107,17 @@ async function drive(options: CodeModeOptions, codes: string | string[], respons
     const thread = await harness.createThread();
     const pending: JsonValue[] = [];
     let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
-    for (;;) {
+    for (; ;) {
       const collected = await harness.collect(stream);
-      for (const e of collected) if (e.type === toolHooks.update) progress.push((e.payload as { progress: JsonValue }).progress);
+      for (const e of collected) if (e.type === toolHooks.progress) progress.push((e.payload as { progress: JsonValue }).progress);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
-      if (interrupt === undefined) {
+      if (!interrupt) {
         expect(collected.find((e) => e.type === events.end)!.payload.status).toBe("completed");
         break;
       }
       pending.push(interrupt.payload);
       if (pending.length > responses.length) throw new Error(`Unexpected suspension ${JSON.stringify(interrupt.payload)}`);
-      stream = harness.agent.resume({ threadId: thread.id, interruptId: interrupt.id, value: responses[pending.length - 1]! });
+      stream = harness.agent.stream({ resume: { interrupt, value: responses[pending.length - 1]! } });
     }
     expect(pending).toHaveLength(responses.length);
     const data = harness.provider.calls.slice(1).map((request) => {
@@ -170,7 +175,7 @@ it("resumes an inner tool that suspends on its own", async () => {
   const { calls, ask } = fixture();
   const { pending, data } = await drive({ tools: { mail: [ask] } }, "return await mail.ask({});", ["yes"]);
   expect(pending).toEqual([
-    { tool: "mail.ask", input: {}, kind: "suspension", payload: { question: "?" }, resumeSchema: expect.objectContaining({ type: "string" }) },
+    { tool: "mail.ask", input: {}, kind: "suspension", payload: { question: "?" }, responseJsonSchema: expect.objectContaining({ type: "string" }) },
   ]);
   expect(data).toEqual({ result: "YES", logs: [] });
   expect(calls.ask).toHaveLength(1);
@@ -205,7 +210,7 @@ it("ends the run when replay diverges", async () => {
 it("journals inner errors so replay reproduces them", async () => {
   const { calls, send } = fixture();
   let reads = 0;
-  const flaky = createTool({
+  const flaky = defineTool({
     name: "flaky",
     description: "Fails the first time",
     inputSchema: any,
@@ -239,27 +244,27 @@ it("runs directly when no tool can pause", async () => {
 });
 
 it("runs directly when the only tool has an outputSchema", async () => {
-  const typed = createTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
+  const typed = defineTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: 1 }) });
   const { data, binds } = await drive({ tools: { mail: [typed] } }, "return await mail.typed({});");
   expect(data).toEqual({ result: { n: 1 }, logs: [] });
   expect(binds).toBe(0);
 });
 
-it("keeps an inner InvalidToolResult's name on a journaled call", async () => {
+it("keeps an inner InvalidData's name on a journaled call", async () => {
   const { send } = fixture();
-  const bad = createTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
+  const bad = defineTool({ name: "bad", description: "Bad", inputSchema: any, outputSchema: z.object({ n: z.number() }), execute: () => ({ n: "x" }) as never });
   const code = 'let name = "none"; try { await mail.bad({}); } catch (e) { name = e.name; } await mail.send({}); return name;';
   const { data, binds } = await drive({ tools: { mail: [bad, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
-  expect(data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect(data).toEqual({ result: "InvalidData", logs: [] });
   expect(binds).toBeGreaterThan(0);
 });
 
 it("checks a response to a tool without resume against its outputSchema", async () => {
   const { send } = fixture();
-  const typed = createTool({ name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
+  const typed = defineTool({ payloadSchema: z.json(), responseSchema: z.json(), name: "typed", description: "Typed", inputSchema: any, outputSchema: z.object({ n: z.number().default(1) }), execute: (_input, context) => context.suspend({}) });
   const code = "try { return await mail.typed({}); } catch (e) { return e.name; }";
   const options = { tools: { mail: [typed, send] }, requireApproval: ["mail.send"] };
-  expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidToolResult", logs: [] });
+  expect((await drive(options, code, [{ n: "x" }])).data).toEqual({ result: "InvalidData", logs: [] });
   expect((await drive(options, code, [{}])).data).toEqual({ result: { n: 1 }, logs: [] });
 });
 
@@ -275,9 +280,17 @@ it("reports progress for calls that run and none for replayed ones", async () =>
   ]);
 });
 
+it("reports each console line once across a pause and its replay", async () => {
+  const { read, send } = fixture();
+  const code = 'console.log("before"); const a = await mail.read({}); console.log("read"); await mail.send({ a }); console.log("after"); return "sent";';
+  const { progress, data } = await drive({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] }, code, [{ approved: true }]);
+  expect(data).toEqual({ result: "sent", logs: ["before", "read", "after"] });
+  expect(progress.flatMap((value) => (value as { logs?: string[] }).logs ?? [])).toEqual(["before", "read", "after"]);
+});
+
 it("never stores a result over the value cap", async () => {
   const { send } = fixture();
-  const large = createTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
+  const large = defineTool({ name: "large", description: "Large", inputSchema: any, execute: () => "x".repeat(1_000_001) });
   const code = 'try { await mail.large({}); } catch {} await mail.send({}); return "sent";';
   const { data, outcomes } = await drive({ tools: { mail: [large, send] }, requireApproval: ["mail.send"] }, code);
   expect(data).toMatchObject({ error: { name: "CodeValueTooLarge" } });

@@ -9,6 +9,7 @@ import type { ToolSuspension } from "../tools/suspension.js";
 import type { LoopContext } from "../loop.js";
 import type { ExecutionFrame } from "./frame.js";
 import { Suspension } from "./interrupt.js";
+import { streamOutcome } from "./outcome.js";
 
 export function waitForTool(
   frame: ExecutionFrame,
@@ -30,7 +31,7 @@ export function waitForTool(
     definitionVersion: registration.version,
     pluginId: registration.pluginId,
     payload: result.payload,
-    responseSchema: tool.resumeJsonSchema,
+    responseJsonSchema: tool.responseJsonSchema,
     actionRef: {
       toolExecutionId: record.id,
       toolName: tool.name,
@@ -43,7 +44,7 @@ export function waitForTool(
     resolvedAt: null,
     revision: frame.cp.revision,
   };
-  delete record.resume;
+  delete record.response;
   record.status = "suspended";
   context.put(frame, "interrupts", request);
 }
@@ -73,9 +74,10 @@ export async function suspendWaitingTool(
   frame.cp.execution!.phase = ExecutionPhase.Suspended;
   frame.stream.status = "suspended";
   await context.commit(frame, "Suspended");
+  await context.updateUsage(frame);
   await context.hook(frame, stream.suspended, {
+    ...streamOutcome(frame, request),
     checkpointId: frame.cp.id,
-    interrupt: request,
   });
   throw new Suspension();
 }

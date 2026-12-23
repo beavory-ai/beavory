@@ -5,14 +5,14 @@ import { removeSqliteTestDirectory as rm } from "../helpers/sqlite-cleanup.js";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
   TessarError,
   ToolMessage,
-  createTool,
+  defineTool,
 } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 
@@ -35,7 +35,7 @@ it("recovers SQLite tool results committed before their messages without repeati
     }
     await originalStage(batch);
   };
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({ index: z.number() }),
@@ -47,7 +47,7 @@ it("recovers SQLite tool results committed before their messages without repeati
       });
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     tools: { work },
     modelScripts: [
@@ -57,7 +57,7 @@ it("recovers SQLite tool results committed before their messages without repeati
             new AssistantMessage(
               [0, 1, 2].map((index) => ({
                 type: "tool-call",
-                name: "work",
+                toolName: "work",
                 toolCallId: "call-" + index,
                 arguments: { index },
               })),
@@ -74,7 +74,7 @@ it("recovers SQLite tool results committed before their messages without repeati
       kind: "input",
       threadId: thread.id,
       input: [MessageCodec.encode(new HumanMessage("work"))],
-      model: { providerId: "scripted", modelId: "test" },
+      model: { providerId: "mock", modelId: "test" },
     });
     await expect(harness.collect(stream)).rejects.toMatchObject({
       code: "StorageUnavailable",

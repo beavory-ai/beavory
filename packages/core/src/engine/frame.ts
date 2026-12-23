@@ -1,16 +1,16 @@
+import type { z } from "zod";
 import type { Agent } from "../agent.js";
 import type { ExecutionRuntime } from "./runtime.js";
-import { errorInfo, type ErrorInfo } from "../errors.js";
+import { errorInfo, TessarError, type ErrorInfo } from "../errors.js";
 import type { JsonObject, JsonValue } from "../helpers/json.js";
 import type { MessageData } from "../messages/message.js";
 import type { ModelAdapter, ModelRef } from "../models/contract.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import {
   PluginStateAccess,
-  type PluginStateDefinition,
 } from "../state/plugin-state.js";
 import type { Lease } from "../state/storage-ports.js";
-import type { Checkpoint, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
+import type { Checkpoint, ExecutionOutput, HandlerCursor, RecordEntry, Scope, StreamLimits } from "../state/schema.js";
 import type { StreamRecord } from "../trace/records.js";
 import { stateTool } from "../runtime-state.js";
 import { freezeSnapshot } from "../helpers/json-snapshot.js";
@@ -20,8 +20,18 @@ import type {
   SessionHookHandle,
   ThreadHookHandle,
 } from "../plugins/context.js";
-import { LEASE_RENEW_INTERVAL_MS, LEASE_TTL_MS } from "../state/lease.js";
 import { stream as streamHooks } from "../events/type.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
+import { attempt } from "../helpers/attempt.js";
+
+/** How often an active execution renews its lease; well inside LEASE_TTL_MS. */
+export const LEASE_RENEW_INTERVAL_MS = 10_000;
+/** A renew that failed while the execution still owns the thread is retried this soon. */
+const LEASE_RETRY_MS = 2_000;
+/** An execution that could not renew stops this long before its lease expires, so a new owner never runs beside it. */
+const LEASE_MARGIN_MS = 5_000;
+/** The error code of a lease another owner took or that expired. */
+export const OWNERSHIP_LOST = "OwnershipLost";
 
 export const INITIAL_STREAM_CURSOR: HandlerCursor = {
   eventId: streamHooks.before,
@@ -38,8 +48,6 @@ export type ExecutionRequest = (
     threadId: string;
     input: readonly MessageData[];
     model: ModelRef;
-    context?: JsonObject;
-    limits?: Partial<StreamLimits>;
     initialSignal?: { persist: boolean };
   }
   | {
@@ -51,6 +59,13 @@ export type ExecutionRequest = (
   }
   | { kind: "recover"; threadId: string; streamId: string; model?: ModelRef }
 ) & {
+  /** The admitted context; absent on a continuation that keeps the stored one. */
+  context?: JsonObject | null;
+  /** The call's outputSchema; parses the final text. */
+  outputSchema?: z.ZodType;
+  /** The spec of `outputSchema`, set at admission: a new execution stores it, a continuation must match the stored one. */
+  output?: ExecutionOutput;
+  limits?: Partial<StreamLimits>;
   scope?: Scope;
   signal?: AbortSignal;
   adapter?: ModelAdapter;
@@ -65,13 +80,20 @@ export interface ExecutionFrame {
   turnStartedAt?: number;
   effectLocks?: Map<string, Promise<unknown>>;
   commitQueue?: Promise<void>;
-  heartbeat?: ReturnType<typeof setInterval>;
+  /** Stops renewing the lease; set once watchLease started. */
+  stopHeartbeat?: () => void;
   ownershipError?: ErrorInfo;
   cancelReason?: string;
+  /** Hook dispatches in flight: an abort requested from one cannot wait for the execution to end. */
+  hooksRunning?: number;
+  /** The position's context, kept when the Terminal checkpoint clears the position so end hooks still see it. */
+  endedContext?: JsonObject | null;
   request: ExecutionRequest;
   sink: Attachment;
   registry: RegistryLease;
   lease: Lease;
+  /** This process's `Date.now()` just before the lease was acquired or last renewed; its expiry counts from here. */
+  leaseSentAt: number;
   cp: Checkpoint;
   stream: StreamRecord;
   records: Map<string, RecordEntry>;
@@ -83,7 +105,7 @@ export interface ExecutionFrame {
 
 // Per-Agent bookkeeping and callbacks shared by execution functions.
 export type ExecutionContext = Omit<LoopContext, "finish"> & {
-  agent: Agent;
+  agent: Agent<any, any, any>;
   runtime: ExecutionRuntime;
   active: Map<string, ExecutionFrame>;
   pendingModels: Map<string, ModelAdapter>;
@@ -100,10 +122,12 @@ export type ExecutionContext = Omit<LoopContext, "finish"> & {
   ): Promise<void>;
 };
 
+/** The stream record is always the stored one; `atCheckpointId` rewinds its execution rows to that checkpoint. */
 export async function loadRecords(
   execution: ExecutionContext,
   threadId: string,
   streamId: string,
+  atCheckpointId?: string,
 ): Promise<Map<string, RecordEntry>> {
   const records = new Map<string, RecordEntry>();
   const stream = await execution.runtime.backend.executions.get(
@@ -122,7 +146,9 @@ export async function loadRecords(
     let cursor: string | undefined;
     do {
       const page = await execution.runtime.backend.executions.page(
-        kind, threadId, { streamId, limit: 100, ...(cursor ? { cursor } : {}) },
+        kind, threadId, {
+        streamId, limit: 100, ...(cursor ? { cursor } : {}), ...(atCheckpointId ? { atCheckpointId } : {}),
+      },
       );
       for (const row of page.items)
         records.set(kind + ":" + row.id, {
@@ -142,6 +168,7 @@ export function createFrame(
     | "sink"
     | "registry"
     | "lease"
+    | "leaseSentAt"
     | "cp"
     | "stream"
     | "records"
@@ -165,7 +192,7 @@ export function createFrame(
     };
   let frame!: ExecutionFrame;
   const state = new PluginStateAccess(
-    options.registry.list<PluginStateDefinition<any>>("state"),
+    options.registry.list("state"),
     { type: "thread", id: options.request.threadId },
     options.cp.state.pluginStates,
     async () => {
@@ -193,6 +220,10 @@ export function createFrame(
   };
   const interruptId = options.cp.execution?.pendingInterruptId;
   options.sink.seedState({
+    threadId: options.request.threadId,
+    streamId: options.stream.id,
+    // A continuation's viewer joins mid-execution: count the attempts made before it.
+    usage: options.stream.directUsage,
     messages: options.cp.state.messages,
     status: options.stream.status,
     tools: [...options.records.values()].flatMap((record) =>
@@ -209,25 +240,68 @@ export function createFrame(
   return frame;
 }
 
+/**
+ * Renews the execution's lease every LEASE_RENEW_INTERVAL_MS, one renew at a time. A renew that fails because another
+ * owner took the thread aborts the execution with OwnershipLost at once; any other failure is retried every
+ * LEASE_RETRY_MS, and the execution aborts only when no renew succeeded by LEASE_MARGIN_MS before its lease expires.
+ */
 export function watchLease(
   execution: ExecutionContext,
   frame: ExecutionFrame,
 ): void {
-  if (frame.heartbeat) return;
-  frame.heartbeat = setInterval(() => {
-    void execution.runtime.backend.ownership.renew(frame.lease, LEASE_TTL_MS).then(
+  if (frame.stopHeartbeat) return;
+  const { backend } = execution.runtime;
+  let stopped = false;
+  let next: ReturnType<typeof setTimeout> | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  let renewError: unknown;
+  const stop = () => {
+    stopped = true;
+    clearTimeout(next);
+    clearTimeout(deadline);
+  };
+  const lose = (error: unknown) => {
+    stop();
+    frame.ownershipError = errorInfo(error, { source: "storage", backendId: backend.id });
+    frame.sink.controller.abort(OWNERSHIP_LOST);
+  };
+  // Counted on this process's clock from when the acquire or renew was sent, so it never runs past the stored expiry.
+  const watchExpiry = () => {
+    clearTimeout(deadline);
+    deadline = setTimeout(
+      () => lose(renewError ?? new TessarError(OWNERSHIP_LOST, "Lease could not be renewed before it expired")),
+      frame.leaseSentAt + LEASE_TTL_MS - LEASE_MARGIN_MS - Date.now(),
+    );
+    deadline.unref?.();
+  };
+  const schedule = (delay: number) => {
+    next = setTimeout(renew, delay);
+    next.unref?.();
+  };
+  const renew = () => {
+    const sentAt = Date.now();
+    backend.ownership.renew(frame.lease, LEASE_TTL_MS).then(
       (lease) => {
+        if (stopped) return;
         frame.lease = lease;
+        frame.leaseSentAt = sentAt;
+        renewError = undefined;
+        watchExpiry();
+        schedule(LEASE_RENEW_INTERVAL_MS);
       },
-      (error) => {
-        frame.ownershipError = errorInfo(error, {
-          source: "storage",
-          backendId: execution.runtime.backend.id,
-        });
-        frame.sink.controller.abort("OwnershipLost");
+      (error: unknown) => {
+        if (stopped) return;
+        // An unreadable code (a throwing getter) is a transient failure: a throw here would be an unhandled rejection.
+        if (attempt(() => TessarError.isInstance(error) && error.code === OWNERSHIP_LOST, false)) return lose(error);
+        renewError = error;
+        schedule(LEASE_RETRY_MS);
       },
     );
-  }, LEASE_RENEW_INTERVAL_MS);
+  };
+  frame.stopHeartbeat = stop;
+  watchExpiry();
+  // Work between the acquire and watching (a resume's commit hooks, say) already used part of the interval.
+  schedule(Math.max(0, frame.leaseSentAt + LEASE_RENEW_INTERVAL_MS - Date.now()));
 }
 
 /** Account only observed attachment time; a crashed open segment is incomplete. */

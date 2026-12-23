@@ -1,27 +1,31 @@
 import { start, delta, end } from "../part-fixture.js";
 import { z } from "zod";
 import { expect, it, vi } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
   defineInterruption,
   ToolDecision,
-  createTool,
+  defineTool,
   normalizeInstruction,
   stream as events,
 } from "../../src/index.js";
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 it.each([false, true])("exposes record timestamps consistently on Stream, Turn, model and tool events; tool failure=%s", async (fails) => {
-  const work = createTool({
+  const work = defineTool({
     name: "work", description: "Timing", inputSchema: z.object({}),
     execute: () => { if (fails) throw Error("Tool failed"); return "done"; },
   });
-  const h = await AgentHarness.create({
-    tools: { work }, modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "work", toolCallId: "work", arguments: {} },
-    ])) } }, { text: "answer" }],
+  const h = await MockRuntime.create({
+    tools: { work }, modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "work", toolCallId: "work", arguments: {} },
+        ]))
+      }
+    }, { text: "answer" }],
   });
   try {
     const stream = h.agent.stream("work");
@@ -48,7 +52,7 @@ it.each([false, true])("exposes record timestamps consistently on Stream, Turn, 
 });
 
 it("exposes failed primary model timestamps and the final Stream/Turn record times", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ error: Error("Provider unavailable") }] });
+  const h = await MockRuntime.create({ modelScripts: [{ error: Error("Provider unavailable") }] });
   try {
     const stream = h.agent.stream("hello"), events = await h.collect(stream);
     const records = await h.records(stream.id!);
@@ -63,7 +67,7 @@ it("exposes failed primary model timestamps and the final Stream/Turn record tim
 it("measures monotonic attempt duration and first output", async () => {
   let now = 0;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => now);
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   h.provider.stream = async function* () {
     now += 10;
     yield start("answer");
@@ -106,7 +110,7 @@ it.each(["closed", "legacy", "open"] as const)(
       responseSchema: z.unknown(),
       resolve: () => ToolDecision.allow(),
     });
-    const h = await AgentHarness.create({
+    const h = await MockRuntime.create({
       modelScripts: [{ text: "ok" }],
       plugins: [
         {
@@ -115,7 +119,7 @@ it.each(["closed", "legacy", "open"] as const)(
             tessar.interruptions.register(approval);
             tessar.hook(events.before, (_event, ctx) => {
               now += 20;
-              return ctx.suspend(approval, {});
+              return ctx.suspend(approval);
             });
           },
         },
@@ -152,7 +156,7 @@ it.each(["closed", "legacy", "open"] as const)(
         h.admit({
           kind: "resume",
           threadId: thread.id,
-          interruptId: pending.payload.interrupt.id,
+          interruptId: pending.payload.interrupt!.id,
           value: {},
         }),
       );
@@ -170,35 +174,35 @@ it("measures auxiliary calls and leaves uncommitted responseMessageId null", asy
   let now = 0,
     call = 0;
   const timer = vi.spyOn(performance, "now").mockImplementation(() => now);
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "auxiliary",
     inputSchema: z.object({}),
     execute: async (_input, context) => {
       for await (const _ of context.models.stream({
-          model,
-          instructions: normalizeInstruction(""),
-          messages: [],
-          tools: [],
-        })) {
+        model,
+        instructions: normalizeInstruction(""),
+        messages: [],
+        tools: [],
+      })) {
       }
       return "done";
     },
   });
-  const h = await AgentHarness.create({ tools: { work } });
+  const h = await MockRuntime.create({ tools: { work } });
   h.provider.stream = async function* () {
     call++;
     const message = MessageCodec.encode(
       new AssistantMessage(
         call === 1
           ? [
-              {
-                type: "tool-call",
-                toolCallId: "work",
-                name: "work",
-                arguments: {},
-              },
-            ]
+            {
+              type: "tool-call",
+              toolCallId: "work",
+              toolName: "work",
+              arguments: {},
+            },
+          ]
           : "answer",
       ),
     );

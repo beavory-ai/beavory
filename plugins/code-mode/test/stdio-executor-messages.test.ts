@@ -40,6 +40,7 @@ describe("StdioExecutor messages", () => {
     ["a call without an id", '{"type":"call","name":"f","input":{}}\n'],
     ["a done without logs", '{"type":"done","result":1}\n'],
     ["a done with a malformed error", '{"type":"done","error":"bad","logs":[]}\n'],
+    ["a log without text", '{"type":"log","text":1}\n'],
   ])("ends the run on %s from the child and kills it", async (_label, line) => {
     const { result, send, process } = start();
     send(line);
@@ -67,6 +68,16 @@ describe("StdioExecutor messages", () => {
     const bytes = encoder.encode(`${JSON.stringify({ type: "done", result: "é€😀", logs: ["a"] })}\n`);
     for (const byte of bytes) send(Uint8Array.of(byte));
     await expect(result).resolves.toEqual({ result: "é€😀", logs: ["a"] });
+  });
+
+  it("passes each log line to the log callback as it arrives", async () => {
+    const fake = fakeProcess();
+    const logged: string[] = [];
+    const result = new StdioExecutor(async () => fake.process).execute("", {}, AbortSignal.any([]), (text) => logged.push(text));
+    fake.send('{"type":"log","text":"a"}\n{"type":"log","text":"b"}\n');
+    await vi.waitFor(() => expect(logged).toEqual(["a", "b"]));
+    fake.send('{"type":"done","result":null,"logs":["a","b"]}\n');
+    await expect(result).resolves.toEqual({ result: null, logs: ["a", "b"] });
   });
 
   it("accepts a well-formed done message", async () => {

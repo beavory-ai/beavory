@@ -5,33 +5,33 @@ export type ReadSource =
   | { url: string; path?: never; text?: never; data?: never }
   | { text: string; mimeType?: string; path?: never; url?: never; data?: never }
   | {
-      data: Uint8Array;
-      mimeType: string;
-      path?: never;
-      url?: never;
-      text?: never;
-    };
+    data: Uint8Array;
+    mimeType: string;
+    path?: never;
+    url?: never;
+    text?: never;
+  };
 
 export interface ReadInput {
   id?: string;
   source: ReadSource;
 }
 
-export interface ReadOptions {
-  metadata?: JsonObject;
+export interface ReadOptions<Metadata extends JsonObject = JsonObject> {
+  metadata?: Metadata;
   maxBytes?: number;
 }
 
-export interface Content {
+export interface Content<Metadata extends JsonObject = JsonObject> {
   text: string;
   format: "text" | "markdown";
   source?: { uri?: string; page?: number };
-  metadata: JsonObject;
+  metadata: Metadata;
 }
 
-export interface ReadTask {
+export interface ReadTask<Metadata extends JsonObject = JsonObject> {
   readonly id: string;
-  result(): Promise<Content[]>;
+  result(): Promise<Content<Metadata>[]>;
   cancel(reason?: string): void;
 }
 
@@ -46,11 +46,11 @@ export type SplitOptions = {
   maxSize: number;
   overlap?: number;
 } & (
-  | { unit?: "characters"; tokenizer?: Tokenizer }
-  | { unit: "tokens"; tokenizer: Tokenizer }
-);
+    | { unit?: "characters"; tokenizer?: Tokenizer }
+    | { unit: "tokens"; tokenizer: Tokenizer }
+  );
 
-export interface Chunk extends Content {
+export interface Chunk<Metadata extends JsonObject = JsonObject> extends Content<Metadata> {
   /** UTF-16 offsets into the original Content; end is exclusive. */
   position: { contentIndex: number; start: number; end: number };
 }

@@ -3,7 +3,7 @@ import type { AuthOptions } from "../auth.js";
 import { TessarServerError, SERVER_ERROR_CODE } from "../errors.js";
 import { fields, invalid } from "../runtime/validation.js";
 
-export function snapshotAuth<User>(auth: AuthOptions<User> | undefined): Readonly<AuthOptions<User>> | undefined {
+export function snapshotAuth<User extends object>(auth: AuthOptions<User> | undefined): Readonly<AuthOptions<User>> | undefined {
   if (auth === undefined) return;
   fields(auth, ["provider", "authorize", "scope"]);
   const { provider, authorize, scope } = auth;

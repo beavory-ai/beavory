@@ -18,21 +18,21 @@ const cwd = await mkdtemp(join(results, "self-host-"));
 await mkdir(join(cwd, "src"));
 await writeFile(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
 await writeFile(join(cwd, "src/index.ts"), `
-import { Agent, Controller, AssistantMessage, MessageCodec, createTool } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar${host === "hono" ? ", registerRoute" : ""} } from "@tessar/server";
 import { z } from "zod";
 
 let tools = 0;
 const scripts = Array.from({ length: ${samples + warmups} }, (_, index) => [
   { response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "work-" + index, name: "work", arguments: {} },
+    { type: "tool-call", toolCallId: "work-" + index, toolName: "work", arguments: {} },
   ])), finishReason: "tool_calls" } },
   { text: "benchmark answer" },
 ]).flat();
-const model = new ScriptedProvider(scripts);
+const model = new MockModel(scripts);
 const agent = new Agent({ id: "benchmark", model, tools: {
-  work: createTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
+  work: defineTool({ name: "work", description: "Return fixed data", inputSchema: z.object({}), execute() { tools++; return "done"; } }),
 } });
 const metrics = () => ({ rss: process.memoryUsage.rss(), modelCalls: model.calls.length, tools });
 const tessar = new Tessar({ controllers: [new Controller({ id: "bench", agent })],

@@ -1,5 +1,5 @@
 import type { AnyEvent, EventKind } from "../events/definition.js";
-import type { Disposer, Plugin } from "./context.js";
+import type { CapabilityOf, Disposer, Plugin } from "./context.js";
 export interface HandlerRegistration {
   name: AnyEvent;
   kind: EventKind;
@@ -67,7 +67,7 @@ export class RegistryLease {
       | T
       | undefined;
   }
-  list<T>(kind: string): readonly T[] {
-    return this.values.filter((v) => v.kind === kind).map((v) => v.value as T);
+  list<K extends string>(kind: K): readonly CapabilityOf<K>[] {
+    return this.values.filter((v) => v.kind === kind).map((v) => v.value as CapabilityOf<K>);
   }
 }

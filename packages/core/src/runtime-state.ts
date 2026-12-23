@@ -2,6 +2,7 @@ import { stream as streamEvents, input as inputEvents, model as modelEvents, tex
 import type { ErrorInfo } from "./errors.js";
 import { immutable, type JsonValue } from "./helpers/json.js";
 import { freezeSnapshot, jsonSnapshots } from "./helpers/json-snapshot.js";
+import { parsePartialJson } from "./helpers/partial-json.js";
 import type { ContentPart } from "./messages/parts.js";
 import type { MessageData } from "./messages/message.js";
 export type RuntimePart = {
@@ -14,8 +15,8 @@ export type RuntimePart = {
     }["text" | "reasoning"]
     | {
       readonly type: "tool-call";
-      readonly toolCallId?: string;
-      readonly name?: string;
+      readonly toolCallId: string;
+      readonly toolName: string;
       readonly arguments?: import("./helpers/json.js").JsonObject;
     }
   );
@@ -25,43 +26,86 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
 export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
 };
-import type { InterruptRecord } from "./state/schema.js";
-import type { StreamStatus, ToolExecutionRecord } from "./trace/records.js";
+import { OUTPUT_WRAPPER_KEY, STRUCTURED_OUTPUT, type InterruptRecord, type StructuredOutputMode } from "./state/schema.js";
+import type { StreamStatus, ToolExecutionRecord, ToolExecutionStatus } from "./trace/records.js";
 import type { StreamEvent } from "./events/definition.js";
+import type { StreamOutcome } from "./events/type.js";
+import { addAttemptUsage, aggregateUsage, normalizeUsage, type ModelUsage, type UsageSummary } from "./trace/usage.js";
 
-export interface StateTool {
+/** What an attempt counts before it reports usage, as its record starts. */
+const NO_USAGE = normalizeUsage({});
+
+/** `Output` types the tool's validated output once state records it. */
+export interface StateTool<Name = string, Progress = JsonValue, Output = JsonValue> {
   readonly id: string;
   readonly toolCallId: string;
-  readonly name: string;
-  readonly status: string;
-  readonly progress: JsonValue | null;
+  readonly toolName: Name;
+  readonly status: ToolExecutionStatus;
+  readonly progress: Progress | null;
   readonly result: MessageData | null;
+  readonly output: Output | null;
   readonly error: ErrorInfo | null;
 }
 
-/** An immutable rendering snapshot, separate from durable checkpoint state. */
-export interface RuntimeState {
+/**
+ * The partial structured output while the answer streams, for a schema input `T`: the model's JSON parsed so far,
+ * not validated or transformed. Object keys may be missing at any depth and arrays may lack items; a string may be
+ * cut short, so string literals (enum values) widen to `string`.
+ */
+export type PartialOutput<T> = T extends string
+  ? string
+  : T extends readonly (infer E)[]
+  ? PartialOutput<E>[]
+  : T extends object
+  ? { [K in keyof T]?: PartialOutput<T[K]> }
+  : T;
+
+/** An immutable rendering snapshot, separate from durable checkpoint state; `Output` types the structured output. */
+export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {
   readonly status: StreamStatus | "idle" | "closed";
+  readonly threadId: string | null;
+  readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
-  readonly tools: readonly StateTool[];
-  readonly interrupt: InterruptRecord | null;
+  readonly tools: readonly Tool[];
+  readonly interrupt: Interrupt | null;
+  /** With an outputSchema: the partial value of the answer while it streams (not validated, reset at each model call), then the validated output when the execution completes; null otherwise. */
+  readonly output: Output | null;
+  /** Cumulative for the current execution, updated after each model call. */
+  readonly usage: UsageSummary;
+  /** Set when the execution ends or suspends. */
+  readonly reason: string | null;
   readonly queuedInputs: number;
   readonly error: ErrorInfo | null;
 }
 
 /** @internal Restore renderable tool fields from committed records. */
+/**
+ * Status to show after `stream.error`. A stream left `pending` or `running` in storage stopped
+ * here with an unknown outcome, so it reads `interrupted` (recover or abort it), not running.
+ */
+export function statusAfterError(persisted: StreamStatus | null): StreamStatus {
+  if (persisted === null) return "failed";
+  return persisted === "pending" || persisted === "running"
+    ? "interrupted"
+    : persisted;
+}
 export function stateTool(record: ToolExecutionRecord): StateTool {
   return {
     id: record.id,
     toolCallId: record.toolCallId,
-    name: record.toolName,
+    toolName: record.toolName,
     status: record.status,
     progress: null,
     result: record.result,
+    output: record.output,
     error: record.error,
   };
+}
+
+function draftText(draft: RuntimeDraft): string {
+  return draft.content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
 
 /** Reuse proven JSON snapshots by reference; copy anything else. */
@@ -75,13 +119,37 @@ function owned<T>(value: T): Readonly<T> {
 export class StateView {
   private value: RuntimeState = immutable({
     status: "idle",
+    threadId: null,
+    streamId: null,
     messages: [],
     currentMessage: null,
     tools: [],
     interrupt: null,
+    output: null,
+    usage: aggregateUsage([]),
+    reason: null,
     queuedInputs: 0,
     error: null,
   });
+  /** Usage before the first attempt seen here, and each attempt's latest usage since, as `updateUsage` counts them. */
+  private usageBase: UsageSummary | undefined;
+  private readonly attemptUsage = new Map<string, ModelUsage>();
+  /** The current execution's structured output mode (null without an outputSchema), from `stream.started`/`stream.resumed`. */
+  private structuredOutput: StructuredOutputMode | null = null;
+  private attemptUsed(attemptId: string, usage: ModelUsage): UsageSummary {
+    this.usageBase ??= this.value.usage;
+    this.attemptUsage.set(attemptId, usage);
+    let total = this.usageBase;
+    for (const value of this.attemptUsage.values()) total = addAttemptUsage(total, value);
+    return total;
+  }
+  private partialOutput(text: string): JsonValue | null {
+    const partial = parsePartialJson(text);
+    if (partial === undefined) return this.value.output;
+    if (this.structuredOutput !== STRUCTURED_OUTPUT.WRAPPED) return partial;
+    const inner = (partial as Record<string, JsonValue> | null)?.[OUTPUT_WRAPPER_KEY];
+    return inner === undefined ? this.value.output : inner;
+  }
   get(): RuntimeState {
     return this.value;
   }
@@ -103,11 +171,19 @@ export class StateView {
       : [...this.value.messages, message];
     return freezeSnapshot(messages, true);
   }
+  /** Ends this execution's usage tracking and returns the outcome's fields, which replace the running values. */
+  private endExecution(payload: StreamOutcome): Partial<RuntimeState> {
+    this.usageBase = undefined;
+    this.attemptUsage.clear();
+    const { status, threadId, streamId, reason, output, usage, interrupt, error } = payload;
+    return { status, threadId, streamId, reason, output, usage, interrupt, error };
+  }
   consume(event: StreamEvent): RuntimeState | null {
     switch (event.type) {
       case streamEvents.started:
       case streamEvents.resumed:
-        return this.update({ status: "running", interrupt: null, error: null });
+        this.structuredOutput = event.payload.structuredOutput;
+        return this.update({ status: "running", interrupt: null, output: null, reason: null, error: null });
       case inputEvents.received: {
         let messages = this.value.messages;
         for (const message of event.payload.messages)
@@ -116,10 +192,13 @@ export class StateView {
         return this.update({ messages });
       }
       case modelEvents.start: {
-        if (event.payload.purpose === "auxiliary") return null;
+        const usage = this.attemptUsed(event.payload.attemptId, NO_USAGE);
+        if (event.payload.purpose === "auxiliary") return this.update({ usage });
         const draft = this.value.currentMessage;
         return this.update({
+          usage,
           currentMessage: null,
+          output: null,
           error: null,
           messages: draft ? this.value.messages.filter(
             (message) => message.id !== draft.id,
@@ -159,10 +238,8 @@ export class StateView {
             ...identity,
             type: "tool-call",
             status: "streaming",
-            ...(event.payload.toolCallId
-              ? { toolCallId: event.payload.toolCallId }
-              : {}),
-            ...(event.payload.name ? { name: event.payload.name } : {}),
+            toolCallId: event.payload.toolCallId,
+            toolName: event.payload.toolName,
           };
         } else if (event.type === toolEvents.call.end) {
           const value = event.payload;
@@ -170,8 +247,8 @@ export class StateView {
             ...identity,
             type: "tool-call",
             status: value.status,
-            ...(value.toolCallId ? { toolCallId: value.toolCallId } : {}),
-            ...(value.name ? { name: value.name } : {}),
+            toolCallId: value.toolCallId,
+            toolName: value.toolName,
             ...(value.status === "completed"
               ? { arguments: value.arguments }
               : {}),
@@ -207,6 +284,9 @@ export class StateView {
         return this.update({
           currentMessage: draft,
           messages: this.upsert(draft),
+          ...(this.structuredOutput !== null && event.type === textEvents.delta
+            ? { output: this.partialOutput(draftText(draft)) }
+            : {}),
         });
       }
       case messageEvents.committed: {
@@ -223,20 +303,15 @@ export class StateView {
         return this.update({ messages: this.upsert(message) });
       }
       case toolEvents.start: {
-        const { toolExecutionId, toolCallId } = event.payload;
-        const call = this.value.messages
-          .flatMap((message) => message.content)
-          .find(
-            (part) =>
-              part.type === "tool-call" && part.toolCallId === toolCallId,
-          );
+        const { toolExecutionId, toolCallId, toolName } = event.payload;
         const tool: StateTool = {
           id: toolExecutionId,
           toolCallId,
-          name: call?.type === "tool-call" ? (call.name ?? "") : "",
+          toolName,
           status: "running",
           progress: null,
           result: null,
+          output: null,
           error: null,
         };
         return this.update({
@@ -246,7 +321,7 @@ export class StateView {
           ],
         });
       }
-      case toolEvents.update:
+      case toolEvents.progress:
         return this.update({
           tools: this.value.tools.map((tool) =>
             tool.id === event.payload.toolExecutionId
@@ -262,41 +337,47 @@ export class StateView {
                 ...tool,
                 status: event.payload.status,
                 result: event.payload.result,
+                output: event.payload.output,
                 ...(event.payload.error ? { error: event.payload.error } : {}),
               }
               : tool,
           ),
         });
+      // Every attempt counts from its start; a later report or the response's usage replaces the earlier one.
+      case modelEvents.usage:
+        return this.update({ usage: this.attemptUsed(event.payload.attemptId, event.payload.usage) });
+      case modelEvents.end: {
+        const { attemptId, response } = event.payload;
+        const usage = response.usage ?? this.attemptUsage.get(attemptId) ?? NO_USAGE;
+        return this.update({ usage: this.attemptUsed(attemptId, usage) });
+      }
       case modelEvents.error:
         if (event.payload.purpose === "auxiliary") return null;
         return this.update({ error: event.payload.error });
-      case streamEvents.suspended:
+      case streamEvents.suspended: {
+        const interrupt = event.payload.interrupt;
         return this.update({
-          status: "suspended",
-          interrupt: event.payload.interrupt,
+          ...this.endExecution(event.payload),
           tools: this.value.tools.map((tool) =>
-            tool.id === event.payload.interrupt.actionRef?.toolExecutionId
+            tool.id === interrupt?.actionRef?.toolExecutionId
               ? { ...tool, status: "suspended" }
               : tool,
           ),
         });
+      }
       case streamEvents.end: {
         let messages = this.value.messages;
-        for (const message of event.payload.output)
+        for (const message of event.payload.messages)
           if (!messages.some((value) => value.id === message.id))
             messages = [...messages, message];
-        return this.update({
-          status: event.payload.status as StreamStatus,
-          messages,
-          interrupt: event.payload.interrupt,
-          error: event.payload.error,
-        });
+        return this.update({ ...this.endExecution(event.payload), messages });
       }
       case streamEvents.error:
         return this.update({
-          status:
-            (event.payload.persistedStatus as StreamStatus | null) ?? "failed",
+          status: statusAfterError(event.payload.persistedStatus),
           error: event.payload.error,
+          // A partial is never validated, so it does not outlive an execution that ended; a consumer error ends none.
+          ...(event.payload.target === "consumer" ? {} : { output: null }),
         });
       default:
         return null;

@@ -1,10 +1,11 @@
 import { expect, it, vi } from "vitest";
-import { HumanMessage, MessageCodec, model, stream, session as sessionHooks } from "../src/index.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { z } from "zod";
+import { AssistantMessage, HumanMessage, MessageCodec, defineTool, model, stream, session as sessionHooks } from "../src/index.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { ThreadService } from "../src/state/threads.js";
 
 it("switches using one scoped target read and one fresh hydration read", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const session = await h.controller.createSession({ scope: { user: "one" } });
     const target = await session.thread.create({ messages: [new HumanMessage("target history")] });
@@ -22,7 +23,7 @@ it("switches using one scoped target read and one fresh hydration read", async (
 it("keeps snapshot activity tied to its checkpoint when execution starts during loading", async () => {
   const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer", gate }],
     plugins: [{ id: "started", setup(context) { context.hook(model.start, () => { start(); }); } }],
   });
@@ -52,7 +53,7 @@ it("hydrates execution records from the loaded checkpoint when execution finishe
   const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   const { promise: ended, resolve: end } = Promise.withResolvers<void>();
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer", gate }, { text: "next answer" }],
     plugins: [{ id: "started", setup(context) { context.hook(model.start, () => { start(); }); } }],
   });
@@ -85,7 +86,7 @@ it("hydrates execution records from the loaded checkpoint when execution finishe
 });
 
 it("hydrates Session history without loading model usage and keeps public snapshot usage", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "answer" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "answer" }] });
   try {
     const session = await h.controller.createSession();
     const first = await session.thread.create();
@@ -108,7 +109,7 @@ it("hydrates Session history without loading model usage and keeps public snapsh
 });
 
 it("reads the selected checkpoint once after Session CAS and sees concurrent history changes", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const session = await h.controller.createSession();
     const target = await session.thread.create({ messages: [new HumanMessage("before")] });
@@ -131,7 +132,7 @@ it("reads the selected checkpoint once after Session CAS and sees concurrent his
 });
 
 it("rechecks Thread existence after beforeSwitch without persisting a deleted selection", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const session = await h.controller.createSession({ scope: { user: "one" } });
     const target = await session.thread.create();
@@ -154,7 +155,7 @@ it("rechecks Thread existence after beforeSwitch without persisting a deleted se
 it("blocks queued input when the target becomes active during Session CAS", async () => {
   const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "owner", gate }],
     plugins: [{ id: "started", setup(context) { context.hook(model.start, () => { start(); }); } }],
   });
@@ -175,13 +176,13 @@ it("blocks queued input when the target becomes active during Session CAS", asyn
     await viewer.followUp("queued");
     await new Promise(resolve => setImmediate(resolve));
     expect(errors).toEqual([]);
-    expect(viewer.followUp.count()).toBe(1);
+    expect(viewer.queue.count()).toBe(1);
     expect(h.provider.calls).toHaveLength(1);
   } finally { release(); await running; await h.dispose(); }
 });
 
 it("rejects a Thread purged before its checkpoint can be loaded", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const session = await h.controller.createSession();
     const target = await session.thread.create();
@@ -204,7 +205,7 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
   const { promise: started, resolve: start } = Promise.withResolvers<void>();
   const { promise: reading, resolve: entered } = Promise.withResolvers<void>();
   const { promise: readGate, resolve: releaseRead } = Promise.withResolvers<void>();
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer", gate }],
     plugins: [{ id: "started", setup(context) { context.hook(model.start, () => { start(); }); } }],
   });
@@ -229,7 +230,42 @@ it("rejects follow-up when selection changes during a blocked Thread activity re
     await rejected;
     expect(restored.thread.getId()).toBe(next.id);
     expect(restored.thread.getId()).not.toBe(target.id);
-    expect(restored.followUp.isEmpty()).toBe(true);
+    expect(restored.queue.isEmpty()).toBe(true);
     expect(h.provider.calls).toHaveLength(1);
   } finally { releaseRead(); release(); await h.dispose(); }
+});
+
+it("seeds a restored Session with the suspended execution's stream, status, usage and interrupt", async () => {
+  const ask = defineTool({
+    payloadSchema: z.json(),
+    name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
+    execute: (_input, context) => context.suspend({ question: "Choose" }),
+  });
+  const h = await MockRuntime.create({
+    tools: { ask },
+    modelScripts: [{
+      response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} }])) },
+      usage: { inputTokens: 5 },
+    }],
+  });
+  try {
+    const session = await h.controller.createSession();
+    await session.thread.create();
+    const suspended = new Promise<void>((resolve) => {
+      const off = session.subscribe(stream.suspended, () => { off(); resolve(); });
+    });
+    const receipt = await session.followUp("ask");
+    await suspended;
+    await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+    const restored = (await h.controller.getSession(session.id))!;
+    const record = await h.backend.executions.get("streams", receipt.streamId);
+    expect(restored.state.get()).toMatchObject({
+      threadId: receipt.threadId,
+      streamId: receipt.streamId,
+      status: "suspended",
+      usage: record!.directUsage,
+      interrupt: { id: session.state.get().interrupt!.id },
+    });
+    expect(record!.directUsage.metrics.inputTokens).toMatchObject({ knownTotal: 5 });
+  } finally { await h.dispose(); }
 });

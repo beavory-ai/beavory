@@ -52,7 +52,7 @@ it.each(["start", "crash-wait", "crash-answer"])(
         ).stdout,
       );
       expect(result.status).toBe("completed");
-      expect(result.output.find((m: any) => m.role === "tool")).toMatchObject({
+      expect(result.messages.find((m: any) => m.role === "tool")).toMatchObject({
         toolCallId: "call",
         content: [{ type: "text", text: "selected" }],
       });

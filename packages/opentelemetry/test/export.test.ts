@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { gunzipSync } from "node:zlib";
 import { expect, it } from "vitest";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { OpenTelemetryPlugin, LangfuseAdapter } from "../src/index.js";
 
 it.each([
@@ -46,7 +46,7 @@ it.each([
       const address = server.address();
       if (!address || typeof address === "string")
         throw Error("Missing collector address");
-      const harness = await AgentHarness.create({
+      const harness = await MockRuntime.create({
         modelScripts: [
           {
             text: "offline answer",
@@ -61,7 +61,7 @@ it.each([
               new LangfuseAdapter({
                 publicKey: "pk-lf-test",
                 secretKey: "sk-lf-test",
-                baseUrl: `http://127.0.0.1:${address.port}`,
+                baseURL: `http://127.0.0.1:${address.port}`,
               }),
             ],
             traceName: "wire test",

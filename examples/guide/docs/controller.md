@@ -64,7 +64,7 @@ Here is what happens when it runs:
 1. `new Controller()` checks its options, reserves the ID `terminal-chat` and binds the Agent. It does no I/O.
 2. `initialize()` sets up plugins (none here) and, because no plugin registers a database, creates an in-memory storage backend.
 3. `createSession({ threadId: "terminal" })` stores a new Session, creates a Thread with that ID and selects it. Every message you send goes to that Thread, so the model sees the whole conversation each time.
-4. `followUp(line)` resolves as soon as your message is queued, not when the model answers. The answer arrives as events on `session.subscribe()`: `text.delta` for each piece of text, then `stream.end` with the final `status`. The loop waits for one of those before it asks for the next line.
+4. `followUp(line)` resolves as soon as your message is queued, not when the model answers, with a receipt `{ streamId, threadId }` that names the run the message will start. The answer arrives as events on `session.subscribe()`: `text.delta` for each piece of text, then `stream.end` with the final `status`. The loop waits for one of those before it asks for the next line.
 5. `dispose()` in `finally` closes the Session, shuts down the Agent and disposes the plugins and the in-memory backend. Without storage, the conversation is gone when the process exits; [add a storage plugin](#choose-a-storage-backend) to keep it.
 
 A failed answer, for example when the provider rejects the request, also ends with `stream.end`, with `status: "failed"` and the `error`. `stream.error` is reserved for failures Tessar could not record, such as a database outage. The quickstart handles both.
@@ -99,7 +99,7 @@ The Controller has a short lifecycle with four steps:
 
 | Step | Call | What happens |
 | --- | --- | --- |
-| Build | `new Controller({ id, agent, plugins })` | Checks the options, reserves the ID and binds the Agent. No I/O. |
+| Build | `new Controller({ id, agent, plugins, records })` | Checks the options, reserves the ID and binds the Agent. No I/O. |
 | Start | `await controller.initialize()` | Sets up plugins in order, selects the storage backend, then emits the `ready` event. |
 | Check | `controller.isReady()` | `true` from a successful `initialize()` until `dispose()` starts. |
 | Stop | `await controller.dispose()` | Closes live Sessions, shuts down the Agent, emits `shutdown`, then disposes plugins and the default backend. |
@@ -199,6 +199,22 @@ Tessar ships three database backends. They store the same data and pass the same
 | MongoDB | [`@tessar/mongodb`](../integrations/mongodb.md) | Teams already on MongoDB. Needs a replica set or sharded cluster for transactions. |
 
 [Storage](../integrations/storage.md) shows a Session surviving a restart with each of them. To use another database, implement the `StorageBackend` interface, register it from your own plugin with `tessar.storage.register()`, and run `storageConformance` from `@tessar/core/testing/storage-conformance` against it. The [Storage reference](../reference/storage.md) describes the contract. What each backend guarantees across processes is in [State and checkpoints](state-and-checkpoints.md#what-each-backend-guarantees).
+
+### Register record schemas
+
+[Independent records](state-and-checkpoints.md#store-independent-records), such as an audit log, are typed by a `defineRecord` definition. Pass the definitions your application owns in `records`, so every plugin and the [HTTP server](server/index.md) can use them:
+
+```ts
+import { z } from "zod";
+import { Agent, Controller, defineRecord } from "@tessar/core";
+
+declare const supportAgent: Agent;
+
+const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string(), userId: z.string() }) });
+const app = new Controller({ id: "support-app", agent: supportAgent, records: [audit] });
+```
+
+Two definitions of one namespace with different schemas throw `RegistrationConflict` from the constructor. Over HTTP, only registered namespaces are served; any other answers 404.
 
 ## Create, restore and list Sessions
 
@@ -324,7 +340,7 @@ Adding a Controller changes what Tessar does for you. Everything on the left sti
 | Messages that arrive while the model is answering | Start a second, unrelated execution | Wait in the Session's queue |
 | Plugins (logger, workspace tools, Code Mode, your hooks) | Not available | Attached to the Controller |
 | Storage | Private in-memory Thread per call, dropped afterwards | One backend for every Session, Thread and direct call |
-| Pause for approval, resume days later | In the same process only, with `agent.resume()` | From any process, after a restart, with storage |
+| Pause for approval, resume days later | In the same process only, with `agent.generate({ resume })` | From any process, after a restart, with storage |
 | Serve conversations over HTTP | Agent routes only | Agent, Session, Thread and record routes |
 
 Start with the Agent alone. Add a Controller the moment you need any row in the right column.

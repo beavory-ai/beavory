@@ -294,6 +294,46 @@ A complete fix needs `openat2` (Linux) or handle-relative opens on every
 platform, which means native code; until then the README keeps calling
 `confine` a guard against mistakes, not against hostile commands.
 
+## TD-011 — Tools read text only, and fail on U+0000
+
+**Status:** open (2026-12-22). **Scope:** `@tessar/workspace` `read_file`,
+`exec_command` and `command_output` (`plugins/workspace/src/files/read.ts`,
+`text.ts`, `command-output.ts`); core tool results
+(`packages/core/src/tools/tool.ts`, `normalizeToolOutput`).
+
+`read_file` returns UTF-8 text. A file that is not valid UTF-8 or holds U+0000
+(an image, a PDF, a database, a UTF-16 log) is refused as not text.
+`exec_command` decodes output as UTF-8, and core rejects a tool result whose
+text holds U+0000 with `InvalidToolResult` (PostgreSQL cannot store it).
+
+### Gap
+
+- The model cannot see an image or read a PDF through `read_file`, although
+  providers accept image and document content. It has to fall back to shell
+  commands (`file`, `xxd`, `sqlite3`, `unzip -l`), and the error does not
+  suggest them.
+- A UTF-16 text file, common on Windows, is refused instead of decoded.
+- Ordinary commands fail the tool: `git ls-files -z` and `find -print0`
+  separate names with U+0000, `cat` on a database or an image prints binary,
+  and `type` on a UTF-16 log prints U+0000 after every letter. A developer's
+  own tool that returns such text fails the same way.
+
+### Direction
+
+Do these together:
+
+- Classify a file by its content, not its extension, and return the matching
+  content part: text for text (decoding UTF-16 with a byte order mark), an image
+  part for images, a document part for PDFs, and a short description with
+  suggested commands for other binary files. This needs tool results to carry
+  image and document parts through core, the provider adapters and storage.
+- Summarize binary command output (mostly U+0000 or invalid UTF-8) as one line
+  with its byte count and suggested commands instead of decoded bytes.
+- Replace U+0000 in text a tool or model produces with U+FFFD in core, where
+  lone surrogates are already replaced, so the tool does not fail. Keep
+  rejecting U+0000 in structured data: data parts, records, plugin state,
+  metadata and graph data.
+
 ## Boundaries
 
 Preserve the minimal core and the "anything are plugin" direction. Server,

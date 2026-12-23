@@ -21,13 +21,14 @@ it("installs packed libSQL without its optional driver or RAG peers", async () =
     await mkdir(host);
     await writeFile(join(host, "package.json"), JSON.stringify({ private: true, type: "module" }));
     const tarballs: string[] = [];
-    for (const directory of ["packages/core", "plugins/database/libsql"]) {
+    // npm crashes placing a folder-linked peer (zod) while resolving peer sets, so pack it too.
+    for (const directory of ["packages/core", "plugins/database/libsql", realpathSync(resolve("node_modules/zod"))]) {
       const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", packs], resolve(directory), cache);
       tarballs.push(resolve(packs, JSON.parse(packed.stdout).filename));
     }
     // Optional peers must not be installed before the application chooses them.
     await command("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
-      ...tarballs, realpathSync(resolve("node_modules/zod"))], host, cache);
+      ...tarballs], host, cache);
     expect(existsSync(join(host, "node_modules/@tessar/rag"))).toBe(false);
     expect(existsSync(join(host, "node_modules/libsql"))).toBe(false);
     const installed = JSON.parse(await readFile(join(host, "node_modules/@tessar/libsql/package.json"), "utf8"));
@@ -186,16 +187,16 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
       join(fixture, "main.mjs"),
       `#!/usr/bin/env node
    import {Agent,Controller,HumanMessage} from '@tessar/core';
-   import {ScriptedProvider} from '@tessar/core/testing';
+   import {MockModel} from '@tessar/core/testing';
    import {PluginManager} from '@tessar/core/plugin';
    import {resolve} from 'node:path';
    const manager=new PluginManager({directory:resolve('.tessar'),hostUrl:import.meta.url});let controller;
    try{if(process.argv[2]==='plugins'){console.log(JSON.stringify(await manager.discover()));}
-   else{const provider=new ScriptedProvider([{text:'fixture answer'}]);
-    const agent=new Agent({id:'packed',model:{providerId:'scripted',modelId:'test'}});
+   else{const provider=new MockModel([{text:'fixture answer'}]);
+    const agent=new Agent({id:'packed',model:{providerId:'mock',modelId:'test'}});
     const userPlugins=await manager.load();
-    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
-    console.log(JSON.stringify({status:result.status,output:result.output.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
+    controller=new Controller({id:'packed',agent,plugins:[{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}},...userPlugins]});await controller.initialize();const result=await agent.generate(new HumanMessage('hello'));
+    console.log(JSON.stringify({status:result.status,output:result.messages.flatMap(m=>m.content).filter(p=>p.type==='text').map(p=>p.text).join('')}));
    }}finally{try{await controller?.dispose();}finally{manager.dispose();}}
   `,
     );
@@ -251,11 +252,11 @@ it("runs a packed installed CLI from another project and discovers a plugin adde
     await writeFile(
       join(pluginDir, "answer.mts"),
       `import { Agent, input as inputHooks, type Plugin, type PluginContext } from '@tessar/core';
-   import { ScriptedProvider } from '@tessar/core/testing';
+   import { MockModel } from '@tessar/core/testing';
    class AnswerPlugin implements Plugin {readonly id='installed-local';setup(tessar:PluginContext){
-    const worker=new Agent({id:'external-worker',model:new ScriptedProvider([{text:'external plugin answer'}])});
+    const worker=new Agent({id:'external-worker',model:new MockModel([{text:'external plugin answer'}])});
     tessar.agent.register(worker);
-    tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).output}}));}}
+    tessar.hook(inputHooks.prepare,async event=>({...event.payload,handled:{output:(await worker.generate('hello')).messages}}));}}
    export default new AnswerPlugin();`,
     );
     const result = await execute(
@@ -378,18 +379,18 @@ it("loads the independently packed logger using the host SDK without installing 
         `
    import assert from 'node:assert/strict';
    import { Agent, Controller, HumanMessage, stream as streamHooks } from '@tessar/core';
-   import {ScriptedProvider} from '@tessar/core/testing';
+   import {MockModel} from '@tessar/core/testing';
    import {PluginManager} from '@tessar/core/plugin';
    const manager=new PluginManager({directory:process.argv[1],hostUrl:import.meta.url});
    const original=console.error,logs=[];let controller;
    console.error=line=>{logs.push(JSON.parse(line));};
    try{
     const [logger]=await manager.load();assert.equal(logger.id,'logger');
-    const provider=new ScriptedProvider([{text:'logger works'}]);
-    const agent=new Agent({id:'logger-host',model:{providerId:'scripted',modelId:'test'}});
-    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'scripted',create:()=>provider});}}]});await controller.initialize();
+    const provider=new MockModel([{text:'logger works'}]);
+    const agent=new Agent({id:'logger-host',model:{providerId:'mock',modelId:'test'}});
+    controller=new Controller({id:'logger-controller',agent,plugins:[logger,{id:'provider',setup(tessar){tessar.models.register({id:'mock',create:()=>provider});}}]});await controller.initialize();
     const result=await agent.generate(new HumanMessage('hello'));
-    assert.equal(result.status,'completed');assert.equal(result.output[0].content[0].text,'logger works');
+    assert.equal(result.status,'completed');assert.equal(result.messages[0].content[0].text,'logger works');
     assert.ok(logs.some(entry=>entry.type===streamHooks.end&&entry.agentId==='logger-host'&&entry.controllerId==='logger-controller'));
    }finally{try{await controller?.dispose();}finally{manager.dispose();console.error=original;}}
   `,
@@ -491,3 +492,13 @@ it("validates a tarball's actual package name before activating an existing help
     });
   }
 }, 60000);
+it("packs @tessar/sandbox without the boot runner", async () => {
+  const root = await mkdtemp(join(tmpdir(), "tessar sandbox "));
+  try {
+    // prepack would rewrite the shared dist while other process tests import it, so pack the built output as it is.
+    const packed = await command("pnpm", ["pack", "--config.ignore-scripts=true", "--json", "--pack-destination", root], resolve("packages/sandbox"), join(root, "cache"));
+    const paths = (JSON.parse(packed.stdout).files as { path: string }[]).map((file) => file.path);
+    expect(paths).toContain("dist/index.js");
+    expect(paths).not.toContain("dist/boot.js");
+  } finally { await rm(root, { recursive: true, force: true }); }
+}, INSTALLED_CLI_TIMEOUT_MS);

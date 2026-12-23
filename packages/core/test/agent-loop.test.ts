@@ -8,16 +8,16 @@ import {
 } from "../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../src/messages/message.js";
 import { MessageCodec } from "../src/messages/codec.js";
-import { createTool } from "../src/tools/tool.js";
+import { defineTool } from "../src/tools/tool.js";
 
 it.each(["stop", "throw"] as const)(
   "enforces BeforeTool %s without executing the tool or continuing the model",
   async (mode) => {
     let executed = 0;
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [
         {
           response: {
@@ -26,7 +26,7 @@ it.each(["stop", "throw"] as const)(
                 {
                   type: "tool-call",
                   toolCallId: "write-1",
-                  name: "write",
+                  toolName: "write",
                   arguments: {},
                 },
               ]),
@@ -40,7 +40,7 @@ it.each(["stop", "throw"] as const)(
           id: "policy",
           setup(tessar) {
             tessar.tools.register(
-              createTool({
+              defineTool({
                 name: "write",
                 description: "write",
                 inputSchema: z.object({}),
@@ -64,7 +64,7 @@ it.each(["stop", "throw"] as const)(
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("write"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         });
       await harness.collect(stream);
       const records = await harness.records(stream.id!);
@@ -72,15 +72,15 @@ it.each(["stop", "throw"] as const)(
       expect(harness.provider.calls).toHaveLength(1);
       expect(records.stream).toMatchObject(
         mode === "stop"
-          ? { status: "stopped", stopReason: "policy stopped" }
+          ? { status: "stopped", reason: "policy stopped" }
           : {
-              status: "failed",
-              error: {
-                source: "plugin",
-                pluginId: "policy",
-                message: "policy unavailable",
-              },
+            status: "failed",
+            error: {
+              source: "plugin",
+              pluginId: "policy",
+              message: "policy unavailable",
             },
+          },
       );
       expect(records.turns[0]!.status).toBe(
         mode === "stop" ? "stopped" : "failed",
@@ -95,7 +95,7 @@ it.each(["failed", "cancelled"] as const)(
   async (status) => {
     let abort!: () => void;
     const gate = new Promise<void>((resolve) => (abort = resolve));
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [
         status === "failed"
           ? { error: Error("provider failed") }
@@ -108,7 +108,7 @@ it.each(["failed", "cancelled"] as const)(
           kind: "input",
           threadId: thread.id,
           input: [MessageCodec.encode(new HumanMessage("ask"))],
-          model: { providerId: "scripted", modelId: "test" },
+          model: { providerId: "mock", modelId: "test" },
         });
       const events = [];
       for await (const event of stream) {
@@ -134,7 +134,7 @@ it.each(["failed", "cancelled"] as const)(
 );
 it("keeps checkpoint observers free of mutable execution services", async () => {
   let observed: Record<string, unknown> | undefined;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [
       {
@@ -154,7 +154,7 @@ it("keeps checkpoint observers free of mutable execution services", async () => 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       }),
     );
     expect(observed).toBeDefined();
@@ -168,7 +168,7 @@ it("keeps checkpoint observers free of mutable execution services", async () => 
 });
 it("runs model tools model with committed trace and one terminal event", async () => {
   let executed = 0;
-  const tool = createTool({
+  const tool = defineTool({
     name: "lookup",
     description: "Lookup",
     inputSchema: z.object({}),
@@ -177,7 +177,7 @@ it("runs model tools model with committed trace and one terminal event", async (
       return "found";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "tools",
@@ -194,7 +194,7 @@ it("runs model tools model with committed trace and one terminal event", async (
               {
                 type: "tool-call",
                 toolCallId: "c1",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
             ]),
@@ -211,7 +211,7 @@ it("runs model tools model with committed trace and one terminal event", async (
       kind: "input",
       threadId: thread.id,
       input: [MessageCodec.encode(new HumanMessage("ask"))],
-      model: { providerId: "scripted", modelId: "test" },
+      model: { providerId: "mock", modelId: "test" },
     });
     const events = await harness.collect(stream),
       records = await harness.records(stream.id!);
@@ -232,7 +232,7 @@ it("runs model tools model with committed trace and one terminal event", async (
   }
 });
 it("handles input in a plugin without a model attempt", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "commands",
@@ -253,7 +253,7 @@ it("handles input in a plugin without a model attempt", async () => {
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("/help"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(stream);
     expect((await harness.records(stream.id!)).attempts).toHaveLength(0);
@@ -267,7 +267,7 @@ it("handles input in a plugin without a model attempt", async () => {
 });
 it("stops a tool batch at the hard limit without dispatching the remainder or ending twice", async () => {
   let calls = 0;
-  const tool = createTool({
+  const tool = defineTool({
     name: "lookup",
     description: "Lookup",
     inputSchema: z.object({}),
@@ -276,7 +276,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
       return "ok";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     limits: { maxToolCalls: 1 },
     plugins: [
       {
@@ -294,13 +294,13 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
               {
                 type: "tool-call",
                 toolCallId: "c1",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
               {
                 type: "tool-call",
                 toolCallId: "c2",
-                name: "lookup",
+                toolName: "lookup",
                 arguments: {},
               },
             ]),
@@ -315,7 +315,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream);
     expect(calls).toBe(1);
@@ -326,7 +326,7 @@ it("stops a tool batch at the hard limit without dispatching the remainder or en
   }
 });
 it("keeps completed outcomes and usage when an end observer fails", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       { text: "done", usage: { inputTokens: 3, outputTokens: 2 } },
     ],
@@ -347,7 +347,7 @@ it("keeps completed outcomes and usage when an end observer fails", async () => 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(stream);
     expect((await harness.records(stream.id!)).stream).toMatchObject({

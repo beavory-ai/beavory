@@ -58,10 +58,10 @@ try {
   const measurements = [];
   for (const { name, command, stdout, written, truncated } of cases) {
     const checkTool = result => {
-      assert.deepEqual(result.content, [{ type: "data", data: { stdout, stderr: "", exitCode: 0, truncated } }]);
+      assert.deepEqual((result.message ?? result).content, [{ type: "data", data: { stdout, stderr: "", exitCode: 0, truncated } }]);
     };
-    const runs = [["tool", () => tool.execute({ command, reason }, { signal }), checkTool]];
-    if (candidate) runs.push(["candidate", () => candidate.execute({ command, reason }, { signal }), checkTool]);
+    const runs = [["tool", () => tool.execute({ command, reason }, { signal, progress() {} }), checkTool]];
+    if (candidate) runs.push(["candidate", () => candidate.execute({ command, reason }, { signal, progress() {} }), checkTool]);
     else runs.push(["drain", () => drain(command), result => {
       assert.deepEqual(result, { stdoutBytes: written, stderrBytes: 0, exitCode: 0 });
     }]);

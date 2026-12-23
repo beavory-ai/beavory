@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defineNodeInterruption, END, Graph, last } from "../src/index.js";
 
 const invalid = expect.objectContaining({ code: "GraphInvalid" });
-const shape = () => ({ v: last<number>() });
+const shape = () => ({ v: last(z.number().optional()) });
 const noop = () => ({});
 const approval = defineNodeInterruption({
   id: "approve",
@@ -14,18 +14,25 @@ const approval = defineNodeInterruption({
 
 describe("Graph definition", () => {
   it("describe returns what a playground needs", () => {
-    const inputSchema = z.object({ v: z.number().optional() });
-    const graph = new Graph({ id: "g", state: shape(), inputSchema })
+    const graph = new Graph({ id: "g", state: shape() })
       .node("a", noop).node("b", noop).edge("a", "b").edge("b", END).start("a").interruption(approval);
     const description = graph.describe();
     expect(description).toEqual({
-      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputSchema: z.toJSONSchema(inputSchema, { io: "input" }),
-      interruptions: [{ id: "approve", version: 1, responseSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
+      id: "g", nodes: ["a", "b"], mermaid: graph.toMermaid(), inputJsonSchema: z.toJSONSchema(z.strictObject({ v: z.number().optional() }), { io: "input" }), contextJsonSchema: null,
+      interruptions: [{ id: "approve", version: 1, payloadJsonSchema: null, responseJsonSchema: z.toJSONSchema(z.boolean(), { io: "input" }) }],
     });
-    expect(description.inputSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
-    expect(description.interruptions[0]!.responseSchema).toMatchObject({ type: "boolean" });
-    expect(Object.isFrozen(description.inputSchema)).toBe(true);
-    expect(new Graph({ id: "h", state: shape() }).describe().inputSchema).toBeNull();
+    expect(description.inputJsonSchema).toMatchObject({ type: "object", properties: { v: { type: "number" } } });
+    expect(description.interruptions[0]!.responseJsonSchema).toMatchObject({ type: "boolean" });
+    expect(Object.isFrozen(description.inputJsonSchema)).toBe(true);
+  });
+
+  it("describe carries each interruption's payloadJsonSchema", () => {
+    const payloadSchema = z.object({ amount: z.number(), note: z.string().default("") });
+    const withPayload = defineNodeInterruption({ id: "pay", version: 1, payloadSchema, responseSchema: z.boolean(), resolve: () => ({}) });
+    const { interruptions } = new Graph({ id: "g", state: shape() }).interruption(withPayload).describe();
+    expect(interruptions).toEqual([{ id: "pay", version: 1, payloadJsonSchema: z.toJSONSchema(payloadSchema, { io: "input" }), responseJsonSchema: withPayload.responseJsonSchema }]);
+    expect(withPayload.payloadJsonSchema).toMatchObject({ type: "object", required: ["amount"] });
+    expect(approval.payloadJsonSchema).toBeNull();
   });
 
   it("rejects duplicate node names", () => {
@@ -60,7 +67,7 @@ describe("Graph definition", () => {
 
   it("rejects schemas JSON Schema cannot represent when defined", () => {
     const configuration = expect.objectContaining({ code: "InvalidConfiguration" });
-    expect(() => new Graph({ id: "g", state: shape(), inputSchema: z.object({ at: z.date() }) as never })).toThrow(configuration);
+    expect(() => new Graph({ id: "g", state: { at: last(z.date()) } })).toThrow(configuration);
     expect(() => defineNodeInterruption({ id: "dated", version: 1, responseSchema: z.date(), resolve: () => ({}) })).toThrow(configuration);
   });
 });
@@ -68,47 +75,88 @@ describe("Graph definition", () => {
 describe("Graph validation", () => {
   it("requires a start", () => {
     const graph = new Graph({ id: "g", state: shape() }).node("a", noop).edge("a", END);
-    expect(() => graph.validate()).toThrow(invalid);
+    expect(() => graph.stream({})).toThrow(invalid);
   });
 
   it("requires an outgoing edge for every node", () => {
     const graph = new Graph({ id: "g", state: shape() }).node("a", noop).node("b", noop).edge("a", "b").start("a");
-    expect(() => graph.validate()).toThrow(invalid);
+    expect(() => graph.stream({})).toThrow(invalid);
   });
 
   it("rejects edge targets that name unknown nodes", () => {
     const graph = new Graph({ id: "g", state: shape() }).node("a", noop).edge("a", "ghost" as never).start("a");
-    expect(() => graph.validate()).toThrow(invalid);
+    expect(() => graph.stream({})).toThrow(invalid);
   });
 
-  it("accepts a complete graph", () => {
+  it("accepts a complete graph", async () => {
     const graph = new Graph({ id: "g", state: shape() }).node("a", noop).edge("a", END).start("a");
-    expect(() => graph.validate()).not.toThrow();
+    expect(await graph.run({})).toMatchObject({ status: "completed" });
   });
 });
 
-describe("parseInput", () => {
-  it("wraps input definition failures", () => {
-    const cause = new Error("bad");
-    const graph = new Graph({
-      id: "g",
-      state: shape(),
-      inputSchema: z.object({ v: z.number() }).transform(() => { throw cause; }),
-    });
-    expect(() => graph.parseInput({ v: 1 })).toThrow(expect.objectContaining({ code: "GraphInvalidInput", cause }));
-  });
-
-  it("parses input with inputSchema and rejects input it does not satisfy", async () => {
-    const graph = new Graph({ id: "g", state: { topic: last<string>() }, inputSchema: z.object({ topic: z.string().min(3) }) })
+describe("run input", () => {
+  it("parses input with the field schemas and rejects input they do not satisfy", async () => {
+    const graph = new Graph({ id: "g", state: { topic: last(z.string().min(3)) } })
       .node("a", noop).edge("a", END).start("a");
-    await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "GraphInvalidInput" });
+    await expect(graph.run({ topic: "x" })).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: ["topic: too_small"] } });
     expect(await graph.run({ topic: "tessar" })).toMatchObject({ status: "completed", state: { topic: "tessar" } });
   });
 
-  it("rejects unknown keys without an input definition", () => {
-    const graph = new Graph({ id: "g", state: shape() });
-    expect(() => graph.parseInput({ z: 1 })).toThrow(expect.objectContaining({ code: "GraphInvalidInput" }));
-    expect(graph.parseInput({ v: 2 })).toEqual({ v: 2 });
+  it("rejects unknown keys and starts from the parsed input", async () => {
+    const graph = new Graph({ id: "g", state: shape() }).node("a", noop).edge("a", END).start("a");
+    expect(() => graph.stream({ z: 1 } as never)).toThrow(expect.objectContaining({ code: "InvalidData" }));
+    expect((await graph.run({ v: 2 })).state).toEqual({ v: 2 });
+  });
+});
+
+describe("node progress", () => {
+  const progressOf = async (events: AsyncIterable<{ type: string; progress?: unknown }>) => {
+    const values: unknown[] = [];
+    for await (const event of events) if (event.type === "node.progress") values.push(event.progress);
+    return values;
+  };
+
+  it("is parsed by the node's progressSchema and the event carries the output", async () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", (_s, ctx) => { ctx.progress({ pct: 50 }); }, { progressSchema: z.object({ pct: z.number(), stage: z.string().default("run") }) })
+      .edge("a", END).start("a");
+    expect(await progressOf(graph.stream({}))).toEqual([{ pct: 50, stage: "run" }]);
+  });
+
+  it("an uncaught bad value fails the run with InvalidData once the node settles, and aborts its siblings", async () => {
+    let settled = false;
+    let siblingAborted = false;
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", async (_s, ctx) => {
+        try { ctx.progress({ pct: "half" } as never); }
+        finally { await new Promise((resolve) => setTimeout(resolve, 30)); settled = true; }
+      }, { progressSchema: z.object({ pct: z.number() }) })
+      .node("b", (_s, ctx) => new Promise<never>((_resolve, reject) => {
+        ctx.signal.addEventListener("abort", () => { siblingAborted = true; reject(new Error("aborted")); }, { once: true });
+      }))
+      .edge("a", END).edge("b", END).start(["a", "b"]);
+    expect(await graph.run({})).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "progress", node: "a", issues: ["pct: expected number"] } } });
+    expect(settled).toBe(true);
+    expect(siblingAborted).toBe(true);
+  });
+
+  it("a node that catches a bad value continues and completes", async () => {
+    const graph = new Graph({ id: "g", state: shape() })
+      .node("a", (_s, ctx) => { try { ctx.progress({ pct: "half" } as never); } catch { /* reported to the node only */ } return { v: 1 }; }, { progressSchema: z.object({ pct: z.number() }) })
+      .edge("a", END).start("a");
+    expect(await graph.run({})).toMatchObject({ status: "completed", state: { v: 1 } });
+  });
+
+  it("without a progressSchema takes any JSON and rejects anything else", async () => {
+    const json = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress(["x", 1]); }).edge("a", END).start("a");
+    expect(await progressOf(json.stream({}))).toEqual([["x", 1]]);
+    const bad = new Graph({ id: "g", state: shape() }).node("a", (_s, ctx) => { ctx.progress({ n: 1n } as never); }).edge("a", END).start("a");
+    expect(await bad.run({})).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "progress", node: "a" } } });
+  });
+
+  it("rejects a progressSchema that is not a Zod schema", () => {
+    expect(() => new Graph({ id: "g", state: shape() }).node("a", noop, { progressSchema: {} as never }))
+      .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   });
 });
 

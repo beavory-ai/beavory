@@ -4,6 +4,9 @@ const ERROR_CODE = {
   INVALID_CONFIGURATION: "InvalidConfiguration",
   INVALID_DATA: "InvalidData",
 } as const;
+// HTTP statuses a later attempt may pass, as core's errorInfo reports them: timeout, rate limit and server errors.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
 
 export interface OpenAIRerankerOptions {
   endpoint: string;
@@ -14,7 +17,7 @@ export interface OpenAIRerankerOptions {
 
 export interface RerankOptions {
   topK?: number;
-  score_threshold?: number;
+  scoreThreshold?: number;
   signal?: AbortSignal;
 }
 
@@ -53,12 +56,14 @@ export class OpenAIReranker {
     if (typeof query !== "string" || !Array.isArray(candidates))
       throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank requires a string query and an array of candidates");
     if (!options || typeof options !== "object" || Array.isArray(options))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank options must be an object");
-    const { topK = 5, score_threshold, signal } = options;
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "Rerank options must be an object");
+    const { topK = 5, scoreThreshold, signal } = options;
+    if (signal !== undefined && !(signal instanceof AbortSignal))
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "signal must be an AbortSignal");
     if (!Number.isSafeInteger(topK) || topK < 1)
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "topK must be a positive safe integer");
-    if (score_threshold !== undefined && (typeof score_threshold !== "number" || !Number.isFinite(score_threshold)))
-      throw new TessarError(ERROR_CODE.INVALID_DATA, "score_threshold must be finite");
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "topK must be a positive safe integer");
+    if (scoreThreshold !== undefined && (typeof scoreThreshold !== "number" || !Number.isFinite(scoreThreshold)))
+      throw new TessarError(ERROR_CODE.INVALID_CONFIGURATION, "scoreThreshold must be finite");
     const documents = Array.from(candidates);
     const texts = documents.map(document => {
       const text = typeof document === "string" ? document
@@ -68,26 +73,30 @@ export class OpenAIReranker {
         throw new TessarError(ERROR_CODE.INVALID_DATA, "Rerank candidates must contain string text");
       return text;
     });
+    signal?.throwIfAborted();
     if (!documents.length) return [];
     const limit = Math.min(topK, documents.length);
+    // A custom fetch may reject an abort with its own error; callers get the signal's reason.
+    const aborted = (error: unknown): never => { signal?.throwIfAborted(); throw error; };
     const response = await this.#fetch(this.#endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: "Bearer " + this.#apiKey },
       body: JSON.stringify({ model: this.#model, query, documents: texts, top_n: limit }),
       signal,
-    });
+    }).catch(aborted);
     if (!response.ok) {
       if (response.body && !response.body.locked)
         await response.body.cancel().catch(() => { });
       throw new TessarError("RerankFailed", "Rerank request failed with HTTP " + response.status, {
         source: "provider", details: { status: response.status },
+        retryable: RETRYABLE_STATUS.includes(response.status) || response.status >= SERVER_ERROR_STATUS,
       });
     }
     let body: unknown;
     try { body = await response.json(); }
     catch (error) {
       if (error instanceof SyntaxError) invalidResponse();
-      throw error;
+      aborted(error);
     }
     const results = body && typeof body === "object" && "results" in body ? body.results : undefined;
     if (!Array.isArray(results) || results.length > limit) invalidResponse();
@@ -99,7 +108,7 @@ export class OpenAIReranker {
         || typeof score !== "number" || !Number.isFinite(score)) invalidResponse();
       seen.add(index);
       return { document: documents[index]!, score };
-    }).filter(result => score_threshold === undefined || result.score >= score_threshold)
+    }).filter(result => scoreThreshold === undefined || result.score >= scoreThreshold)
       .sort((left, right) => right.score - left.score);
   }
 }

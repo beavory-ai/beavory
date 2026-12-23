@@ -23,23 +23,16 @@ Save this as `workspace.ts`. A scripted model makes the calls a real model would
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Agent, AssistantMessage, Controller, MessageCodec, type JsonObject } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller, type JsonObject } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
 import { WorkspacePlugin } from "@tessar/workspace";
 
 // A fresh project directory for the agent to work in.
 const root = mkdtempSync(join(tmpdir(), "workspace-demo-"));
 
 // The scripted model makes the calls a real model would make.
-const call = (name: string, args: JsonObject) => ({
-  response: {
-    message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: `call-${name}`, name, arguments: args },
-    ])),
-    finishReason: "tool_calls" as const,
-  },
-});
-const model = new ScriptedProvider([
+const call = (name: string, input: JsonObject) => ({ toolCalls: [{ name, input }] });
+const model = new MockModel([
   call("apply_patch", {
     patch: [
       "*** Begin Patch",
@@ -62,7 +55,8 @@ const controller = new Controller({
 try {
   await controller.initialize();
   const result = await agent.generate("Create hello.mjs that prints a greeting, then run it.");
-  for (const message of result.output)
+  if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+  for (const message of result.messages)
     if (message.role === "tool") console.log(JSON.stringify(message.content[0]));
 } finally {
   await controller.dispose();
@@ -254,13 +248,27 @@ How commands behave:
 
 - **Shell.** In a sandbox the command runs with `/bin/sh -c` inside the sandbox. On the host, Node's default shell runs it: `/bin/sh` on Linux and macOS, `%ComSpec%` (usually `cmd.exe`) on Windows. Set `shell` to use another executable.
 - **Timeout.** A command that runs longer than `timeoutMs` is killed and the tool fails with `CommandTimeout`; the model sees `Tool failed: Command exceeded 30000 ms`. Cancelling the run kills the command too.
-- **Process tree.** When the command exits, times out or is cancelled, the processes it started are stopped with it, so `npm start &` does not outlive the call. In a sandbox this uses the sandbox's `kill()`; on a Linux or macOS host it kills the command's process group. On a Windows host, processes left behind by a shell that already exited may survive.
+- **Process tree.** When the command exits, times out or is cancelled, the processes it started are stopped with it, so `npm start &` does not outlive the call. The call returns when the command itself exits, even if a process it left behind still holds its output open: output arriving in the next half second is kept, the rest is dropped. In a sandbox this uses the sandbox's `kill()`; on a Linux or macOS host it kills the command's process group. On a Windows host, processes left behind by a shell that already exited may survive.
 - **No input.** Commands get no standard input. A command that asks a question reads end of input, so the model should use non-interactive flags such as `--yes`.
 - **Output.** The tool reads all output and keeps the end: the last 2,000 lines or `maxOutputBytes` across stdout and stderr together, preferring complete lines. `truncated` is `true` when something was dropped. Output is decoded as UTF-8.
+- **Live output.** While the command runs, its output arrives as `tool.progress` events with `{ stream, text }`, where `stream` is `"stdout"` or `"stderr"`. Reads are gathered and sent once they reach 8 KiB or after 100 ms, and a character cut between reads arrives whole. Only the first `maxOutputBytes` of output are reported, the most the result keeps, so a command that prints megabytes cannot flood a slow stream consumer; the rest reaches only the result, which then has `truncated: true`. The result does not change.
 - **Exit codes.** A command killed by a signal reports `exitCode: null` on the host, and 128 plus the signal number in a sandbox.
 - **Environment.** On the host, commands inherit only basic variables: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR` on Linux and macOS, and `PATH`, `PATHEXT`, `SystemRoot`, `SystemDrive`, `windir`, `ComSpec`, `TEMP`, `TMP`, `USERPROFILE`, `APPDATA`, `LOCALAPPDATA`, `HOMEDRIVE` and `HOMEPATH` on Windows. Your API keys do not leak into commands by default. In a sandbox, commands get the sandbox's own environment. `env` adds variables in both cases.
 
 `exec_command: false` removes `command_output` and `stop_command` as well.
+
+To show a command's output as it runs, stream the execution and print the progress of `exec_command`:
+
+```ts
+import { tool } from "@tessar/core";
+
+for await (const event of agent.stream("Run the tests and fix what fails")) {
+  if (event.type === tool.progress && event.payload.toolName === "exec_command")
+    process.stdout.write(event.payload.progress.text);
+}
+```
+
+`event.payload.progress` is typed as `{ stream: "stdout" | "stderr"; text: string }` without a cast: see [Types](#types).
 
 ## Run background commands
 
@@ -273,7 +281,7 @@ A dev server or a file watcher never exits, so waiting for it would hit the time
 1. The call returns at once with `{ jobId }`, such as `{ "jobId": "job-1" }`.
 2. The model reads the end of the output, stdout and stderr together, with `command_output({ jobId })`. It returns `{ output, truncated, running, exitCode }`, with the same limits as `exec_command`.
 3. When the command exits on its own, the plugin sends the Session a message: `Background command job-1 exited with code 0. Read its output with command_output.` If the agent is idle, that message starts a new turn, so the agent can react to a crashed server without being asked.
-4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message.
+4. `stop_command({ jobId })` stops the command and every process it started. A stopped command sends no exit message. Stopping, closing the Session and disposing the Controller wait at most 2 seconds for the command's output to end, so a process that left the command's process group (or, on Windows, outlived its shell) cannot hold them up; such a process may keep running.
 
 Background commands belong to a [Session](../docs/sessions-and-threads.md):
 
@@ -281,7 +289,7 @@ Background commands belong to a [Session](../docs/sessions-and-threads.md):
 - A Session sees and stops only its own commands. It can run at most `maxBackgroundJobs` at once (default 8); one more fails with `TooManyBackgroundCommands`.
 - When the Session closes, or the Controller is disposed, its commands are stopped and their output is deleted.
 - `timeoutMs` does not apply. A background command runs until it exits, is stopped or its Session closes.
-- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB).
+- The plugin also writes each command's output to a log file in the host's temporary directory, outside any sandbox, and stops writing after `maxBackgroundOutputBytes` (default 10 MiB). If the log cannot be written (a full disk, a removed directory), only the log is lost: the command keeps running and `command_output` still returns its output.
 
 Set the limits beside the other options, for example `exec_command: { maxBackgroundJobs: 2 }`.
 
@@ -304,8 +312,11 @@ const workspace = new WorkspacePlugin({
 ```
 
 - A tool you leave out keeps its name and defaults. An unknown key in `tools` throws `InvalidConfiguration`.
+- `exec_command` takes `true` (the defaults), `false` or an options object. Anything else, such as `null`, throws `InvalidConfiguration`.
 - `stop_command` and `command_output` take only `name`. They exist only while `exec_command` is on.
 - Renaming flows through: the `exec_command` description and the exit message name the renamed output tool. Hooks see the new name in `event.payload.tool.name`.
+
+A renamed tool keeps the types of its default name: see [Types](#types).
 
 The plugin's `configurationId` records the root, the write tools' names, which of them are confined, and the sandbox's isolation and root. Work saved under one setup does not resume under another: an interrupted or suspended run started before you change these fails with `ResumeIncompatible`. Turning off `exec_command` also removes a hook the plugin registers, which has the same effect. Finish or abort pending work before you change the setup.
 
@@ -335,6 +346,21 @@ class WorkspacePolicyPlugin implements Plugin {
 Pass it next to the workspace plugin: `plugins: [new WorkspacePlugin({ sandbox }), new WorkspacePolicyPlugin()]`. A denied call does not run; the model gets your reason as the tool result and the run continues. To pause until a person approves instead, return a suspension from the hook; [Plugins and hooks](plugins-and-hooks.md) shows how.
 
 A hook checks the text the model sent, not what a command does. `cat .env` or a script can still read a file your `read_file` rule blocks. Use the sandbox's `denyRead` for files commands must not read, and the hook for the file tools.
+
+## Types
+
+Importing `@tessar/workspace` declares its six tools in core's `ToolMap` under their default names. A typed Agent, one whose type you take with `typeof agent` (see [Types from your Agent](../reference/agent.md#types-from-your-agent)), then lists them in its state's `tools`, its `tool.*` events and its tool records, with each tool's output type:
+
+| Tool | Output | Progress |
+| --- | --- | --- |
+| `read_file` | `{ text: string; nextLine: number \| null }` | none |
+| `edit_file` | `string` | none |
+| `apply_patch` | `{ paths: string[] }` | none |
+| `exec_command` | `{ stdout, stderr, exitCode, truncated }`, or `{ jobId }` in the background | `{ stream, text }` |
+| `stop_command` | `{ stopped: string }` | none |
+| `command_output` | `{ output, truncated, running, exitCode }` | none |
+
+The declaration applies to the whole program, so every typed Agent lists these tools, whether or not its Controller has the plugin. A tool you rename runs under its new name, but the types know it only by its default name.
 
 ## Use the tools without the plugin
 

@@ -125,12 +125,19 @@ of an error the script threw. Calling a function that is not declared fails insi
 the script as a `TypeError` (`<namespace>.<name> is not a function. ...`), which the
 script can catch. Input that fails a tool's schema rejects with the validation
 message and the tool's declaration; a result that fails the tool's
-`outputSchema` rejects with the name `InvalidToolResult`.
+`outputSchema` rejects with the name `InvalidData`.
 
-While a script runs, `codemode` emits progress through its `emit` (core's
-`tool.update`) for each inner call that runs:
+An inner tool that declares a `contextSchema` gets `context.context`, the
+execution context parsed by that schema at each call, as the engine does for
+its own tools. `codemode` declares a `contextSchema` that accepts any execution
+context, including `null` for an Agent without one. Inner tools are not
+registered on the Controller, so admission does not check their `contextSchema`:
+a context it rejects fails that call with `InvalidData`, which the script can
+catch.
 
-`tool` is the call's path.
+While a script runs, `codemode` reports progress through `context.progress()`
+(core's `tool.progress` event) for each inner call that runs; `tool` is the
+call's path:
 
 - `{ tool, seq, status: "started" }` before the tool runs;
 - `{ tool, seq, progress }` for each progress value the inner tool emits;
@@ -141,6 +148,21 @@ While a script runs, `codemode` emits progress through its `emit` (core's
 `seq` is the call's position in the script. A call answered from the journal
 on replay does not run and emits nothing, so each tool run reports its status
 once.
+
+Console lines are also reported as `{ logs }` while the script runs: lines are
+gathered and sent once they reach 8 KiB as JSON or after 100 ms, and always
+before the next call's progress. Reporting stops at the first line that would
+take the reported lines past the value cap as JSON, so a script that logs a lot
+cannot flood a stream consumer; the result's `logs` is trimmed as described in
+Limits. A replay reports only the lines written after the call it paused at,
+since the earlier run reported the rest.
+
+The package declares `codemode` in core's `ToolMap`, so a typed Agent's state,
+`tool.progress` and `tool.end` events type its progress and its
+`{ result, logs }` or `{ error, logs }` output, and its `InterruptOf` includes
+the paused run, a `tool-result` interrupt whose payload is `CodeModePending`.
+The tool from `createRunCode()` is typed as a plain `Tool`, so an Agent without
+a `contextSchema` can take it.
 
 One `CodeModePlugin` per Controller: a second one, or another tool named
 `codemode`, fails with `RegistrationConflict`. Invalid options throw
@@ -177,6 +199,8 @@ inside the script.
 
 `truncateResult(value, { maxTokens })` shrinks a value structurally to about
 `maxTokens * 4` characters (default `maxTokens` 6000, about 24,000 characters).
+`maxTokens` must be a positive safe integer, and options an object; anything
+else, `NaN` included, throws `InvalidConfiguration`.
 It cuts long arrays, strings and objects, keeps the output valid JSON and adds a
 `--- TRUNCATED ---` marker that says how much was dropped.
 
@@ -191,8 +215,8 @@ The suspension payload is typed as `CodeModePending`:
 - `{ kind: "approval", tool, input }`, where `tool` is the call's path. Respond with `{ approved: boolean }`.
   Declining ends the run with `CodeApprovalDeclined`; calls already made stay
   done.
-- `{ kind: "suspension", tool, input, payload, resumeSchema }`. `payload` and
-  `resumeSchema` come from the inner tool; respond as that tool expects.
+- `{ kind: "suspension", tool, input, payload, responseJsonSchema }`. `payload` and
+  `responseJsonSchema` come from the inner tool; respond as that tool expects.
 
 An invalid response suspends again with the same payload plus an
 `invalidResponse` message.
@@ -217,7 +241,7 @@ Notes:
 - Stored call records are kept in the thread's plugin state, per `codemode`
   call, through core's tracked effects. Pruning them is future work.
 - Calls are stored only when a tool can pause (`requireApproval` is set, or a
-  listed tool has `resume` or `resumeSchema`), and on every resume, so a
+  listed tool has `resume` or `responseSchema`), and on every resume, so a
   configuration change between the pause and the resume does not run completed
   calls again. Otherwise calls run directly.
 - Each stored call writes the thread's checkpoint twice, and its record lasts

@@ -12,7 +12,7 @@ const coreImport = corePath ? pathToFileURL(resolve(corePath)).href : "@tessar/c
 if (corePath) registerHooks({ resolve(specifier, context, next) {
   return next(specifier === "@tessar/core" ? coreImport : specifier, context);
 } });
-const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, createTool, stateChanged, text } =
+const { Agent, AssistantMessage, Controller, HumanMessage, MessageCodec, createMemoryBackend, defineTool, stateChanged, text } =
   await import(coreImport);
 const postgresUrl = process.env.TESSAR_BENCH_POSTGRES_URL;
 const postgres = postgresUrl ? { ...await import("pg"), ...await import("@tessar/postgresql") } : undefined;
@@ -43,7 +43,7 @@ function responses(configuration) {
   const scripts = [];
   for (let step = 0; step < configuration.steps; step++) {
     const message = MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "call-" + step, name: "work", arguments: { step } },
+      { type: "tool-call", toolCallId: "call-" + step, toolName: "work", arguments: { step } },
     ], { id: "assistant-" + step }));
     const identity = { messageId: message.id, partId: "tool-" + step, partIndex: 0 };
     scripts.push([
@@ -85,7 +85,7 @@ async function run(configuration) {
       yield* chunks;
     },
   };
-  const work = createTool({
+  const work = defineTool({
     name: "work", description: "Return a deterministic in-memory result", inputSchema: z.object({ step: z.number() }),
     execute: ({ step }) => { toolCalls++; return { step, result: "ok" }; },
   });

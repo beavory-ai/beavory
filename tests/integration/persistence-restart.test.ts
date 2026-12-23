@@ -16,7 +16,7 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   ToolDecision,
   turn,
@@ -25,7 +25,7 @@ import {
   type Plugin,
 } from "@tessar/core";
 import { OpenAIChat } from "@tessar/openai";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../packages/core/src/testing/mock-runtime.js";
 import { createLibsqlBackend, LibsqlStoragePlugin } from "@tessar/libsql";
 
 function completion(api: string, id: number) {
@@ -217,11 +217,12 @@ it("reopens a suspended Session with summary state and does not replay its compl
     setup(tessar) {
       const state = tessar.state.define({
         namespace: "context",
-        schemaVersion: 1,
+        version: 1,
+        schema: z.object({ summary: z.string(), throughMessageId: z.string() }),
         initial: { summary: "", throughMessageId: "" },
       });
       tessar.tools.register(
-        createTool({
+        defineTool({
           name: "work",
           description: "work",
           inputSchema: z.object({}),
@@ -246,12 +247,12 @@ it("reopens a suspended Session with summary state and does not replay its compl
           summary: "Session note",
           throughMessageId: "tool-result",
         });
-        return context.suspend(approval, {});
+        return context.suspend(approval);
       });
     },
   });
   async function open(resumed = false, configurationId = "v1") {
-    return AgentHarness.create({
+    return MockRuntime.create({
       backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
       plugins: [plugin(configurationId)],
       modelScripts: resumed
@@ -264,7 +265,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
                   {
                     type: "tool-call",
                     toolCallId: "call",
-                    name: "work",
+                    toolName: "work",
                     arguments: {},
                   },
                 ]),
@@ -289,7 +290,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
     let restored = (await h.controller.getSession(session.id))!;
     expect(
       await restored
-        .resume({ interruptId: pending.payload.interrupt.id, value: {} })
+        .resume({ interrupt: { id: pending.payload.interrupt.id }, value: {} })
         .then(
           () => null,
           (e) => e.code,
@@ -303,7 +304,7 @@ it("reopens a suspended Session with summary state and does not replay its compl
       restored.subscribe(stream.end, resolve),
     );
     const receipt = await restored.resume({
-      interruptId: pending.payload.interrupt.id,
+      interrupt: { id: pending.payload.interrupt.id },
       value: {},
     });
     expect(receipt.streamId).toBe(pending.streamId);
@@ -425,7 +426,7 @@ it.each(["endpoint", "protocol"])(
             id: "approval",
             setup(tessar) {
               tessar.interruptions.register(approval);
-              tessar.hook(stream.before, (_e, c) => c.suspend(approval, {}));
+              tessar.hook(stream.before, (_e, c) => c.suspend(approval));
             },
           },
         ],

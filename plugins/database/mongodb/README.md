@@ -24,7 +24,8 @@ registers it with `tessar.storage.register`. Install `mongodb@^6.21.0` alongside
 this package. The application selects the database and owns its MongoClient,
 including TLS/pool configuration, connecting, and closing. Tessar never creates,
 connects, or closes the client, including after initialization failures and plugin
-disposal. Backend `close()` is an idempotent no-op; each transaction still ends
+disposal. Backend `close()` is idempotent and leaves your connection open; later
+calls reject `Disposed`. Each transaction still ends
 its own session. Stop Tessar operations before closing the application client.
 
 The database contains `tessar_*` collections for sessions, plugin state, thread
@@ -72,8 +73,9 @@ implement leases, history and paging; `backend.ts` wires the storage contract.
 It follows the same logical storage rules as libSQL/PostgreSQL;
 native collections and transactions implement those rules.
 
-Use `backend.records.append/get/list` for independent JSON entries, or
-`tessar.storage.records` in a plugin after Controller initialization. One
+Use the typed `createRecords(backend.records)` facade for independent JSON entries
+described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
+Controller initialization. One
 `tessar_records` collection stores entries separately from conversation versions
 and checkpoints; initialization adds it and its indexes to existing databases.
 Each append is an atomic document insert. See
@@ -82,7 +84,7 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -112,7 +114,7 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
     try {
       await store.insert(chunks);
       console.log(await store.info());
-      console.log(await store.list({ limit: 20 }));
+      console.log((await store.list({ limit: 20 })).items);
       return await store.searchNative("configuration Tessar", { topK: 5 });
     } finally {
       await store.close();
@@ -127,7 +129,8 @@ Supply a native `Db` and embedding model. Namespace omission retains Tessar's
 default naming; collection defaults to `"default"`. Configure TLS, pooling and
 connection lifecycle on the application-owned MongoClient. Tessar never connects
 or closes that client, including after initialization failure; `close()` only
-invalidates the store facade. A replica set or sharded deployment supporting
+invalidates the store facade: it is idempotent, and every other method then
+rejects with `Disposed`. A replica set or sharded deployment supporting
 transactions is required for atomic bulk insertion. Embedding calls run outside
 transactions and transaction sessions are ended on success and failure.
 
@@ -136,39 +139,56 @@ contract. Inserts retain complete Content/Chunk data and original vectors,
 generate UUIDs and UTC timestamps, and atomically save each batch. Model identity
 is persisted per collection; dimensions are inferred from the first successful
 insert, null beforehand and retained after deletion. Incompatible identity or
-output rejects without automatic re-embedding. `get` returns a record or null;
-list supports insertion-order limit/offset pagination (limit default 100/max
-1000). Delete accepts IDs or a nonempty filter and returns a deletion count.
+output rejects without automatic re-embedding. `get` returns a record or null.
+`list` returns a page `{ items, nextCursor }` in insertion order, with `limit`
+default 50 and maximum 200; pass `nextCursor` back as `cursor` for the next page
+(null on the last). The cursor is opaque and marks the collection and the last
+listed sequence, so inserts and deletes between pages never make a page skip or
+repeat a record. A cursor that does not decode or comes from another collection
+fails with `InvalidData`; malformed list, search and delete options, including a
+`limit` outside 1-200, fail with `InvalidConfiguration`. Delete accepts IDs or a
+nonempty filter and returns a deletion count.
+
+`metadataSchema`, an optional zod schema whose output is a JSON object, types
+the store's metadata and parses every content's metadata on insert, before the
+model call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`. The schema output is what the
+store saves, returns and builds filter tokens from.
 
 Filters use exact source URI/page and top-level scalar metadata equality combined
 with AND. Scalar types stay distinct, including null versus a missing key. No text
 filter or MongoDB query operators are exposed. Tessar indexes canonical internal
 filter tokens, so new metadata keys require no filter-field configuration or
 index-definition changes. These tokens add storage overhead; values producing a
-token over 32766 bytes reject before embedding rather than silently disappearing
-from the search index. Original metadata is preserved.
+token over 32766 UTF-8 bytes reject with `InvalidData` before embedding rather than
+silently disappearing from the search index. Original metadata is preserved.
+Text, metadata keys and values, source values and queries holding U+0000 or a
+lone surrogate also reject with `InvalidData` before the model call, with
+`details: { target, issues, index }` naming no value. Embedding outputs longer
+than 8192 dimensions, Vector Search's `numDimensions` maximum, reject with
+`InvalidData` before anything is written.
 
 ### Vector and keyword search
 
 All search methods take required nonblank query text and optional `{ topK,
-filter }`; topK defaults to 5 and filters restrict matches before topK. Results
+filter }`; topK defaults to 5, is at most 1000, and filters restrict matches before topK. Results
 contain `id`, `createdAt`, complete `content` and descending `score`, without vectors.
 
-- `search(query, { topK?, score_threshold?, filter? }?)` embeds the query and uses
+- `search(query, { topK?, scoreThreshold?, filter? }?)` embeds the query and uses
   native `$vectorSearch`. Unfiltered search is approximate (ANN) with
-  `numCandidates` = min(10000, 20 × topK); topK is a maximum, not a guarantee of
-  that many results. Filtered search, and topK above 10000, use `exact: true` and
-  rank the matching subset exactly, which can cost more on large collections.
+  `numCandidates` = min(10000, 20 × topK). It returns min(topK, matching records);
+  only index lag right after a write can return fewer. Filtered search uses `exact: true` and
+  ranks the matching subset exactly, which can cost more on large collections.
   MongoDB's cosine score [0, 1] is converted to shared cosine similarity [-1, 1];
-  optional score_threshold is an inclusive minimum in [-1, 1].
-- `searchBM25(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
+  optional scoreThreshold is an inclusive minimum in [-1, 1].
+- `searchText(query, { topK?, filter? }?)` uses MongoDB Search `$search` with an
   explicit BM25 similarity mapping. Scores are BM25 values, not cosine similarities.
 - `searchNative(query, { topK?, filter? }?)` uses ordinary MongoDB `$text` and
   `textScore`, with language `none`. It requires no mongot or BM25 service and adds
   no stemming or language inference. Native textScore is not BM25 or cosine.
 
 Both keyword methods treat plain literal terms as OR alternatives without exposing
-query operators, make no embedding calls and accept no score_threshold. No matches
+query operators, make no embedding calls and accept no scoreThreshold. No matches
 return []. Only insertion and vector search call the embedding model.
 
 Vector Search and BM25 require a compatible Atlas deployment or a self-managed

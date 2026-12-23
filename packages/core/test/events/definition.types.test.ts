@@ -3,7 +3,6 @@ import {
   stream as streamHooks,
 } from "../../src/events/type.js";
 import { expect, it } from "vitest";
-import type { HookSpec } from "../../src/events/definition.js";
 import { PluginHost } from "../../src/plugins/host.js";
 
 declare module "../../src/events/definition.js" {
@@ -31,9 +30,9 @@ it("infers hook payload and result from the string type map", async () => {
           // @ts-expect-error payload inferred from event map
           tessar.emit("typed.value", { count: "wrong" });
           // @ts-expect-error no legacy registration alias
-          tessar.on(streamHooks.started, () => {});
+          tessar.on(streamHooks.started, () => { });
           // @ts-expect-error typo is not a registered event name
-          tessar.hook("tool.befor", () => {});
+          tessar.hook("tool.befor", () => { });
         }
       },
     },

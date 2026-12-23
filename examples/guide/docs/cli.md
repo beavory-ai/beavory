@@ -134,7 +134,7 @@ Your answers add more:
 | Session | `src/sessions/chat.ts` with `createChatSession()`, and a `src/main.ts` that creates a Session and a Thread titled `First conversation`, sends your prompt with `followUp()` and streams the answer |
 | libSQL, PostgreSQL or MongoDB | `src/storage.ts`, which opens the connection and returns the storage plugin with a `close()` function; the backend package and its driver in `package.json`; the backend's variables in `.env.example`; a note in `README.md` |
 
-`src/main.ts` reads `OPENAI_API_KEY` and `OPENAI_MODEL`, and throws `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` when either is missing. It joins the command-line arguments into the prompt, so `npm start -- "What is Tessar?"` sends `What is Tessar?`. With a Session, it rejects a run that ends with status `failed` or `cancelled`, or that suspends to wait for an answer, so the process exits with an error instead of waiting.
+`src/main.ts` reads `OPENAI_API_KEY` and `OPENAI_MODEL`, and throws `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` when either is missing. It joins the command-line arguments into the prompt, so `npm start -- "What is Tessar?"` sends `What is Tessar?`. Without a Session, it calls `generate()` and throws when the outcome's `status` is not `completed`. With a Session, it rejects a run that ends with status `failed` or `cancelled`, or that suspends to wait for an answer, so the process exits with an error instead of waiting.
 
 Run `npm run typecheck` to check types without building, and `npm run build` to compile only.
 
@@ -176,10 +176,10 @@ Every generator follows the same rules:
 
 | Kind | Writes | Export | Use it by |
 | --- | --- | --- | --- |
-| `agent` | `src/agents/<name>.ts` | `create<Name>Agent(model)` returns an `Agent` | Calling it with a model, such as an `OpenAIChat` |
-| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `createTool()` | Adding it to an Agent's `tools` |
-| `controller` | `src/controllers/<name>.ts` | `create<Name>Controller({ agent, plugins? })` returns a `Controller` | Calling `initialize()` before use and `dispose()` when done |
-| `session` | `src/sessions/<name>.ts` | `create<Name>Session(controller, options?)` returns a `Promise<Session>` | Passing an initialized Controller |
+| `agent` | `src/agents/<name>.ts` | `create<Name>Agent(model)` returns an `Agent` typed with its ID | Calling it with a model, such as an `OpenAIChat` |
+| `tool` | `src/tools/<name>.ts` | `<name>Tool`, made with `defineTool()` | Adding it to an Agent's `tools` |
+| `controller` | `src/controllers/<name>.ts` | `create<Name>Controller({ agent, plugins? })` returns a `Controller` typed by its Agent | Calling `initialize()` before use and `dispose()` when done |
+| `session` | `src/sessions/<name>.ts` | `create<Name>Session(controller, options?)` returns a `Promise` of a `Session` typed by the Controller's Agent | Passing an initialized Controller |
 | `plugin` | `src/plugins/<name>.ts` | `<Name>Plugin`, a class implementing `Plugin` | Passing an instance to a Controller's `plugins` |
 | `graph` | `src/graphs/<name>.ts` | `<name>Graph`, a `Graph` | Registering it on a `Tessar` runtime or calling `run()` |
 
@@ -190,20 +190,20 @@ Every generator follows the same rules:
 ```ts
 import { Agent, type ModelSelection } from "@tessar/core";
 
-export function createResearcherAgent(model: ModelSelection): Agent {
+export function createResearcherAgent(model: ModelSelection) {
   return new Agent({ id: "researcher", model, instructions: "You are a helpful assistant." });
 }
 ```
 
-The Agent ID is the name you gave. Agent IDs must be unique in a process, so call the factory once and share the Agent. Replace the instructions, and add `tools` to the options. The factory takes the model as an argument, so several Agents can share one model connection.
+The Agent ID is the name you gave. Agent IDs must be unique in a process, so call the factory once and share the Agent. Replace the instructions, and add `tools` to the options. The factory takes the model as an argument, so several Agents can share one model connection. It has no return type annotation, so the Agent keeps the types TypeScript infers from its options: its ID and, once you add them, its `tools` and `contextSchema`.
 
 ### Tools
 
 ```ts
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-export const webSearchTool = createTool({
+export const webSearchTool = defineTool({
   name: "web-search",
   description: "TODO: Describe this tool.",
   inputSchema: z.object({ input: z.string() }),
@@ -221,15 +221,17 @@ The template echoes its input. Write a `description` that tells the model when t
 ```ts
 import { Controller, type Agent, type Plugin } from "@tessar/core";
 
-export function createMainController(options: { agent: Agent; plugins?: readonly Plugin[] }): Controller {
+// A accepts any Agent, like Controller itself, and keeps that Agent's types.
+export function createMainController<A extends Agent<any, any, any>>(options: { agent: A; plugins?: readonly Plugin[] }) {
   return new Controller({ id: "main", ...options });
 }
 ```
 
 ```ts
-import type { Controller, Session, SessionOptions } from "@tessar/core";
+import type { Agent, Controller, SessionOptions } from "@tessar/core";
 
-export function createChatSession(controller: Controller, options: SessionOptions = {}): Promise<Session> {
+// A keeps the Agent's types on the Session that createSession returns.
+export function createChatSession<A extends Agent<any, any, any>>(controller: Controller<A>, options: SessionOptions = {}) {
   return controller.createSession(options);
 }
 ```
@@ -246,6 +248,8 @@ const session = await createChatSession(controller, { scope: { userId: "user-42"
 await session.thread.create({ title: "Conversation" });
 // Subscribe to the session, then send messages with session.followUp().
 ```
+
+Both factories are generic over the Agent, so the Controller and its Sessions keep the Agent's types: when the Agent has a `contextSchema`, `session.followUp()` requires a matching `context`, and tool events are typed by the Agent's tools. You never write the type argument; TypeScript infers it from the `agent` you pass.
 
 Without an `id` in the options, each call creates a Session with a new ID. A Session needs a Thread before you send it messages: create one, as above, or pass `threadId` in the options to create and select one at once. See [Sessions and threads](sessions-and-threads.md).
 
@@ -297,8 +301,9 @@ npx @tessar/cli g graph review
 
 ```ts
 import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-export const reviewGraph = new Graph({ id: "review", state: { topic: last<string>(), summary: last<string>() } })
+export const reviewGraph = new Graph({ id: "review", state: { topic: last(z.string().optional()), summary: last(z.string().optional()) } })
   .node("prepare", (state) => ({ topic: state.topic ?? "review" }))
   .node("finish", (state) => ({ summary: `Finished ${state.topic}` }))
   .edge("prepare", "finish")
@@ -389,7 +394,7 @@ completed
 }
 ```
 
-A node that calls `ctx.emit(value)` adds a line such as `  write event {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
+A node that calls `ctx.progress(value)` adds a line such as `  write progress {"words":3}`. A failed run prints `failed: <code>: <message>` and exits with status 1; a run stopped by Ctrl+C or a stop signal is stored as `cancelled`, prints `cancelled: <code>: <message>` and exits with status 1 too. Input that does not fit the graph's state is rejected before the run starts, with the reason, such as `tessar: Unknown state field: bad`.
 
 ### Resume a paused run
 
@@ -411,27 +416,38 @@ Answer with JSON that matches the interruption's response schema:
 npx @tessar/cli graph resume publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e --answer '{"approved":true}'
 ```
 
-The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` sends the answer to the named interrupt only. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
+The run continues from where it paused, prints the same kind of progress and ends with its state. With one pending interrupt, `--answer` goes to it. A resume must answer every pending interrupt, so when several are pending, pass one object keyed by interrupt ID, such as `--answer '{"1:approve":{"approved":true},"1:legal":{"approved":false}}'`. `--interrupt <id>` names the interrupt the answer is for; it is accepted only when that interrupt is the only one pending, and with several pending the CLI refuses it (`This run has several interrupts (...) and a resume answers them all`), because a resume cannot leave some unanswered. A run that is no longer suspended is rejected, for example `tessar: Run ... is completed, not suspended`.
+
+### Recover a crashed run
+
+A run whose process died, for example killed in the middle of a node, stays `running`. Once its 5-minute lease expires, continue it from the step after its last stored one:
+
+```sh
+npx @tessar/cli graph recover publish ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e
+```
+
+It prints like `run`. A run whose lease is still live, or that is not `running`, is rejected with `GraphRunConflict`; see [Recover a crashed run](../reference/graph.md#recover-a-crashed-run).
 
 ### List runs
 
 ```sh
 npx @tessar/cli graph runs publish
 npx @tessar/cli graph runs publish --status suspended
+npx @tessar/cli graph runs publish --limit 20 --cursor <cursor>
 ```
 
 ```text
 ee35eea5-f5b5-4338-aaa1-f680b6ee8e7e  suspended  2026-12-18T08:53:46.010Z
 ```
 
-Each line is a run ID, its status and when it last changed, newest first. `--status` filters by `running`, `suspended`, `completed`, `failed` or `cancelled`. The CLI shows the first page only and prints `More runs not shown.` when there are more.
+Each line is a run ID, its status and when it was created, newest created first. `--status` filters by `running`, `suspended`, `completed`, `failed` or `cancelled`. `--limit` sets the page size (1 to 200). When there are more runs, the last line is `Next cursor: <cursor>`; pass that value as `--cursor` to print the next page. A cursor belongs to one graph and one `--status`: repeat the same `--status` with it, or the CLI rejects it with `Cursor belongs to another query`. `--limit` may change between pages.
 
 ### Memory and database stores
 
-Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
+Every graph command starts a new process and ends it when it finishes. A `MemoryGraphStore` keeps runs in that process, so they are gone when `run` returns. `run` works with any store, but `resume`, `recover` and `runs` need runs that outlive the process. With a memory store, the CLI says so:
 
 ```text
-This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume or list runs from the CLI.
+This graph uses MemoryGraphStore, so its runs end with the process. Register a persistent GraphStore to resume, recover or list runs from the CLI.
 ```
 
 Register a database store for any graph you want to resume from the CLI: `createLibsqlGraphStore`, `createPostgresqlGraphStore` or `createMongoDBGraphStore`, from the `/graph` entry of each database package. See [Graphs](graph.md) and the [graph store reference](../reference/graph.md#database-stores).

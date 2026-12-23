@@ -1,17 +1,20 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createServer as createSocketServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { LocalSandbox, type SandboxProcess } from "../src/index.js";
-import { findExecutable } from "../src/local.js";
+import { findExecutable, gitOptions, gitProfile } from "../src/local.js";
+import { commandDirectory } from "../src/options.js";
 
 const SUPPORTED = process.platform === "darwin" || (process.platform === "linux"
   && spawnSync("bwrap", ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "true"]).status === 0);
+const NO_PERMISSIONS = 0o000;
+const OWNER_PERMISSIONS = 0o700;
 let root: string, server: Server, port: number;
 let sandbox: LocalSandbox | undefined;
 
@@ -39,8 +42,8 @@ async function run(child: SandboxProcess) {
   return { stdout, exitCode: exit.exitCode };
 }
 
-function shell(command: string) {
-  return sandbox!.spawn("/bin/sh", { args: ["-c", command] });
+function shell(command: string, cwd?: string) {
+  return sandbox!.spawn("/bin/sh", { args: ["-c", command], ...(cwd === undefined ? {} : { cwd }) });
 }
 
 it.runIf(process.platform === "win32")("rejects Windows, naming the supported platforms", () => {
@@ -65,6 +68,17 @@ it("rejects blank allowed domains", () => {
   }));
 });
 
+it("resolves a command directory inside root and rejects one outside", () => {
+  expect(commandDirectory("/r", undefined, posix)).toBe("/r");
+  expect(commandDirectory("/r", "a/b", posix)).toBe("/r/a/b");
+  expect(commandDirectory("/r", "/r/a", posix)).toBe("/r/a");
+  // A name starting with dots stays inside; a path that leaves and comes back resolves inside.
+  expect(commandDirectory("/r", "..a", posix)).toBe("/r/..a");
+  expect(commandDirectory("/r", "/r/a/../b", posix)).toBe("/r/b");
+  for (const cwd of ["..", "/", "/rx", 5 as never])
+    expect(() => commandDirectory("/r", cwd, posix)).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
 it.runIf(SUPPORTED)("describes a local process sandbox at the real root", () => {
   sandbox = new LocalSandbox({ root });
   expect(sandbox.isolation).toBe("process");
@@ -84,6 +98,19 @@ it.runIf(SUPPORTED)("refuses to spawn after close", async () => {
   sandbox = new LocalSandbox({ root });
   await sandbox.close();
   await expect(shell("true")).rejects.toMatchObject({ code: "SandboxClosed" });
+});
+
+// root ignores directory permissions, so chmod cannot deny it a directory.
+it.runIf(SUPPORTED && process.getuid?.() !== 0)("rejects a cwd under a directory it cannot enter with InvalidConfiguration", async () => {
+  await mkdir(join(root, "locked", "sub"), { recursive: true });
+  await chmod(join(root, "locked"), NO_PERMISSIONS);
+  try {
+    sandbox = new LocalSandbox({ root });
+    for (const cwd of ["locked/sub", "locked"])
+      await expect(shell("true", cwd)).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining(cwd) });
+  } finally {
+    await chmod(join(root, "locked"), OWNER_PERMISSIONS);
+  }
 });
 
 it.runIf(SUPPORTED)("reaches allowed domains through the proxy and refuses others", async () => {
@@ -315,13 +342,15 @@ it.runIf(SUPPORTED && process.platform === "linux" && existsSync(WSL_SHARED))("c
   const directory = join(WSL_SHARED, `tessar-late-${randomUUID()}`);
   const socket = join(directory, "late.sock");
   const host = createSocketServer((connection) => connection.end());
-  const child = await sandbox.spawn(process.execPath, { args: ["-e", `
+  const child = await sandbox.spawn(process.execPath, {
+    args: ["-e", `
     process.stdout.write("ready\\n");
     process.stdin.once("data", () => {
       const connection = require("node:net").connect(process.argv[1]);
       connection.on("connect", () => { process.stdout.write("CONNECTED\\n"); connection.destroy(); process.exit(); });
       connection.on("error", (error) => { process.stdout.write(error.code + "\\n"); process.exit(); });
-    });`, socket] });
+    });`, socket]
+  });
   try {
     const reader = child.stdout.getReader();
     expect(new TextDecoder().decode((await reader.read()).value)).toBe("ready\n");
@@ -368,4 +397,26 @@ it.runIf(SUPPORTED)("adds at most one exit listener however many sandboxes are o
     process.off("warning", onWarning);
     await Promise.all(sandboxes.map((each) => each.close()));
   }
+});
+
+it("pins .git and keeps its hooks, config and info read-only in the bubblewrap options and the macOS profile", async () => {
+  await mkdir(join(root, ".git", "hooks"), { recursive: true });
+  await mkdir(join(root, ".git", "info"));
+  await writeFile(join(root, ".git", "config"), "");
+  const git = join(realpathSync(root), ".git");
+  const [hooks, config, info] = ["hooks", "config", "info"].map((name) => join(git, name));
+  expect(gitOptions(realpathSync(root))).toEqual(["--bind", git, git, "--ro-bind", hooks, hooks, "--ro-bind", config, config, "--ro-bind", info, info]);
+  expect(gitProfile(realpathSync(root))).toEqual({
+    parameters: { GIT0: git, GIT1: hooks, GIT2: config, GIT3: info },
+    rules: ['(deny file-write* (literal (param "GIT0")) (subpath (param "GIT1")) (literal (param "GIT2")) (subpath (param "GIT3")))'],
+  });
+});
+
+it("keeps a .git file, which names the git directory, read-only, and adds nothing without .git", async () => {
+  expect(gitOptions(realpathSync(root))).toEqual([]);
+  expect(gitProfile(realpathSync(root))).toEqual({ parameters: {}, rules: [] });
+  await writeFile(join(root, ".git"), "gitdir: /elsewhere\n");
+  const git = join(realpathSync(root), ".git");
+  expect(gitOptions(realpathSync(root))).toEqual(["--ro-bind", git, git]);
+  expect(gitProfile(realpathSync(root)).rules).toEqual(['(deny file-write* (literal (param "GIT0")))']);
 });

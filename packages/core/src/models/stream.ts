@@ -15,6 +15,7 @@ import type {
 import { PartLifecycle } from "./parts.js";
 import { immutable } from "../helpers/json.js";
 import { abortable } from "../engine/abort.js";
+import { adapterUsage } from "../trace/usage.js";
 
 export function isModelAdapter(value: unknown): value is ModelAdapter {
   return (
@@ -77,20 +78,20 @@ export function bindExecutionModel(
   direct?: ModelAdapter,
   override?: ModelRef,
 ): ModelAdapter {
-  const ref = override ?? position.modelRef;
+  const ref = override ?? position.model;
   const changed =
-    ref.providerId !== position.modelRef.providerId ||
-    ref.connectionId !== position.modelRef.connectionId;
+    ref.providerId !== position.model.providerId ||
+    ref.connectionId !== position.model.connectionId;
   const adapter = selectAdapter(registry, ref, direct);
   if (
     !changed &&
     position.modelConnection &&
     canonicalJson(position.modelConnection) !==
-      canonicalJson(adapter.connection ?? null)
+    canonicalJson(adapter.connection ?? null)
   )
     fail("ModelContextIncompatible", "Execution model connection changed");
   if (changed) delete position.modelOptions;
-  position.modelRef = {
+  position.model = {
     ...ref,
     ...(adapter.ref.connectionId
       ? { connectionId: adapter.ref.connectionId }
@@ -101,6 +102,16 @@ export function bindExecutionModel(
   return adapter;
 }
 
+function acceptedUsage(chunk: ModelChunk): ModelChunk {
+  if (chunk.type === "usage")
+    return { ...chunk, usage: adapterUsage(chunk.usage) };
+  if (chunk.type === "response" && chunk.response.usage != null)
+    return {
+      ...chunk,
+      response: { ...chunk.response, usage: adapterUsage(chunk.response.usage) },
+    };
+  return chunk;
+}
 function record(error: unknown, ref: ModelRef): void {
   errorInfo(error, {
     source: "provider",
@@ -133,7 +144,7 @@ export async function* streamModel(
     iterator = adapter.stream(request, context)[Symbol.asyncIterator]();
     while (true) {
       context.signal.throwIfAborted();
-      const { done, value: chunk } = await abortable(
+      const { done, value } = await abortable(
         iterator.next(), context.signal, () => context.signal.reason,
       );
       if (done) {
@@ -141,6 +152,7 @@ export async function* streamModel(
         break;
       }
       context.signal.throwIfAborted();
+      const chunk = acceptedUsage(value);
       parts.accept(chunk);
       if (chunk.type === "response") responded = true;
       if (chunk.type !== "usage" && chunk.type !== "response")
@@ -155,7 +167,7 @@ export async function* streamModel(
   } finally {
     if (iterator) {
       const open = iterator;
-      void Promise.resolve().then(() => open.return?.()).catch(() => {});
+      void Promise.resolve().then(() => open.return?.()).catch(() => { });
     }
     for (const end of parts.interrupted()) await observe?.(end);
   }

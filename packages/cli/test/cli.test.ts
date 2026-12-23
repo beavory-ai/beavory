@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { TessarCLI } from "../src/cli.js";
+import { USAGE as GRAPH_USAGE } from "../src/graph/command.js";
 import type { ScaffoldMetadata } from "../src/scaffolding/templates.js";
 import { defaultProjectOptions } from "../src/scaffolding/project-options.js";
 import { TessarError } from "@tessar/core";
@@ -133,5 +134,13 @@ describe("CLI scaffolding", () => {
     await cli.run(["--version"]);
     expect(output.join("\n")).toContain("tool");
     expect(output.at(-1)).toBe("0.1.0");
+  });
+  it("lists every graph command with the usage its parser prints", async () => {
+    const { cli, output } = await fixture();
+    await cli.run(["--help"]);
+    const help = output.join("\n");
+    for (const usage of Object.values(GRAPH_USAGE)) expect(help).toContain(`  ${usage.replace(/^Usage: /, "")}\n`);
+    for (const line of ["tessar new <name>", "tessar generate <agent|tool|controller|session|plugin|graph> <name>", "tessar g <agent|tool|controller|session|plugin|graph> <name>"])
+      expect(help).toContain(`  ${line}\n`);
   });
 });

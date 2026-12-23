@@ -1,8 +1,10 @@
 import type Database from "libsql";
 import { expect, it } from "vitest";
+import { z } from "zod";
+import type { Page } from "@tessar/core";
 import { LibsqlVectorStore, type LibsqlVectorStoreOptions } from "@tessar/libsql/vector";
 import * as storage from "../src/index.js";
-import type { Chunk, Content, EmbeddingModel, TextSearchOptions, TextSearchResult, VectorCollectionInfo, VectorRecord, VectorSearchOptions, VectorSearchResult, VectorStore } from "@tessar/rag";
+import type { Chunk, Content, EmbeddingModel, TextSearchOptions, VectorCollectionInfo, VectorRecord, VectorSearchOptions, SearchResult, VectorStore } from "@tessar/rag";
 
 it("exposes independent vector storage with generated identity and dates", () => {
   expect(typeof LibsqlVectorStore).toBe("function");
@@ -17,25 +19,39 @@ it("exposes independent vector storage with generated identity and dates", () =>
     const content = {} as Content;
     const ids: Promise<string[]> = store.insert([chunk, content]);
     const info: Promise<VectorCollectionInfo> = store.info();
+    const typed = new LibsqlVectorStore({ ...config, metadataSchema: z.object({ team: z.string(), year: z.string().transform(Number) }) });
+    const typedContract: VectorStore<{ team: string; year: number }, { team: string; year: string }> = typed;
+    typed.insert([{ text: "a", format: "text", metadata: { team: "core", year: "2026" } }]);
+    // @ts-expect-error insert takes the schema input
+    typed.insert([{ text: "a", format: "text", metadata: { team: "core", year: 2026 } }]);
+    const year: Promise<number | undefined> = typed.get("id").then(record => record?.content.metadata.year);
+    typed.list({ filter: { metadata: { year: 2026 } } });
+    // @ts-expect-error filters match the stored schema output
+    typed.list({ filter: { metadata: { year: "2026" } } });
+    // @ts-expect-error metadata must be JSON
+    new LibsqlVectorStore({ ...config, metadataSchema: z.object({ when: z.date() }) });
+    // @ts-expect-error metadataSchema describes an object
+    new LibsqlVectorStore({ ...config, metadataSchema: z.string() });
+    void [typedContract, year];
     // @ts-expect-error dimensions are inferred, not configured on the store
     new LibsqlVectorStore({ ...config, dimensions: 2 });
     const record: Promise<VectorRecord | null> = store.get("id");
-    const list: Promise<VectorRecord[]> = store.list({ limit: 10, offset: 0, filter: { source: { page: 3 } } });
-    const options: VectorSearchOptions = { topK: 5, score_threshold: 0.7, filter: { metadata: { project: "handbook" } } };
-    const results: Promise<VectorSearchResult[]> = store.search("question", options);
+    const list: Promise<Page<VectorRecord>> = store.list({ limit: 10, cursor: "next", filter: { source: { page: 3 } } });
+    const options: VectorSearchOptions = { topK: 5, scoreThreshold: 0.7, filter: { metadata: { project: "handbook" } } };
+    const results: Promise<SearchResult[]> = store.search("question", options);
     store.search("question");
     store.search("question", {});
     const textOptions: TextSearchOptions = { topK: 5, filter: { source: { page: 3 } } };
-    const textResults: Promise<TextSearchResult[]> = store.searchBM25("manual", textOptions);
-    store.searchBM25("manual");
+    const textResults: Promise<SearchResult[]> = store.searchText("manual", textOptions);
+    store.searchText("manual");
     // @ts-expect-error text query must be a string
-    store.searchBM25([1, 2]);
+    store.searchText([1, 2]);
     // @ts-expect-error required query is positional
-    store.searchBM25({ query: "manual" });
+    store.searchText({ query: "manual" });
     // @ts-expect-error cosine threshold does not apply to BM25
-    store.searchBM25("manual", { score_threshold: 0.7 });
+    store.searchText("manual", { scoreThreshold: 0.7 });
     // @ts-expect-error text is not a metadata/source filter
-    store.searchBM25("manual", { filter: { text: "manual" } });
+    store.searchText("manual", { filter: { text: "manual" } });
     // @ts-expect-error search embeds text, not raw vector input
     store.search([1, 2]);
     // @ts-expect-error options must be an object
@@ -43,8 +59,8 @@ it("exposes independent vector storage with generated identity and dates", () =>
     store.search("question", { filter: { metadata: { project: "handbook" } } });
     // @ts-expect-error text filtering is not supported
     store.search("question", { filter: { text: "manual" } });
-    // @ts-expect-error score_threshold is numeric
-    store.search("question", { score_threshold: "0.7" });
+    // @ts-expect-error scoreThreshold is numeric
+    store.search("question", { scoreThreshold: "0.7" });
     // @ts-expect-error vector is required outside the options object
     store.search({ vector: [1, 2], topK: 5 });
     // @ts-expect-error vector is required

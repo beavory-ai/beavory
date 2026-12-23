@@ -20,6 +20,14 @@ test.each(["\n", "\r\n", "\r"])("parses fragmented UTF-8 and %j line endings wit
   expect(events).toEqual([event, event]);
 });
 
+test("ignores the server's keep-alive comments between events", async () => {
+  const keepAlive = ": keep-alive\n\n";
+  const client = clientFor(new Response(bytes(keepAlive + frame + keepAlive + keepAlive + frame + keepAlive), { headers: { "content-type": "text/event-stream" } }));
+  const events = [];
+  for await (const value of await client.getAgent("a").stream("hello")) events.push(value);
+  expect(events).toEqual([event, event]);
+});
+
 test("parses whole frames in one chunk and a CRLF split across chunks, even with an empty chunk between", async () => {
   const crlf = frame.replaceAll("\n", "\r\n");
   const chunks = [crlf + crlf.slice(0, -1), "", "\n" + crlf.slice(0, 7), crlf.slice(7)];
@@ -36,13 +44,15 @@ test("all streaming endpoints are eager and use JSON input without serializing s
   const signal = new AbortController().signal;
   const streams = [
     await client.getAgent("a").stream("hello", { signal }),
-    await client.getAgent("a").resume({ threadId: "t", interruptId: "i", value: true }, { signal }),
+    await client.getAgent("a").stream({ resume: { interrupt: { id: "i", threadId: "t" }, value: true } }, { signal }),
     await client.getAgent("a").sessions.get("s").state.stream({ signal }),
   ];
   expect(fetcher).toHaveBeenCalledTimes(3);
-  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/resume", "http://test/api/agents/a/sessions/s/state/stream"]);
-  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual(['{"input":"hello","options":{}}', '{"threadId":"t","interruptId":"i","value":true}', undefined]);
-  expect(fetcher.mock.calls[0]![1]).toMatchObject({ signal, credentials: "include" });
+  expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(["http://test/api/agents/a/stream", "http://test/api/agents/a/stream", "http://test/api/agents/a/sessions/s/state/stream"]);
+  const id = JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.id;
+  expect(fetcher.mock.calls.map(([, init]) => init!.body)).toEqual([`{"input":"hello","options":{"id":"${id}"}}`, '{"resume":{"interrupt":{"id":"i","threadId":"t"},"value":true},"options":{}}', undefined]);
+  expect(fetcher.mock.calls[0]![1]).toMatchObject({ credentials: "include" });
+  expect(fetcher.mock.calls[2]![1]).toMatchObject({ signal });
   expect(new Headers(fetcher.mock.calls[0]![1]!.headers).get("authorization")).toBe("token");
   for (const stream of streams) for await (const value of stream) expect(value).toEqual(event);
 });
@@ -66,16 +76,92 @@ test("break cancels/releases the reader and a stream cannot be consumed twice", 
   expect(() => stream[Symbol.asyncIterator]()).toThrowError(expect.objectContaining({ code: "ConsumerAlreadyAttached" }));
 });
 
-test("abort before iteration releases the body and preserves reason", async () => {
+/** Answers the stream request with `response` and the abort route with `abort` (204 by default), recording each request in order. */
+function abortable(response: Response, abort: () => Response = () => new Response(null, { status: 204 })) {
+  const order: string[] = [];
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async url => {
+    order.push(new URL(String(url)).pathname);
+    return order.length === 1 ? response : abort();
+  });
+  return { order, fetcher, client: new TessarClient({ baseURL: "http://test", fetch: fetcher }) };
+}
+const cancelledFrame = `event: state.changed\ndata: ${JSON.stringify({ ...event, payload: { state: { ...state, status: "cancelled" } } })}\n\n`;
+
+test("aborting the signal of an open stream aborts the execution and keeps reading until the cancelled state", async () => {
+  let server!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start(c) { server = c; c.enqueue(new TextEncoder().encode(frame)); } });
+  const abort = new AbortController();
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1", "tessar-thread-id": "t1" } }), () => {
+    // Like the server: the run ends cancelled and its stream closes.
+    server.enqueue(new TextEncoder().encode(cancelledFrame));
+    server.close();
+    return new Response(null, { status: 204 });
+  });
+  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
+  const statuses = [];
+  for await (const value of stream) {
+    statuses.push(value.payload.state.status);
+    if (statuses.length === 1) abort.abort(new DOMException("Stop", "AbortError"));
+  }
+  expect(statuses).toEqual(["idle", "cancelled"]);
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
+});
+
+test("a stream whose abort the server refuses releases the body and rejects with the reason", async () => {
   const cancel = vi.fn();
   const body = new ReadableStream<Uint8Array>({ cancel });
   const abort = new AbortController();
-  const stream = await clientFor(new Response(body, { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi", { signal: abort.signal });
+  const { order, client } = abortable(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "s1" } }),
+    () => Response.json({ error: { source: "tessar", name: "TessarError", code: "StreamNotFound", message: "gone", retryable: false } }, { status: 404 }));
+  const stream = await client.getAgent("a").stream("hi", { signal: abort.signal, id: "s1" });
   const reason = new DOMException("Stop", "AbortError");
   abort.abort(reason);
   await vi.waitFor(() => expect(body.locked).toBe(false));
   expect(cancel).toHaveBeenCalledTimes(1);
+  // The response had arrived, so a 404 is not retried.
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/s1/abort"]);
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toBe(reason);
+});
+
+test("abort() on a stream without a stream id throws InvalidState and keeps it open; a malformed id header releases the body", async () => {
+  const stream = await clientFor(new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
+  await expect(stream.abort()).rejects.toMatchObject({ name: "TessarClientError", code: "InvalidState" });
+  const events = [];
+  for await (const value of stream) events.push(value);
+  expect(events).toEqual([event]);
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ cancel });
+  await expect(clientFor(new Response(body, { headers: { "content-type": "text/event-stream", "tessar-stream-id": "%E0%A4%A" } })).getAgent("a").stream("hi"))
+    .rejects.toMatchObject({ code: "InvalidResponse" });
+  expect(cancel).toHaveBeenCalledTimes(1);
+});
+
+test("a state stream exposes its ids from the headers and abort() aborts the execution, then closes the stream", async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(new TextEncoder().encode(frame)); }, cancel });
+  const { order, fetcher, client } = abortable(new Response(body, {
+    headers: {
+      "content-type": "text/event-stream", "tessar-stream-id": encodeURIComponent("Việt Nam"), "tessar-thread-id": "t1",
+    }
+  }));
+  const stream = await client.getAgent("a").stream("hi", { scope: { team: "a" } });
+  expect([stream.id, stream.threadId]).toEqual(["Việt Nam", "t1"]);
+  const iterator = stream[Symbol.asyncIterator]();
+  expect((await iterator.next()).value).toEqual(event);
+  await stream.abort("done");
+  expect(order).toEqual(["/api/agents/a/stream", "/api/agents/a/streams/Vi%E1%BB%87t%20Nam/abort"]);
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ reason: "done", scope: { team: "a" } });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect((await iterator.next()).done).toBe(true);
+
+  const session = abortable(new Response(bytes(frame), { headers: { "content-type": "text/event-stream", "tessar-thread-id": "t2" } }));
+  const state = await session.client.getAgent("a").sessions.get("s").state.stream();
+  expect([state.id, state.threadId]).toEqual([null, "t2"]);
+  await state.abort("stop");
+  expect(session.order).toEqual(["/api/agents/a/sessions/s/state/stream", "/api/agents/a/sessions/s/abort"]);
+  expect(JSON.parse(String(session.fetcher.mock.calls[1]![1]!.body))).toEqual({ reason: "stop" });
+  const bare = await clientFor(new Response(bytes(frame), { headers: { "content-type": "text/event-stream" } })).getAgent("a").stream("hi");
+  expect([bare.id, bare.threadId]).toEqual([null, null]);
 });
 
 test("reader failures keep their native identity", async () => {
@@ -103,44 +189,67 @@ test("oversized SSE data and partial lines reject and release the reader", async
 });
 
 const graphEvents = [
-  { type: "run.start", graphId: "g", runId: "r" },
+  { type: "graph.started", graphId: "g", runId: "r", startedAt: "2026-01-01T00:00:00.000Z" },
   { type: "step.start", step: 0, nodes: ["a"] },
-  { type: "node.event", step: 0, node: "a", data: { note: "hi" } },
+  { type: "node.progress", step: 0, node: "a", progress: { note: "hi" } },
   { type: "node.end", step: 0, node: "a", update: { log: "a" } },
   { type: "step.end", step: 0, state: { log: ["a"] } },
-  { type: "graph.completed", result: { status: "completed", state: { log: ["a"] }, steps: [] } },
+  {
+    type: "graph.end",
+    outcome: { graphId: "g", runId: "r", status: "completed", state: { log: ["a"] }, interrupts: [], error: null, startedAt: "2026-01-01T00:00:00.000Z", endedAt: "2026-01-01T00:00:01.000Z" },
+  },
 ];
 const graphFrames = (events: { type: string }[], name = (event: { type: string }) => event.type) =>
   events.map((event, index) => `event: ${name(event)}\ndata: ${JSON.stringify(event)}\nid: ${index + 1}\n\n`).join("");
+/** A graph stream response, which names its run in the `tessar-run-id` header. */
+const graphResponse = (text: string, runId: string | null = "r") =>
+  new Response(bytes(text), { headers: { "content-type": "text/event-stream", ...(runId === null ? {} : { "tessar-run-id": runId }) } });
 
-test("graph event streams yield every event in order", async () => {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+test("graph event streams yield every event in order and name their run from the header", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), encodeURIComponent("заказ 1")));
   const client = new TessarClient({ baseURL: "http://test", fetch: fetcher });
   const events = [];
-  for await (const value of await client.getGraph("g").stream({ text: "hi" })) events.push(value);
+  const stream = await client.getGraph("g").stream({ text: "hi" });
+  expect(stream.runId).toBe("заказ 1");
+  for await (const value of stream) events.push(value);
   expect(events).toEqual(graphEvents);
   const [url, init] = fetcher.mock.calls[0]!;
   expect(String(url)).toBe("http://test/api/graphs/g/stream");
-  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" } });
-  fetcher.mockResolvedValue(new Response(bytes(graphFrames(graphEvents)), { headers: { "content-type": "text/event-stream" } }));
+  expect(JSON.parse(String(init!.body))).toEqual({ input: { text: "hi" }, options: { runId: expect.stringMatching(/^[0-9a-f-]{36}$/) } });
+  fetcher.mockResolvedValue(graphResponse(graphFrames(graphEvents)));
   const resumed = [];
-  for await (const value of await client.getGraph("g").runs.get("r").resumeStream({ "0:a": true })) resumed.push(value);
+  const interrupt = { id: "0:a", node: "a", definitionId: "d", definitionVersion: 1, payload: null, responseJsonSchema: {} };
+  for await (const value of await client.getGraph("g").stream({ resume: { runId: "r", answers: [{ interrupt, value: true }] } })) resumed.push(value);
   expect(resumed).toHaveLength(graphEvents.length);
-  expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/runs/r/resume/stream");
+  expect(String(fetcher.mock.calls[1]![0])).toBe("http://test/api/graphs/g/stream");
+  expect(JSON.parse(String(fetcher.mock.calls[1]![1]!.body))).toEqual({ resume: { runId: "r", answers: [{ interrupt: { id: "0:a" }, value: true }] }, options: {} });
 });
 
-test("a graph event with a mismatched or unknown type is rejected", async () => {
-  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }])]) {
-    const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+test("a graph stream without its run id header names the run the call sent; a malformed header is rejected", async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(graphResponse(graphFrames(graphEvents), null));
+  const stream = await new TessarClient({ baseURL: "http://test", fetch: fetcher }).getGraph("g").stream({});
+  expect(stream.runId).toBe(JSON.parse(String(fetcher.mock.calls[0]![1]!.body)).options.runId);
+  const malformed = graphResponse(graphFrames(graphEvents), "%E0%A4%A");
+  const cancel = vi.spyOn(malformed.body!, "cancel");
+  await expect(clientFor(malformed).getGraph("g").stream({})).rejects.toMatchObject({ code: "InvalidResponse" });
+  expect(cancel).toHaveBeenCalled();
+});
+
+test("a graph event with a mismatched or unknown type, or an outcome of the wrong status, is rejected", async () => {
+  const suspendedAsEnd = { ...graphEvents.at(-1)!, outcome: { ...(graphEvents.at(-1) as { outcome: object }).outcome, status: "suspended" } };
+  for (const text of [graphFrames(graphEvents.slice(0, 1), () => "step.start"), graphFrames([{ type: "made.up" }]), graphFrames([suspendedAsEnd])]) {
+    const client = clientFor(graphResponse(text));
     const stream = await client.getGraph("g").stream({});
     await expect((async () => { for await (const _value of stream); })()).rejects.toMatchObject({ code: "InvalidResponse" });
   }
 });
 
-test("a graph run.start event must include its run ID", async () => {
-  const malformed = { type: "run.start", graphId: "g" };
+test.each([
+  ["run ID", { type: "graph.started", graphId: "g", startedAt: "2026-01-01T00:00:00.000Z" }],
+  ["start time", { type: "graph.started", graphId: "g", runId: "r" }],
+])("a graph.started event must include its %s", async (_field, malformed) => {
   const text = graphFrames([malformed]);
-  const client = clientFor(new Response(bytes(text), { headers: { "content-type": "text/event-stream" } }));
+  const client = clientFor(graphResponse(text));
   const stream = await client.getGraph("g").stream({});
   await expect(stream[Symbol.asyncIterator]().next()).rejects.toMatchObject({ code: "InvalidResponse" });
 });

@@ -12,7 +12,7 @@ import {
   type SpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
-import type { EventContext, MessageData } from "@tessar/core";
+import type { EventContext, MessageData, StreamOutcomeStatus } from "@tessar/core";
 import type {
   OpenTelemetryOptions,
   ObservationType,
@@ -20,7 +20,7 @@ import type {
   ExecutionTrace,
   ThreadTraceState,
 } from "./types.js";
-import { observationAttributes } from "./attributes.js";
+import { TRACE_ATTRIBUTE, observationAttributes } from "./attributes.js";
 
 export const time = (event: EventContext, recorded?: string | null) =>
   recorded || event.timestamp
@@ -101,14 +101,14 @@ export function createTracing(
     if (event.agentId) span.setAttribute("gen_ai.agent.id", event.agentId);
     if (type === "tool") span.setAttribute("gen_ai.tool.name", name);
     span.setAttribute(
-      "tessar.trace.name",
+      TRACE_ATTRIBUTE.TRACE_NAME,
       options.traceName ??
-        (event.sessionId
-          ? `${event.agentId ?? "agent"} / ${event.threadId}`
-          : (event.agentId ?? "agent")),
+      (event.sessionId
+        ? `${event.agentId ?? "agent"} / ${event.threadId}`
+        : (event.agentId ?? "agent")),
     );
     if (options.tags?.length)
-      span.setAttribute("tessar.trace.tags", [...options.tags]);
+      span.setAttribute(TRACE_ATTRIBUTE.TRACE_TAGS, [...options.tags]);
     return span;
   };
   const end = (
@@ -121,7 +121,7 @@ export function createTracing(
     const recorded = time(event, endedAt) ?? observed;
     if (endedAt)
       span.setAttribute(
-        "tessar.metadata.recordEndedAt",
+        TRACE_ATTRIBUTE.METADATA_PREFIX + "recordEndedAt",
         JSON.stringify(endedAt),
       );
     span.end(
@@ -244,7 +244,7 @@ export function createTracing(
   };
   const finish = (
     event: EventContext,
-    status: string,
+    status: StreamOutcomeStatus,
     error?: { message: string } | null,
     output?: readonly MessageData[],
     endedAt?: string | null,
@@ -278,8 +278,8 @@ export function createTracing(
         : (output ?? state.output),
       metadata: { status },
       ...(status === "suspended" ||
-      status === "cancelled" ||
-      status === "interrupted"
+        status === "cancelled" ||
+        status === "interrupted"
         ? { level: "WARNING" as const }
         : {}),
     });

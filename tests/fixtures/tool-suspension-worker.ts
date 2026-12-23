@@ -6,20 +6,21 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   checkpoint,
   stream,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { z } from "zod";
 
 const [command, filename] = process.argv.slice(2) as [string, string];
-const ask = createTool({
+const ask = defineTool({
+  payloadSchema: z.json(),
   name: "ask",
   description: "Ask",
   inputSchema: z.object({}),
-  resumeSchema: z.string().min(1),
+  responseSchema: z.string().min(1),
   execute: (_input, context) => {
     appendFileSync(filename + ".calls", "execute\n");
     return context.suspend({ question: "Choose" });
@@ -30,7 +31,7 @@ const ask = createTool({
   },
 });
 const starting = command === "start" || command === "crash-wait";
-const model = new ScriptedProvider(
+const model = new MockModel(
   starting
     ? [
       {
@@ -40,7 +41,7 @@ const model = new ScriptedProvider(
               {
                 type: "tool-call",
                 toolCallId: "call",
-                name: "ask",
+                toolName: "ask",
                 arguments: {},
               },
             ]),
@@ -52,9 +53,11 @@ const model = new ScriptedProvider(
 );
 const database = new Database(filename);
 database.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000");
+// The answer is read from the command line, so the worker resumes through the untyped Agent.
+const agent: Agent = new Agent({ id: "assistant", model, tools: { ask } });
 const controller = new Controller({
   id: "host",
-  agent: new Agent({ id: "assistant", model, tools: { ask } }),
+  agent,
   plugins: [
     new LibsqlStoragePlugin({ database }),
     {
@@ -114,13 +117,13 @@ try {
           sessionId: session.id,
           threadId: event.threadId,
           streamId: event.streamId,
-          interruptId: event.payload.interrupt.id,
+          interruptId: event.payload.interrupt!.id,
         }),
       );
       console.log(
         JSON.stringify({
           status: "suspended",
-          payload: event.payload.interrupt.payload,
+          payload: event.payload.interrupt!.payload,
         }),
       );
       finish();
@@ -129,7 +132,7 @@ try {
       console.log(
         JSON.stringify({
           status: event.payload.status,
-          output: event.payload.output,
+          messages: event.payload.messages,
         }),
       );
       finish();
@@ -137,7 +140,7 @@ try {
   });
   if (starting) await session.followUp(new HumanMessage("ask"));
   else if (command === "recover") await session.recover({ streamId: ids.streamId });
-  else await session.resume({ interruptId: ids.interruptId, value: "selected" });
+  else await session.resume({ interrupt: { id: ids.interruptId }, value: "selected" });
   await done;
 } finally {
   await controller.dispose();

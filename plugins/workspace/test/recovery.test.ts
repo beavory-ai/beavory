@@ -1,15 +1,21 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, HumanMessage, MessageCodec, TessarError, type PluginContext } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
-import { createTool, type Tool } from "@tessar/core/tool";
+import { AssistantMessage, HumanMessage, MessageCodec, TessarError, stream as streamEvents, type ToolMessage, type PluginContext, type StreamEvent } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
+import { defineTool, type Tool, type ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createApplyPatch, createEditFile, WorkspacePlugin, type PatchRecoveryDecision } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
 const path = "orders.ts";
 const input = { path, edits: [{ oldText: "pending", newText: "paid" }] };
+/** A tool whose result was lost leaves the stream interrupted, to be recovered. */
+function interruptedError(events: readonly StreamEvent[]) {
+  const end = events.find((event) => event.type === streamEvents.end);
+  if (end?.type !== streamEvents.end || end.payload.status !== "interrupted") throw new Error("Expected an interrupted outcome");
+  return end.payload.error;
+}
 let root: string;
 
 beforeEach(async () => {
@@ -30,7 +36,7 @@ it.each([
   const name = scenario.registration === "direct" ? "update_workspace_file" : "edit_file";
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return createTool({
+    return defineTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
@@ -38,10 +44,10 @@ it.each([
       async execute(input, context) {
         executions++;
         if (executions === 1) {
-          if (scenario.decision === "completed") await tool.execute(input, context);
+          if (scenario.decision === "completed") await tool.execute(input, context as ToolExecutionContext);
           throw new TessarError("StorageUnavailable", "Tool result was lost");
         }
-        return tool.execute(input, context);
+        return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
     });
   }
@@ -50,19 +56,25 @@ it.each([
     root,
     tools: { apply_patch: false, edit_file: { reconcile: reconcileEdit } },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
-      ? { plugins: [{
+      ? {
+        plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
             return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
-        }] }
+        }]
+      }
       : { tools: { [name]: interruptFirstCall(createEditFile({ root, reconcileEdit })) } }),
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "edit-order", name, arguments: input },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "edit-order", toolName: name, arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();
@@ -72,7 +84,7 @@ it.each([
       input: [MessageCodec.encode(new HumanMessage("Update the order status"))],
       model: harness.provider.ref,
     });
-    await expect(harness.collect(stream)).rejects.toThrow("Tool result was lost");
+    expect(interruptedError(await harness.collect(stream))).toMatchObject({ message: "Tool result was lost" });
     const streamId = stream.id!;
     const record = (await harness.records(streamId)).tools[0]!;
     expect(record.idempotencyKey).toBe(record.id);
@@ -94,7 +106,7 @@ it.each([
       if (event.type === "stream.end") completed.resolve();
       if (event.type === "stream.error") completed.reject(new Error(event.payload.error.message));
     });
-    void completed.promise.catch(() => {});
+    void completed.promise.catch(() => { });
     try {
       await session.recover({ streamId });
       await completed.promise;
@@ -135,7 +147,7 @@ it.each([
   const reconcilePatch = vi.fn((): PatchRecoveryDecision => scenario.decision);
   let executions = 0;
   function interruptFirstCall(tool: Tool) {
-    return createTool({
+    return defineTool({
       name: tool.name,
       description: tool.description,
       inputSchema: tool.inputSchema,
@@ -143,10 +155,10 @@ it.each([
       async execute(input, context) {
         if (++executions === 1) {
           if (scenario.effect !== "none")
-            await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context);
+            await tool.execute({ patch: scenario.effect === "partial" ? patchFor(...update) : patch }, context as ToolExecutionContext);
           throw new TessarError("StorageUnavailable", "Patch result was lost");
         }
-        return tool.execute(input, context);
+        return ((await tool.execute(input, context as ToolExecutionContext)) as { message: ToolMessage }).message;
       },
     });
   }
@@ -155,19 +167,25 @@ it.each([
     root,
     tools: { apply_patch: { name, reconcile: reconcilePatch }, edit_file: false },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     ...(scenario.registration === "plugin"
-      ? { plugins: [{
+      ? {
+        plugins: [{
           id: plugin.id,
           configurationId: plugin.configurationId,
           setup(tessar: PluginContext) {
             return plugin.setup({ ...tessar, tools: { register: (tool) => tessar.tools.register(interruptFirstCall(tool)) } });
           },
-        }] }
+        }]
+      }
       : { tools: { [name]: interruptFirstCall(createApplyPatch({ root, reconcilePatch })) } }),
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "patch-order", name, arguments: { patch } },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "patch-order", toolName: name, arguments: { patch } },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const thread = await harness.createThread();
@@ -177,7 +195,7 @@ it.each([
       input: [MessageCodec.encode(new HumanMessage("Update the order and add a test"))],
       model: harness.provider.ref,
     });
-    await expect(harness.collect(stream)).rejects.toThrow("Patch result was lost");
+    expect(interruptedError(await harness.collect(stream))).toMatchObject({ message: "Patch result was lost" });
     const streamId = stream.id!;
     const { tools: [record] } = await harness.records(streamId);
     expect(record?.idempotencyKey).toBe(record?.id);

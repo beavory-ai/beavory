@@ -33,7 +33,7 @@ async function runCase(tool, root, { input, seed, files }) {
   let outcome;
   try {
     const message = await tool.execute(input, context);
-    outcome = message.content;
+    outcome = (message.message ?? message).content;
   } catch (error) {
     const name = error instanceof TessarWorkspaceError ? TessarFsError.name : error.constructor.name;
     outcome = { name, code: error.code, message: error.message };
@@ -167,8 +167,8 @@ try {
           const result = await tool.execute(workload.input, context);
           const elapsed = performance.now() - start;
           if (index >= WARMUP) samples[variant].push(elapsed);
-          if (isPatch) assert.deepEqual(result.content[0].data.paths, workload.paths);
-          else assert.deepEqual(result.content, [{ type: "text", text: `Edited ${workload.input.path}` }]);
+          if (isPatch) assert.deepEqual((result.message ?? result).content[0].data.paths, workload.paths);
+          else assert.deepEqual((result.message ?? result).content, [{ type: "text", text: `Edited ${workload.input.path}` }]);
         }
       }
       for (const path of workload.paths)

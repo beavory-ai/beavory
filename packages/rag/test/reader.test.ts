@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createServer, type RequestListener } from "node:http";
+import { errorInfo } from "@tessar/core";
 import { DocumentReader, TessarRagError } from "../src/index.js";
 import { docxFixture, pdfFixture, xlsxFixture } from "./fixtures.js";
 
@@ -194,3 +195,21 @@ it("caps URL bodies at 100 MiB when maxBytes is omitted", async () => {
   });
   await expect(new DocumentReader().load({ source: { url } }).result()).rejects.toMatchObject({ code: "SourceTooLarge" });
 }, 30_000);
+
+it("rejects a source no server answers with fetch's own error, which errorInfo reports as retryable (C7)", async () => {
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const { port } = closed.address() as { port: number };
+  await new Promise((resolve) => closed.close(resolve));
+  const error = await new DocumentReader().load({ source: { url: `http://127.0.0.1:${port}/` } }).result().catch((thrown: unknown) => thrown);
+  expect(error).toBeInstanceOf(TypeError);
+  expect(errorInfo(error).retryable).toBe(true);
+});
+
+it("reports a source HTTP failure as retryable for 408, 429 and 5xx only", async () => {
+  const url = await server((req, res) => { res.writeHead(Number(req.url!.slice(1))).end("failed"); });
+  const reader = new DocumentReader();
+  for (const [status, retryable] of [[503, true], [429, true], [400, false]] as const)
+    await expect(reader.load({ source: { url: url + "/" + status } }).result())
+      .rejects.toMatchObject({ code: "SourceReadFailed", details: { status }, retryable });
+});

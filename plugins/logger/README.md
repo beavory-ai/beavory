@@ -78,12 +78,25 @@ interface LogTransport {
 }
 ```
 
+`LogEntry` is a union with one member per event in the exported `LOGGED_EVENTS`
+list, which is exactly what the logger subscribes to. Checking `entry.type`
+narrows `entry.payload` to that event's payload:
+
+```ts
+import type { LogEntry, LogTransport } from "@tessar/logger";
+
+const errors: LogTransport = {
+  write(entry: LogEntry) {
+    if (entry.type === "model.error") console.error(entry.payload.error.code);
+  },
+};
+```
+
 LoggerPlugin owns its transports and calls optional `close()` on cleanup. A
 failed transport is reported through diagnostics without preventing other
 transports from receiving the entry. Custom transport implementations choose
 their authentication, payload format and destination. See the
 [custom transport example](../../examples/guide/plugins/logger.md#send-logs-somewhere-else).
-`LoggerOptions.write` has been removed; provide a transport instead.
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for usage and contracts.

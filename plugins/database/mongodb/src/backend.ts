@@ -40,13 +40,15 @@ import {
   type StorageBackend,
   type ThreadInfo,
 } from "@tessar/core";
-import { decode, mongoPage, scopeFilter, scopeTokens } from "./queries.js";
+import { decode, mongoPage, scopeFilter, scopeTokens, SIMPLE_COLLATION } from "./queries.js";
 import { createRecordStore } from "./records.js";
+import { guardClosed } from "./closed.js";
 
 const ERROR_CODE = {
   COMMIT_CONFLICT: "CommitConflict",
   THREAD_NOT_FOUND: "ThreadNotFound",
 } as const;
+const BACKEND_CLOSED = "Backend closed";
 
 const kinds = [
   "streams",
@@ -101,7 +103,8 @@ export async function createMongoDBBackend(
       "ownerType" | "ownerId" | "pluginId" | "namespace"
     >,
   ) => key(value.ownerType, value.ownerId, value.pluginId, value.namespace);
-  return {
+  let closed = false;
+  return guardClosed<StorageBackend>({
     records: createRecordStore(collections.records),
     id: "mongodb",
     capabilities: {
@@ -195,7 +198,8 @@ export async function createMongoDBBackend(
       list: async (query = {}) =>
         (
           await threads
-            .find({ deleted: false, ...scopeFilter(query.scope) })
+            .find({ deleted: false, ...scopeFilter(query.scope) }, { collation: SIMPLE_COLLATION })
+            .sort({ sortDate: 1, id: 1 })
             .toArray()
         ).map((row) => decode<ThreadInfo>(row)!),
       page: (query) =>
@@ -630,6 +634,8 @@ export async function createMongoDBBackend(
         });
       },
     },
-    close: async () => { },
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, BACKEND_CLOSED);
 }

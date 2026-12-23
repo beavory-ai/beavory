@@ -36,7 +36,7 @@ new AssistantMessage(content: string | readonly ContentPart[], options?: Message
 new ToolMessage(content: string | readonly ContentPart[], options?: MessageOptions & { toolCallId?: string })
 ```
 
-A string becomes one `text` part. Content is validated and frozen; an invalid part throws `InvalidMessage`.
+A string becomes one `text` part. Content is validated and frozen; an invalid part, an empty `id` or an empty `toolCallId` throws `InvalidMessage`.
 
 ### MessageOptions
 
@@ -72,7 +72,7 @@ Use `instanceof` to tell classes apart, or check `role` on `MessageData`.
 | --- | --- | --- |
 | `"text"` | `text: string` | Plain text. |
 | `"reasoning"` | `text: string`, `providerState?: JsonValue` | Model reasoning, as exposed by the provider. |
-| `"tool-call"` | `toolCallId: string`, `name: string`, `arguments: JsonObject` | A tool call requested by the model. |
+| `"tool-call"` | `toolCallId: string`, `toolName: string`, `arguments: JsonObject` | A tool call requested by the model. |
 | `"image"`, `"audio"`, `"file"` | `mediaType: string`, `data: string` | Media. `data` is a string such as base64 content. |
 | `"data"` | `data: JsonValue` | Structured JSON, used for JSON tool results. |
 
@@ -92,7 +92,7 @@ interface MessageData {
 }
 ```
 
-Agent input, `GenerateOutcome.output` and `RuntimeState` messages use `MessageData`. `thread.getHistory()` returns `Message` instances.
+Agent input, `StreamOutcome.messages` and `RuntimeState` messages use `MessageData`. `thread.getHistory()` returns `Message` instances.
 
 ## MessageCodec
 
@@ -101,11 +101,11 @@ MessageCodec.encode(message: Message): MessageData
 MessageCodec.decode(data: unknown): Message
 ```
 
-`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1` and `InvalidMessage` for an unknown role, invalid content or a tool message without `toolCallId`.
+`encode` returns a frozen plain object without undefined fields. `decode` validates JSON and returns the matching class. It throws `SchemaIncompatible` for a `schemaVersion` other than `1`, and `InvalidMessage` for any other malformed message: an unknown role, invalid content, a missing `id` or a tool message without `toolCallId`.
 
 ## Related
 
 - [Agent](agent.md)
-- [createTool](create-tool.md)
+- [defineTool](define-tool.md)
 - [Thread](thread.md)
 - [Streaming guide](../docs/streaming.md)

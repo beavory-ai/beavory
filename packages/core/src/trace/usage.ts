@@ -52,6 +52,20 @@ export function normalizeUsage(
     ...(providerDetails !== undefined ? { providerDetails } : {}),
   });
 }
+const ADAPTER_SOURCES: readonly UsageSource[] = ["provider", "derived", "estimated"];
+/** Validate adapter-reported usage: missing counts become unavailable, invalid counts fail. */
+export function adapterUsage(usage: ModelUsage): ModelUsage {
+  if (!usage || typeof usage !== "object")
+    fail("InvalidUsage", "Model usage must be an object");
+  const normalized = normalizeUsage(usage, usage.providerDetails),
+    provenance = { ...normalized.provenance };
+  for (const key of tokenMetrics) {
+    const source = usage.provenance?.[key];
+    if (usage[key] != null && source && ADAPTER_SOURCES.includes(source))
+      provenance[key] = source;
+  }
+  return immutable({ ...normalized, provenance });
+}
 export function aggregateUsage(
   attempts: readonly { id: string; usage: ModelUsage }[],
 ): UsageSummary {
@@ -72,6 +86,31 @@ export function aggregateUsage(
         known.length === unique.length
           ? "complete"
           : known.length
+            ? "partial"
+            : "unavailable",
+    };
+  }
+  return immutable({ metrics });
+}
+/** Add one more attempt to a summary, as `aggregateUsage` would with that attempt appended. */
+export function addAttemptUsage(
+  summary: UsageSummary,
+  usage: ModelUsage,
+): UsageSummary {
+  const metrics = {} as UsageSummary["metrics"];
+  for (const key of tokenMetrics) {
+    const previous = summary.metrics[key],
+      value = usage[key];
+    const knownAttempts = previous.knownAttempts + (value === null ? 0 : 1),
+      totalAttempts = previous.totalAttempts + 1;
+    metrics[key] = {
+      knownTotal: knownAttempts ? (previous.knownTotal ?? 0) + (value ?? 0) : null,
+      knownAttempts,
+      totalAttempts,
+      coverage:
+        knownAttempts === totalAttempts
+          ? "complete"
+          : knownAttempts
             ? "partial"
             : "unavailable",
     };

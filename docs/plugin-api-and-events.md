@@ -178,7 +178,7 @@ Các method bên dưới thuộc cùng instance context truyền vào `setup()`.
 | `tessar.storage.records.get(namespace, id, query?)` | Hai string; `{ scope? }` tùy chọn | `Promise<StoredRecord \| null>` | Đọc một record đúng namespace/ID và scope |
 | `tessar.storage.records.list(query)` | `{ namespace, scope?, limit?, cursor? }` | `Promise<Page<StoredRecord>>` | Đọc phân trang; mặc định 50, tối đa 200, tăng dần theo createdAt/ID |
 | `tessar.agent.register(agent)` | `Agent` | `void` | Đăng ký Agent độc lập; host đăng ký `agent.shutdown()` khi plugin được giải phóng |
-| `tessar.state.define(definition)` | `Omit<PluginStateDefinition<T>, "pluginId">`, `T extends JsonValue` | `PluginStateDefinition<T>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
+| `tessar.state.define(definition)` | `Omit<PluginStateDefinition<S>, "pluginId">`, `S extends z.ZodType` (bắt buộc `schema`) | `PluginStateDefinition<S>` | Đăng ký namespace; `pluginId` lấy từ plugin hiện tại |
 | `tessar.effects.register(definition)` | `EffectDefinition` | `void` | Đăng ký external effect có contract phục hồi |
 | `tessar.interruptions.register(definition)` | `InterruptionDefinition` | `void` | Đăng ký câu hỏi/approval tại decision boundary |
 | `tessar.registry.register(kind, id, value, version?)` | `kind: string`, `id: string`, `value: unknown`, `version?: number` | `void` | Chia sẻ capability do plugin tự định nghĩa; version mặc định 1 |
@@ -428,8 +428,8 @@ cho `input.prepare`, không trả `ControlDecision`.
 
 | API | Return / ghi chú |
 | --- | --- |
-| `context.registry.get<T>(kind, id)` | `T \| undefined` |
-| `context.registry.list<T>(kind)` | `readonly T[]` |
+| `context.registry.get(kind: K, id)` | `CapabilityOf<K> \| undefined`, typed by `CapabilityMap` |
+| `context.registry.list(kind: K)` | `readonly CapabilityOf<K>[]`, typed by `CapabilityMap` |
 | `context.session` | Optional ở H/E/D, bắt buộc ở S; handle giới hạn bên dưới |
 | `context.thread` | Optional ở H/E/D, bắt buộc ở T; handle đọc giới hạn bên dưới |
 | `context.signal` | `AbortSignal` bắt buộc ở E/D; optional ở H/S/T |
@@ -437,7 +437,7 @@ cho `input.prepare`, không trả `ControlDecision`.
 Registry đọc là tập capabilities của dispatch hiện tại. Setup chỉ có
 `tessar.registry.register`; thao tác đọc nằm ở handler context.
 Với capability tự định nghĩa, consumer và producer thống nhất `kind/id/type`.
-Generic `<T>` là type assertion của caller, không phải runtime validation.
+Type của capability lấy từ `CapabilityMap`; kind chưa khai báo là `unknown`. Đây không phải runtime validation.
 
 `SessionHookHandle` cho `id`, `scope()`, `model`, `thread`, `followUp`,
 `state.get()`, `isIdle()`, `isDisposed()`. Không expose `abort`, `dispose`,
@@ -449,7 +449,7 @@ Generic `<T>` là type assertion của caller, không phải runtime validation.
 | `model.info()` | Snapshot `{ id, name, profile, options? }` hiện tại |
 | `model.setEffort(level)` | `string` → `Promise<void>`; mapping thuộc provider |
 | `model.list()` | `readonly SessionModelInfo[]` với `id/name/profile` |
-| `model.switch(modelId, options?)` | `string`, `JsonObject?` → `Promise<void>` |
+| `model.switch(model, modelOptions?)` | `ModelSelection`, `ModelOptionsFor<S>?` → `Promise<void>` |
 | `thread.create(options?)` | `SessionThreadOptions?` → `Promise<Thread>` |
 | `thread.switch(id)` / `get(id)` | `string` → `Promise<Thread>` / `Promise<Thread \| null>` |
 | `thread.getId()` | `string \| null` của Thread đang chọn |

@@ -67,6 +67,7 @@ The first call answers 401 with the error envelope and code `Unauthorized`. The 
 
 - Clients send `Authorization: Bearer <token>`. With [`@tessar/client`](../client.md#authenticate-requests), pass it in `headers`.
 - `JwtAuth` accepts HS256 tokens with `sub` and `exp` claims, and checks `issuer` and `audience` when you set them. A secret under 32 bytes throws `InvalidConfiguration` when you create the provider.
+- The user is the token's claims, typed `JwtUser`: `sub` and `exp` are typed, other claims are `unknown`. To check and type the rest, pass a [`claimsSchema`](#validate-and-type-the-claims).
 - `server.auth` works the same on the standalone host and in every adapter.
 
 ## How a request is checked
@@ -88,18 +89,51 @@ Then the route runs. Some details matter when you write a provider or a policy:
 
 | Package | Provider | Checks | User it returns |
 | --- | --- | --- | --- |
-| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | A copy of `identity` |
-| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience? })` | HS256 JWTs you issue | The token's claims |
-| `@tessar/auth-google` | `new GoogleAuth({ clientId })` | Google ID tokens for your OAuth client | The token's claims |
-| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties? })` | Clerk session tokens | The token's claims |
-| `@tessar/auth-better-auth` | `new BetterAuthProvider({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
+| `@tessar/auth-api-key` | `new ApiKeyAuth({ key, identity })` | One bearer API key, compared in constant time | The `identity` object you passed |
+| `@tessar/auth-jwt` | `new JwtAuth({ secret, issuer?, audience?, claimsSchema? })` | HS256 JWTs you issue | The token's claims, or the output of `claimsSchema` |
+| `@tessar/auth-google` | `new GoogleAuth({ clientId, claimsSchema? })` | Google ID tokens for your OAuth client | The token's claims, or the output of `claimsSchema` |
+| `@tessar/auth-clerk` | `new ClerkAuth({ issuer, authorizedParties?, claimsSchema? })` | Clerk session tokens | The token's claims, or the output of `claimsSchema` |
+| `@tessar/auth-better-auth` | `new BetterAuth({ auth })` | Sessions of your Better Auth instance, from its cookies or headers | Better Auth's session object |
 
-- **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be a non-empty string of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`.
-- **Use `JwtAuth`** when your application already issues tokens, or can.
-- **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
-- **Use `BetterAuthProvider`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
+- **Use `ApiKeyAuth` for service-to-service calls**, where one other service calls yours with a shared key. The `identity` you pass becomes the user, for example `{ id: "billing-service" }`. The key must be at least 32 UTF-8 bytes of header-safe characters without whitespace, or the constructor throws `InvalidConfiguration`. Generate one with `openssl rand -hex 32`.
+- **Use `JwtAuth`** when your application already issues tokens, or can. `issuer` and `audience` each take a string or an array of strings; a token passes when its claim matches one of them. An empty or padded value, such as `" app "`, can never match, so it throws `InvalidConfiguration`, as does a padded `GoogleAuth` client ID or API key.
+- **Use `GoogleAuth` or `ClerkAuth`** when users sign in with them. Give `GoogleAuth` an array of client IDs, such as `clientId: [webClientId, iosClientId]`, to accept ID tokens issued to any of your OAuth clients. Both fetch the provider's public keys. If the keys cannot be fetched, the request answers 500, not 401: the token may be valid, and Tessar cannot tell.
+- **Use `BetterAuth`** when your app runs [Better Auth](https://www.better-auth.com). It asks your instance for the session, so cookie-based browser apps work without bearer tokens. Use `scope: (session) => ({ userId: session.user.id })`.
 
 None of these adds login routes or issues tokens. Each has a page under Integrations, for example [JWT](../../integrations/auth-jwt.md). For any other credential, [write your own provider](#write-your-own-provider).
+
+## Validate and type the claims
+
+`JwtAuth`, `GoogleAuth` and `ClerkAuth` take an optional `claimsSchema`, a Zod schema for the token's claims. The user is the schema's output, and `Tessar` infers it, so `authorize` and `scope` receive it typed:
+
+```ts
+import { z } from "zod";
+import { Tessar } from "@tessar/server";
+import { JwtAuth } from "@tessar/auth-jwt";
+import { assistant } from "./agents/assistant.js";
+
+const claimsSchema = z
+  .object({ sub: z.string(), role: z.enum(["viewer", "editor"]) })
+  .transform((claims) => ({ id: claims.sub, editor: claims.role === "editor" }));
+
+export default new Tessar({
+  agents: [assistant],
+  server: {
+    auth: {
+      provider: new JwtAuth({ secret: process.env.JWT_SECRET!, claimsSchema }),
+      authorize: ({ user, request }) => request.method === "GET" || user.editor,
+      scope: (user) => ({ userId: user.id }),
+    },
+  },
+});
+```
+
+- **The schema runs last.** The provider first checks the signature, expiry, issuer, audience and its own required claims, then parses the claims. A token that fails those checks never reaches the schema.
+- **Claims that fail answer 401 `Unauthorized`**, the same as a bad signature. Neither the response nor the server log carries the claim values or the schema's issues, so a client cannot learn what the schema expects.
+- **The output is the user.** A transform, like the role mapping above, reaches `authorize` and `scope` as its result. `z.object` drops the claims it does not name; use `z.looseObject` to keep them.
+- **Async checks work.** The claims are parsed with `safeParseAsync`, so an async `refine`, for example against a revocation list, can reject a token. A schema that throws, instead of failing, answers 500.
+- **The output must be a plain object.** A schema such as `z.string()` does not compile, and an output such as a `Date` or a class instance answers 500 `InvalidAuthResult`. A `claimsSchema` that is not a Zod schema throws `InvalidConfiguration` when you create the provider.
+- **Without a schema** the user is all the verified claims, typed `JwtUser`, `GoogleUser` or `ClerkUser`.
 
 ## Decide who may do what
 
@@ -204,7 +238,7 @@ class CookieAuth implements AuthProvider<User> {
   }
 }
 
-export default new Tessar<User>({
+export default new Tessar({
   agents: [assistant],
   server: {
     auth: {
@@ -216,7 +250,7 @@ export default new Tessar<User>({
 });
 ```
 
-- **The `User` type flows** from `new Tessar<User>` into `authorize` and `scope`, so `user.role` and `user.id` are typed.
+- **The `User` type flows** from the provider into `authorize` and `scope`, so `user.role` and `user.id` are typed. `Tessar` infers it; write no type argument. `User` must be an object type: `AuthProvider<string>` does not compile.
 - **Return `null` for bad credentials, throw for failures.** `null` answers 401, which tells the client to log in again. Throwing answers 500, which tells it to retry later. Return `null` for an expired or malformed token; throw when your session store is down.
 - **Return an object.** A string or a number answers 500 `InvalidAuthResult`. Wrap an ID as `{ id }`.
 - **Cookies need CORS with credentials** when the browser app runs on another origin; see [Client: allow browser origins](../client.md#allow-browser-origins-cors).
@@ -234,7 +268,7 @@ The same provider can protect your own routes; see [Protect your routes](extend-
 
 | Status | Code | When |
 | --- | --- | --- |
-| 401 | `Unauthorized` | The provider returned `null`: no credentials, or invalid ones |
+| 401 | `Unauthorized` | The provider returned `null`: no credentials, invalid ones, or claims that fail `claimsSchema` |
 | 403 | `Forbidden` | `authorize` returned `false`, or the client's `scope` conflicts with the user's |
 | 404 | `NotFound` | The resource exists but belongs to another scope |
 | 500 | `InvalidAuthResult` | The provider, `authorize` or `scope` returned a value of the wrong type |

@@ -1,20 +1,20 @@
-import { Agent, Controller, type RecordStore } from "@tessar/core";
+import { Agent, Controller, type Records } from "@tessar/core";
 import { invalid, isDotSegment } from "./validation.js";
 import type { GraphRegistration, TessarOptions } from "../types.js";
 
-const GRAPH_STORE_METHODS = ["create", "claim", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
-/** `describe` for HTTP descriptors; the rest are what `@tessar/graph`'s runGraph/resumeGraph call. */
-const GRAPH_METHODS = ["describe", "parseInput", "streamParsed", "resumeParsed", "parseAnswers"] as const;
+const GRAPH_STORE_METHODS = ["create", "claim", "renew", "step", "finish", "get", "list", "steps", "delete", "close"] as const;
+/** `describe` for HTTP descriptors and `stream` for runs. */
+const GRAPH_METHODS = ["describe", "stream"] as const;
 
 export class RuntimeRegistry {
   readonly agents = new Map<string, Agent>();
   readonly controllers = new Map<string, Controller>();
   readonly agentControllers = new Map<string, string>();
-  readonly records = new Map<string, RecordStore>();
+  readonly records = new Map<string, Records>();
   readonly graphs = new Map<string, GraphRegistration>();
   private readonly independentAgents: readonly Agent[];
 
-  constructor(options: TessarOptions<any>) {
+  constructor(options: TessarOptions<any, any, any, any>) {
     const controllers = [...(options.controllers ?? [])];
     this.independentAgents = [...(options.agents ?? [])];
     for (const controller of controllers) {

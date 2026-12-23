@@ -7,6 +7,10 @@ import { responseError } from "./response-error.js";
 import type { ModelRef } from "@tessar/core";
 
 type Kind = "text" | "reasoning" | "tool.call";
+export interface ToolCallIdentity {
+  toolCallId: string;
+  toolName: string;
+}
 export const REMOTE_FILE_URL = /^https?:\/\//i;
 const MEDIA_URL = /^(https?:|data:)/i;
 
@@ -44,8 +48,11 @@ export class Parts {
     kind: Kind,
     partId: string,
     boundary: "provider" | "observed" = "observed",
+    identity?: ToolCallIdentity,
   ): ModelPartChunk[] {
     if (this.parts.has(partId)) return [];
+    if (kind === "tool.call" && !identity)
+      throw responseError(this.ref, "Tool call started without id and name");
     const part = {
       kind,
       index: this.parts.size,
@@ -62,6 +69,7 @@ export class Parts {
         partIndex: part.index,
         startedAt: part.startedAt,
         boundary,
+        ...identity,
       } as ModelPartChunk,
     ];
   }
@@ -90,10 +98,17 @@ export class Parts {
   end(
     kind: Kind,
     partId: string,
-    value: string | { toolCallId: string; name: string; arguments: JsonObject },
+    value: string | (ToolCallIdentity & { arguments: JsonObject }),
     boundary: "provider" | "observed" = "provider",
   ): ModelPartChunk[] {
-    const result = this.start(kind, partId, boundary);
+    const result = this.start(
+      kind,
+      partId,
+      boundary,
+      typeof value === "string"
+        ? undefined
+        : { toolCallId: value.toolCallId, toolName: value.toolName },
+    );
     const part = this.parts.get(partId)!;
     if (part.ended) return result;
     if (part.kind !== kind)

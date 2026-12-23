@@ -5,9 +5,9 @@ description: A Thread handle reads one conversation's history, checkpoints, snap
 
 # Thread
 
-A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor.
+A `Thread` is a read handle on one stored conversation: its message history, checkpoints and execution records. Get one from a [Session](session.md): `session.thread.create()`, `switch()`, `get()` and `fork()` return a `Thread`. There is no public constructor. A Session of a typed Agent returns an `AgentThread<typeof agent>`, whose interrupts and tool executions read as the Agent's typed views (`InterruptOf`, `ToolExecutionOf`); see [Types from your Agent](agent.md#types-from-your-agent).
 
-Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
+Changing a Thread (create, rename, fork, delete) goes through `session.thread`. Creating or forking a Thread with an ID that already exists throws `RegistrationConflict`, and so does a create that races another create of the same ID while that one holds the Thread's lease; if that other create then fails, no Thread has the ID and you can retry once its lease is released, or after the lease expires (30 seconds) if that create crashed. The error message then reads `Thread ID is taken or being created`. Every read is filtered by the Thread's scope, and throws `ThreadNotFound` if the Thread no longer matches.
 
 ## Usage example
 
@@ -87,7 +87,7 @@ Checkpoint summaries, oldest first. To fork from the latest checkpoint, take the
 | `id`, `threadId` | `string` | |
 | `revision` | `number` | Thread revision at this checkpoint. |
 | `createdAt` | `string` | ISO time. |
-| `cause` | `string` | Why it was written, such as `InputCommitted` or `Suspended`. |
+| `cause` | `CheckpointCause` | Why it was written, such as `InputCommitted` or `Suspended`. |
 | `forkable` | `boolean` | Whether `session.thread.fork({ atCheckpointId })` can start here. |
 | `unsafeReason` | `string \| null` | Why it is not forkable, such as `UnresolvedToolCalls`. |
 
@@ -102,30 +102,30 @@ One execution record by Stream ID.
 ### Execution lists
 
 ```ts
-listStreams(options?: ExecutionListOptions): Promise<Page<StreamRecord>>
-listTurns(options?: ExecutionListOptions): Promise<Page<TurnRecord>>
-listModelAttempts(options?: ExecutionListOptions): Promise<Page<ModelAttemptRecord>>
-listToolExecutions(options?: ExecutionListOptions): Promise<Page<ToolExecutionRecord>>
+listStreams(options?: ExecutionListOptions<StreamStatus>): Promise<Page<StreamRecord>>
+listTurns(options?: ExecutionListOptions<TurnStatus>): Promise<Page<TurnRecord>>
+listModelAttempts(options?: ExecutionListOptions<ModelAttemptStatus>): Promise<Page<ModelAttemptRecord>>
+listToolExecutions(options?: ExecutionListOptions<ToolExecutionStatus>): Promise<Page<ToolExecutionOf<typeof agent>>>
 ```
 
-Execution records of this Thread, one list per record type.
+Execution records of this Thread, one list per record type. A `ToolExecutionRecord` holds `result` (the message the model received) and `output`: the value the tool returned after `outputSchema` parsing, or `null` for a `ToolMessage` result, a failure or a suspension. From a typed Agent's Session, records are narrowed by `toolName` and `output` is the tool's `outputSchema` output.
 
 #### ExecutionListOptions
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `status` | `string` | | Only records with this status. |
+| `status` | `StreamStatus`, `TurnStatus`, `ModelAttemptStatus`, `ToolExecutionStatus` or `InterruptStatus`, matching the list | | Only records with this status. |
 | `limit` | `number` | `50` | Page size, 1 to 200. |
 | `cursor` | `string` | | `nextCursor` from the previous page. |
 
 Any other key throws `InvalidConfiguration`.
 
-A `StreamRecord` has `id`, `threadId`, `status`, `stopReason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`.
+A `StreamRecord` has `id`, `threadId`, `scope`, `status`, `reason`, `triggerMessageId`, `outputMessageIds`, `startedAt`, `endedAt`, `durationMs`, `error` and `directUsage`. `StreamStatus` is one of `pending`, `running`, `suspended`, `interrupted`, `completed`, `stopped`, `failed` or `cancelled`. `TurnStatus` is `running`, `completed`, `stopped`, `failed` or `cancelled`; `ModelAttemptStatus` is `running`, `succeeded`, `failed`, `cancelled` or `interrupted`; `ToolExecutionStatus` is `pending`, `suspended`, `resuming`, `running`, `succeeded`, `failed`, `denied`, `cancelled` or `interrupted`. Each has an `as const` object of the same values (`STREAM_STATUS`, `TURN_STATUS`, `MODEL_ATTEMPT_STATUS`, `TOOL_EXECUTION_STATUS`).
 
 ### getInterrupt()
 
 ```ts
-getInterrupt(id: string): Promise<InterruptRecord | null>
+getInterrupt(id: string): Promise<InterruptOf<typeof agent> | null>
 ```
 
 One interrupt, such as a suspended tool's request.
@@ -133,10 +133,10 @@ One interrupt, such as a suspended tool's request.
 ### listInterrupts()
 
 ```ts
-listInterrupts(options?: PageOptions & { status?: "pending" | "resolved" | "cancelled" }): Promise<Page<InterruptRecord>>
+listInterrupts(options?: ExecutionListOptions<InterruptStatus>): Promise<Page<InterruptOf<typeof agent>>>
 ```
 
-Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others.
+Interrupts of this Thread. An `InterruptRecord` has `id`, `streamId`, `checkpointId`, `payload`, `responseJsonSchema`, `status`, `response`, `createdAt` and `resolvedAt`, among others; from a typed Agent's Session, `InterruptOf` narrows `payload` and `response` by `definitionId`. `InterruptStatus` is `pending`, `resolved` or `cancelled` (`INTERRUPT_STATUS`).
 
 ### dispose()
 

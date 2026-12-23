@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { expect, test, vi } from "vitest";
 import { Agent, Controller, defineInterruption, ToolDecision, stream, type Plugin, type Session } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import { runtimeFor } from "../src/runtime/context.js";
 import { ServerApplication } from "../src/http/application.js";
 
-async function host(model = new ScriptedProvider([]), plugins: Plugin[] = []) {
+async function host(model = new MockModel([]), plugins: Plugin[] = []) {
   const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model }), plugins });
   const handles = new Map<string, Session>();
   const create = controller.createSession.bind(controller);
@@ -60,10 +60,10 @@ test("keeps pending interruptions available through cache pressure", async () =>
     responseSchema: z.boolean(), resolve: () => ToolDecision.allow(),
   });
   let first = true;
-  const h = await host(new ScriptedProvider([{ text: "done" }]), [{
+  const h = await host(new MockModel([{ text: "done" }]), [{
     id: "pause", setup(p) {
       p.interruptions.register(pause);
-      p.hook(stream.before, (_, context) => { if (first) { first = false; return context.suspend(pause, {}); } return ToolDecision.allow(); });
+      p.hook(stream.before, (_, context) => { if (first) { first = false; return context.suspend(pause); } return ToolDecision.allow(); });
     }
   }]);
   try {
@@ -77,7 +77,7 @@ test("keeps pending interruptions available through cache pressure", async () =>
     expect(session.isDisposed()).toBe(false);
     const result = await h.request(h.base + "/" + session.id + "/resume", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ interruptId: session.state.get().interrupt!.id, value: true }),
+      body: JSON.stringify({ interrupt: { id: session.state.get().interrupt!.id }, value: true }),
     });
     expect(result.status).toBe(202);
   } finally { await h.close(); }
@@ -131,7 +131,7 @@ test("opens Session SSE with one selected Thread lookup", async () => {
 
 test("evicts a completed Session only after its active work ends", async () => {
   const gate = Promise.withResolvers<void>();
-  const model = new ScriptedProvider([{ text: "done", gate: gate.promise }]);
+  const model = new MockModel([{ text: "done", gate: gate.promise }]);
   const h = await host(model);
   try {
     const first = await h.create();

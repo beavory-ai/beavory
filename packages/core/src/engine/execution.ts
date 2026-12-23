@@ -10,6 +10,7 @@ import { TessarError, errorInfo, errorFromInfo, fail } from "../errors.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { Lease } from "../state/storage-ports.js";
 import {
+  TERMINAL_STREAM_STATUSES,
   TOOL_OUTCOME_UNKNOWN,
   type ModelAttemptRecord,
   type StreamRecord,
@@ -31,18 +32,34 @@ import {
   type ExecutionContext,
   type ExecutionFrame,
   type ExecutionRequest,
+  OWNERSHIP_LOST,
 } from "./frame.js";
-import { eventContext } from "./hooks.js";
-import { Suspension } from "./interrupt.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
+import { awaitedHook, eventContext } from "./hooks.js";
+import { isSuspension } from "./interrupt.js";
+import { streamOutcome } from "./outcome.js";
 import { prepareResume, prepareRecovery, restoreFrame } from "./resume.js";
 import {
   bindSignals,
   detachSignals,
   attachSignals,
   signalMessages,
+  failAdmission,
 } from "./signal-delivery.js";
 import { immutable } from "../helpers/json.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
+import { structuredOutputMode } from "./output.js";
+import { DEFAULT_CANCEL_REASON } from "./abort.js";
+
+const ERROR_CODE = {
+  CANCELLED: "Cancelled",
+  STORAGE_UNAVAILABLE: "StorageUnavailable",
+  COMMIT_CONFLICT: "CommitConflict",
+  OWNERSHIP_LOST,
+  RECOVERY_REQUIRED: "RecoveryRequired",
+} as const;
+/** Errors that mean another owner may hold the Thread, so this execution cannot finalize it. */
+const OWNERSHIP_ERRORS: readonly string[] = [ERROR_CODE.COMMIT_CONFLICT, ERROR_CODE.OWNERSHIP_LOST];
+const INTERRUPTED_STATUS = "interrupted";
 
 export async function execute(
   execution: ExecutionContext,
@@ -54,7 +71,7 @@ export async function execute(
   let pendingLease: Lease | undefined;
   try {
     if (sink.controller.signal.aborted)
-      fail("Cancelled", "Execution cancelled before admission");
+      fail(ERROR_CODE.CANCELLED, "Execution cancelled before admission");
     if (request.kind === "resume") {
       frame = await attachSignals(execution, request.threadId, () =>
         prepareResume(execution, request, sink, registry),
@@ -66,6 +83,7 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: request.interruptId,
         reason: "response",
+        structuredOutput: structuredOutputMode(frame.cp.execution!.output),
       });
       const cursor = frame.cp.execution!.handlerCursor;
       if (cursor?.eventId === modelHooks.recover) {
@@ -94,13 +112,14 @@ export async function execute(
           frame.cp.execution.pendingInterruptId,
           { threadId: request.threadId },
         );
+        await execution.updateUsage(frame);
         await execution.hook(frame, streamHooks.suspended, {
+          ...streamOutcome(frame, interrupt!),
           checkpointId: frame.cp.id,
-          interrupt: interrupt!,
         });
         return;
       }
-      if (frame.stream.status === "interrupted") {
+      if (frame.stream.status === INTERRUPTED_STATUS) {
         await finishCancellation(
           execution,
           frame,
@@ -112,11 +131,13 @@ export async function execute(
         checkpointId: frame.cp.id,
         interruptId: null,
         reason: "recovery",
+        structuredOutput: structuredOutputMode(frame.cp.execution!.output),
       });
       await loop(frame, execution);
       return;
     }
     await execution.runtime.queries.requireIdleThread(request.threadId);
+    const leaseSentAt = Date.now();
     const lease = await execution.runtime.backend.ownership.acquire({
       threadId: request.threadId,
       ownerToken: execution.ids.next("owner"),
@@ -139,19 +160,21 @@ export async function execute(
       scope: head.scope,
       triggerMessageId: null,
       status: "running",
-      stopReason: null,
+      reason: null,
       startedAt: execution.clock.now(),
       endedAt: null,
       durationMs: null,
       error: null,
       directUsage: usage,
       outputMessageIds: [],
+      output: null,
     };
     frame = createFrame(execution, {
       request,
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records: new Map(),
@@ -166,20 +189,24 @@ export async function execute(
       streamId,
       turnId: null,
       phase: ExecutionPhase.BeforeTurn,
-      modelRef: request.model,
+      model: request.model,
       ...(request.modelOptions ? { modelOptions: request.modelOptions } : {}),
-      baseInstructions: execution.agent.getInstruction(),
+      baseInstructions: execution.agent.getInstructions(),
       pendingToolExecutionIds: [],
       pendingInterruptId: null,
+      context: request.context ?? null,
+      output: request.output ?? null,
       handlerCursor: null,
       budgets: {
         turns: 0,
         modelAttempts: 0,
         toolCalls: 0,
-        limits: { ...execution.agent.limits(), ...request.limits },
+        outputRetries: 0,
+        limits: { ...execution.agent.getLimits(), ...request.limits },
       },
       registryManifest: [
-        ...registry.values.map((r) => ({
+        // Records are independent of conversations, so continuing never needs their definitions.
+        ...registry.values.filter((r) => r.kind !== "record").map((r) => ({
           pluginId: r.pluginId,
           kind: r.kind,
           id: r.id,
@@ -235,9 +262,10 @@ export async function execute(
     bindSignals(execution, frame);
     sink.admitted();
     await execution.hook(frame, streamHooks.started, {
-      modelRef: request.model,
+      model: request.model,
       checkpointId: frame.cp.id,
       startedAt: stream.startedAt,
+      structuredOutput: structuredOutputMode(frame.cp.execution!.output),
     });
     await execution.hook(frame, inputHooks.received, {
       messages: input.messages,
@@ -251,20 +279,27 @@ export async function execute(
     }
     await loop(frame, execution, input.messages);
   } catch (error) {
-    if (error instanceof Suspension) return;
+    if (isSuspension(error)) {
+      // A continuation whose preparation suspended (model.recover) committed and reported it: it was admitted and ended suspended.
+      if (!frame && request.kind !== "input") { sink.admitted(); return; }
+      // A new input's suspension before admission fails it instead, so waiting signals and aborts settle.
+      if (frame?.admitted) return;
+    }
+    // Settled before stream.error hooks: a handler awaiting abort must not wait for this failed admission.
+    if (!frame?.admitted) {
+      sink.admissionFailed();
+      if (sink.stream.id) failAdmission(execution.agent, sink.stream.id);
+    }
     if (frame?.ownershipError)
-      error = new TessarError("OwnershipLost", "Execution ownership was lost");
+      error = new TessarError(ERROR_CODE.OWNERSHIP_LOST, "Execution ownership was lost");
     const info = errorInfo(error);
     const cancelReason = frame?.cancelReason ?? sink.cancelReason;
     if (
       frame?.admitted &&
       info.source !== "storage" &&
-      ![
-        "StorageUnavailable",
-        "CommitConflict",
-        "OwnershipLost",
-      ].includes(info.code) &&
-      (info.code !== "RecoveryRequired" || cancelReason !== undefined)
+      info.code !== ERROR_CODE.STORAGE_UNAVAILABLE &&
+      !OWNERSHIP_ERRORS.includes(info.code) &&
+      (info.code !== ERROR_CODE.RECOVERY_REQUIRED || cancelReason !== undefined)
     ) {
       try {
         if (cancelReason !== undefined && frame.cp.execution) {
@@ -283,38 +318,58 @@ export async function execute(
       }
     }
     const finalError = errorInfo(error);
+    // A Session input its caller cancelled before admission never started: the Session discards it, nothing failed.
+    if (request.session && request.kind === "input" && !frame?.admitted &&
+      sink.cancelReason !== undefined && finalError.code === ERROR_CODE.CANCELLED) {
+      sink.rejected(finalError);
+      return error;
+    }
+    // In-memory status may be ahead of a commit that failed; report what storage holds.
+    const committed = frame?.committedRecords.get("streams:" + frame.stream.id);
+    const persisted = committed ? (JSON.parse(committed) as { data: StreamRecord }).data : null;
+    const persistedStatus = persisted?.status ?? null;
     const context = {
       ...eventContext(execution, frame),
       timestamp: execution.clock.now(),
       streamId: sink.stream.id,
       threadId: request.threadId,
       handleId: sink.stream.handleId,
+      context: frame?.cp.execution?.context ?? frame?.endedContext ?? null,
     };
+    execution.runtime.report(finalError, context);
+    // Storage holds an interrupted stream (it needs recover): that is its outcome, unless another owner took over.
+    if (
+      frame &&
+      persistedStatus === INTERRUPTED_STATUS &&
+      !OWNERSHIP_ERRORS.includes(finalError.code)
+    ) {
+      await execution.updateUsage(frame);
+      await execution.hook(frame, streamHooks.end, {
+        ...streamOutcome(frame, null, INTERRUPTED_STATUS),
+        endedAt: null,
+        error: persisted!.error ?? finalError,
+      });
+      return error;
+    }
     const payload = {
       target: "execution" as const,
       error: finalError,
       lastKnownCheckpointId: frame?.cp.id ?? null,
-      persistedStatus: frame?.stream.status ?? null,
-      startedAt: frame?.stream.startedAt,
+      persistedStatus,
+      startedAt: frame?.stream.startedAt ?? null,
       endedAt: frame?.stream.endedAt ?? null,
     };
-    execution.runtime.report(finalError, context);
-    await execution.runtime.hooks
-      .dispatch(streamHooks.error, payload, context, registry)
+    await awaitedHook(frame, () => execution.runtime.hooks
+      .dispatch(streamHooks.error, payload, context, registry))
       .catch((cause) => execution.runtime.report(errorInfo(cause), context));
     sink.emit(streamHooks.error, payload, context);
     sink.rejected(finalError);
     return error;
   } finally {
     if (frame) {
-      if (
-        ["completed", "failed", "stopped", "cancelled"].includes(
-          frame.stream.status,
-        ) ||
-        !frame.admitted
-      )
+      if (TERMINAL_STREAM_STATUSES.includes(frame.stream.status) || !frame.admitted)
         execution.pendingModels.delete(frame.request.threadId);
-      if (frame.heartbeat) clearInterval(frame.heartbeat);
+      frame.stopHeartbeat?.();
       execution.active.delete(frame.stream.id);
       try {
         await detachSignals(frame, () =>
@@ -360,7 +415,7 @@ export async function cancel(
   execution: ExecutionContext,
   threadId: string,
   streamId: string,
-  reason = "Cancelled",
+  reason = DEFAULT_CANCEL_REASON,
   target: DeliveryTarget = { kind: "observer", observe: () => { } },
   context: Pick<ExecutionRequest, "session" | "thread"> = {},
 ): Promise<void> {
@@ -407,7 +462,7 @@ export async function cancel(
     execution.pendingModels.delete(threadId);
   } finally {
     if (frame) {
-      if (frame.heartbeat) clearInterval(frame.heartbeat);
+      frame.stopHeartbeat?.();
       await detachSignals(frame, () =>
         execution.runtime.backend.ownership.release(frame!.lease),
       );

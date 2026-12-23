@@ -18,13 +18,15 @@ it("removes a detached provider's cached and in-flight profiles without clearing
   const registry = new ModelRegistry();
   const gate = Promise.withResolvers<void>();
   try {
-    const remove = registry.registerProvider({ id: "reloadable", metadataPartition: "stable",
+    const remove = registry.registerProvider({
+      id: "reloadable", metadataPartition: "stable",
       create() { throw Error("unused"); }, metadata: { async resolve() { await gate.promise; return { name: "old" }; } },
     });
     const old = registry.get({ providerId: "reloadable", modelId: "m" });
     const pending = old.refreshProfile();
     remove();
-    registry.registerProvider({ id: "reloadable", metadataPartition: "stable",
+    registry.registerProvider({
+      id: "reloadable", metadataPartition: "stable",
       create() { throw Error("unused"); }, metadata: { async resolve() { return { name: "new" }; } },
     });
     const current = registry.get({ providerId: "reloadable", modelId: "m" });
@@ -39,7 +41,8 @@ it("does not retain profiles after repeated provider removal", async () => {
   const registry = new ModelRegistry();
   try {
     for (let index = 0; index < 10; index++) {
-      const remove = registry.registerProvider({ id: "reloadable", create() { throw Error("unused"); },
+      const remove = registry.registerProvider({
+        id: "reloadable", create() { throw Error("unused"); },
         metadata: { async resolve() { return { name: "profile" }; } },
       });
       await registry.get({ providerId: "reloadable", modelId: "m" }).refreshProfile();
@@ -54,10 +57,12 @@ it.each([false, true])("isolates profiles for separate connections (concurrent: 
   const gate = Promise.withResolvers<void>();
   registry.registerProvider({
     id: "custom", create() { throw Error("unused adapter"); },
-    metadata: { async resolve(ref) {
-      await gate.promise;
-      return { contextWindow: ref.connectionId === "a" ? 1000 : 2000 };
-    } },
+    metadata: {
+      async resolve(ref) {
+        await gate.promise;
+        return { contextWindow: ref.connectionId === "a" ? 1000 : 2000 };
+      }
+    },
   });
   try {
     const a = registry.get({ providerId: "custom", modelId: "model", connectionId: "a" });
@@ -77,7 +82,7 @@ it("forgets retained connections when a provider is detached or replaced", () =>
   const adapter = (endpoint: string): import("../../src/models/contract.js").ModelAdapter => ({
     ref: { providerId: "custom", modelId: "model", connectionId: "named" },
     connection: { providerId: "custom", connectionId: "named", protocol: "test", endpoint },
-    validate() {}, async *stream() {},
+    validate() { }, async *stream() { },
   });
   try {
     const old = adapter("old"), remove = registry.registerProvider({ id: "custom", create: () => old });

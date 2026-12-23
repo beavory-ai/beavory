@@ -2,11 +2,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { accessSync, constants as fileConstants, existsSync, lstatSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
 import { constants, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { Readable, Writable } from "node:stream";
 import { baseEnvironment } from "./env.js";
 import { invalidConfiguration, sandboxClosed } from "./errors.js";
-import { DEFAULT_DENY_READ, hiddenPaths, hostPaths, stringList } from "./options.js";
+import { checkDirectory, checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, hostPaths, isInside, PERMISSION_ERRORS, stringList } from "./options.js";
 import { startProxy } from "./proxy.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "./types.js";
 
@@ -77,13 +77,15 @@ const BRIDGE_SOCKET = "TESSAR_SANDBOX_SOCKET";
 const BRIDGE_FILE = "TESSAR_SANDBOX_FILE";
 const BRIDGE_ARGS = "TESSAR_SANDBOX_ARGS";
 const COMMAND_NOT_FOUND = 127;
+// Runs the command through the shell's exec, so a program missing from PATH exits 127 as it does in a shell.
+const EXEC_WRAPPER = ["/bin/sh", "-c", 'exec "$@"', "sh"] as const;
 const SIGNAL_EXIT_BASE = 128;
 const FORCE_KILL = "SIGKILL";
-const PERMISSION_ERRORS = ["EACCES", "EPERM"];
 // chmod -R does not follow links it meets (GNU, BSD and uutils alike; not every version accepts -P to say so).
 const UNLOCK_ARGS = ["-R", "u+rwX", "--"];
 const UNLOCK_TIMEOUT_MS = 30_000;
 const NO_SUCH_PROCESS = "ESRCH";
+const GIT_PARAMETER = "GIT";
 
 // Runs inside the Linux sandbox, which has only loopback: it relays a local port to the host proxy's
 // Unix socket, then runs the command with that port as its proxy.
@@ -109,10 +111,7 @@ server.listen(0, "${LOOPBACK}", () => {
 
 /** The absolute path of `name` in the system directories, then the host's PATH, skipping relative entries and entries inside `excluded`. */
 export function findExecutable(name: string, excluded: readonly string[]): string | undefined {
-  const inside = (directory: string) => excluded.some((parent) => {
-    const path = relative(parent, directory);
-    return path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path);
-  });
+  const inside = (directory: string) => excluded.some((parent) => isInside(parent, directory));
   for (const directory of [...SYSTEM_DIRECTORIES, ...(process.env.PATH ?? "").split(delimiter)]) {
     if (!isAbsolute(directory)) continue;
     const candidate = join(directory, name);
@@ -125,6 +124,24 @@ export function findExecutable(name: string, excluded: readonly string[]): strin
     }
   }
   return undefined;
+}
+
+/** The bubblewrap options that pin root's `.git` directory in place (a mount point cannot be renamed or removed) and keep its hooks, config and info, or a `.git` file, read-only. */
+export function gitOptions(root: string): string[] {
+  const { pinned, readOnly } = gitMetadata(root);
+  return [...pinned.flatMap((path) => ["--bind", path, path]), ...readOnly.flatMap(({ path }) => ["--ro-bind", path, path])];
+}
+
+/** The macOS profile rules, and their parameters, that keep the same git metadata as `gitOptions` from being written, renamed or removed. */
+export function gitProfile(root: string): { parameters: Record<string, string>; rules: string[] } {
+  const { pinned, readOnly } = gitMetadata(root);
+  const paths = [...pinned.map((path) => ({ path, directory: false })), ...readOnly];
+  if (!paths.length) return { parameters: {}, rules: [] };
+  const filters = paths.map(({ directory }, index) => `(${directory ? "subpath" : "literal"} (param "${GIT_PARAMETER}${index}"))`);
+  return {
+    parameters: Object.fromEntries(paths.map(({ path }, index) => [`${GIT_PARAMETER}${index}`, path])),
+    rules: [`(deny file-write* ${filters.join(" ")})`],
+  };
 }
 
 /** The bubblewrap options that put `path` back as it is on the host: a link as the same link, a file or a socket-free directory read-only. */
@@ -213,7 +230,7 @@ export class LocalSandbox implements Sandbox {
       invalidConfiguration("LocalSandbox options must be an object");
     const { root, allowedDomains, denyRead, writableCaches = false } = options;
     if (typeof root !== "string" || !root.trim()) invalidConfiguration("LocalSandbox needs root, the project directory");
-    this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
+    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     if (typeof writableCaches !== "boolean") invalidConfiguration("sandbox.writableCaches must be a boolean");
     this.#writableCaches = writableCaches;
@@ -244,9 +261,12 @@ export class LocalSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    if (this.#closed) throw sandboxClosed();
+    checkProgram(file);
+    const cwd = commandDirectory(this.root, options.cwd);
+    checkDirectory(this.root, cwd, options.cwd);
     const started = await this.#start();
     if (this.#closed) throw sandboxClosed();
-    const cwd = resolve(this.root, options.cwd ?? ".");
     const command = this.#wrap(file, options.args ?? [], cwd, { ...baseEnvironment(), ...this.#caches(started.temporary), ...options.env }, started);
     const { options: launcherOptions } = command;
     // NUL would split an option and inject others through the descriptor.
@@ -293,10 +313,12 @@ export class LocalSandbox implements Sandbox {
     const removeTemporary = removeOnExit(temporary, this.#launcher);
     try {
       const proxy = await this.#listen();
-      return { temporary, ...(proxy ? { proxy } : {}), release: () => {
-        proxy?.release();
-        removeTemporary();
-      } };
+      return {
+        temporary, ...(proxy ? { proxy } : {}), release: () => {
+          proxy?.release();
+          removeTemporary();
+        }
+      };
     } catch (error) {
       removeTemporary();
       throw error;
@@ -375,8 +397,10 @@ export class LocalSandbox implements Sandbox {
       const hide = ({ path, directory }: { path: string; directory: boolean }) => directory ? ["--tmpfs", path] : ["--ro-bind", "/dev/null", path];
       // The host's temporary directory shows only this sandbox's, so other sandboxes' files and host sockets there stay out of reach.
       const temporaryPaths = new Set([...hostPaths("/", [TMP]).map(({ path }) => path), this.#temporary]);
+      // Through the shell's exec with or without the proxy bridge, so a missing program exits 127 and env reaches it the same way.
+      const [program, ...programArgs] = [...EXEC_WRAPPER, file, ...args] as const;
       const variables = proxy === undefined ? env
-        : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: file, [BRIDGE_ARGS]: JSON.stringify(args) };
+        : { ...env, [BRIDGE_SOCKET]: String(proxy.address), [BRIDGE_FILE]: program, [BRIDGE_ARGS]: JSON.stringify(programArgs) };
       const options = [
         "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-net",
         "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
@@ -385,17 +409,19 @@ export class LocalSandbox implements Sandbox {
         ...[...temporaryPaths].flatMap((path) => ["--bind", temporary, path]),
         "--bind", this.root, this.root,
         ...caches.flatMap(({ path }) => ["--bind", path, path]),
+        ...gitOptions(this.root),
         ...(proxy?.directory === undefined ? [] : ["--ro-bind", proxy.directory, proxy.directory]),
         ...hidden.flatMap(hide),
         ...Object.entries(variables).flatMap(([name, value]) => ["--setenv", name, value]),
         "--chdir", cwd,
       ];
-      const command = proxy === undefined ? [file, ...args] : [process.execPath, "-e", BRIDGE];
+      const command = proxy === undefined ? [program, ...programArgs] : [process.execPath, "-e", BRIDGE];
       return { args: ["--args", String(ARGUMENTS_FD), "--", ...command], env: LAUNCHER_ENV, options };
     }
     // shortcut: macOS profile (and the cache variables there) is untested in CI, and /tmp stays the host's (read-only) since sandbox-exec cannot remap it; verify on a Mac before relying on it.
+    const git = gitProfile(this.root);
     const parameters = {
-      ROOT: this.root, TMP: temporary,
+      ROOT: this.root, TMP: temporary, ...git.parameters,
       ...Object.fromEntries(caches.map(({ path }, index) => [`CACHE${index}`, path])),
       ...Object.fromEntries(hidden.map(({ path }, index) => [`DENY${index}`, path])),
     };
@@ -405,6 +431,7 @@ export class LocalSandbox implements Sandbox {
       "(deny file-write*)",
       '(allow file-write* (subpath (param "ROOT")) (subpath (param "TMP")) (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
       ...caches.map((_, index) => `(allow file-write* (subpath (param "CACHE${index}")))`),
+      ...git.rules,
       // Last, so denied paths inside root or a cache win.
       ...hidden.map((_, index) => `(deny file-read* file-write* (subpath (param "DENY${index}")))`),
       "(deny network*)",
@@ -413,7 +440,7 @@ export class LocalSandbox implements Sandbox {
     const proxied = proxy === undefined ? {} : Object.fromEntries(PROXY_VARIABLES.map((name) => [name, `http://${LOOPBACK}:${proxy.address}`]));
     // sandbox-exec is absolute and SIP strips DYLD_* from it, so the command's env can be its own.
     return {
-      args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), file, ...args],
+      args: ["-p", profile, ...Object.entries(parameters).flatMap(([name, value]) => ["-D", `${name}=${value}`]), ...EXEC_WRAPPER, file, ...args],
       env: { ...env, TMPDIR: temporary, ...proxied },
     };
   }

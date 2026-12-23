@@ -1,9 +1,10 @@
 import { fail, errorInfo } from "../errors.js";
-import { assertJson } from "../helpers/json.js";
+import { assertJson, assertStorableJson, hasUnstorableText } from "../helpers/json.js";
+import { checkStorable, DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { validateMessage } from "../messages/codec.js";
 import type { MessageData } from "../messages/message.js";
 import type { ThreadInfo } from "./schema.js";
-import type { StreamRecord } from "../trace/records.js";
+import { TERMINAL_STREAM_STATUSES, type StreamRecord } from "../trace/records.js";
 import type {
   CommitBatch,
   CommitReceipt,
@@ -12,15 +13,7 @@ import type {
 } from "./storage-ports.js";
 
 const INVALID_MESSAGE = "InvalidMessage";
-const INVALID_DATA = "InvalidData";
-const NUL = "\u0000";
-
-/** PostgreSQL JSONB cannot store U+0000, so every backend rejects it the same way. */
-const containsNul = (value: unknown): boolean =>
-  typeof value === "string"
-    ? value.includes(NUL)
-    : value !== null && typeof value === "object" &&
-      Object.entries(value).some(([key, item]) => key.includes(NUL) || containsNul(item));
+const DUPLICATE_RECORD_ISSUE = "expected an id unique within its kind";
 
 export function buildThreadInfo(
   batch: CommitBatch,
@@ -36,7 +29,7 @@ export function buildThreadInfo(
     currentCheckpointId: cp.id,
     activeStreamId:
       stream &&
-        !["completed", "failed", "stopped", "cancelled"].includes(stream.status)
+        !TERMINAL_STREAM_STATUSES.includes(stream.status)
         ? stream.id
         : null,
     createdAt: head?.createdAt ?? cp.createdAt,
@@ -79,7 +72,7 @@ export function validateMessageHistory(messages: readonly MessageData[]): Set<st
     pending = new Set<string>(),
     resolved = new Set<string>();
   for (const wire of messages) {
-    if (containsNul(wire)) fail(INVALID_MESSAGE, "Message contains U+0000");
+    if (hasUnstorableText(wire)) fail(INVALID_MESSAGE, "Message contains U+0000 or a lone surrogate");
     const message = validateMessage(wire);
     if (ids.has(message.id)) fail(INVALID_MESSAGE, "Duplicate message ID");
     ids.add(message.id);
@@ -124,8 +117,18 @@ export function validateBatch(batch: CommitBatch): void {
       entry.id !== ("id" in entry.data ? entry.data.id : entry.id)
     )
       fail("CommitConflict", "Record membership mismatch");
-  if (containsNul({ ...(batch as CommitBatch), checkpoint: { ...cp, state: { ...cp.state, messages: [] } } }))
-    fail(INVALID_DATA, "Commit data contains U+0000");
+  const seen = new Set<string>(), duplicates: string[] = [];
+  batch.records.forEach((entry, index) => {
+    const key = canonicalJson([entry.kind, entry.id]);
+    if (seen.has(key)) duplicates.push(`records.${index}.id: ${DUPLICATE_RECORD_ISSUE}`);
+    seen.add(key);
+  });
+  if (duplicates.length) invalid(DATA_TARGET.RECORD, duplicates);
+  batch.records.forEach((entry, index) => checkStorable(entry.data, DATA_TARGET.RECORD, undefined, `records.${index}.data`));
+  for (const state of cp.state.pluginStates) checkStorable(state.data, DATA_TARGET.STATE, { namespace: state.namespace });
+  checkStorable(cp.state.metadata, DATA_TARGET.METADATA);
+  // Messages were checked above, with their own error code; the fields above, with their target.
+  assertStorableJson({ ...(batch as CommitBatch), checkpoint: { ...cp, state: { ...cp.state, messages: [] } } });
 }
 export class CommitCoordinator {
   constructor(private readonly backend: StorageBackend) { }

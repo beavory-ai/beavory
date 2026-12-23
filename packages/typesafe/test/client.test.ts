@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { createMemoryBackend, type RecordStore } from "@tessar/core";
+import { createMemoryBackend, createRecords, errorInfo, type RecordStore } from "@tessar/core";
+import { z } from "zod";
 import {
   TypeSafe,
   TypeSafeAPIError,
   TypeSafeResponseError,
+  typesafeCalls,
 } from "../src/index.js";
 
 const request = {
@@ -32,7 +34,8 @@ const client = (options = {}) =>
 it("sends native context/questions and keeps record options outside the HTTP payload", async () => {
   const backend = createMemoryBackend();
   try {
-    const api = client({ records: backend.records });
+    const records = createRecords(backend.records);
+    const api = client({ records });
     const result = await api.generate(request, {
       id: "call-1",
       scope: { userId: "u" },
@@ -48,9 +51,10 @@ it("sends native context/questions and keeps record options outside the HTTP pay
       model: "jev-latest",
       ...request,
     });
-    const record = await backend.records.get("typesafe.calls", "call-1", {
+    const record = await records.get(typesafeCalls, "call-1", {
       scope: { userId: "u" },
     });
+    expect(await backend.records.get("typesafe.calls", "call-1")).toEqual(record);
     expect(record?.data).toMatchObject({
       request: { model: "jev-latest", ...request },
       response,
@@ -189,7 +193,7 @@ it("retries HTTP overloads and retains one logical-call record", async () => {
     .mockResolvedValueOnce(Response.json(response));
   const backend = createMemoryBackend();
   try {
-    await client({ records: backend.records }).generate(request);
+    await client({ records: createRecords(backend.records) }).generate(request);
     expect(fetcher).toHaveBeenCalledTimes(3);
     const rows = await backend.records.list({ namespace: "typesafe.calls" });
     expect(rows.items).toHaveLength(1);
@@ -227,7 +231,7 @@ it("never retries client HTTP errors and saves their details", async () => {
   const backend = createMemoryBackend();
   try {
     await expect(
-      client({ records: backend.records }).generate(request, { id: "bad" }),
+      client({ records: createRecords(backend.records) }).generate(request, { id: "bad" }),
     ).rejects.toMatchObject({ status: 422 });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(
@@ -289,6 +293,23 @@ it("retries timeouts and honors maxRetries zero for network failures", async () 
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
+it("rejects a network failure with fetch's own error, which errorInfo reports as retryable (C7)", async () => {
+  const failure = new TypeError("fetch failed", { cause: Object.assign(new Error("reset"), { code: "ECONNRESET" }) });
+  fetcher.mockReset().mockRejectedValue(failure);
+  const error = await client({ maxRetries: 0 }).generate(request).catch((thrown: unknown) => thrown);
+  expect(error).toBe(failure);
+  expect(errorInfo(error).retryable).toBe(true);
+});
+
+it("rejects its own per-attempt timeout with an error errorInfo reports as retryable (C7)", async () => {
+  fetcher.mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason), { once: true });
+  }));
+  const error = await client({ timeout: 5, maxRetries: 0 }).generate(request).catch((thrown: unknown) => thrown);
+  expect(error).toMatchObject({ name: "TimeoutError" });
+  expect(errorInfo(error).retryable).toBe(true);
+});
+
 it("cancels retry waits and preserves the caller's abort reason", async () => {
   const controller = new AbortController();
   const reason = Error("User cancelled");
@@ -310,7 +331,7 @@ it("snapshots per-call state and metadata before asynchronous work", async () =>
   const state = { text: "original" },
     metadata = { threadId: "original" };
   try {
-    const pending = client({ records: backend.records }).generate(
+    const pending = client({ records: createRecords(backend.records) }).generate(
       { ...request, state },
       { id: "snapshot", metadata },
     );
@@ -403,7 +424,7 @@ it("persists an already-cancelled call without making an HTTP attempt", async ()
   const reason = Error("No longer needed");
   try {
     await expect(
-      client({ records: backend.records }).generate(request, {
+      client({ records: createRecords(backend.records) }).generate(request, {
         id: "cancelled",
         signal: AbortSignal.abort(reason),
       }),
@@ -427,7 +448,7 @@ it("keeps raw malformed-success data in the failure record without retry", async
   fetcher.mockResolvedValue(new Response("invalid JSON", { status: 200 }));
   try {
     await expect(
-      client({ records: backend.records }).generate(request, {
+      client({ records: createRecords(backend.records) }).generate(request, {
         id: "malformed",
       }),
     ).rejects.toBeInstanceOf(TypeSafeResponseError);
@@ -458,19 +479,96 @@ it("does not retry the provider on storage failure and retains both errors when 
     },
   };
   try {
-    await expect(client({ records }).generate(request)).rejects.toBe(
+    await expect(client({ records: createRecords(records) }).generate(request)).rejects.toBe(
       storageError,
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
     fetcher
       .mockReset()
       .mockResolvedValue(new Response("forbidden", { status: 403 }));
-    const failed = client({ records }).generate(request);
+    const failed = client({ records: createRecords(records) }).generate(request);
     await expect(failed).rejects.toBeInstanceOf(AggregateError);
     await expect(failed).rejects.toMatchObject({
       errors: [expect.any(TypeSafeAPIError), storageError],
     });
     expect(fetcher).toHaveBeenCalledTimes(1);
+  } finally {
+    await backend.close();
+  }
+});
+
+it("validates metadata with metadataSchema before the request and stores the schema output", async () => {
+  const backend = createMemoryBackend();
+  try {
+    const records = createRecords(backend.records);
+    const metadataSchema = z.object({
+      policy: z.string().refine(async (value) => value.startsWith("v")),
+      tier: z.string().transform(Number),
+    });
+    const api = new TypeSafe({ model: "jev-latest", records, metadataSchema });
+    await api.generate(request, { id: "typed", metadata: { policy: "v1", tier: "2" } });
+    expect((await records.get(typesafeCalls, "typed"))?.data.metadata).toEqual({ policy: "v1", tier: 2 });
+    await expect(
+      api.generate(request, { id: "bad", metadata: { policy: 1, tier: 2 } as never }),
+    ).rejects.toMatchObject({
+      code: "InvalidData",
+      details: { target: "metadata", issues: ["policy: expected string", "tier: expected string"] },
+    });
+    await expect(
+      new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({}).transform(() => "x") as never })
+        .generate(request, { id: "scalar", metadata: {} }),
+    ).rejects.toMatchObject({
+      code: "InvalidData",
+      message: "metadata does not match its schema: result: expected object",
+      details: { target: "metadata", issues: ["result: expected object"] },
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(await backend.records.get("typesafe.calls", "bad")).toBeNull();
+    expect(await backend.records.get("typesafe.calls", "scalar")).toBeNull();
+    expect(() => client({ metadataSchema: {} })).toThrow(
+      expect.objectContaining({ code: "InvalidConfiguration" }),
+    );
+  } finally {
+    await backend.close();
+  }
+});
+
+it("snapshots the request before awaiting an asynchronous metadataSchema", async () => {
+  const state = { text: "original" };
+  const pending = new TypeSafe({
+    model: "jev-latest",
+    metadataSchema: z.object({ policy: z.string() }).refine(async () => true),
+  }).generate({ ...request, state }, { metadata: { policy: "v1" } });
+  state.text = "changed";
+  await pending;
+  expect(JSON.parse(String(fetcher.mock.calls[0]![1]?.body)).state).toEqual({ text: "original" });
+});
+
+it("runs the metadataSchema when metadata is left out", async () => {
+  fetcher.mockImplementation(async () => Response.json(response));
+  const backend = createMemoryBackend();
+  try {
+    const records = createRecords(backend.records);
+    const required = new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({ tenant: z.string() }) });
+    // @ts-expect-error the schema requires metadata
+    await expect(required.generate(request, { id: "missing" })).rejects.toMatchObject({
+      code: "InvalidData",
+      details: { target: "metadata", issues: ["result: expected object"] },
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await backend.records.get("typesafe.calls", "missing")).toBeNull();
+
+    const defaulted = new TypeSafe({
+      model: "jev-latest",
+      records,
+      metadataSchema: z.object({ tenant: z.string() }).default({ tenant: "acme" }),
+    });
+    await defaulted.generate(request, { id: "defaulted" });
+    expect((await records.get(typesafeCalls, "defaulted"))?.data.metadata).toEqual({ tenant: "acme" });
+
+    const optional = new TypeSafe({ model: "jev-latest", records, metadataSchema: z.object({ tenant: z.string() }).optional() });
+    await optional.generate(request, { id: "absent" });
+    expect((await records.get(typesafeCalls, "absent"))?.data).not.toHaveProperty("metadata");
   } finally {
     await backend.close();
   }

@@ -215,10 +215,12 @@ async function prepareVectors(
 ```ts
 interface EmbeddingModel {
   readonly ref: Readonly<ModelRef>; // providerId, modelId, optional connectionId
-  embedDocuments(input: readonly (string | { text: string })[]): Promise<number[][]>;
-  embedQuery(input: string): Promise<number[]>;
+  embedDocuments(input: readonly (string | { text: string })[], options?: { signal?: AbortSignal }): Promise<number[][]>;
+  embedQuery(input: string, options?: { signal?: AbortSignal }): Promise<number[]>;
 }
 ```
+
+An aborted `signal` rejects the call with the signal's reason.
 
 Document inputs accept strings or objects with text, including Content[] and
 Chunk[]; lists may mix strings and text objects. The implementation extracts text
@@ -233,14 +235,16 @@ Adapters have a defined provider/model scope. Native task parameters,
 instructions and optional overrides belong to the adapter's configuration.
 The interface does not infer settings from model names or claim automatic support
 for every model. This contract alone makes no network calls, changes no input
-text and adds no batching, retry or cancellation behavior. For the OpenAI
+text and adds no batching or retry behavior. For the OpenAI
 embeddings protocol, install `@tessar/openai` and supply its `OpenAIEmbedding`
 class. Connection and native request options are documented in that package.
 
 ## Vector storage contract
 
 The `VectorStore`, `VectorCollectionInfo`, `VectorRecord`, `VectorFilter`,
-`VectorListOptions` and `VectorDelete` exports are TypeScript contracts. There is
+`VectorListOptions` and `VectorDelete` exports are TypeScript contracts, generic
+over the metadata type (`VectorStore<Metadata, MetadataInput>`, default
+`JsonObject`). Metadata filters accept only the scalar keys of that type. There is
 no vector store runtime class in this package. `@tessar/libsql/vector` implements them as
 `LibsqlVectorStore`, independently of agent state or a Controller. Install
 `@tessar/libsql` and `libsql@0.5.29`; the application owns the native database:
@@ -254,8 +258,8 @@ try {
   const store = new LibsqlVectorStore({ database, embedding: model });
   try {
     await store.insert(chunks);
-    const records = await store.list({ filter: { metadata: { project: "handbook" } } });
-    console.log(records); // { id, createdAt, content, vector }[]
+    const page = await store.list({ filter: { metadata: { project: "handbook" } } });
+    console.log(page.items, page.nextCursor); // { id, createdAt, content, vector }[], string | null
   } finally {
     await store.close();
   }
@@ -268,7 +272,8 @@ No manual mapping, caller IDs or caller timestamps are needed. Content/Chunk
 objects retain their data and are embedded by the configured model. IDs/dates
 are stored persistently, so list/get can rediscover them without retaining the
 insert result. `get(id)` returns a record or null; `delete({ids})` or
-`delete({filter})` returns the deleted count. List is paginated by limit/offset;
+`delete({filter})` returns the deleted count. List returns one page: pass its
+`nextCursor` as `cursor` for the next page, until `nextCursor` is null;
 filters inspect stored source/scalar metadata, not text or embedding similarity.
 See [libSQL storage](../../plugins/database/libsql/README.md#independent-vector-storage) for exact
 parameters, filter/transaction rules and errors. The implementation automatically
@@ -278,22 +283,22 @@ Vector search accepts question text and embeds it with the configured model:
 ```ts
 const results = await store.search("What does the handbook say?", {
   topK: 5,
-  score_threshold: 0.7,
+  scoreThreshold: 0.7,
   filter: { metadata: { project: "handbook" } },
 });
 ```
 
 The `VectorStore` contract exposes `search(query, options?: VectorSearchOptions)` returning
-`Promise<VectorSearchResult[]>`. Each result contains `id`, `createdAt`, `content`
+`Promise<SearchResult[]>`. Each result contains `id`, `createdAt`, `content`
 and cosine similarity `score` (`1 - cosine distance`, larger is nearer), without
 the stored vector. The score is not a relevance percentage. `topK`
-defaults to 5; an empty collection returns []. Optional `score_threshold` is an
+defaults to 5; an empty collection returns []. Optional `scoreThreshold` is an
 inclusive minimum cosine similarity (-1..1), omitted for no threshold. Optional
 `filter` supports source/metadata, like list/delete, and restricts records before
 topK. libSQL uses its native approximate float32 cosine index without filters;
 with filters it scores matching rows exactly, which can be slower for large sets.
 The store embeds the question, validates dimensions and does not inject context.
-Use the independent OpenAIReranker below to rerank candidates; hybrid fusion remains
+Use the `Reranker` contract (implemented by `OpenAIReranker` below) to rerank candidates; hybrid fusion remains
 application code.
 
 Pass an EmbeddingModel with a readonly `ref` into the store once. Model identity
@@ -306,19 +311,25 @@ Legacy collections without identity are rejected without adoption or migration.
 `embedDocuments`/`embedQuery` remain independently usable; the store has no raw
 vector insert/search overload. No automatic re-embedding or document lifecycle.
 
+The built-in stores share one validation contract: `topK` of at most 1000, no
+U+0000 or lone surrogates in text, metadata, source or queries, filter tokens of
+at most 32766 UTF-8 bytes, a per-backend dimension maximum, and `Disposed` from
+every method after `close()`. See the
+[RAG reference](../../examples/guide/reference/rag.md#vectorstore).
+
 For keyword retrieval over the same saved chunks in libSQL, use its native BM25:
 
 ```ts
-const matches = await store.searchBM25("configuration Tessar", {
+const matches = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
 ```
 
 `TextSearchOptions` contains optional `topK` (default 5) and source/metadata
-`filter`. `TextSearchResult` contains `id`, `createdAt`, `content` and `score`.
+`filter`. `SearchResult` contains `id`, `createdAt`, `content` and `score`.
 With libSQL, score is `-bm25()` (larger is better), not normalized cosine or a
-percentage, so there is no cosine `score_threshold`. Query is nonblank plain
+percentage, so there is no cosine `scoreThreshold`. Query is nonblank plain
 text; whitespace-separated literal segments are OR-matched through FTS5's
 default tokenizer, without exposing query operators. No embedding call is made.
 FTS indexes are collection-specific and kept atomic with insert/delete. See the
@@ -346,7 +357,7 @@ including after initialization failure. See the
 [guide](../../examples/guide/docs/rag.md)
 for setup and cleanup.
 
-The shared keyword method is `searchBM25(query, { topK?, filter? }?)`.
+The shared keyword method is `searchText(query, { topK?, filter? }?)`.
 PostgreSQL implements it with administrator-installed/enabled `pg_search`;
 libSQL uses FTS5 BM25. PostgreSQL creates/backfills its native BM25 index on
 the first BM25 call, then native indexing maintains subsequent writes. Missing
@@ -371,7 +382,7 @@ optional for root state-storage consumers. The application owns connecting and
 closing MongoClient; store close only invalidates its facade. A replica set or
 sharded deployment is required for atomic bulk insertion.
 
-The adapter provides the shared CRUD, info, vector search and `searchBM25`
+The adapter provides the shared CRUD, info, vector search and `searchText`
 operations plus MongoDB-specific `searchNative`. Vector search uses native exact
 `$vectorSearch`, converting MongoDB's [0, 1] cosine score to shared [-1, 1]
 similarity. BM25 uses MongoDB Search with explicit BM25 similarity; native keyword
@@ -424,7 +435,9 @@ filesystem, network and parser exceptions retain their original classes;
 reader-owned cancellation uses the Tessar cancellation error. Failures are not
 returned as empty content or error items.
 Non-success HTTP responses reject with `SourceReadFailed`, with the HTTP status
-and response URL in the error's `details`.
+and response URL in the error's `details`; `retryable` is `true` for 408, 429 and 5xx.
+A URL no server answers rejects with `fetch`'s own error, which core `errorInfo`
+reports as `retryable` for a network failure such as `ECONNREFUSED`.
 
 ## Rerank candidates
 
@@ -432,6 +445,53 @@ Install `@tessar/openai` and use its `OpenAIReranker` with search results,
 Content/Chunk objects or strings. The model adapter owns the HTTP request;
 RAG does not import it or install it automatically. See the
 [reranker API](../openai/README.md#rerank-candidates) for configuration and results.
+
+## Test without a network
+
+`@tessar/rag/testing` holds `MockEmbedding` and `MockReranker`, which need no
+network or API key and give the same results on every run. `MockEmbedding`
+hashes word counts into `dimensions` slots (default 64), so texts that share
+words are near each other. `MockReranker` scores a candidate by the share of
+the query's words it contains.
+
+```ts
+import { MockEmbedding, MockReranker } from "@tessar/rag/testing";
+
+const embedding = new MockEmbedding({ dimensions: 8 });
+const [vector] = await embedding.embedDocuments(["red apple pie"]);
+console.log(vector?.length, embedding.ref); // 8 { providerId: "mock", modelId: "test" }
+
+const ranked = await new MockReranker().rerank("apple pie", ["blue ocean", "red apple pie"]);
+console.log(ranked[0]); // { document: "red apple pie", score: 1 }
+```
+
+The mocks work with any test runner. Check your own `VectorStore` with
+`vectorStoreConformance` from `@tessar/rag/testing/vector-store-conformance`,
+which needs `vitest` (an optional peer dependency). Each factory call receives
+the embedding model to use and must return a fresh, empty collection isolated
+from every other call's, so give each a distinct collection name. Pass `settle`
+if search sees new records later than `list` does, and `maxDimensions` if the
+store has a largest vector length:
+
+```ts
+import { randomUUID } from "node:crypto";
+import Database from "libsql";
+import { afterEach } from "vitest";
+import { LibsqlVectorStore } from "@tessar/libsql/vector";
+import { vectorStoreConformance } from "@tessar/rag/testing/vector-store-conformance";
+
+const databases: Database.Database[] = [];
+afterEach(() => { for (const database of databases.splice(0)) database.close(); });
+
+vectorStoreConformance("libsql vector store", async ({ embedding }) => {
+  const database = new Database(":memory:");
+  databases.push(database);
+  // A distinct collection name per call keeps every test's records and cursors apart.
+  return new LibsqlVectorStore({ database, embedding, collection: randomUUID() });
+}, { maxDimensions: 65536 });
+```
+
+See [Testing](../../examples/guide/reference/rag.md#testing) in the RAG reference.
 
 ## Identify RAG errors
 
@@ -463,5 +523,4 @@ native URL error as cause. HTTP response failures keep source `provider`;
 inheritance does not imply a framework-origin fault. Native external exceptions
 are not wrapped solely to join this hierarchy.
 
-See the [RAG guide](../../examples/guide/docs/rag.md) and
-[shared RAG specification](../../docs/superpowers/specs/2026-10-29-rag-design.md).
+See the [RAG guide](../../examples/guide/docs/rag.md).

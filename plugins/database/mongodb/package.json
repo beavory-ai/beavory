@@ -14,8 +14,8 @@
     "./vector": { "types": "./dist/vector.d.ts", "import": "./dist/vector.js" },
     "./graph": { "types": "./dist/graph.d.ts", "import": "./dist/graph.js" }
   },
-  "peerDependencies": { "@tessar/core": "workspace:^", "mongodb": "^6.21.0", "@tessar/rag": "workspace:^", "@tessar/graph": "workspace:^" },
+  "peerDependencies": { "@tessar/core": "workspace:^", "mongodb": "^6.21.0", "@tessar/rag": "workspace:^", "@tessar/graph": "workspace:^", "zod": "^4.6.7" },
   "peerDependenciesMeta": { "mongodb": { "optional": true }, "@tessar/rag": { "optional": true }, "@tessar/graph": { "optional": true } },
-  "devDependencies": { "@tessar/core": "workspace:*", "mongodb": "^6.21.0", "@tessar/rag": "workspace:*", "@tessar/graph": "workspace:*" },
-  "scripts": { "build": "tsc -p tsconfig.json", "prepack": "tsc -p tsconfig.json && node ../../../scripts/copy-license.mjs", "typecheck": "tsc --noEmit -p tsconfig.json" }
+  "devDependencies": { "@tessar/core": "workspace:*", "mongodb": "^6.21.0", "@tessar/rag": "workspace:*", "@tessar/graph": "workspace:*", "zod": "^4.6.7" },
+  "scripts": { "build": "tsc -p tsconfig.json", "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../../scripts/copy-license.mjs", "typecheck": "tsc --noEmit -p tsconfig.json" }
 }

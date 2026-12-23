@@ -1,0 +1,614 @@
+import { randomUUID } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  Agent,
+  AssistantMessage,
+  Controller,
+  MessageCodec,
+  defineTool,
+  errorFromInfo,
+  model as modelEvents,
+  normalizeUsage,
+  stateChanged,
+  stream as streamEvents,
+  TessarError,
+  type AgentOptions,
+  type ModelAdapter,
+  type ModelChunk,
+  type ModelSelection,
+  type Plugin,
+  type Stream,
+  type StreamEvent,
+} from "../src/index.js";
+import { MockModel, type MockModelScript } from "../src/testing/mock-model.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
+import { createMemoryBackend } from "../src/state/memory-backend.js";
+
+const OUTCOME_FIELDS = ["status", "reason", "usage", "interrupt", "error"] as const;
+const VOLATILE_KEYS = new Set([
+  "id", "threadId", "streamId", "checkpointId", "toolExecutionId", "pluginId",
+  "startedAt", "endedAt", "createdAt", "resolvedAt",
+]);
+
+function pick(value: object, keys: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(keys.map((key) => [key, (value as Record<string, unknown>)[key]]));
+}
+/** Ids (including the Agent id that owns its tools) and timestamps differ between two fixtures. */
+function normalize(value: unknown, key?: string): unknown {
+  if (Array.isArray(value)) return value.map((item) => normalize(item));
+  if (value !== null && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
+  return typeof value === "string" && key !== undefined && VOLATILE_KEYS.has(key) ? expect.any(String) : value;
+}
+function withoutCheckpointId<T extends object>(payload: T): Omit<T, "checkpointId"> {
+  const { checkpointId: _checkpointId, ...outcome } = payload as T & { checkpointId?: string };
+  return outcome;
+}
+
+const ask = defineTool({
+  payloadSchema: z.json(),
+  name: "ask",
+  description: "Ask",
+  inputSchema: z.object({}),
+  responseSchema: z.object({ a: z.number() }),
+  execute: (_input, context) => context.suspend({ q: 1 }),
+  resume: (value) => JSON.stringify(value),
+});
+const echo = defineTool({
+  name: "echo",
+  description: "Echo",
+  inputSchema: z.object({}),
+  execute: () => "echoed",
+});
+/** A tool whose external acknowledgement is lost, so its outcome is unknown (as in recovery.test.ts). */
+const write = defineTool({
+  name: "write",
+  description: "Write",
+  inputSchema: z.object({}),
+  execute: () => {
+    throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+  },
+});
+function call(name: string, usage?: MockModelScript["usage"]): MockModelScript {
+  return {
+    response: {
+      message: MessageCodec.encode(
+        new AssistantMessage([{ type: "tool-call", toolName: name, toolCallId: "call", arguments: {} }]),
+      ),
+    },
+    ...(usage ? { usage } : {}),
+  };
+}
+/** An adapter that reports usage only on its response, never as a `usage` chunk. */
+function responseUsageOnly(responses: MockModelScript[]): ModelAdapter {
+  let index = 0;
+  return {
+    ref: { providerId: "response-usage", modelId: "test" },
+    validate() { },
+    async *stream(): AsyncIterable<ModelChunk> {
+      const { response, usage } = responses[index++]!;
+      yield { type: "response", response: { ...response!, usage: normalizeUsage(usage ?? {}) } };
+    },
+  };
+}
+function text(value: string): MockModelScript["response"] {
+  return { message: MessageCodec.encode(new AssistantMessage(value)) };
+}
+const retryPlugin: Plugin = {
+  id: "retry",
+  setup(tessar) {
+    tessar.hook(modelEvents.recover, () => ({ decision: "retry" }));
+  },
+};
+const stopPlugin: Plugin = {
+  id: "stop",
+  setup(tessar) {
+    tessar.hook(streamEvents.before, () => ({ decision: "stop", reason: "policy" }));
+  },
+};
+
+type Mode = "standalone" | "controller";
+type Outcome = "completed" | "stopped" | "suspended";
+async function start(
+  mode: Mode,
+  scripts: MockModelScript[],
+  options: Partial<AgentOptions<ModelSelection>> = {},
+  plugins: Plugin[] = [],
+) {
+  const agent = new Agent({ id: randomUUID(), model: new MockModel(scripts), tools: { ask, echo, write }, ...options });
+  if (mode === "standalone") return { agent, dispose: () => agent.shutdown() };
+  const controller = new Controller({ id: randomUUID(), agent, plugins });
+  await controller.initialize();
+  return { agent, dispose: () => controller.dispose() };
+}
+/** A standalone Agent has no hooks, so it stops on its turn limit instead of a `stream.before` policy. */
+function setup(mode: Mode, outcome: Outcome) {
+  if (outcome === "completed") return start(mode, [{ text: "answer" }]);
+  if (outcome === "suspended") return start(mode, [call("ask"), { text: "done" }]);
+  return mode === "controller"
+    ? start(mode, [{ text: "unused" }], {}, [stopPlugin])
+    : start(mode, [call("echo"), { text: "unused" }], { limits: { maxTurns: 1 } });
+}
+async function collect(stream: Stream): Promise<StreamEvent[]> {
+  const events: StreamEvent[] = [];
+  for await (const event of stream) {
+    if (event.type === streamEvents.error) throw errorFromInfo(event.payload.error);
+    events.push(event);
+  }
+  return events;
+}
+/** Every event, including a trailing `stream.error`. */
+async function drain(stream: Stream): Promise<StreamEvent[]> {
+  const events: StreamEvent[] = [];
+  for await (const event of stream) events.push(event);
+  return events;
+}
+function lastEnd(events: readonly StreamEvent[]) {
+  const end = events.findLast(
+    (event) => event.type === streamEvents.end || event.type === streamEvents.suspended,
+  );
+  if (end?.type !== streamEvents.end && end?.type !== streamEvents.suspended)
+    throw new Error("No outcome event");
+  return end;
+}
+function states(events: readonly StreamEvent[]) {
+  return events.flatMap((event) => (event.type === stateChanged ? [event.payload.state] : []));
+}
+/** The snapshot `model.end` produces holds usage as `updateUsage` counts it; after the last call, the outcome's. */
+function usageAtModelEnd(events: readonly StreamEvent[], index: number) {
+  const next = events[events.flatMap((event, at) => (event.type === modelEvents.end ? [at] : [])).at(index)! + 1];
+  if (next?.type !== stateChanged) throw new Error("model.end did not update the state");
+  return next.payload.state.usage;
+}
+function expectUsageBeforeOutcome(events: readonly StreamEvent[]) {
+  expect(usageAtModelEnd(events, -1)).toEqual(lastEnd(events).payload.usage);
+}
+function expectStateMirrors(events: readonly StreamEvent[]) {
+  const end = lastEnd(events);
+  const state = states(events).at(-1)!;
+  expect(pick(state, OUTCOME_FIELDS)).toEqual(pick(end.payload, OUTCOME_FIELDS));
+  expect(state).toMatchObject({ threadId: end.payload.threadId, streamId: end.payload.streamId });
+}
+
+describe.each<Mode>(["standalone", "controller"])("%s Agent", (mode) => {
+  it.each<Outcome>(["completed", "stopped", "suspended"])(
+    "generate equals stream for a %s outcome",
+    async (outcome) => {
+      const first = await setup(mode, outcome), second = await setup(mode, outcome);
+      try {
+        const generated = await first.agent.generate("question");
+        const events = await collect(second.agent.stream("question"));
+        const end = lastEnd(events);
+        expect(generated.status).toBe(outcome);
+        expect(normalize(generated)).toEqual(normalize(withoutCheckpointId(end.payload)));
+        expectStateMirrors(events);
+      } finally {
+        await first.dispose();
+        await second.dispose();
+      }
+    },
+  );
+
+  it("suspended outcome has endedAt null and the pending interrupt", async () => {
+    const { agent, dispose } = await setup(mode, "suspended");
+    try {
+      const outcome = await agent.generate("question");
+      expect(outcome).toMatchObject({
+        status: "suspended",
+        reason: null,
+        startedAt: expect.any(String),
+        endedAt: null,
+        output: null,
+        error: null,
+        interrupt: { kind: "tool-result", status: "pending", payload: { q: 1 }, streamId: outcome.streamId },
+      });
+      expect(outcome.messages.map((message) => message.role)).toEqual(["assistant"]);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("state usage grows after each model call", async () => {
+    const { agent, dispose } = await start(mode, [
+      call("echo", { inputTokens: 3 }),
+      { text: "done", usage: { inputTokens: 4 } },
+    ]);
+    try {
+      const events = await collect(agent.stream("question"));
+      const firstUsage = events.findIndex((event) => event.type === modelEvents.usage);
+      const after = states(events.slice(firstUsage))[0]!;
+      expect(after.usage.metrics.inputTokens.knownTotal).toBe(3);
+      const last = states(events).at(-1)!;
+      expect(last.usage.metrics.inputTokens.knownTotal).toBe(7);
+      expect(last.usage).toEqual(lastEnd(events).payload.usage);
+      expectStateMirrors(events);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("state usage counts a repeated report of one attempt once", async () => {
+    const { agent, dispose } = await start(mode, [{
+      chunks: [{ type: "usage", usage: normalizeUsage({ inputTokens: 2 }) }],
+      response: { message: MessageCodec.encode(new AssistantMessage("answer")) },
+      usage: { inputTokens: 5 },
+    }]);
+    try {
+      const events = await collect(agent.stream("question"));
+      const reports = events.flatMap((event, index) => (event.type === modelEvents.usage ? [index] : []));
+      expect(reports).toHaveLength(2);
+      // The snapshot right after each report, before `stream.end` sets the exact value.
+      const [first, second] = reports.map((index) => states(events.slice(index))[0]!.usage.metrics.inputTokens);
+      expect(first).toMatchObject({ knownTotal: 2, totalAttempts: 1 });
+      expect(second).toEqual({ knownTotal: 5, knownAttempts: 1, totalAttempts: 1, coverage: "complete" });
+      expectStateMirrors(events);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("state usage reported only on a model response counts after that model call", async () => {
+    const { agent, dispose } = await start(mode, [], {
+      model: responseUsageOnly([
+        { ...call("echo"), usage: { inputTokens: 6 } },
+        { response: text("done"), usage: { inputTokens: 1 } },
+      ]),
+    });
+    try {
+      const events = await collect(agent.stream("question"));
+      expect(events.some((event) => event.type === modelEvents.usage)).toBe(false);
+      expect(usageAtModelEnd(events, 0).metrics.inputTokens.knownTotal).toBe(6);
+      expectUsageBeforeOutcome(events);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("a resumed viewer's usage includes attempts before the suspension", async () => {
+    const { agent, dispose } = await start(mode, [
+      call("ask", { inputTokens: 3 }),
+      { text: "done", usage: { inputTokens: 4 } },
+    ]);
+    try {
+      const suspended = await agent.generate("question");
+      expect(suspended.usage.metrics.inputTokens.knownTotal).toBe(3);
+      const events = await collect(agent.stream({ resume: { interrupt: suspended.interrupt!, value: { a: 1 } } }));
+      const firstUsage = events.findIndex((event) => event.type === modelEvents.usage);
+      expect(states(events.slice(firstUsage))[0]!.usage.metrics.inputTokens.knownTotal).toBe(7);
+      expect(lastEnd(events).payload).toMatchObject({ status: "completed", streamId: suspended.streamId });
+      expectStateMirrors(events);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(mode === "controller" ? ["resume", "recover"] as const : ["resume"] as const)(
+    "generate equals stream for %s inputs",
+    async (kind) => {
+      const fixture = () => (kind === "resume" ? setup(mode, "suspended") : start(mode, [call("write")]));
+      const first = await fixture(), second = await fixture();
+      try {
+        const continuation = async (agent: Agent) => {
+          const outcome = await agent.generate("question");
+          return kind === "resume"
+            ? { resume: { interrupt: outcome.interrupt!, value: { a: 1 } } }
+            : { recover: { threadId: outcome.threadId, streamId: outcome.streamId } };
+        };
+        const generated = await first.agent.generate(await continuation(first.agent));
+        const events = await collect(second.agent.stream(await continuation(second.agent)));
+        expect(generated.status).toBe(kind === "resume" ? "completed" : "cancelled");
+        expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+        expectStateMirrors(events);
+      } finally {
+        await first.dispose();
+        await second.dispose();
+      }
+    },
+  );
+
+  it("generate resolves a failed outcome when the provider fails", async () => {
+    const scripts = () => [{ error: new Error("provider failed") }];
+    const first = await start(mode, scripts()), second = await start(mode, scripts());
+    try {
+      const generated = await first.agent.generate("question");
+      const events = await drain(second.agent.stream("question"));
+      expect(generated).toMatchObject({ status: "failed", error: { source: "provider" } });
+      expect(events.some((event) => event.type === streamEvents.error)).toBe(false);
+      expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+      expectStateMirrors(events);
+    } finally {
+      await first.dispose();
+      await second.dispose();
+    }
+  });
+
+  it("generate resolves a cancelled outcome when its signal aborts mid-run", async () => {
+    const started = Promise.withResolvers<void>();
+    const block = defineTool({
+      name: "block",
+      description: "Block",
+      inputSchema: z.object({}),
+      execute: (_input, context) => {
+        started.resolve();
+        return new Promise<string>((_resolve, reject) =>
+          context.signal.addEventListener("abort", () => reject(context.signal.reason), { once: true }),
+        );
+      },
+    });
+    const { agent, dispose } = await start(mode, [call("block"), { text: "unused" }], { tools: { block } });
+    try {
+      const abort = new AbortController();
+      const generated = agent.generate("question", { signal: abort.signal });
+      await started.promise;
+      abort.abort("user");
+      await expect(generated).resolves.toMatchObject({ status: "cancelled" });
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("generate resolves an interrupted outcome when a tool outcome is unknown", async () => {
+    const first = await start(mode, [call("write")]), second = await start(mode, [call("write")]);
+    try {
+      const generated = await first.agent.generate("question");
+      const events = await drain(second.agent.stream("question"));
+      expect(generated).toMatchObject({
+        status: "interrupted",
+        endedAt: null,
+        error: { code: "StorageUnavailable" },
+      });
+      // Like the `stream.error` it replaces, the outcome ends the stream's signal target.
+      await expect(first.agent.sendSignal({ streamId: generated.streamId, content: "late" })).rejects.toMatchObject({
+        code: "StreamNotFound",
+      });
+      expect(events.some((event) => event.type === streamEvents.error)).toBe(false);
+      expect(normalize(generated)).toEqual(normalize(lastEnd(events).payload));
+      expectStateMirrors(events);
+    } finally {
+      await first.dispose();
+      await second.dispose();
+    }
+  });
+});
+
+it("state usage counts a failed, retried attempt like the outcome", async () => {
+  const { agent, dispose } = await start("controller", [
+    { error: new TessarError("ProviderError", "failed") },
+    { text: "done", usage: { inputTokens: 4 } },
+  ], {}, [retryPlugin]);
+  try {
+    const events = await collect(agent.stream("question"));
+    expect(events.filter((event) => event.type === modelEvents.error)).toHaveLength(1);
+    const report = events.findIndex((event) => event.type === modelEvents.usage);
+    expect(states(events.slice(report))[0]!.usage.metrics.inputTokens).toMatchObject({
+      totalAttempts: 2, coverage: "partial",
+    });
+    expect(lastEnd(events).payload.usage.metrics.inputTokens).toEqual({
+      knownTotal: 4, knownAttempts: 1, totalAttempts: 2, coverage: "partial",
+    });
+    expectUsageBeforeOutcome(events);
+  } finally {
+    await dispose();
+  }
+});
+
+it("generate rejects when the signal was aborted before admission", async () => {
+  const h = await MockRuntime.create({ modelScripts: [{ text: "unused" }] });
+  try {
+    await expect(h.agent.generate("question", { signal: AbortSignal.abort() })).rejects.toMatchObject({
+      code: "Cancelled",
+    });
+    // Nothing ran, so the Controller-bound Agent did not create a Thread either.
+    expect(await h.backend.threads.list()).toEqual([]);
+    expect(h.provider.calls).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+describe("a stream that ends with stream.error after admission", () => {
+  /** Fails every commit once `armed` is set by a hook that runs after admission. */
+  async function failingHarness(after: typeof streamEvents.started | typeof streamEvents.resumed) {
+    const backend = createMemoryBackend(), stage = backend.commits.stage;
+    let armed = false;
+    backend.commits.stage = async (batch) => {
+      if (armed) throw new TessarError("CommitConflict", "another writer committed");
+      return stage(batch);
+    };
+    const h = await MockRuntime.create({
+      backend,
+      tools: { ask },
+      modelScripts: [call("ask"), { text: "unused" }],
+      plugins: [{ id: "arm", setup(tessar) { tessar.hook(after, () => { armed = true; }); } }],
+    });
+    return h;
+  }
+
+  it("rejects generate with that error once, without another diagnostic", async () => {
+    const h = await failingHarness(streamEvents.started);
+    try {
+      await expect(h.agent.generate("question")).rejects.toMatchObject({ code: "CommitConflict" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(h.controller.diagnostics.map((error) => error.code)).toEqual(["CommitConflict"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("rejects an observer once", async () => {
+    const h = await failingHarness(streamEvents.started);
+    try {
+      const thread = await h.createThread();
+      const rejected: string[] = [];
+      const closed = Promise.withResolvers<void>();
+      h.admit(
+        { kind: "input", threadId: thread.id, model: h.provider.ref, input: [] },
+        {
+          kind: "observer",
+          observe: () => { },
+          rejected: (error) => rejected.push(error.code),
+          closed: () => closed.resolve(),
+        },
+      );
+      await closed.promise;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(rejected).toEqual(["CommitConflict"]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("releases a continuation's signal target and stream id", async () => {
+    const h = await failingHarness(streamEvents.resumed);
+    try {
+      const suspended = await h.agent.generate("question");
+      const events = await drain(h.agent.stream({ resume: { interrupt: suspended.interrupt!, value: { a: 1 } } }));
+      expect(events.find((event) => event.type === streamEvents.error)).toMatchObject({ payload: { error: { code: "CommitConflict" } } });
+      expect(h.controller.diagnostics.map((error) => error.code)).not.toContain("AdmissionFailed");
+      await expect(h.agent.sendSignal({ streamId: suspended.streamId, content: "late" })).rejects.toMatchObject({
+        code: "StreamNotFound",
+      });
+      expect(() => h.agent.stream("again", { id: suspended.streamId }).abort()).not.toThrow();
+    } finally {
+      await h.dispose();
+    }
+  });
+});
+
+it("delivers stream.error when preparation rejects with undefined", async () => {
+  const h = await MockRuntime.create({ modelScripts: [{ text: "unused" }] });
+  try {
+    const thread = await h.createThread();
+    const events = await drain(h.agent.admit(
+      { kind: "input", threadId: thread.id, model: h.provider.ref, input: [] },
+      { kind: "iterator" },
+      () => Promise.reject(undefined),
+    ));
+    expect(events.filter((event) => event.type === streamEvents.error).map((event) => event.payload)).toEqual([
+      expect.objectContaining({ target: "execution", persistedStatus: null, error: expect.objectContaining({ message: "undefined" }) }),
+    ]);
+    expect(h.provider.calls).toHaveLength(0);
+  } finally {
+    await h.dispose();
+  }
+});
+
+it("the stored stream record carries the interrupted outcome's status, reason and error", async () => {
+  const { agent, dispose } = await start("controller", [call("write")]);
+  try {
+    const outcome = await agent.generate("question");
+    expect(outcome.error).toMatchObject({ code: "StorageUnavailable" });
+    const record = await agent.backend.executions.get("streams", outcome.streamId);
+    expect(pick(record!, ["status", "reason", "error"])).toEqual(pick(outcome, ["status", "reason", "error"]));
+  } finally {
+    await dispose();
+  }
+});
+
+it("an interrupted outcome is reported as a diagnostic and its usage equals the record's directUsage", async () => {
+  const agent = new Agent({
+    id: randomUUID(),
+    model: new MockModel([call("write", { inputTokens: 3, outputTokens: 2 })]),
+    tools: { write },
+  });
+  const controller = new Controller({ id: randomUUID(), agent });
+  await controller.initialize();
+  try {
+    const outcome = await agent.generate("question");
+    expect(outcome).toMatchObject({ status: "interrupted", error: { code: "StorageUnavailable" } });
+    expect(controller.diagnostics.map((error) => error.code)).toEqual(["StorageUnavailable"]);
+    const record = await agent.backend.executions.get("streams", outcome.streamId);
+    expect(outcome.usage.metrics.inputTokens).toMatchObject({ knownTotal: 3 });
+    expect(record!.directUsage).toEqual(outcome.usage);
+  } finally {
+    await controller.dispose();
+  }
+});
+
+it("a recovered interrupted stream drops the error it was interrupted with", async () => {
+  let calls = 0;
+  const flaky = defineTool({
+    payloadSchema: z.json(),
+    name: "flaky",
+    description: "Flaky",
+    inputSchema: z.object({}),
+    responseSchema: z.object({ a: z.number() }),
+    execute: (_input, context) => {
+      if (calls++ === 0) throw new TessarError("StorageUnavailable", "lost external acknowledgement");
+      return context.suspend({ q: 1 });
+    },
+    recovery: { idempotencyKey: (_input, { id }) => id, reconcile: async () => ({ status: "safeToRetry" as const }) },
+  });
+  const { agent, dispose } = await start("controller", [call("flaky"), { text: "unused" }], { tools: { flaky } });
+  try {
+    const interrupted = await agent.generate("question");
+    expect(interrupted).toMatchObject({ status: "interrupted", error: { code: "StorageUnavailable" } });
+    const recovered = await agent.generate({ recover: { threadId: interrupted.threadId, streamId: interrupted.streamId } });
+    expect(recovered).toMatchObject({ status: "suspended", error: null });
+    expect(await agent.backend.executions.get("streams", recovered.streamId)).toMatchObject({ status: "suspended", error: null });
+  } finally {
+    await dispose();
+  }
+});
+
+describe("Session state fields equal generate for the same script", () => {
+  const block = () => {
+    const running = Promise.withResolvers<void>();
+    const tool = defineTool({
+      name: "block",
+      description: "Block",
+      inputSchema: z.object({}),
+      execute: () => {
+        running.resolve();
+        return new Promise<string>(() => { });
+      },
+    });
+    return { tool, running: running.promise };
+  };
+  const scripts = {
+    completed: () => [{ text: "answer", usage: { inputTokens: 2 } }],
+    failed: () => [{ error: new Error("provider failed") }],
+    interrupted: () => [call("write")],
+    cancelled: () => [call("block"), { text: "unused" }],
+  } satisfies Record<string, () => MockModelScript[]>;
+
+  it.each(Object.keys(scripts) as (keyof typeof scripts)[])("for a %s outcome", async (outcome) => {
+    const generating = block(), following = block();
+    const agentFor = (blocker: ReturnType<typeof block>) => new Agent({
+      id: randomUUID(),
+      model: new MockModel(scripts[outcome]()),
+      tools: { ask, echo, write, block: blocker.tool },
+    });
+    const first = agentFor(generating), second = agentFor(following);
+    const controllers = [first, second].map((agent) => new Controller({ id: randomUUID(), agent }));
+    await Promise.all(controllers.map((controller) => controller.initialize()));
+    try {
+      const abort = new AbortController();
+      const generated = first.generate("question", { signal: abort.signal });
+      if (outcome === "cancelled") {
+        await generating.running;
+        abort.abort("stop");
+      }
+      const generatedOutcome = await generated;
+
+      const session = await controllers[1]!.createSession();
+      const thread = await session.thread.create();
+      const sessionAbort = new AbortController();
+      const receipt = await session.followUp("question", { signal: sessionAbort.signal });
+      if (outcome === "cancelled") {
+        await following.running;
+        sessionAbort.abort("stop");
+      }
+      await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+      const state = session.state.get();
+      expect(generatedOutcome.status).toBe(outcome);
+      expect(state.streamId).toBe(receipt.streamId);
+      expect(normalize(pick(state, OUTCOME_FIELDS))).toEqual(normalize(pick(generatedOutcome, OUTCOME_FIELDS)));
+      expect(pick((await thread.getStream(receipt.streamId))!, ["status", "reason", "error"]))
+        .toEqual(pick(state, ["status", "reason", "error"]));
+    } finally {
+      await Promise.all(controllers.map((controller) => controller.dispose()));
+    }
+  });
+});

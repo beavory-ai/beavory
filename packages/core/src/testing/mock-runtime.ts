@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import { stream as streamHooks } from "../events/type.js";
 import {
   Agent,
@@ -12,16 +13,16 @@ import { createMemoryBackend } from "../state/memory-backend.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import { ThreadService, type CreateThreadOptions } from "../state/threads.js";
 import type { StreamLimits } from "../state/schema.js";
-import { ScriptedProvider, type ModelScript } from "./scripted-provider.js";
+import { MockModel, type MockModelScript } from "./mock-model.js";
 
 import { errorFromInfo } from "../errors.js";
-export class AgentHarness {
+export class MockRuntime {
   private constructor(
     readonly agent: Agent,
     readonly controller: Controller,
-    readonly provider: ScriptedProvider,
+    readonly provider: MockModel,
     readonly backend: StorageBackend,
-  ) {}
+  ) { }
   /** @internal */ get registry() {
     return this.controller.hooks;
   }
@@ -30,22 +31,26 @@ export class AgentHarness {
   }
   static async create(
     options: {
-      modelScripts?: readonly ModelScript[];
+      modelScripts?: readonly MockModelScript[];
       plugins?: readonly Plugin[];
       backend?: StorageBackend;
       instructions?: string;
       limits?: Partial<StreamLimits>;
       tools?: AgentTools;
+      toolConcurrency?: number;
+      contextSchema?: z.ZodType;
     } = {},
-  ): Promise<AgentHarness> {
+  ): Promise<MockRuntime> {
     const backend = options.backend ?? createMemoryBackend(),
-      provider = new ScriptedProvider(options.modelScripts ?? []);
+      provider = new MockModel(options.modelScripts ?? []);
     const agent = new Agent({
       id: "test-agent",
       model: provider.ref,
       instructions: options.instructions,
       limits: options.limits,
       tools: options.tools,
+      toolConcurrency: options.toolConcurrency,
+      contextSchema: options.contextSchema,
     });
     const controller = new Controller({
       id: "test-controller",
@@ -58,10 +63,10 @@ export class AgentHarness {
           },
         },
         {
-          id: "scripted",
+          id: "mock",
           setup(tessar) {
             tessar.models.register({
-              id: "scripted",
+              id: "mock",
               create: (modelId) => provider.withModel(modelId),
             });
           },
@@ -70,7 +75,7 @@ export class AgentHarness {
       ],
     });
     await controller.initialize();
-    return new AgentHarness(agent, controller, provider, backend);
+    return new MockRuntime(agent, controller, provider, backend);
   }
   admit(request: ExecutionRequest, target?: DeliveryTarget): Stream {
     return this.agent.admit(request, target);

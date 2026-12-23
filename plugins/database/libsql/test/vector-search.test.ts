@@ -59,6 +59,12 @@ it("isolates collections and reflects committed insertion/deletion after reopen"
   } finally { await a.close(); await b.close(); }
 });
 
+it("rejects the old score_threshold option", async () => {
+  const db = store();
+  await expect(searchVector(db, [1, 0], { score_threshold: 0.5 } as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await db.close();
+});
+
 it("rejects malformed search inputs and operations on a closed store", async () => {
   const db = store();
   await db.insert([{ text: "seed", format: "text", metadata: {} }]);
@@ -70,23 +76,23 @@ it("rejects malformed search inputs and operations on a closed store", async () 
   }
   for (const options of [null, 5, [], { filter: {} }, { filter: { text: "manual" } },
     { filter: { source: { page: 0 } } }, { filter: { metadata: { nested: {} } } },
-    ...[NaN, Infinity, "0.5", null, -1.1, 1.1].map(score_threshold => ({ score_threshold })),
+    ...[NaN, Infinity, "0.5", null, -1.1, 1.1].map(scoreThreshold => ({ scoreThreshold })),
     ...[0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, "5", null].map(topK => ({ topK }))]) {
     await expect(searchVector(db, [1, 0], options as never))
-      .rejects.toMatchObject({ code: "InvalidData" });
+      .rejects.toMatchObject({ code: "InvalidConfiguration" });
   }
   await db.close();
   await expect(searchVector(db, [1, 0])).rejects.toSatisfy(error =>
-    TessarRagError.isInstance(error) && error.code === "InvalidState");
+    TessarRagError.isInstance(error) && error.code === "Disposed");
 });
 
 it("applies inclusive score thresholds, including zero and negative values", async () => {
   const db = store();
   await insertVectors(db, { contents: [content("same"), content("orthogonal"), content("opposite")], vectors: [[1, 0], [0, 1], [-1, 0]] });
-  expect((await searchVector(db, [1, 0], { score_threshold: 1 })).map(r => r.score)).toEqual([1]);
-  expect((await searchVector(db, [1, 0], { score_threshold: 0 })).map(r => r.score)).toEqual([1, 0]);
-  expect((await searchVector(db, [1, 0], { score_threshold: -1 })).map(r => r.score)).toEqual([1, 0, -1]);
-  expect(await searchVector(db, [0, -1], { score_threshold: 0.9 })).toEqual([]);
+  expect((await searchVector(db, [1, 0], { scoreThreshold: 1 })).map(r => r.score)).toEqual([1]);
+  expect((await searchVector(db, [1, 0], { scoreThreshold: 0 })).map(r => r.score)).toEqual([1, 0]);
+  expect((await searchVector(db, [1, 0], { scoreThreshold: -1 })).map(r => r.score)).toEqual([1, 0, -1]);
+  expect(await searchVector(db, [0, -1], { scoreThreshold: 0.9 })).toEqual([]);
 });
 
 it("filters before selecting topK, combining source and typed metadata conditions", async () => {
@@ -103,7 +109,7 @@ it("filters before selecting topK, combining source and typed metadata condition
   const results = await searchVector(db, [1, 0], { topK: 1, filter });
   expect(results.map(r => r.id)).toEqual([ids[2]]);
   expect(results[0]!.score).toBeCloseTo(1 / Math.sqrt(1.25), 5);
-  expect(await searchVector(db, [1, 0], { filter, score_threshold: 0.95 })).toEqual([]);
+  expect(await searchVector(db, [1, 0], { filter, scoreThreshold: 0.95 })).toEqual([]);
   expect(await searchVector(db, [1, 0], { filter: { metadata: { missing: null } } })).toEqual([]);
   expect(await searchVector(db, [1, 0], { filter: { source: { uri: "' OR 1=1 --" } } })).toEqual([]);
 });

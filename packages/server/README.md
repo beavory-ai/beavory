@@ -42,7 +42,8 @@ the same Agent separately and through a Controller. Plugin-registered subagents 
 not automatically exposed as server resources.
 
 `tessar.getAgent(id)` and `tessar.getController(id)` return the registered instances,
-including Controller-owned Agents. Missing IDs throw `TessarServerError` with
+including Controller-owned Agents; `getAgent` is typed by registered id, and
+`tessar.listAgents()` returns every registered Agent. Missing IDs throw `TessarServerError` with
 `AgentNotFound` or `ControllerNotFound`. For SDK use before adapter initialization,
 await the Controller's existing `initialize()` method before executing operations
 on a Controller-owned Agent. Independent Agents use their normal core lifecycle.
@@ -81,12 +82,6 @@ schemas, decorators and error handlers. A hook added directly to `app` applies
 to built-in endpoints below that scope. Registered plugins use Fastify's own
 encapsulation rules. Install the Fastify plugins your project uses. `listen()`
 owns listening; the `shutdown()` it returns closes it. See [Fastify Server](https://fastify.dev/docs/latest/Reference/Server/).
-
-Move old self-host `server.routes` and `server.middlewares` into `configure`,
-using Fastify route and hook signatures. Existing applications register custom
-routes and middleware with their framework. Move `server.hostname` and
-`server.port` to `tessar.listen(port, hostname)`; the `@tessar/server/self-host`
-entry and `startSelfHost` are removed.
 
 ## Existing applications
 
@@ -172,13 +167,13 @@ A client disconnect detaches an SSE viewer; it does not abort or replay executio
 ## HTTP resources
 
 SDK JSON results retain their shapes: arrays, `{ items, nextCursor }` pages,
-`RuntimeState` and `GenerateOutcome`. Class handles become explicit descriptors.
+`RuntimeState` and `StreamOutcome`. Class handles become explicit descriptors.
 Commands accept JSON, IDs are path segments, and list options are query parameters.
 Tessar rejects `.` and `..` when registering HTTP Agents or graphs and when an HTTP request creates a path-addressed resource.
-Graph SSE serializes `ctx.emit(undefined)` with `data: null`.
 Structured `scope` is JSON encoded. Created resources return 201, admission
 receipts 202, successful void operations 204. Errors return `{ error: ErrorInfo }`.
-Provider failures map to 502, storage unavailable to 503, conflicts/busy to 409,
+`/generate` answers 200 with the outcome for every run that ran, including a
+`failed` run after a provider failure. Thrown provider errors map to 502, storage unavailable to 503, conflicts/busy to 409,
 missing resources to 404 and invalid requests to 400. Unexpected failures return
 a generic public message; diagnostics retain the original exception.
 The same safe ErrorInfo serialization applies to state, SSE, generation outcomes
@@ -187,14 +182,14 @@ reconnect restores the current handle without replaying failed input.
 
 | Namespace | Operations |
 | --- | --- |
-| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream`, `/resume`, `/signals`; POST `/streams/:streamId/abort` |
+| `/api/agents` | List; `/:agentId` configuration; `/tools`; POST `/generate`, `/stream` (body `{ input }`, `{ resume }` or `{ recover }`, plus `options`), `/signals`; POST `/streams/:streamId/abort` |
 | `/api/agents/:agentId/sessions` | GET list; POST create; `/:sessionId` descriptor |
-| Session suffix | POST `/close`, `/follow-up`, `/resume`, `/recover`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
+| Session suffix | POST `/dispose`, `/follow-up`, `/resume`, `/recover`, `/signals`, `/abort`; GET `/state`, `/state/stream`, `/queue`, `/model`, `/models`; PUT `/model` (switch), `/model/effort`; PUT `/thread` (switch) |
 | Session `/threads` | GET list; POST create; `/:threadId` descriptor |
 | Thread suffix | PATCH Thread `{ title }` (rename); DELETE Thread, `?permanent=true` purges an already deleted Thread; POST `/fork`; GET `/snapshot`, `/history`, `/checkpoints`, `/streams`, `/turns`, `/model-attempts`, `/tool-executions`, `/interrupts` |
 | Thread item suffix | GET `/checkpoints/:checkpointId`, `/streams/:streamId`, `/interrupts/:interruptId` |
-| `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId` |
-| `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream`; GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/resume`, `/resume/stream` |
+| `/api/agents/:agentId/records/:namespace` | POST append; GET list; GET `/:recordId`. Only namespaces registered with `defineRecord` (Controller `records` or a plugin) are served; others answer 404 |
+| `/api/graphs` | List; `/:graphId` descriptor; POST `/run`, `/stream` (`{ input }` or `{ resume }`, with `options`; `/stream` sends `tessar-run-id`); GET `/runs`; `/runs/:runId` GET, DELETE; GET `/steps`; POST `/abort` |
 
 History accepts `limit`, `cursor` and `atCheckpointId`. Execution lists accept
 `status`, `limit` and `cursor`, with the SDK's existing bounds and cursor binding.
@@ -226,6 +221,11 @@ process. With several processes or replicas behind a load balancer, route every
 same process (sticky routing by Session ID), and send Agent abort requests to the
 process running that execution. Other processes do not see its live state changes;
 only persisted data is shared, through your storage backend.
+
+Every `POST`, `PUT` and `PATCH` must send `content-type: application/json`
+(parameters such as `charset` are allowed, and so is any `application/*+json` type),
+even when the route takes no body; any other type, or none, answers 415
+`UnsupportedMediaType` before authentication.
 
 Built-in JSON endpoints limit request bodies to 16 MiB of UTF-8 bytes and return
 HTTP 413 with code `PayloadTooLarge` above that limit. Streaming reads enforce the

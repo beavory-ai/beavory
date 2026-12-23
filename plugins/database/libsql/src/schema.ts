@@ -64,3 +64,37 @@ export async function initializeGraphSchema(db: Database): Promise<void> {
     CREATE TABLE IF NOT EXISTS ${steps}(graph_id TEXT NOT NULL,run_id TEXT NOT NULL,step_index INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(graph_id,run_id,step_index));
   `));
 }
+
+/** Vector tables shared by every collection; the vector store calls it inside its opening transaction. */
+export function initializeVectorSchema(db: Database): void {
+  db.exec(`
+        CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_vector_models (
+          name TEXT PRIMARY KEY, model TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_vector_collections (
+          name TEXT PRIMARY KEY, dimensions INTEGER NOT NULL CHECK(dimensions>0)
+        );
+        CREATE TABLE IF NOT EXISTS ${db.prefix}tessar_vectors (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+          collection TEXT NOT NULL REFERENCES ${db.prefix}tessar_vector_collections(name),
+          id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL,
+          content TEXT NOT NULL, vector TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ${db.prefix}tessar_vectors_collection_sequence
+          ON ${db.prefix}tessar_vectors(collection,sequence);
+      `);
+}
+
+/** One collection's `F32_BLOB` table and its cosine index, created once the collection's dimensions are known. */
+export function createVectorIndex(db: Database, table: string, dimensions: number): void {
+  db.exec(`CREATE TABLE "${table}" (
+        record_sequence INTEGER PRIMARY KEY REFERENCES ${db.prefix}tessar_vectors(sequence),
+        embedding F32_BLOB(${dimensions}) NOT NULL
+      );
+      CREATE INDEX "${table}_idx" ON "${table}"(libsql_vector_idx(embedding,'metric=cosine'));`);
+}
+
+/** One collection's FTS5 table for keyword search. */
+export function createTextIndex(db: Database, table: string): void {
+  db.exec(`CREATE VIRTUAL TABLE "${table}" USING fts5(text);`);
+}

@@ -15,14 +15,14 @@ Put a plugin file in a plugin directory. Save this as `.tessar/plugins/greeting.
 
 ```ts
 import { type Plugin, type PluginContext } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
 class GreetingPlugin implements Plugin {
   readonly id = "greeting";
 
   setup(tessar: PluginContext): void {
-    tessar.tools.register(createTool({
+    tessar.tools.register(defineTool({
       name: "greet",
       description: "Greet one person by name.",
       inputSchema: z.object({ name: z.string() }),
@@ -40,7 +40,7 @@ Then load the directory from your host. Save this as `host.ts` next to `.tessar/
 import { resolve } from "node:path";
 import { Agent, Controller } from "@tessar/core";
 import { PluginManager } from "@tessar/core/plugin";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 
 const manager = new PluginManager({ directory: resolve(".tessar"), hostUrl: import.meta.url });
 let controller: Controller | undefined;
@@ -49,7 +49,7 @@ try {
   const plugins = await manager.load();
   console.log(plugins.map(plugin => plugin.id)); // [ "greeting" ]
 
-  const agent = new Agent({ id: "host", model: new ScriptedProvider([{ text: "Hi!" }]) });
+  const agent = new Agent({ id: "host", model: new MockModel([{ text: "Hi!" }]) });
   controller = new Controller({ id: "host", agent, plugins });
   await controller.initialize();
 } finally {
@@ -150,9 +150,9 @@ Publish compiled JavaScript with the plugin instance as the default export. Decl
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
   "files": ["dist"],
-  "peerDependencies": { "@tessar/core": "^0.1.0" },
+  "peerDependencies": { "@tessar/core": "^0.2.0" },
   "peerDependenciesMeta": { "@tessar/core": { "optional": true } },
-  "devDependencies": { "@tessar/core": "^0.1.0" }
+  "devDependencies": { "@tessar/core": "^0.2.0" }
 }
 ```
 
@@ -190,7 +190,7 @@ class BlockToolsPlugin implements Plugin {
 - Raise `version` (default `1`) when a change makes saved interrupts or state unsafe to continue, such as a different meaning for an interrupt's answer.
 - Set `configurationId` from the options that change behavior. Two installations with different blocked tools then cannot continue each other's work. The example `ToolApprovalPlugin` does the same with its tool list.
 - Leave both alone for changes that old work can safely continue under, such as better wording in an instruction. Raising them strands every pending interrupt.
-- Plugin state and interruptions carry their own `schemaVersion` and `version`. Give state a `migrate` function to read data saved by an older version instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks.md#keep-state-between-turns).
+- Plugin state and interruptions carry their own `version`. When you change a state's `schema`, raise the state's `version` and give it a `migrate` function to read data saved by an older version, instead of raising the plugin's `version`; see [Plugins and hooks: keep state between turns](plugins-and-hooks.md#keep-state-between-turns).
 
 ## Related
 

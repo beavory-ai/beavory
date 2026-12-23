@@ -1,13 +1,14 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, type ToolMessage } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createApplyPatch, createEditFile, createReadFile, WorkspacePlugin } from "../src/index.js";
 
 const context = { signal: new AbortController().signal } as ToolExecutionContext;
+const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
 const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
 let directory: string, root: string, outside: string;
 
@@ -45,20 +46,24 @@ it("confines read_file, edit_file and apply_patch to root, including through lin
 it("still accepts absolute and parent paths that stay inside root", async () => {
   const read = createReadFile({ root, confine: true });
   for (const path of [join(root, "src", "order.ts"), "src/../src/order.ts"])
-    expect((await read.execute({ path }, context)).content).toEqual([{ type: "data", data: { text: "before", nextLine: null } }]);
+    expect(message(await read.execute({ path }, context)).content).toEqual([{ type: "data", data: { text: "before", nextLine: null } }]);
 });
 
 it("confines each plugin tool on its own, so writes can stay in root while reads go outside", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: { confine: true }, apply_patch: { confine: true }, exec_command: false } })],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "read", name: "read_file", arguments: { path: "../outside/secret.ts" } },
-      { type: "tool-call", toolCallId: "edit", name: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "read", toolName: "read_file", arguments: { path: "../outside/secret.ts" } },
+          { type: "tool-call", toolCallId: "edit", toolName: "edit_file", arguments: { path: "../outside/secret.ts", edits: [{ oldText: "secret", newText: "x" }] } },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const result = await harness.agent.generate("Read and edit outside");
-    const tools = JSON.stringify(result.output.filter(({ role }) => role === "tool").map(({ content }) => content));
+    const tools = JSON.stringify(result.messages.filter(({ role }) => role === "tool").map(({ content }) => content));
     expect(tools).toContain("secret");
     expect(tools).toContain("Path is outside the workspace");
     expect(await readFile(join(outside, "secret.ts"), "utf8")).toBe("secret");
@@ -91,7 +96,7 @@ it("names the path the model asked for, not the resolved host path, when it is o
 it("resolves .. after a link as the platform does", async () => {
   await writeFile(join(directory, "marker.ts"), "outside");
   await writeFile(join(root, "marker.ts"), "inside");
-  const content = async (confine: boolean) => (await createReadFile({ root, confine }).execute({ path: "link/../marker.ts" }, context)).content;
+  const content = async (confine: boolean) => message(await createReadFile({ root, confine }).execute({ path: "link/../marker.ts" }, context)).content;
   if (process.platform === "win32") {
     // Windows removes link/.. by name, before following the link.
     expect(await content(true)).toEqual([{ type: "data", data: { text: "inside", nextLine: null } }]);

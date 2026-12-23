@@ -184,6 +184,7 @@ In a [graph](graph.md), call TypeSafe in a node and store the answer in state. A
 ```ts
 import { END, Graph, last } from "@tessar/graph";
 import { TypeSafe, type Questions } from "@tessar/typesafe";
+import { z } from "zod";
 
 const typesafe = new TypeSafe({ model: "jev-latest" });
 const MIN_CONFIDENCE = 0.8;
@@ -196,10 +197,10 @@ type Team = keyof typeof ROUTING.team.criteria;
 const AFTER_CLASSIFY = ["billing", "engineering", "triage"] as const;
 
 const state = {
-  message: last<string>(),
-  team: last<Team>(),
-  confidence: last<number>(),
-  handledBy: last<string>(),
+  message: last(z.string()),
+  team: last(z.enum(["billing", "engineering"]).optional()),
+  confidence: last(z.number().optional()),
+  handledBy: last(z.string().optional()),
 };
 
 function afterClassify(s: Readonly<{ team: Team | undefined; confidence: number | undefined }>): (typeof AFTER_CLASSIFY)[number] {
@@ -208,7 +209,7 @@ function afterClassify(s: Readonly<{ team: Team | undefined; confidence: number 
 
 export const tickets = new Graph({ id: "tickets", state })
   .node("classify", async (s, ctx) => {
-    const { answers } = await typesafe.generate({ state: { message: s.message! }, questions: ROUTING }, { signal: ctx.signal });
+    const { answers } = await typesafe.generate({ state: { message: s.message }, questions: ROUTING }, { signal: ctx.signal });
     return { team: answers.team.choice, confidence: answers.team.confidence };
   })
   .node("billing", () => ({ handledBy: "billing queue" }))
@@ -265,20 +266,22 @@ Attach it to a Controller like any plugin: `new Controller({ id, agent, plugins:
 - **`deny` skips one call.** The model receives the reason as the tool's result and the run continues, so it can explain or try something else. `ToolDecision.stop(reason)` ends the whole run instead.
 - **Decide what an outage means.** If the hook throws, for example because `generate()` failed after its retries, the run fails. The `catch` above denies the call instead. Allowing it is also a choice; make it on purpose.
 - **Every tool call waits for TypeSafe.** Check only the tools that can do harm, by testing `event.payload.tool.name` first, to keep other calls fast.
-- **Records.** `records: tessar.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
+- **Records.** `records: tessar.storage.records` saves each decision in the Controller's storage, which is memory unless you add a [storage backend](../integrations/storage.md). The client registers its `typesafeCalls` definition on that facade when it is built, so build it in `setup()`. In a multi-user app, pass `scope` too: `metadata` is saved but does not filter reads.
 
 ## Record calls
 
-Pass a `RecordStore` as `records` and every call writes one record in the `typesafe.calls` namespace. Outside a plugin, use the `records` of any storage backend:
+Pass the typed records facade as `records` and every call writes one record with the exported `typesafeCalls` definition (namespace `typesafe.calls`); the client registers that definition itself. The definition checks the row's shape loosely: `status`, the times and `attemptCount` are checked, while `request`, `response`, `error` and `metadata` are only checked to be plain JSON objects. Their TypeScript types come from the client, not from a full schema check. Inside a plugin, that is `tessar.storage.records`. Outside a plugin, wrap the `records` of any storage backend with `createRecords`:
 
 ```ts
+import { createRecords } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
-import { TypeSafe } from "@tessar/typesafe";
+import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
 import Database from "libsql";
 
 const database = new Database("./state.db");
 const backend = await createLibsqlBackend({ database });
-const typesafe = new TypeSafe({ model: "jev-latest", records: backend.records });
+const records = createRecords(backend.records);
+const typesafe = new TypeSafe({ model: "jev-latest", records });
 
 const scope = { userId: "user-1" };
 const id = crypto.randomUUID();
@@ -286,7 +289,7 @@ await typesafe.generate(
   { state: "I was charged twice.", questions: { billing: { type: "noul", instructions: "Is this about billing?" } } },
   { id, scope, metadata: { channel: "email" } },
 );
-const record = await backend.records.get("typesafe.calls", id, { scope });
+const record = await records.get(typesafeCalls, id, { scope });
 
 await backend.close();
 database.close();
@@ -312,8 +315,38 @@ database.close();
 - **One record per call**, written after the call ends, with retries counted in `attemptCount`. `status` is `completed`, `failed` or `cancelled`. A failed call has `response: null` and the error in `error`, with the HTTP status, body and request ID in `error.details`.
 - **Never recorded:** the API key and headers. Requests rejected locally are not sent and not recorded.
 - **IDs.** `id` defaults to a new UUID. Pass your own to look the record up later; it must be unique in the namespace.
-- **Reading.** `records.get("typesafe.calls", id, { scope })` returns one record, or `null` outside its scope. `records.list({ namespace: "typesafe.calls", scope })` pages through them.
+- **Reading.** `records.get(typesafeCalls, id, { scope })` returns one record, or `null` outside its scope. `records.list(typesafeCalls, { scope })` pages through them. A facade that no TypeSafe client was built with needs `records.define(typesafeCalls)` first.
 - **A failed write.** If the record cannot be saved, `generate()` throws the storage error, even though TypeSafe answered. If the call and the write both fail, it throws an `AggregateError` with both. The client never calls TypeSafe again because of a storage error.
+
+### Type and check metadata
+
+Pass a Zod `metadataSchema` to type and check the `metadata` of every call. Install `zod` next to `@tessar/typesafe`:
+
+```ts
+import { createMemoryBackend, createRecords } from "@tessar/core";
+import { TypeSafe } from "@tessar/typesafe";
+import { z } from "zod";
+
+const records = createRecords(createMemoryBackend().records);
+const typesafe = new TypeSafe({
+  model: "jev-latest",
+  records,
+  metadataSchema: z.object({
+    channel: z.enum(["email", "chat"]),
+    ticket: z.string().transform(Number),
+  }),
+});
+
+await typesafe.generate(
+  { state: "I was charged twice.", questions: { billing: { type: "noul" } } },
+  { metadata: { channel: "email", ticket: "4521" } }, // recorded as { channel: "email", ticket: 4521 }
+);
+```
+
+- **Types.** `metadata` is typed as the schema's input, so `{ channel: "fax" }` does not compile. It is required unless that input accepts `undefined`: a schema with an object-level `.default({ ... })` or `.optional()` keeps it optional. Without a schema it is an optional `JsonObject`.
+- **Checks.** The client parses `metadata` before it sends the request, also when you leave it out, so required fields hold and defaults apply; async refinements work. Metadata that does not match throws a `TessarError` with code `InvalidData` and `details: { target: "metadata", issues }`, such as `["ticket: expected string"]`. Nothing is sent or recorded. A `metadataSchema` that is not a Zod schema makes the constructor throw `InvalidConfiguration`.
+- **Stored value.** The record holds the schema's output, which must be a plain JSON object. An `.optional()` schema that outputs `undefined` stores no metadata; any other output fails with the issue `result: expected object`.
+- **Reading.** Metadata read back with `records.get(typesafeCalls, ...)` is plain JSON (`JsonObject`), not the schema's type; parse it with the same `metadataSchema` if you need the typed output.
 
 ## Handle failures
 
@@ -342,6 +375,7 @@ try {
 | `TypeSafeAPIError` | An error status, after any retries. Has `status`, the parsed `body` and `requestId`. |
 | `TypeSafeResponseError` | A success status with a body that is not a valid answer, such as a `choice` outside your `criteria`. Has the raw `body`. |
 | `TessarError` with code `InvalidConfiguration` | Invalid options, request or questions, before anything is sent |
+| `TessarError` with code `InvalidData` | `metadata` that does not match your `metadataSchema`, before anything is sent |
 | Your abort reason, network and timeout errors | Thrown unchanged |
 
 - `timeout` (default 30 seconds) applies to each attempt, so a call with retries can take longer. Pass a `signal` to put a limit on the whole call; it also stops a retry wait.

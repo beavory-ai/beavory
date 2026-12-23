@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { EventEnvelope, type HookSpec } from "../../src/events/definition.js";
+import { EventEnvelope } from "../../src/events/definition.js";
 import { PluginHost } from "../../src/plugins/host.js";
 declare module "../../src/events/definition.js" {
   interface EventMap {
@@ -15,7 +15,7 @@ it("exports identity metadata without leaking runtime capabilities", () => {
   const event = new EventEnvelope(Notice, "hello", {
     threadId: "t",
     state: { secret: true },
-    effects: { execute: () => {} },
+    effects: { execute: () => { } },
   } as never);
   expect(event.type).toBe(Notice);
   expect(event.threadId).toBe("t");

@@ -9,9 +9,13 @@ export interface TessarClientOptions {
 }
 export interface RequestOptions { signal?: AbortSignal }
 export const HTTP_METHOD = { GET: "GET", POST: "POST", PUT: "PUT", PATCH: "PATCH", DELETE: "DELETE" } as const;
+/** The event an `AbortSignal` dispatches. */
+export const ABORT_EVENT = "abort";
 export const MIME = { JSON: "application/json", SSE: "text/event-stream" } as const;
-export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type" } as const;
+export const HEADER = { ACCEPT: "accept", CONTENT_TYPE: "content-type", STREAM_ID: "tessar-stream-id", THREAD_ID: "tessar-thread-id", RUN_ID: "tessar-run-id" } as const;
 const NO_CONTENT = 204;
+/** Tessar servers answer 415 to these methods unless the request declares JSON, with or without a body. */
+const JSON_METHODS = new Set<string>([HTTP_METHOD.POST, HTTP_METHOD.PUT, HTTP_METHOD.PATCH]);
 const API_PATH = "/api";
 const HTTP_PROTOCOLS = new Set(["http:", "https:"]);
 interface TransportOptions extends RequestOptions {
@@ -44,7 +48,7 @@ export class Transport {
       if (value !== undefined) url.searchParams.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
     const headers = new Headers(this.headers);
     headers.set(HEADER.ACCEPT, accept);
-    if (options.body !== undefined) headers.set(HEADER.CONTENT_TYPE, MIME.JSON);
+    if (options.body !== undefined || JSON_METHODS.has(method)) headers.set(HEADER.CONTENT_TYPE, MIME.JSON);
     const response = await (this.options.fetch ?? globalThis.fetch)(url.href, {
       method, headers, credentials: this.options.credentials, signal: options.signal,
       ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),

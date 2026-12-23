@@ -1,24 +1,30 @@
 import { expect, it } from "vitest";
-import { AssistantMessage, HumanMessage, MessageCodec, checkpoint, createTool, message } from "../../src/index.js";
+import { AssistantMessage, HumanMessage, MessageCodec, checkpoint, defineTool, message } from "../../src/index.js";
 import { z } from "zod";
 import type { Checkpoint } from "../../src/state/schema.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 it("executes only tool calls that remain in the prepared assistant message", async () => {
   let calls = 0;
   let prepares = 0;
-  const h = await AgentHarness.create({
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", name: "write", toolCallId: "call", arguments: {} },
-    ])) } }],
-    plugins: [{ id: "prepare", setup(tessar) {
-      tessar.tools.register(createTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
-      tessar.hook(message.prepare, ({ payload }) => {
-        if (payload.role !== "assistant") return payload;
-        prepares++;
-        return { ...payload, content: [{ type: "text", text: "Edited response" }] };
-      });
-    } }],
+  const h = await MockRuntime.create({
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolName: "write", toolCallId: "call", arguments: {} },
+        ]))
+      }
+    }],
+    plugins: [{
+      id: "prepare", setup(tessar) {
+        tessar.tools.register(defineTool({ name: "write", description: "Write", inputSchema: z.object({}), execute: async () => { calls++; return "done"; } }));
+        tessar.hook(message.prepare, ({ payload }) => {
+          if (payload.role !== "assistant") return payload;
+          prepares++;
+          return { ...payload, content: [{ type: "text", text: "Edited response" }] };
+        });
+      }
+    }],
   });
   try {
     const stream = h.agent.stream("ask");
@@ -31,27 +37,33 @@ it("executes only tool calls that remain in the prepared assistant message", asy
 });
 
 it("finalizes a duplicate assistant message ID and frees the thread", async () => {
-  const h = await AgentHarness.create({ modelScripts: [
-    { response: { message: MessageCodec.encode(new AssistantMessage("duplicate", { id: "input" })) } },
-    { text: "next answer" },
-  ] });
+  const h = await MockRuntime.create({
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage("duplicate", { id: "input" })) } },
+      { text: "next answer" },
+    ]
+  });
   try {
     const thread = await h.createThread();
-    const stream = h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref,
-      input: [MessageCodec.encode(new HumanMessage("ask", { id: "input" }))] });
+    const stream = h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("ask", { id: "input" }))]
+    });
     await h.collect(stream);
     const result = await h.records(stream.id!);
     expect(result.stream).toMatchObject({ status: "failed", error: { code: "InvalidMessage" } });
     expect(result.attempts[0]).toMatchObject({ status: "failed", responseMessageId: null });
     expect((await h.backend.threads.get(thread.id))?.activeStreamId).toBeNull();
-    await h.collect(h.admit({ kind: "input", threadId: thread.id, model: h.provider.ref,
-      input: [MessageCodec.encode(new HumanMessage("again"))] }));
+    await h.collect(h.admit({
+      kind: "input", threadId: thread.id, model: h.provider.ref,
+      input: [MessageCodec.encode(new HumanMessage("again"))]
+    }));
     expect(h.provider.calls).toHaveLength(2);
   } finally { await h.dispose(); }
 });
 
 it("shares unchanged immutable history while keeping retained checkpoints stable", async () => {
-  const h = await AgentHarness.create({ modelScripts: [{ text: "answer" }] });
+  const h = await MockRuntime.create({ modelScripts: [{ text: "answer" }] });
   try {
     const thread = await h.createThread({ messages: [MessageCodec.encode(new HumanMessage("history", { id: "old" }))] });
     const snapshots: { checkpoint: Checkpoint; saved: Checkpoint }[] = [];
@@ -86,7 +98,7 @@ it("shares unchanged immutable history while keeping retained checkpoints stable
 
 it("keeps clone isolation for opaque mutable descendants outside the proven JSON graph", async () => {
   let retained: Checkpoint | undefined;
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }], plugins: [{
       id: "retained-storage",
       setup(context) {
@@ -117,16 +129,18 @@ it("keeps clone isolation for opaque mutable descendants outside the proven JSON
 });
 
 it("drops stream- and turn-owned plugin state when the stream ends", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }],
-    plugins: [{ id: "scoped", setup(tessar) {
-      const state = tessar.state.define({ namespace: "scoped", schemaVersion: 1, initial: { value: 0 } });
-      tessar.hook("turn.start", (event, context) => {
-        context.state.update(state, { value: 1 });
-        context.state.withOwner({ type: "stream", id: event.streamId! }).update(state, { value: 2 });
-        context.state.withOwner({ type: "turn", id: event.payload.turnId }).update(state, { value: 3 });
-      });
-    } }],
+    plugins: [{
+      id: "scoped", setup(tessar) {
+        const state = tessar.state.define({ namespace: "scoped", version: 1, schema: z.object({ value: z.number() }), initial: { value: 0 } });
+        tessar.hook("turn.start", (event, context) => {
+          context.state.update(state, { value: 1 });
+          context.state.withOwner({ type: "stream", id: event.streamId! }).update(state, { value: 2 });
+          context.state.withOwner({ type: "turn", id: event.payload.turnId }).update(state, { value: 3 });
+        });
+      }
+    }],
   });
   try {
     const thread = await h.createThread();

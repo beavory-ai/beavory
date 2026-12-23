@@ -72,10 +72,10 @@ it("exposes model/thread operations only through Session", async () => {
     ])
       expect(controller).not.toHaveProperty(name);
     const session = await controller.createSession({ scope: { user: "one" } });
-    expect(session.model.get()).toBe("scripted/test");
+    expect(session.model.get()).toBe("mock/test");
     expect(session.model.name()).toBe("test");
     expect(session.model.list()).toContainEqual(
-      expect.objectContaining({ id: "scripted/test", name: "test" }),
+      expect.objectContaining({ id: "mock/test", name: "test" }),
     );
     expect(session.model).not.toHaveProperty("set");
     expect(session).not.toHaveProperty("setModel");
@@ -133,7 +133,7 @@ it("authorizes and persists options before publishing an options change", async 
       expect(session.model.name()).toBe(event.payload.model.modelId);
       expect(event.payload.options).toEqual({ temperature: 0.3 });
     });
-    await session.model.switch("scripted/test", { temperature: 0.3 });
+    await session.model.switch("mock/test", { temperature: 0.3 });
     expect(
       (await controller.backend.sessions.get(session.id))!.selectedModel
         .options,
@@ -141,9 +141,9 @@ it("authorizes and persists options before publishing an options change", async 
     expect(seen).toEqual(["before", "after"]);
     deny = true;
     await expect(
-      session.model.switch("scripted/second", { temperature: 0.3 }),
+      session.model.switch("mock/second", { temperature: 0.3 }),
     ).rejects.toMatchObject({ code: "OperationDenied" });
-    expect(session.model.get()).toBe("scripted/test");
+    expect(session.model.get()).toBe("mock/test");
     expect(seen).toEqual(["before", "after", "before"]);
   } finally {
     await controller.dispose();
@@ -166,12 +166,12 @@ it("snapshots queued options and replaces previous overrides on the next switch"
     session.subscribe(stream.end, () => {
       if (++completed === 2) finish();
     });
-    await session.model.switch("scripted/test", {
+    await session.model.switch("mock/test", {
       temperature: 0.2,
       reasoning: { effort: "high" },
     });
     await session.followUp(new HumanMessage("first"));
-    await session.model.switch("scripted/second", { temperature: 0.4 });
+    await session.model.switch("mock/second", { temperature: 0.4 });
     await session.followUp(new HumanMessage("second"));
     await done;
     expect(provider.calls.map((call) => call.options)).toEqual([
@@ -183,8 +183,8 @@ it("snapshots queued options and replaces previous overrides on the next switch"
       "second",
     ]);
     const restored = await controller.getSession(session.id);
-    expect(restored!.model.get()).toBe("scripted/second");
-    await restored!.model.switch("scripted/second");
+    expect(restored!.model.get()).toBe("mock/second");
+    await restored!.model.switch("mock/second");
     expect(
       (await controller.backend.sessions.get(session.id))!.selectedModel
         .options,
@@ -203,7 +203,7 @@ it("rejects transport options without persisting credentials or publishing a cha
       changed++;
     });
     await expect(
-      session.model.switch("scripted/test", { apiKey: "secret" }),
+      session.model.switch("mock/test", { apiKey: "secret" }),
     ).rejects.toMatchObject({ code: "UnsupportedOption" });
     await expect(session.model.switch("missing/model")).rejects.toMatchObject({
       code: "MissingProvider",
@@ -237,7 +237,7 @@ it("switches registered connections with native slash IDs and replaces nested de
                 reasoning: { effort: "low", summary: "auto" },
                 temperature: 0.1,
               },
-              validate() {},
+              validate() { },
               async *stream() {
                 throw Error("Not executed");
               },
@@ -288,7 +288,7 @@ it("keeps model selection and success events unchanged when persistence fails", 
     await expect(
       session.model.switch("second", { temperature: 0.5 }),
     ).rejects.toThrow("disk unavailable");
-    expect(session.model.get()).toBe("scripted/test");
+    expect(session.model.get()).toBe("mock/test");
     expect(changed).toEqual([]);
   } finally {
     await controller.dispose();
@@ -333,7 +333,9 @@ it("provides Session context to thread policies and guards thread selection duri
     const fork = await session.thread.fork();
     expect(session.thread.getId()).toBe(source.id);
     await session.thread.delete({ threadId: fork.id });
-    expect(seen).toHaveLength(8);
+    // The fork runs thread.prepare and thread.started too.
+    expect(seen).toHaveLength(10);
+    expect(seen.filter((name) => name === "thread.prepare" || name === "thread.started")).toHaveLength(4);
     let finish!: () => void;
     const done = new Promise<void>((resolve) => {
       finish = resolve;

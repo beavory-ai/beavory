@@ -1,10 +1,22 @@
-import type { Agent, AgentResumeOptions, GenerateOutcome } from "../agent.js";
+import type { Agent, AgentCallOptions, RecoverTarget } from "../agent.js";
+import type { StreamOutcome } from "../events/type.js";
 import type { Controller } from "../controller.js";
 import { fail, errorInfo } from "../errors.js";
 import type { Stream } from "./delivery.js";
 import type { ExecutionRuntime } from "./runtime.js";
+import type { JsonObject, JsonValue } from "../helpers/json.js";
+import type { ModelAdapter, ModelRef } from "../models/contract.js";
+import { DEFAULT_CANCEL_REASON, cancelReasonOf } from "./abort.js";
 
-const CANCELLED = "Cancelled";
+const CANCELLED_CODE = "Cancelled";
+const RECOVERY_UNSUPPORTED = "RecoveryUnsupported";
+
+/** Call options with the model override already resolved by `continuationModel`. */
+type ContinuationOptions = Omit<AgentCallOptions, "id" | "model" | "modelOptions"> & {
+  model?: ModelRef;
+  adapter?: ModelAdapter;
+  modelOptions?: JsonObject;
+};
 
 interface AttachmentState {
   done: Promise<void>;
@@ -21,17 +33,17 @@ interface Continuation {
   canceling?: Promise<void>;
   disposal?: Promise<void>;
 }
-const runtimes = new WeakMap<Agent, Map<string, Continuation>>();
+const runtimes = new WeakMap<Agent<any, any, any>, Map<string, Continuation>>();
 
 export function standaloneFor(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
 ): ExecutionRuntime | undefined {
   return runtimes.get(agent)?.get(threadId)?.runtime;
 }
 
 async function dispose(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   entry: Continuation,
 ): Promise<void> {
@@ -50,7 +62,7 @@ async function dispose(
 }
 
 export async function cancelRetained(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   reason: string,
   action: (runtime?: ExecutionRuntime) => Promise<void>,
@@ -62,7 +74,7 @@ export async function cancelRetained(
 }
 
 async function cancelWaiting(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   entry: Continuation,
   reason: string,
@@ -81,13 +93,13 @@ async function cancelWaiting(
   return entry.canceling;
 }
 
-export function abortStandalone(agent: Agent, threadId: string, reason: string): Promise<void> | undefined {
+export function abortStandalone(agent: Agent<any, any, any>, threadId: string, reason: string): Promise<void> | undefined {
   const entry = runtimes.get(agent)?.get(threadId);
   return entry && cancelWaiting(agent, threadId, entry, reason);
 }
 
 export function retainStandalone(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   threadId: string,
   runtime: ExecutionRuntime,
 ) {
@@ -114,7 +126,7 @@ export function retainStandalone(
     },
     bind(stream: Stream, signal?: AbortSignal): Stream {
       const abort = stream.abort.bind(stream);
-      stream.abort = (reason = CANCELLED) => {
+      stream.abort = (reason = DEFAULT_CANCEL_REASON) => {
         if (retained.disposal || (state.closed && retained.owner !== state))
           return;
         if (state.closed)
@@ -127,14 +139,14 @@ export function retainStandalone(
         }
       };
       if (signal) {
-        const cancel = () => stream.abort(String(signal.reason ?? CANCELLED));
+        const cancel = () => stream.abort(cancelReasonOf(signal.reason));
         state.unsubscribe = () => signal.removeEventListener("abort", cancel);
         if (signal.aborted) cancel();
         else signal.addEventListener("abort", cancel, { once: true });
       }
       return stream;
     },
-    async cleanup(outcome?: GenerateOutcome): Promise<void> {
+    async cleanup(outcome?: StreamOutcome): Promise<void> {
       try {
         if (retained.disposal) return;
         if (!state.admitted) {
@@ -162,8 +174,8 @@ export function retainStandalone(
 }
 
 export function resumeAgent(
-  agent: Agent,
-  options: AgentResumeOptions,
+  agent: Agent<any, any, any>,
+  options: ContinuationOptions & { threadId: string; interruptId: string; value: JsonValue },
   controller?: Controller,
 ): Stream {
   controller?.requireReady();
@@ -184,13 +196,19 @@ export function resumeAgent(
         threadId: options.threadId,
         interruptId: options.interruptId,
         value: options.value,
+        model: options.model,
+        adapter: options.adapter,
+        modelOptions: options.modelOptions,
+        context: options.context,
+        outputSchema: options.outputSchema,
+        limits: options.limits,
         signal: options.signal,
       },
       { kind: "iterator" },
       async () => {
         await lifecycle?.ready;
         if (entry?.canceling || entry?.disposal)
-          fail(CANCELLED, "Waiting execution was canceled");
+          fail(CANCELLED_CODE, "Waiting execution was canceled");
         await runtime.queries.requireThread(options.threadId, {
           scope: options.scope,
         });
@@ -208,7 +226,38 @@ export function resumeAgent(
   }
 }
 
-export async function closeStandalone(agent: Agent): Promise<void> {
+/** Recovery reads the Thread from storage, so only a Controller-bound Agent can recover. */
+export function recoverAgent(
+  agent: Agent<any, any, any>,
+  target: RecoverTarget,
+  options: ContinuationOptions,
+  controller?: Controller,
+): Stream {
+  if (!controller)
+    fail(RECOVERY_UNSUPPORTED, "Recovery requires an Agent bound to a Controller");
+  controller.requireReady();
+  return agent.admit(
+    {
+      kind: "recover",
+      threadId: target.threadId,
+      streamId: target.streamId,
+      model: options.model,
+      adapter: options.adapter,
+      modelOptions: options.modelOptions,
+      context: options.context,
+      outputSchema: options.outputSchema,
+      limits: options.limits,
+      signal: options.signal,
+    },
+    { kind: "iterator" },
+    async () => {
+      await controller.queries.requireThread(target.threadId, { scope: options.scope });
+    },
+    controller,
+  );
+}
+
+export async function closeStandalone(agent: Agent<any, any, any>): Promise<void> {
   await Promise.all(
     [...(runtimes.get(agent) ?? [])].map(([id, entry]) =>
       cancelWaiting(agent, id, entry, "Agent shut down"),

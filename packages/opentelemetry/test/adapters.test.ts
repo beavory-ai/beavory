@@ -8,9 +8,10 @@ import {
   Controller,
   MessageCodec,
   buildInstruction,
-  createTool,
+  defineTool,
 } from "@tessar/core";
-import { AgentHarness, ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
   OTLPAdapter,
@@ -81,13 +82,13 @@ it("exports one shared trace through all three adapters without mixing their map
     if (!address || typeof address === "string")
       throw Error("No collector address");
     const base = `http://127.0.0.1:${address.port}`;
-    const weather = createTool({
+    const weather = defineTool({
       name: "weather",
       description: "Weather",
       inputSchema: z.object({}),
       execute: () => ({ condition: "sunny" }),
     });
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       instructions: "You are a weather assistant.",
       tools: { weather },
       modelScripts: [
@@ -99,7 +100,7 @@ it("exports one shared trace through all three adapters without mixing their map
                 {
                   type: "tool-call",
                   toolCallId: "weather-call",
-                  name: "weather",
+                  toolName: "weather",
                   arguments: {},
                 },
               ]),
@@ -107,15 +108,8 @@ it("exports one shared trace through all three adapters without mixing their map
           },
         },
         {
+          reasoning: "The tool reported sunny weather.",
           text: "It is sunny",
-          response: {
-            message: MessageCodec.encode(
-              new AssistantMessage([
-                { type: "reasoning", text: "The tool reported sunny weather." },
-                { type: "text", text: "It is sunny" },
-              ]),
-            ),
-          },
           usage: {
             inputTokens: 100,
             outputTokens: 20,
@@ -136,7 +130,7 @@ it("exports one shared trace through all three adapters without mixing their map
               headers: { Authorization: "Bearer generic-key" },
             }),
             new LangfuseAdapter({
-              baseUrl: base,
+              baseURL: base,
               publicKey: "pk-test",
               secretKey: "sk-test",
               prompt: { name: "weather-system", version: 2 },
@@ -295,7 +289,7 @@ it("exports one shared trace through all three adapters without mixing their map
     ).toBe(true);
     const lmGeneration = laminar.find(span => span.spanId === generation.spanId)!;
     expect(read(lmGeneration.attributes, "lmnr.span.type")).toBe("LLM");
-    expect(read(lmGeneration.attributes, "gen_ai.system")).toBe("scripted");
+    expect(read(lmGeneration.attributes, "gen_ai.system")).toBe("mock");
     expect(read(lmGeneration.attributes, "llm.usage.total_tokens")).toBe(120);
     expect(read(lmGeneration.attributes, "gen_ai.usage.reasoning_tokens")).toBe(5);
     const lmInput = JSON.parse(String(read(lmGeneration.attributes, "lmnr.span.input")));
@@ -312,10 +306,12 @@ it("exports one shared trace through all three adapters without mixing their map
       role: "system", content: [{ type: "text", text: "You are a weather assistant.\n\nUse Celsius." }],
     });
     expect(JSON.parse(String(read(lmTurn.attributes, "lmnr.span.output")))).toEqual([
-      { role: "assistant", content: [
-        { type: "reasoning", text: "The tool reported sunny weather." },
-        { type: "text", text: "It is sunny" },
-      ] },
+      {
+        role: "assistant", content: [
+          { type: "reasoning", text: "The tool reported sunny weather." },
+          { type: "text", text: "It is sunny" },
+        ]
+      },
     ]);
     expect(laminar.some(span => read(span.attributes, "lmnr.span.type") === "TOOL")).toBe(true);
     const lmResource = received.get("/laminar/v1/traces")!.payloads[0]!.resourceSpans[0]!.resource.attributes;
@@ -332,7 +328,7 @@ it("exports one shared trace through all three adapters without mixing their map
     ).toBe("Basic " + Buffer.from("pk-test:sk-test").toString("base64"));
     expect(
       received.get("/api/public/otel/v1/traces")!.headers[
-        "x-langfuse-ingestion-version"
+      "x-langfuse-ingestion-version"
       ],
     ).toBe("4");
     expect(received.get("/laminar/v1/traces")!.headers.authorization).toBe(
@@ -373,7 +369,7 @@ it.each([false, true])("closes exporters created before a setup failure with rea
       throw Error("adapter setup failed");
     }
   }
-  const agent = new Agent({ id: "adapter-setup-agent", model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: "adapter-setup-agent", model: new MockModel([]) });
   const controller = new Controller({
     id: "adapter-setup-controller", agent,
     plugins: [new OpenTelemetryPlugin({

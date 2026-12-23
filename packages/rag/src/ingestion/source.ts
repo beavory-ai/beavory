@@ -24,6 +24,9 @@ export const MIME_TYPE = {
 
 const INVALID_CONFIGURATION = "InvalidConfiguration";
 const SOURCE_TOO_LARGE = "SourceTooLarge";
+// HTTP statuses a later attempt may pass, as core's errorInfo reports them: timeout, rate limit and server errors.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
 
 const extensions: Record<string, string> = {
   ".txt": MIME_TYPE.TEXT,
@@ -176,6 +179,7 @@ export async function loadSource(
         {
           source: "provider",
           details: { status: response.status, url: url.href },
+          retryable: RETRYABLE_STATUS.includes(response.status) || response.status >= SERVER_ERROR_STATUS,
         },
       );
     const type = response.headers

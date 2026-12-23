@@ -39,6 +39,18 @@ pnpm test:storage --maxWorkers 4
 These tests use generated schemas/databases and skip when their URLs are absent.
 MongoDB needs a replica set or sharded deployment supporting transactions.
 
+Live provider tests in `tests/live` call real model services and are not part of
+`pnpm test` or `pnpm test:integration`. Set `OPENROUTER_API_KEY`, `COHERE_API_KEY`
+and `TYPESAFE_API_KEY` in the environment or ignored `.env.live`, then run:
+
+```sh
+pnpm test:live --maxWorkers 2
+```
+
+Each suite skips when its key is absent. The RAG suite runs once per provider
+(OpenRouter free-tier models, Cohere) and retries rate-limited (HTTP 429)
+requests with a bounded backoff.
+
 For repeatable local agent execution measurements without a model service, see
 [benchmark/README.md](benchmark/README.md). Benchmarks are manual and separate
 from correctness tests; compare identical workloads and checkpoint semantics.
@@ -85,7 +97,7 @@ To build and package all public SDK packages locally:
 pnpm build:release
 ```
 
-Each package's existing `prepack` builds its source and includes its license.
+Each package's `prepack` deletes its `dist`, then builds its source and includes its license.
 The command writes versioned `.tgz` archives to `dist/release/`, resolves
 workspace dependencies for distribution, and excludes the private fixture apps.
 It does not publish to npm. Regular `pnpm build` keeps output in each package's

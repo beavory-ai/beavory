@@ -28,7 +28,7 @@ const cursors = new Map<string, Cursor>();
 
 async function* fileChunks(file: FileHandle, position: number): AsyncGenerator<Uint8Array> {
   const buffer = Buffer.allocUnsafe(READ_BUFFER_BYTES);
-  for (;;) {
+  for (; ;) {
     const { bytesRead } = await file.read(buffer, 0, READ_BUFFER_BYTES, position);
     if (!bytesRead) return;
     position += bytesRead;
@@ -54,7 +54,7 @@ export async function readPage(
   let length = 0;
   let completeBytes = 0;
   let next: { line: number; offset: number } | undefined;
-  page: for (;;) {
+  page: for (; ;) {
     check();
     const { value: chunk, done } = await chunks.next();
     if (done) break;

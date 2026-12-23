@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, request, type Server } from "node:http";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,11 @@ const HOST_REPLY = "hello from host";
 const PROXY_READY = "TESSAR_PROXY_READY";
 const LISTENING = "listening on ";
 const OTHER_HOME = "/elsewhere";
+const NO_PERMISSIONS = 0o000;
+const OWNER_PERMISSIONS = 0o700;
 const LINUX = "linux";
+// The proxy container resolves this name to the host (Docker Desktop defines it; DockerSandbox adds it on Linux engines).
+const HOST_NAME = "host.docker.internal";
 
 /** Sends one Engine API request. */
 function engine<T>(path: string, options: { method?: string; body?: unknown; timeoutMs?: number } = {}): Promise<{ status: number; text: string; json: () => T }> {
@@ -43,7 +47,7 @@ const REACHABLE = await engine<{ Os?: string }>("/version", { timeoutMs: PING_TI
   .then((reply) => reply.status === 200 && reply.json().Os === LINUX, () => false);
 
 describe.runIf(REACHABLE)("DockerSandbox conformance", () => {
-  sandboxConformance("DockerSandbox", ({ root, denyRead }) => new DockerSandbox({ root, denyRead }));
+  sandboxConformance("DockerSandbox", ({ root, denyRead, allowedDomains }) => new DockerSandbox({ root, denyRead, allowedDomains }), { hostName: HOST_NAME });
 });
 
 describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
@@ -160,6 +164,24 @@ describe.runIf(REACHABLE)("DockerSandbox with Docker", () => {
     sandbox = new DockerSandbox({ root: directory });
     expect((await run(await sandbox.spawn("sh", { args: ["-c", 'touch "$HOME/x" && echo "$HOME"'] }))).exitCode).toBe(0);
     expect((await run(await sandbox.spawn("sh", { args: ["-c", 'echo "$HOME"'], env: { HOME: OTHER_HOME } }))).stdout).toBe(OTHER_HOME);
+  }, CASE_TIMEOUT_MS);
+
+  it("rejects a cwd that is a file, resolved in the container", async () => {
+    await writeFile(join(directory, "file"), "");
+    sandbox = new DockerSandbox({ root: directory });
+    await expect(sandbox.spawn("true", { cwd: "file" })).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("file") });
+  }, CASE_TIMEOUT_MS);
+
+  // Windows cannot deny a directory with chmod, and commands run as root there.
+  it.skipIf(process.platform === "win32")("rejects a cwd under a directory commands cannot enter with InvalidConfiguration", async () => {
+    await mkdir(join(directory, "locked", "sub"), { recursive: true });
+    await chmod(join(directory, "locked"), NO_PERMISSIONS);
+    try {
+      sandbox = new DockerSandbox({ root: directory });
+      await expect(sandbox.spawn("true", { cwd: "locked/sub" })).rejects.toMatchObject({ code: "InvalidConfiguration", message: expect.stringContaining("locked/sub") });
+    } finally {
+      await chmod(join(directory, "locked"), OWNER_PERMISSIONS);
+    }
   }, CASE_TIMEOUT_MS);
 
   it("starts its container again once Docker stopped it", async () => {

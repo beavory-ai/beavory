@@ -11,11 +11,11 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   stream,
   type Session,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 
 function next(
@@ -40,7 +40,8 @@ it("persists accepted suspended signals across SQLite restart without replay or 
   const directory = await mkdtemp(join(tmpdir(), "tessar-signals-")),
     filename = join(directory, "state.db");
   let executions = 0;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "ask",
     inputSchema: z.object({}),
@@ -50,7 +51,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
     },
   });
   async function open(resumed: boolean) {
-    const provider = new ScriptedProvider(
+    const provider = new MockModel(
       resumed
         ? [{ text: "done" }, { text: "next" }]
         : [
@@ -60,7 +61,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
                 new AssistantMessage([
                   {
                     type: "tool-call",
-                    name: "ask",
+                    toolName: "ask",
                     toolCallId: "call",
                     arguments: {},
                   },
@@ -70,7 +71,8 @@ it("persists accepted suspended signals across SQLite restart without replay or 
           },
         ],
     );
-    const agent = new Agent({
+    // Resumes by interrupt id alone, read from untyped events: through the untyped Agent.
+    const agent: Agent = new Agent({
       id: "signal-persistence",
       model: provider,
       tools: { ask },
@@ -128,7 +130,7 @@ it("persists accepted suspended signals across SQLite restart without replay or 
     });
     const done = next(session, stream.end);
     await session.resume({
-      interruptId: event.payload.interrupt.id,
+      interrupt: { id: event.payload.interrupt.id },
       value: "answer",
     });
     const result = await done;

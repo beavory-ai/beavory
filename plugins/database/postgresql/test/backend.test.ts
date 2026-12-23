@@ -1,5 +1,5 @@
-import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, createTool, MessageCodec } from "@tessar/core";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
+import { AssistantMessage, defineTool, MessageCodec } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -250,10 +250,10 @@ describe.skipIf(!connectionString)(
     it("persists an Agent tool loop and trace records across reopening", async () => {
       const f = await fixture(),
         backend = f.backend;
-      const harness = await AgentHarness.create({
+      const harness = await MockRuntime.create({
         backend,
         tools: {
-          lookup: createTool({
+          lookup: defineTool({
             name: "lookup",
             description: "Lookup",
             inputSchema: z.object({}),
@@ -268,7 +268,7 @@ describe.skipIf(!connectionString)(
                   {
                     type: "tool-call",
                     toolCallId: "call",
-                    name: "lookup",
+                    toolName: "lookup",
                     arguments: {},
                   },
                 ]),
@@ -468,6 +468,7 @@ describe.skipIf(!connectionString)(
         durationMs: null,
         resultMessageId: null,
         result: null,
+        output: null,
         error: null,
         idempotencyKey: null,
       });
@@ -585,7 +586,7 @@ describe.skipIf(!connectionString)(
         ownerId: "agent",
         pluginId: "plugin",
         namespace: "state",
-        schemaVersion: 1,
+        version: 1,
         revision: 1,
         data: { saved: true },
       };

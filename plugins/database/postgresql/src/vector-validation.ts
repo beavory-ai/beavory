@@ -1,8 +1,43 @@
-import { immutable, TessarError } from "@tessar/core";
+import { canonicalJson, DATA_TARGET, hasUnstorableText, immutable, parseDataAsync, TessarError, type DataTarget, type JsonObject } from "@tessar/core";
 import { TessarRagError, type Content, type Chunk } from "@tessar/rag";
+import type { z } from "zod";
 
-export function invalid(message: string, code = "InvalidData"): never {
+const INVALID_DATA = "InvalidData";
+export const INVALID_CONFIGURATION = "InvalidConfiguration";
+/** Records per `list` page when the call gives no `limit`. */
+const DEFAULT_LIST_LIMIT = 50;
+/** Most records one `list` page may hold. */
+const MAX_LIST_LIMIT = 200;
+/** Results a search or text search returns when topK is omitted. */
+const DEFAULT_TOP_K = 5;
+/** Most results one search may return, on every backend. */
+const MAX_TOP_K = 1000;
+/** Most UTF-8 bytes of one filter token, `canonicalJson([scope, key, value])`: MongoDB Search's indexed term limit, kept on every backend. */
+const MAX_FILTER_TOKEN_BYTES = 32766;
+// pgvector HNSW indexes `vector` columns of at most 2000 dimensions: https://github.com/pgvector/pgvector (HNSW).
+const MAX_DIMENSIONS = 2000;
+const UNSTORABLE_ISSUE = "value: expected text without U+0000 or lone surrogates";
+const FILTER_TOKEN_ISSUE = `value: expected a filter token of at most ${MAX_FILTER_TOKEN_BYTES} UTF-8 bytes`;
+/** The issue for schema output that is not an object, in core's issue format. */
+const OBJECT_OUTPUT_ISSUE = "result: expected object";
+
+export function invalid(message: string, code = INVALID_DATA): never {
   throw new TessarRagError(code, message);
+}
+
+/** InvalidData naming the target and a fixed issue, never the value. */
+function invalidData(target: DataTarget, issue: string, details?: Record<string, unknown>): never {
+  throw new TessarRagError(INVALID_DATA, `${target} does not match its schema: ${issue}`, { details: { target, issues: [issue], ...details } });
+}
+
+/** Runs checks of call options: what they reject is a malformed option, so InvalidData becomes InvalidConfiguration. */
+export function callOptions<T>(check: () => T): T {
+  try { return check(); }
+  catch (error) {
+    if (TessarRagError.isInstance(error) && error.code === INVALID_DATA)
+      throw new TessarRagError(INVALID_CONFIGURATION, error.message, { cause: error, details: error.details });
+    throw error;
+  }
 }
 
 export function object(value: unknown, label: string): asserts value is Record<string, unknown> {
@@ -25,18 +60,25 @@ function integer(value: unknown, minimum: number): value is number {
 }
 
 function snapshot<T>(value: T): T {
-  try { return immutable(value) as T; }
-  catch (error) {
-    if (TessarError.isInstance(error) && error.constructor === TessarError)
-      throw new TessarRagError(error.code, error.message, { cause: error, details: error.details });
-    throw error;
-  }
+  return rag(() => immutable(value) as T);
+}
+
+function rag<T>(action: () => T): T {
+  try { return action(); }
+  catch (error) { throw ragError(error); }
+}
+
+/** A core validation error as a TessarRagError; other errors unchanged. */
+function ragError(error: unknown): unknown {
+  if (TessarError.isInstance(error) && error.constructor === TessarError)
+    return new TessarRagError(error.code, error.message, { cause: error, details: error.details });
+  return error;
 }
 
 export function contentsInput(value: unknown): readonly (Content | Chunk)[] {
   if (!Array.isArray(value)) invalid("Contents must be an array");
   const contents = snapshot(value);
-  for (const content of contents) {
+  for (const [index, content] of contents.entries()) {
     object(content, "content");
     keys(content, ["text", "format", "source", "metadata", "position"]);
     if (typeof content.text !== "string" || !["text", "markdown"].includes(content.format as string))
@@ -51,8 +93,82 @@ export function contentsInput(value: unknown): readonly (Content | Chunk)[] {
         || end < start || end - start !== content.text.length)
         invalid("Chunk position requires nonnegative integers and offsets matching text length");
     }
+    if (hasUnstorableText(content.text) || hasUnstorableText(content.source ?? null))
+      invalidData(DATA_TARGET.INPUT, UNSTORABLE_ISSUE, { index });
+    for (const [key, item] of Object.entries(content.source ?? {}))
+      if (!filterTokenFits("source", key, item)) invalidData(DATA_TARGET.INPUT, FILTER_TOKEN_ISSUE, { index });
+    storableMetadata(content.metadata, index);
   }
   return contents as readonly (Content | Chunk)[];
+}
+
+/** Metadata every backend stores and filters: no U+0000 or lone surrogates, and top-level scalars that fit a filter token. */
+function storableMetadata(metadata: Record<string, unknown>, index: number): void {
+  if (hasUnstorableText(metadata)) invalidData(DATA_TARGET.METADATA, UNSTORABLE_ISSUE, { index });
+  for (const [key, item] of Object.entries(metadata))
+    if ((item === null || typeof item !== "object") && !filterTokenFits("metadata", key, item))
+      invalidData(DATA_TARGET.METADATA, FILTER_TOKEN_ISSUE, { index });
+}
+
+/** A filter key and value no store could hold never match: reject them as a malformed option, the same on every backend. */
+function filterable(scope: string, key: string, value: unknown): void {
+  if (hasUnstorableText(key) || hasUnstorableText(value)) invalid("Filters must not contain U+0000 or lone surrogates");
+  if (!filterTokenFits(scope, key, value)) invalid(`Filter value exceeds the ${MAX_FILTER_TOKEN_BYTES}-byte filter token limit`);
+}
+
+function filterTokenFits(scope: string, key: string, value: unknown): boolean {
+  return Buffer.byteLength(canonicalJson([scope, key, value]), "utf8") <= MAX_FILTER_TOKEN_BYTES;
+}
+
+/** A search query: a nonempty string without U+0000 or lone surrogates, else InvalidData. */
+export function queryText(value: unknown, label: string): string {
+  nonempty(value, label);
+  if (hasUnstorableText(value)) invalidData(DATA_TARGET.INPUT, UNSTORABLE_ISSUE);
+  return value;
+}
+
+/** Contents with metadata replaced by the schema's output (async schemas allowed); bad metadata is InvalidData with the content `index` and issue paths. */
+export async function parseMetadata(contents: readonly (Content | Chunk)[], schema: z.ZodType | undefined): Promise<readonly (Content | Chunk)[]> {
+  if (!schema) return contents;
+  const parsed: (Content | Chunk)[] = [];
+  for (const [index, content] of contents.entries()) {
+    const metadata: unknown = await parseDataAsync(schema, content.metadata, DATA_TARGET.METADATA, { index })
+      .catch(error => { throw ragError(error); });
+    if (!metadata || typeof metadata !== "object" || Array.isArray(metadata))
+      throw new TessarRagError(INVALID_DATA, `${DATA_TARGET.METADATA} does not match its schema: ${OBJECT_OUTPUT_ISSUE}`,
+        { details: { target: DATA_TARGET.METADATA, issues: [OBJECT_OUTPUT_ISSUE], index } });
+    storableMetadata(metadata as JsonObject, index);
+    parsed.push({ ...content, metadata: metadata as JsonObject });
+  }
+  return parsed;
+}
+
+export function listLimit(value: unknown): number {
+  const limit = value === undefined ? DEFAULT_LIST_LIMIT : value;
+  if (!integer(limit, 1) || limit > MAX_LIST_LIMIT) invalid(`limit must be an integer from 1 to ${MAX_LIST_LIMIT}`);
+  return limit;
+}
+
+export function top(value: unknown): number {
+  const topK = value === undefined ? DEFAULT_TOP_K : value;
+  if (typeof topK !== "number" || !Number.isSafeInteger(topK) || topK <= 0 || topK > MAX_TOP_K)
+    invalid(`topK must be a positive safe integer of at most ${MAX_TOP_K}`);
+  return topK;
+}
+
+/** An opaque `list` cursor: the collection and the last listed sequence, so the next page starts after it whatever was written in between. */
+export function encodeCursor(collection: string, sequence: number): string {
+  return Buffer.from(JSON.stringify([collection, sequence])).toString("base64url");
+}
+
+/** The sequence a cursor continues after; InvalidData unless this collection returned it. */
+export function cursorSequence(cursor: string, collection: string): number {
+  let decoded: unknown;
+  try { decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")); } catch { /* reported below */ }
+  const [owner, sequence] = Array.isArray(decoded) && decoded.length === 2 ? decoded : [];
+  if (owner !== collection || !integer(sequence, 1) || encodeCursor(collection, sequence) !== cursor)
+    invalid("cursor is not a nextCursor from this collection");
+  return sequence;
 }
 
 export function vectorsInput(value: unknown, count: number): number[][] {
@@ -61,6 +177,7 @@ export function vectorsInput(value: unknown, count: number): number[][] {
     invalid("Embedding must return exactly one vector per content");
   const dimensions = Array.isArray(vectors[0]) ? vectors[0].length : 0;
   if (!dimensions) invalid("Embedding vectors must not be empty");
+  if (dimensions > MAX_DIMENSIONS) invalid(`Embedding vectors must have at most ${MAX_DIMENSIONS} dimensions`);
   for (const vector of vectors) {
     if (!Array.isArray(vector) || vector.length !== dimensions
       || !Array.from(vector).every(number => typeof number === "number" && Number.isFinite(number))
@@ -84,7 +201,12 @@ function source(value: unknown): asserts value is { uri?: string; page?: number 
   if (value.page !== undefined && !integer(value.page, 1)) invalid("Source page must be a positive integer");
 }
 
+/** SQL conditions for a filter option, with parameters numbered from `start`; a malformed filter is InvalidConfiguration. */
 export function predicate(value: unknown, start = 1): { sql: string; values: unknown[] } {
+  return callOptions(() => conditions(value, start));
+}
+
+function conditions(value: unknown, start: number): { sql: string; values: unknown[] } {
   object(value, "filter");
   keys(value, ["source", "metadata"]);
   const filter = snapshot(value);
@@ -93,6 +215,7 @@ export function predicate(value: unknown, start = 1): { sql: string; values: unk
   const bind = (value: unknown) => { values.push(value); return "$" + (start + values.length - 1); };
   if (filter.source !== undefined) {
     source(filter.source);
+    for (const [key, value] of Object.entries(filter.source)) filterable("source", key, value);
     if (filter.source.uri !== undefined) {
       conditions.push(`content->'source'->'uri' = ${bind(JSON.stringify(filter.source.uri))}::jsonb`);
     }
@@ -107,6 +230,7 @@ export function predicate(value: unknown, start = 1): { sql: string; values: unk
     for (const [key, expected] of Object.entries(filter.metadata)) {
       if (expected !== null && !["string", "number", "boolean"].includes(typeof expected))
         invalid("Metadata filters require scalar JSON values");
+      filterable("metadata", key, expected);
       conditions.push(`content->'metadata'->${bind(key)}::text = ${bind(JSON.stringify(expected))}::jsonb`);
     }
   }

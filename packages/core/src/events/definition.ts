@@ -11,7 +11,7 @@ export interface HookSpec<P, R = void, C = HookContext> {
   context: C;
 }
 /** Plugins may augment this compile-time map with their own event names. */
-export interface EventMap {}
+export interface EventMap { }
 export type AnyEvent = keyof EventMap & string;
 export type PayloadOf<N extends AnyEvent> = EventMap[N]["payload"];
 export type ResultOf<N extends AnyEvent> = EventMap[N]["result"];

@@ -28,7 +28,7 @@ it("rejects reopening a collection with the same model name at a different embed
   expect(() => new LibsqlVectorStore({ database, embedding: embedding("https://second.test/v1") }))
     .toThrow(/different embedding model/);
   const reopened = new LibsqlVectorStore({ database, embedding: embedding("https://first.test/v1/") });
-  try { expect(await reopened.list()).toHaveLength(1); } finally { await reopened.close(); }
+  try { expect((await reopened.list()).items).toHaveLength(1); } finally { await reopened.close(); }
 });
 
 it.each(["https://api.openai.com/v1", "https://custom.test/v1"])(
@@ -40,7 +40,7 @@ it.each(["https://api.openai.com/v1", "https://custom.test/v1"])(
     const embedding = new OpenAIEmbedding({ apiKey: "test", model: "same-name", baseURL });
     if (baseURL === "https://api.openai.com/v1") {
       const reopened = new LibsqlVectorStore({ database, embedding });
-      try { expect(await reopened.list()).toHaveLength(1); } finally { await reopened.close(); }
+      try { expect((await reopened.list()).items).toHaveLength(1); } finally { await reopened.close(); }
     } else {
       expect(() => new LibsqlVectorStore({ database, embedding })).toThrow(/different embedding model/);
     }
@@ -60,7 +60,7 @@ it("configures embedding once and learns dimensions from the first insert", asyn
     expect(await store.info()).toEqual({ collection: "default", model: embedding.ref, dimensions: null });
     expect(await store.insert([])).toEqual([]);
     expect(await store.search("manual")).toEqual([]);
-    expect(await store.searchBM25("manual")).toEqual([]);
+    expect(await store.searchText("manual")).toEqual([]);
     expect(embedding.embedDocuments).not.toHaveBeenCalled();
     expect(embedding.embedQuery).not.toHaveBeenCalled();
     const ids = await store.insert([content]);
@@ -98,7 +98,7 @@ it("does not overwrite vectors or dimensions when a later embedding changes dime
     await expect(store.insert([content])).rejects.toMatchObject({ code: "InvalidData" });
     embedding.embedQuery.mockResolvedValue([1, 0, 0]);
     await expect(store.search("question")).rejects.toMatchObject({ code: "InvalidData" });
-    expect((await store.list()).map(r => r.id)).toEqual(ids);
+    expect((await store.list()).items.map(r => r.id)).toEqual(ids);
     expect(await store.info()).toMatchObject({ dimensions: 2 });
   } finally { await store.close(); }
 });
@@ -109,7 +109,7 @@ it.each([[], [[NaN, 0]], [[Infinity, 0]], [[]], [[0, 0]], [[1, 0], [1, 0]], [new
     try {
       embedding.embedDocuments.mockResolvedValue(output);
       await expect(store.insert([content])).rejects.toMatchObject({ code: "InvalidData" });
-      expect(await store.list()).toEqual([]);
+      expect((await store.list()).items).toEqual([]);
       expect(await store.info()).toMatchObject({ dimensions: null });
     } finally { await store.close(); }
   });
@@ -146,7 +146,7 @@ it("preserves provider exceptions and permits retry by the caller", async () => 
     await store.insert([content]);
     embedding.embedQuery.mockRejectedValueOnce(error);
     await expect(store.search("manual")).rejects.toBe(error);
-    expect(await store.list()).toHaveLength(1);
+    expect((await store.list()).items).toHaveLength(1);
   } finally { await store.close(); }
 });
 
@@ -183,7 +183,7 @@ it("resolves competing first-insert dimensions using committed collection metada
     ready.resolve([[1, 0]]);
     await expect(pending).rejects.toMatchObject({ code: "InvalidData" });
     expect(await a.info()).toMatchObject({ dimensions: 3 });
-    expect(await a.list()).toHaveLength(1);
+    expect((await a.list()).items).toHaveLength(1);
   } finally { ready.resolve([[1, 0]]); await a.close(); await b.close(); }
 });
 
@@ -194,6 +194,6 @@ it("does not write after closing while an embedding request is pending", async (
   const pending = store.insert([content]);
   await store.close();
   ready.resolve([[1, 0]]);
-  await expect(pending).rejects.toMatchObject({ code: "InvalidState" });
-  await expect(store.info()).rejects.toMatchObject({ code: "InvalidState" });
+  await expect(pending).rejects.toMatchObject({ code: "Disposed" });
+  await expect(store.info()).rejects.toMatchObject({ code: "Disposed" });
 });

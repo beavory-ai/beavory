@@ -9,7 +9,11 @@ import type {
 } from "./schema.js";
 import { StateQueries, checkpointSafety } from "./queries.js";
 import { ThreadService } from "./threads.js";
-import type { PluginStateDefinition } from "./plugin-state.js";
+import {
+  parseState,
+  PluginStateAccess,
+  type PluginStateDefinition,
+} from "./plugin-state.js";
 
 const CHECKPOINT_PAGE_LIMIT = 200;
 
@@ -23,7 +27,7 @@ export class ForkService {
   constructor(
     private readonly backend: StorageBackend,
     private readonly definitions: readonly PluginStateDefinition<any>[] = [],
-  ) {}
+  ) { }
   async fork(
     sourceId: string,
     options: ForkOptions & StateQuery = {},
@@ -53,19 +57,30 @@ export class ForkService {
         if (definition?.fork === "reset")
           return {
             ...s,
-            data: definition.initial,
-            schemaVersion: definition.schemaVersion,
+            data: parseState(definition, definition.initial),
+            version: definition.version,
             revision: 0,
           };
-        if (typeof definition?.fork === "function")
+        if (typeof definition?.fork === "function") {
+          // The function gets the source value as the definition reads it: migrated and parsed.
+          const current = new PluginStateAccess(
+            [definition],
+            { type: "thread", id: s.ownerId },
+            [s],
+          ).get(definition);
           return {
             ...s,
-            data: definition.fork(s.data, {
-              sourceThreadId: sourceId,
-              targetThreadId: targetId,
-            }),
+            data: parseState(
+              definition,
+              definition.fork(current, {
+                sourceThreadId: sourceId,
+                targetThreadId: targetId,
+              }),
+            ),
+            version: definition.version,
             revision: 0,
           };
+        }
         return { ...s, revision: 0 };
       });
     return new ThreadService(this.backend).create(

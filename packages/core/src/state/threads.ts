@@ -1,4 +1,4 @@
-import { fail, requireId } from "../errors.js";
+import { TessarError, fail, requireId } from "../errors.js";
 import {
   randomIds,
   systemClock,
@@ -22,8 +22,14 @@ import type {
 import type { StorageBackend } from "./storage-ports.js";
 import { CommitCoordinator, canonicalJson } from "./commit.js";
 import { normalizeScope } from "./scope.js";
-import { LEASE_TTL_MS } from "./lease.js";
 import { StateQueries } from "./queries.js";
+
+/** How long a thread lease lasts before another owner may take it over; executions renew theirs (engine/frame.ts). */
+export const LEASE_TTL_MS = 30_000;
+const REGISTRATION_CONFLICT = "RegistrationConflict";
+const OWNER_ACTIVE = "OwnerActive";
+// Errors a create gets when another create of the same id won the race.
+const CREATE_RACE_CODES: readonly string[] = [OWNER_ACTIVE, "CommitConflict", "OwnershipLost"];
 export interface CreateThreadOptions {
   id?: string;
   title?: string;
@@ -37,7 +43,7 @@ export class ThreadService {
     private readonly backend: StorageBackend,
     private readonly ids: IdGenerator = randomIds,
     private readonly clock: Clock = systemClock,
-  ) {}
+  ) { }
   async create(
     options: CreateThreadOptions = {},
     internal?: {
@@ -47,12 +53,29 @@ export class ThreadService {
   ): Promise<ThreadInfo> {
     const id = requireId(options.id ?? this.ids.next("thread"), "thread id");
     if (await this.backend.threads.get(id, { includeDeleted: true }))
-      fail("RegistrationConflict", "Thread ID already exists: " + id);
-    const lease = await this.backend.ownership.acquire({
-      threadId: id,
-      ownerToken: this.ids.next("owner"),
-      ttlMs: LEASE_TTL_MS,
-    });
+      fail(REGISTRATION_CONFLICT, "Thread ID already exists: " + id);
+    const conflict = async (error: unknown, leasing = false): Promise<never> => {
+      if (
+        TessarError.isInstance(error) &&
+        CREATE_RACE_CODES.includes(error.code) &&
+        // The pre-check showed the id is no Thread, so the lease holder is another create of it.
+        ((leasing && error.code === OWNER_ACTIVE) ||
+          (await this.backend.threads.get(id, { includeDeleted: true })))
+      )
+        throw new TessarError(
+          REGISTRATION_CONFLICT,
+          (leasing ? "Thread ID is taken or being created: " : "Thread ID already exists: ") + id,
+          { cause: error },
+        );
+      throw error;
+    };
+    const lease = await this.backend.ownership
+      .acquire({
+        threadId: id,
+        ownerToken: this.ids.next("owner"),
+        ttlMs: LEASE_TTL_MS,
+      })
+      .catch((error: unknown) => conflict(error, true));
     try {
       const cp: Checkpoint = {
         id: this.ids.next("checkpoint"),
@@ -90,7 +113,7 @@ export class ThreadService {
           ...(internal?.lineage ? { lineage: internal.lineage } : {}),
         },
         lease,
-      );
+      ).catch((error: unknown) => conflict(error));
       return (await this.backend.threads.get(id))!;
     } finally {
       await this.backend.ownership.release(lease);

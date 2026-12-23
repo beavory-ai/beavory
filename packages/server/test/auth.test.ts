@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi, expectTypeOf } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { AuthProvider } from "../src/index.js";
 import { start, startServer } from "./helpers.js";
@@ -42,7 +42,7 @@ test("auth is optional and custom routes/middleware remain developer-owned", asy
 });
 
 test("authorization sees the inferred identity and request before runtime/SSE work", async () => {
-  const model = new ScriptedProvider([{ text: "answer" }]);
+  const model = new MockModel([{ text: "answer" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   host = await start({
     agents: [agent], server: {
@@ -77,7 +77,7 @@ test("middleware runs before auth; failed providers and invalid policy results f
 });
 
 test("invalid auth config is rejected without initializing controllers", async () => {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([]) });
   const controller = new Controller({ id: crypto.randomUUID(), agent });
   try {
     expect(() => new Tessar({ controllers: [controller], server: { auth: {} as never } })).toThrow();
@@ -86,7 +86,7 @@ test("invalid auth config is rejected without initializing controllers", async (
 });
 
 test("unmatched requests do not restore sessions before authentication", async () => {
-  const controller = new Controller({ id: "protected", agent: new Agent({ id: "protected-agent", model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: "protected", agent: new Agent({ id: "protected-agent", model: new MockModel([]) }) });
   const restore = vi.spyOn(controller, "getSession");
   host = await start({ controllers: [controller], server: { auth: { provider } } });
   for (const [method, path] of [["OPTIONS", "/state"], ["GET", "/unknown"]]) {
@@ -110,7 +110,7 @@ test("invalid identity, authorization and scope callback values never allow acce
 });
 
 test("provider request-body inspection does not consume the runtime input", async () => {
-  const model = new ScriptedProvider([{ text: "answer" }]);
+  const model = new MockModel([{ text: "answer" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   host = await start({
     agents: [agent], server: {

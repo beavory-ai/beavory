@@ -1,12 +1,14 @@
 import { Agent, Controller, type Plugin } from "../src/index.js";
-import { ScriptedProvider, type ModelScript } from "@tessar/core/testing";
-export const fixtureRef = { providerId: "scripted", modelId: "test" };
+import { MockModel, type MockModelScript } from "@tessar/core/testing";
+export const fixtureRef = { providerId: "mock", modelId: "test" };
 export async function fixture(
-  scripts: readonly ModelScript[] = [{ text: "answer" }],
+  scripts: readonly MockModelScript[] = [{ text: "answer" }],
   plugins: readonly Plugin[] = [],
 ) {
-  const provider = new ScriptedProvider(scripts);
-  const agent = new Agent({ id: "agent", model: fixtureRef });
+  const provider = new MockModel(scripts);
+  // Plugins in these tests register tools and interruptions without ToolMap or InterruptionMap entries,
+  // so they resume through the untyped Agent.
+  const agent: Agent = new Agent({ id: "agent", model: fixtureRef });
   const controller = new Controller({
     id: "runtime",
     agent,
@@ -15,7 +17,7 @@ export async function fixture(
         id: "provider",
         setup(tessar) {
           tessar.models.register({
-            id: "scripted",
+            id: "mock",
             create: (id) => provider.withModel(id),
           });
         },

@@ -1,4 +1,5 @@
-import { createTool } from "@tessar/core/tool";
+import { setTimeout as delay } from "node:timers/promises";
+import { defineTool } from "@tessar/core/tool";
 import type { Sandbox, SandboxProcess } from "@tessar/sandbox";
 import { z } from "zod";
 import type { BackgroundCommands } from "./background.js";
@@ -15,6 +16,11 @@ export const DEFAULT_MAX_OUTPUT_BYTES = 50 * 1024;
 const MAX_TIMEOUT_MS = 2_147_483_647;
 const SANDBOX_SHELL = "/bin/sh";
 const SHELL_COMMAND_FLAG = "-c";
+// Progress sends gathered reads once they reach this many bytes, or after this delay, so stream consumers get few events.
+const PROGRESS_PIECE_BYTES = 8 * 1024;
+const PROGRESS_DELAY_MS = 100;
+// How long output may keep arriving after the command exits before the tool stops reading what a background process holds open.
+const OUTPUT_DRAIN_MS = 500;
 // Only what shells and common tools need to start; secrets stay with the host.
 const INHERITED_ENV = process.platform === "win32"
   ? ["PATH", "PATHEXT", "SystemRoot", "SystemDrive", "windir", "ComSpec", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH"]
@@ -39,12 +45,54 @@ function commandEnv(env: Record<string, string> = {}): NodeJS.ProcessEnv {
   return { ...inherited, ...env };
 }
 
-type CommandResult = {
-  stdout: string;
-  stderr: string;
-  exitCode: number | null;
-  truncated: boolean;
-};
+const OUTPUT_STREAMS = ["stdout", "stderr"] as const;
+const commandResult = z.object({
+  stdout: z.string(),
+  stderr: z.string(),
+  exitCode: z.number().nullable(),
+  truncated: z.boolean(),
+});
+const backgroundResult = z.union([commandResult, z.object({ jobId: z.string() })]);
+type CommandResult = z.infer<typeof commandResult>;
+// The start of the output as it arrives (see outputProgress), while the result keeps its end.
+const commandProgress = z.object({ stream: z.enum(OUTPUT_STREAMS), text: z.string() });
+type OutputStream = (typeof OUTPUT_STREAMS)[number];
+
+/** Reports the first `maxBytes` of a command's output, the most its result keeps; later output reaches only the result. */
+function outputProgress(maxBytes: number, report: (progress: z.input<typeof commandProgress>) => void) {
+  let left = maxBytes;
+  let pending = 0;
+  let timer: NodeJS.Timeout | undefined;
+  // Each stream keeps its own decoder, so a character split between reads is reported whole.
+  const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+  const texts = { stdout: "", stderr: "" };
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    pending = 0;
+    for (const stream of OUTPUT_STREAMS) {
+      if (texts[stream]) report({ stream, text: texts[stream] });
+      texts[stream] = "";
+    }
+  };
+  return {
+    add(stream: OutputStream, chunk: Buffer): void {
+      if (left === 0) return;
+      const part = chunk.subarray(0, left);
+      left -= part.length;
+      pending += part.length;
+      texts[stream] += decoders[stream].decode(part, { stream: true });
+      if (pending >= PROGRESS_PIECE_BYTES || left === 0) flush();
+      else timer ??= setTimeout(flush, PROGRESS_DELAY_MS);
+    },
+    /** Sends what is gathered, with an incomplete character at the end of output as the result shows it, and stops. */
+    end(): void {
+      if (left > 0) for (const stream of OUTPUT_STREAMS) texts[stream] += decoders[stream].decode();
+      left = 0;
+      flush();
+    },
+  };
+}
 
 const schema = z.object({
   command: z.string().min(1).describe("Shell command to run from the workspace root"),
@@ -83,17 +131,19 @@ export function createExecCommand({
       ? await sandbox.spawn(shell ?? SANDBOX_SHELL, { args: [SHELL_COMMAND_FLAG, command], env })
       : spawnHost(command, { cwd: cwd!, env: hostEnv, shell });
     // Commands read no input.
-    void child.stdin.close().catch(() => {});
+    void child.stdin.close().catch(() => { });
     return child;
   };
 
-  return createTool({
+  return defineTool({
     name: EXEC_COMMAND,
     exclusive: true,
     description: "Run a shell command in the workspace and wait for it to exit. Returns stdout, stderr and the exit code. Keeps the end of long output."
       + (background ? ` Set background to return at once with a jobId; read its output with ${background.outputTool}; you are told when it exits.` : ""),
     inputSchema: (background ? withBackground(background.outputTool) : schema) as ReturnType<typeof withBackground>,
-    async execute({ command, reason, background: detach }, { signal, toolExecutionId }) {
+    outputSchema: (background ? backgroundResult : commandResult) as typeof backgroundResult,
+    progressSchema: commandProgress,
+    async execute({ command, reason, background: detach }, { signal, toolExecutionId, progress }) {
       signal.throwIfAborted();
       if (typeof command !== "string" || !command.trim() || command.includes("\0"))
         throw new TessarWorkspaceError(INVALID_COMMAND, "A shell command without NUL bytes is required", { source: "tool" });
@@ -106,8 +156,10 @@ export function createExecCommand({
         const output = new CommandOutput(maxOutputBytes);
         const reading = new AbortController();
         let stopping = false;
+        const reported = outputProgress(maxOutputBytes, progress);
         const cleanup = () => {
           clearTimeout(timer);
+          reported.end();
           signal.removeEventListener("abort", abort);
         };
         const stop = (error: unknown) => {
@@ -127,16 +179,24 @@ export function createExecCommand({
         signal.addEventListener("abort", abort, { once: true });
         // The signal may have fired while the sandbox started the process.
         if (signal.aborted) abort();
-        Promise.all([
-          child.exited,
-          readOutput(child.stdout, (chunk) => output.add("stdout", chunk), reading.signal),
-          readOutput(child.stderr, (chunk) => output.add("stderr", chunk), reading.signal),
-        ]).then(([{ exitCode }]) => {
+        const reads = Promise.all(OUTPUT_STREAMS.map((stream) => readOutput(child[stream], (chunk) => {
+          output.add(stream, chunk);
+          reported.add(stream, chunk);
+        }, reading.signal)));
+        reads.catch(stop);
+        child.exited.then(async ({ exitCode }) => {
+          // A process the command left in the background (`npm start &`) may hold the output open: it does not delay the result.
+          await Promise.race([reads, delay(OUTPUT_DRAIN_MS, undefined, { ref: false })]).catch(() => { });
           if (stopping) return;
+          stopping = true;
           cleanup();
           const result = { ...output.finish(), exitCode };
+          const done = () => {
+            reading.abort();
+            resolve(result);
+          };
           // The tool waits for the command, so processes it left in the background end with it.
-          void child.kill().then(() => resolve(result), () => resolve(result));
+          void child.kill().then(done, done);
         }, stop);
       });
     },

@@ -15,6 +15,8 @@ The standalone host is a [Fastify](https://fastify.dev) server, and Tessar hands
 import { Tessar } from "@tessar/server";
 import { assistant } from "./agents/assistant.js";
 
+const HTTP_BAD_GATEWAY = 502;
+
 const tessar = new Tessar({
   agents: [assistant],
   server: {
@@ -22,9 +24,13 @@ const tessar = new Tessar({
     configure(app) {
       app.get("/health", async () => ({ ok: true }));
 
-      app.post<{ Body: { text: string } }>("/summaries", async (request) => {
+      app.post<{ Body: { text: string } }>("/summaries", async (request, reply) => {
         const result = await tessar.getAgent("assistant").generate(`Summarize: ${request.body.text}`);
-        const answer = result.output.at(-1);
+        if (result.status !== "completed") {
+          request.log.error(result.error, `summary ${result.status}`); // provider failures arrive here; keep details out of the response
+          return reply.code(HTTP_BAD_GATEWAY).send({ error: `The summary ${result.status}.` });
+        }
+        const answer = result.messages.at(-1);
         const summary = answer?.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("") ?? "";
         return { status: result.status, summary };
       });
@@ -44,10 +50,10 @@ curl -X POST http://127.0.0.1:8080/summaries \
   -d '{"text":"Solid-state batteries replace the liquid electrolyte with a solid one."}'
 ```
 
-The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
+The first call answers `{"ok":true}`. The second answers `{"status":"completed","summary":"…"}` with the model's summary, or a 502 with `{"error":"The summary failed."}` when the run does not complete. Both sit next to the Tessar routes: `GET /api/agents` still answers as before.
 
 - **`configure` runs once**, when `listen()` starts and after the Controllers have initialized. Using `tessar` inside it is fine, because the variable is assigned long before `listen()` is called.
-- **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call. `getController(id)` and `getGraph(id)` return the other registrations. An unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`, so a typo fails on the first request.
+- **`tessar.getAgent(id)`** returns the registered Agent, the same instance the Tessar routes call, typed as that Agent, so `generate` takes its context. `listAgents()` returns them all, and `getController(id)` and `getGraph(id)` return the other registrations. A literal ID that is not registered is a compile error; an ID from the request (a `string`) compiles, and at runtime an unknown ID throws `AgentNotFound`, `ControllerNotFound` or `GraphNotFound`.
 - **`logger: true`** turns on Fastify's request log for your routes and the Tessar routes alike.
 
 ## When to extend the standalone host
@@ -128,7 +134,6 @@ Tessar's own routes validate their bodies in Tessar and are described by the [Op
 A route of yours can do anything the SDK can, because it runs in the same process as the runtime. This webhook runs a [graph](../graph.md) to its end and stores the run in the same store the Tessar routes read:
 
 ```ts
-import { runGraph } from "@tessar/graph";
 import { Tessar } from "@tessar/server";
 import { assistant } from "./agents/assistant.js";
 import { report } from "./graph.js";
@@ -140,12 +145,8 @@ const tessar = new Tessar({
   server: {
     configure(app) {
       app.post<{ Body: { topic: string } }>("/webhooks/report", async (request) => {
-        let runId = "";
-        for await (const event of runGraph(store, report, { topic: request.body.topic })) {
-          if (event.type === "run.start") runId = event.runId;
-        }
-        const run = await store.get(report.id, runId);
-        return { runId, status: run?.status };
+        const { runId, status } = await report.run({ topic: request.body.topic }, { store });
+        return { runId, status };
       });
     },
   },
@@ -154,7 +155,7 @@ const tessar = new Tessar({
 export default tessar;
 ```
 
-The answer is `{"runId":"…","status":"completed"}`, or `suspended` when the graph waits for a person. A client then reads or resumes the run through `GET /api/graphs/report/runs/:runId` like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
+The answer is `{"runId":"…","status":"completed"}`, `suspended` when the graph waits for a person, or `failed` when a node throws. A client then reads the run through `GET /api/graphs/report/runs/:runId` and resumes it through `POST /api/graphs/report/run` with `{ resume }`, like any other. One difference remains: `tessar.shutdown()` cancels and stores the graph runs that the Tessar routes started, but it does not know the runs your routes start. A run of yours still going at shutdown can fail when its Agents are disposed, so keep such routes short, or start long runs through `POST /api/graphs/:graphId/stream` instead.
 
 Keep Session work on the Tessar routes. The server holds one handle for each open Session, and `controller.getSession()` in your route would open a second handle to the same Session; two handles writing one conversation conflict. A route that must act on a conversation can call the HTTP API, or let the client do it.
 
@@ -194,7 +195,7 @@ export default new Tessar({
 ```
 
 - **It reaches the Tessar routes**, because `@fastify/cors` uses `fastify-plugin`. It also answers the browser's preflight `OPTIONS` requests, which Tessar has no routes for.
-- **Preflight happens on every write.** The client sends JSON with `content-type: application/json` and often an `authorization` header, so the browser asks first. Allow both headers, as above.
+- **Preflight happens on every write.** Tessar write routes (`POST`, `PUT`, `PATCH`) accept only `content-type: application/json` (or another `application/*+json` type) and answer 415 `UnsupportedMediaType` to anything else, even when the route ignores its body. A browser sends a JSON content type cross-origin only after a preflight, so a form post or a no-CORS `fetch` from another site never reaches a Tessar route, cookies or not. The client sends that header on every write, and often an `authorization` header too. Allow both headers, as above.
 - **`credentials: true`** is needed when the browser sends cookies (`credentials: "include"` in [`@tessar/client`](../client.md#allow-browser-origins-cors)). A credentialed request needs a specific origin; `*` is refused by browsers.
 - **SSE needs nothing extra.** `@tessar/client` reads streams with `fetch`, so the same CORS rules apply to them.
 
@@ -344,7 +345,7 @@ export default new Tessar({
 });
 ```
 
-- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them.
+- `decorate` adds a value to the instance, `decorateRequest` and `decorateReply` add a field to every request or reply. Declare request and reply fields with `declare module "fastify"`, as above, so TypeScript knows them. The declaration, like the `fastify` type imports on this page, needs `fastify` in your own dependencies, at the version `@tessar/server` depends on so that both resolve to one copy: with a strict package manager such as pnpm, `@tessar/server`'s copy is hidden from your code, TypeScript reports `Invalid module name in augmentation` and `request.tenant` does not exist.
 - A request decorator is set for Tessar routes too, because the hook runs for them. Tessar does not read your decorators; use them in your own hooks and routes.
 - Decorators follow encapsulation like everything else: one added inside a plain plugin exists only in that plugin's scope.
 
@@ -369,7 +370,7 @@ export default new Tessar({
 });
 ```
 
-Your parsers apply to your routes only. The Tessar scope replaces all parsers with its own, which reads every body as JSON whatever its `content-type`. A form post to a Tessar route answers 400 `InvalidRequest` with `Expected JSON object`.
+Your parsers apply to your routes only. The Tessar scope replaces all parsers with its own JSON parser and checks the `content-type` of every write before it parses the body or authenticates: anything other than `application/json` or `application/*+json`, including a write with no `content-type`, answers 415 `UnsupportedMediaType`. A form post to a Tessar route therefore never runs it.
 
 ## Handle errors and unknown paths
 

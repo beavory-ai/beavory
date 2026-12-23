@@ -15,7 +15,7 @@ type Measure = (start: number, end: number) => number;
 function characterMeasure(text: string): Measure {
   const counts = new Uint32Array(text.length + 1);
   let count = 0;
-  for (let offset = 0; offset < text.length; ) {
+  for (let offset = 0; offset < text.length;) {
     const end = nextCodePointOffset(text, offset);
     if (end - offset === 2) counts[offset + 1] = count;
     offset = end;
@@ -28,7 +28,7 @@ function characterSpans(text: string, span: Span, maxSize: number, overlap: numb
   const chunks: Span[] = [];
   let start = span.start;
   let size = 0;
-  for (let end = start; end < span.end; ) {
+  for (let end = start; end < span.end;) {
     end = nextCodePointOffset(text, end);
     if (++size < maxSize && end < span.end) continue;
     chunks.push({ start, end });
@@ -134,7 +134,7 @@ function pack(
   let first = 0;
   // units[first..next] always fits: each unit fits alone.
   let next = 0;
-  for (;;) {
+  for (; ;) {
     const start = units[first]!.start;
     const last = farthest(
       next,

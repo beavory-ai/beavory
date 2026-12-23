@@ -1,9 +1,9 @@
-import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, createTool } from "@tessar/core";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
+import { AssistantMessage, defineTool } from "@tessar/core";
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { Collection, MongoClient } from "mongodb";
+import { Collection, MongoClient, MongoServerError } from "mongodb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   HumanMessage,
@@ -54,6 +54,8 @@ afterEach(async () => {
     await client.close();
   }
 });
+/** Each conformance case opens a fresh database and builds its schema, which other DDL on the same server slows. */
+const CONFORMANCE_CASE_TIMEOUT_MS = 60_000;
 const suite = uri ? describe : describe.skip;
 suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
   beforeAll(async () => {
@@ -64,10 +66,31 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       await client.close();
     }
   }, 10000);
-  storageConformance(
-    "shared storage contract",
-    async () => (await fixture()).backend,
-  );
+  describe("conformance", { timeout: CONFORMANCE_CASE_TIMEOUT_MS }, () => {
+    storageConformance(
+      "shared storage contract",
+      async () => (await fixture()).backend,
+    );
+  });
+
+  it("rejects schema setup only once every other collection's DDL has ended", async () => {
+    const { databaseName, open } = await fixture();
+    const client = new MongoClient(uri!);
+    try {
+      const database = client.db(databaseName);
+      await database.dropDatabase();
+      // The same key as the schema's commits index, with other options: createIndexes fails with a conflict.
+      await database.collection("tessar_commits").createIndex({ threadId: 1 }, { unique: true });
+      const failure = await open().catch((error: unknown) => error);
+      const names = (await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name);
+      expect(failure).toBeInstanceOf(MongoServerError);
+      expect(names).toEqual(expect.arrayContaining([
+        "tessar_threads", "tessar_checkpoints", "tessar_versions", "tessar_sessions", "tessar_owned_states", "tessar_records",
+        "tessar_leases", "tessar_commits", "tessar_staging", "tessar_staging_pieces",
+      ]));
+      expect(await database.collection("tessar_staging_pieces").indexExists(["commitId_1_kind_1_position_1", "threadId_1"])).toBe(true);
+    } finally { await client.close(); }
+  });
 
   it("rejects a state collection with non-simple collation", async () => {
     const { databaseName, open } = await fixture();
@@ -148,10 +171,10 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
 
   it("persists an Agent tool loop and trace records across reopening", async () => {
     const { backend, open } = await fixture();
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       backend,
       tools: {
-        lookup: createTool({
+        lookup: defineTool({
           name: "lookup",
           description: "Lookup",
           inputSchema: z.object({}),
@@ -166,7 +189,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
                 {
                   type: "tool-call",
                   toolCallId: "call",
-                  name: "lookup",
+                  toolName: "lookup",
                   arguments: {},
                 },
               ]),
@@ -406,7 +429,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       ownerId: value.id,
       pluginId: "p",
       namespace: "n",
-      schemaVersion: 1,
+      version: 1,
       revision: 1,
       data: { value: 1 },
     };

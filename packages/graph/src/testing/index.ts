@@ -1,19 +1,24 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { encodeCursor, type ErrorInfo, type JsonObject } from "@tessar/core";
 import { graphRunsBinding, graphStepsBinding } from "../cursor.js";
+import { CHECKPOINT_VERSION } from "../engine.js";
+import { GRAPH_RUN_LEASE_MS } from "../run-state.js";
 import type { GraphCheckpoint, GraphInterrupt, StepEntry } from "../events.js";
-import type { GraphStore } from "../store.js";
+import type { CreateGraphRun, GraphRunOutcome, GraphStore } from "../store.js";
 
 const GRAPH = "conformance";
 const ERROR: ErrorInfo = { source: "application", name: "Error", code: "Boom", message: "boom", retryable: false };
-const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", interruption: { id: "approve", version: 1 }, payload: { amount: 5 } };
+const INTERRUPT: GraphInterrupt = { id: "0:a", node: "a", definitionId: "approve", definitionVersion: 1, payload: { amount: 5 }, responseJsonSchema: { type: "boolean" } };
 const CHECKPOINT: GraphCheckpoint = {
-  version: 1, graphId: GRAPH, step: 0, state: { v: 1 }, joins: [[]],
+  version: CHECKPOINT_VERSION, graphId: GRAPH, step: 0, state: { v: 1 }, context: { tenantId: "t1" }, joins: [[]],
   pending: { nodes: ["a", "b"], updates: { b: { v: 2 } }, suspended: [INTERRUPT] },
 };
 const step = (index: number): StepEntry<JsonObject> => ({ index, nodes: ["a"], updates: { a: { v: index } }, state: { v: index } });
 const pause = () => new Promise((done) => setTimeout(done, 5));
 const code = (value: string) => expect.objectContaining({ code: value });
+/** The lease a write made now grants; Date is faked, so it does not move on its own. */
+const leaseFromNow = () => new Date(Date.now() + GRAPH_RUN_LEASE_MS).toISOString();
+const expireLease = () => vi.setSystemTime(Date.now() + GRAPH_RUN_LEASE_MS + 1);
 
 /** Shared behavior every GraphStore implementation must pass. */
 export function graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void {
@@ -21,6 +26,10 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
     const store = await factory();
     try { await test(store); } finally { await store.close(); }
   };
+  const withFakeDate = (test: (store: GraphStore) => Promise<void>) => withStore(async (store) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try { await test(store); } finally { vi.useRealTimers(); }
+  });
   const suspendedRun = async (store: GraphStore, scope = { userId: "u1" }) => {
     const run = await store.create({ graphId: GRAPH, scope, input: { v: 0 } });
     return store.finish(GRAPH, run.runId, run.version, { status: "suspended", state: { v: 1 }, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
@@ -29,11 +38,31 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
   describe(name, () => {
     it("create starts a running run", withStore(async (store) => {
       const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: { text: "hi" } });
-      expect(run).toMatchObject({ graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
-        state: null, interrupts: [], checkpoint: null, error: null });
+      expect(run).toMatchObject({
+        graphId: GRAPH, scope: { userId: "u1" }, status: "running", input: { text: "hi" },
+        state: null, interrupts: [], checkpoint: null, error: null
+      });
       expect(run.runId).toEqual(expect.any(String));
       expect(run.createdAt).toEqual(run.updatedAt);
       expect((await store.create({ graphId: GRAPH, runId: "fixed", input: null })).runId).toBe("fixed");
+    }));
+
+    it("create keeps context", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null, context: { tenantId: "t1" } });
+      expect(run.context).toEqual({ tenantId: "t1" });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t1" });
+      const without = await store.create({ graphId: GRAPH, input: null, context: null });
+      expect((await store.get(GRAPH, without.runId))!.context).toBeNull();
+      expect((await store.get(GRAPH, (await store.create({ graphId: GRAPH, input: null })).runId))!.context).toBeNull();
+    }));
+
+    it("finish with a context replaces the stored context; without one keeps it", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null, context: { tenantId: "t1" } });
+      const suspended = await store.finish(GRAPH, run.runId, run.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t1" });
+      const claimed = await store.claim(GRAPH, run.runId, suspended.version);
+      await store.finish(GRAPH, run.runId, claimed.version, { status: "completed", state: {}, context: { tenantId: "t2" } });
+      expect((await store.get(GRAPH, run.runId))!.context).toEqual({ tenantId: "t2" });
     }));
 
     it("duplicate runId conflicts", withStore(async (store) => {
@@ -67,12 +96,63 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       expect((await store.steps(GRAPH, run.runId)).items).toHaveLength(1);
     }));
 
-    it("claim requires suspended", withStore(async (store) => {
+    it("claim takes a suspended run or a running run whose lease expired", withFakeDate(async (store) => {
       const run = await store.create({ graphId: GRAPH, input: null });
       await expect(store.claim(GRAPH, run.runId, run.version)).rejects.toEqual(code("GraphRunConflict"));
+      expect(await store.get(GRAPH, run.runId)).toEqual(run);
       const suspended = await suspendedRun(store);
       await expect(store.claim(GRAPH, suspended.runId, suspended.version, { scope: { userId: "u1" } }))
         .resolves.toMatchObject({ status: "running", version: suspended.version + 1 });
+      expireLease();
+      await expect(store.claim(GRAPH, run.runId, run.version - 1)).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.claim(GRAPH, run.runId, run.version))
+        .resolves.toMatchObject({ status: "running", version: run.version + 1, leaseExpiresAt: leaseFromNow() });
+    }));
+
+    it("create, claim, step and renew grant a lease; finish clears it", withFakeDate(async (store) => {
+      const later = () => vi.setSystemTime(Date.now() + 1000);
+      const run = await store.create({ graphId: GRAPH, input: null });
+      expect(run.leaseExpiresAt).toBe(leaseFromNow());
+      later();
+      const stepped = await store.step(GRAPH, run.runId, run.version, step(0));
+      expect(stepped.leaseExpiresAt).toBe(leaseFromNow());
+      later();
+      const renewed = await store.renew(GRAPH, run.runId, stepped.version);
+      expect(renewed).toMatchObject({ status: "running", version: stepped.version + 1, state: { v: 0 }, leaseExpiresAt: leaseFromNow() });
+      expect(await store.get(GRAPH, run.runId)).toEqual(renewed);
+      const suspended = await store.finish(GRAPH, run.runId, renewed.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      expect(suspended.leaseExpiresAt).toBeNull();
+      later();
+      const claimed = await store.claim(GRAPH, run.runId, suspended.version);
+      expect(claimed.leaseExpiresAt).toBe(leaseFromNow());
+      expect((await store.finish(GRAPH, run.runId, claimed.version, { status: "completed", state: {} })).leaseExpiresAt).toBeNull();
+    }));
+
+    it("renew needs a running run at its version and changes nothing otherwise", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      await expect(store.renew(GRAPH, run.runId, run.version - 1)).rejects.toEqual(code("GraphRunConflict"));
+      expect(await store.get(GRAPH, run.runId)).toEqual(run);
+      const suspended = await suspendedRun(store);
+      await expect(store.renew(GRAPH, suspended.runId, suspended.version)).rejects.toEqual(code("GraphRunConflict"));
+      expect(await store.get(GRAPH, suspended.runId)).toEqual(suspended);
+    }));
+
+    it("a claim and a renew of an expired run at one version: only one wins", withFakeDate(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      expireLease();
+      const results = await Promise.allSettled([store.claim(GRAPH, run.runId, run.version), store.renew(GRAPH, run.runId, run.version)]);
+      expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+      expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: code("GraphRunConflict") });
+    }));
+
+    it("after a claim of an expired run, the old writer's renew and step conflict", withFakeDate(async (store) => {
+      const run = await store.create({ graphId: GRAPH, input: null });
+      expireLease();
+      const claimed = await store.claim(GRAPH, run.runId, run.version);
+      await expect(store.renew(GRAPH, run.runId, run.version)).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.step(GRAPH, run.runId, run.version, step(0))).rejects.toEqual(code("GraphRunConflict"));
+      expect(await store.get(GRAPH, run.runId)).toEqual(claimed);
+      expect((await store.steps(GRAPH, run.runId)).items).toEqual([]);
     }));
 
     it("only one concurrent claim wins", withStore(async (store) => {
@@ -99,8 +179,9 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       }
     }));
 
-    it("unknown run is GraphRunNotFound for claim, step and finish; get returns null", withStore(async (store) => {
+    it("unknown run is GraphRunNotFound for claim, renew, step and finish; get returns null", withStore(async (store) => {
       await expect(store.claim(GRAPH, "missing", 1)).rejects.toEqual(code("GraphRunNotFound"));
+      await expect(store.renew(GRAPH, "missing", 1)).rejects.toEqual(code("GraphRunNotFound"));
       await expect(store.step(GRAPH, "missing", 1, step(0))).rejects.toEqual(code("GraphRunNotFound"));
       await expect(store.finish(GRAPH, "missing", 1, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunNotFound"));
       expect(await store.get(GRAPH, "missing")).toBeNull();
@@ -151,6 +232,7 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       await expect(store.step(GRAPH, run.runId, done.version, step(0))).rejects.toEqual(code("GraphRunConflict"));
       await expect(store.finish(GRAPH, run.runId, done.version, { status: "completed", state: {} })).rejects.toEqual(code("GraphRunConflict"));
       await expect(store.claim(GRAPH, run.runId, done.version)).rejects.toEqual(code("GraphRunConflict"));
+      await expect(store.renew(GRAPH, run.runId, done.version)).rejects.toEqual(code("GraphRunConflict"));
     }));
 
     it("a cursor whose position was rewritten is rejected with InvalidCursor", withStore(async (store) => {
@@ -202,5 +284,81 @@ export function graphStoreConformance(name: string, factory: () => Promise<Graph
       try { (run.input as { list: number[] }).list.push(2); } catch { /* frozen snapshots may throw */ }
       expect((await store.get(GRAPH, run.runId))!.input).toEqual({ list: [1] });
     }));
+
+    it("rejects unstorable and non-JSON data and changes nothing", withStore(async (store) => {
+      const invalid = (target: string) => expect.objectContaining({ code: "InvalidData", details: expect.objectContaining({ target }) });
+      for (const [input, target] of [
+        [{ graphId: GRAPH, runId: "bad", input: { text: "a\u0000b" } }, "input"],
+        [{ graphId: GRAPH, runId: "bad", input: null, context: { t: "\ud800" } }, "context"],
+        [{ graphId: GRAPH, runId: "bad", input: { n: Number.NaN } }, "input"],
+      ] as const)
+        await expect(store.create(input as CreateGraphRun)).rejects.toEqual(invalid(target));
+      expect(await store.get(GRAPH, "bad")).toBeNull();
+      const run = await store.create({ graphId: GRAPH, input: null });
+      for (const [entry, target] of [
+        [{ ...step(0), state: { v: "a\u0000b" } }, "state"],
+        [{ ...step(0), updates: { a: { v: "a\u0000b" } } }, "update"],
+        [{ ...step(0), state: { at: new Date() } }, "state"],
+        [{ ...step(0), updates: { a: { at: new Date() } } }, "update"],
+      ] as const)
+        await expect(store.step(GRAPH, run.runId, run.version, entry as StepEntry<JsonObject>)).rejects.toEqual(invalid(target));
+      expect(await store.get(GRAPH, run.runId)).toEqual(run);
+      expect((await store.steps(GRAPH, run.runId)).items).toEqual([]);
+      // The rejected writes left the version as it was: a valid step at it succeeds.
+      const stepped = await store.step(GRAPH, run.runId, run.version, step(0));
+      for (const [outcome, target] of [
+        [{ status: "suspended", state: {}, interrupts: [{ ...INTERRUPT, payload: { text: "\ud800" } }], checkpoint: CHECKPOINT }, "payload"],
+        [{ status: "completed", state: { v: "a\u0000b" } }, "state"],
+        [{ status: "completed", state: {}, context: { t: "a\u0000b" } }, "context"],
+      ] as const)
+        await expect(store.finish(GRAPH, run.runId, stepped.version, outcome as GraphRunOutcome)).rejects.toEqual(invalid(target));
+      expect(await store.get(GRAPH, run.runId)).toEqual(stepped);
+    }));
+
+    it("isolates runs of different graphs with the same runId", withStore(async (store) => {
+      const g1 = await store.create({ graphId: "g1", runId: "same", input: { graph: 1 } });
+      const g2 = await store.create({ graphId: "g2", runId: "same", input: { graph: 2 } });
+      expect(await store.get("g1", "same")).toMatchObject({ graphId: "g1", input: { graph: 1 } });
+      expect((await store.list({ graphId: "g1" })).items.map((run) => run.graphId)).toEqual(["g1"]);
+      const stepped = await store.step("g1", "same", g1.version, step(0));
+      const suspended = await store.finish("g1", "same", stepped.version, { status: "suspended", state: {}, interrupts: [INTERRUPT], checkpoint: CHECKPOINT });
+      await store.claim("g1", "same", suspended.version);
+      expect((await store.steps("g1", "same")).items).toHaveLength(1);
+      expect((await store.steps("g2", "same")).items).toEqual([]);
+      expect(await store.get("g2", "same")).toEqual(g2);
+      expect(await store.delete("g1", "same")).toBe(true);
+      expect(await store.get("g1", "same")).toBeNull();
+      expect(await store.get("g2", "same")).toEqual(g2);
+    }));
+
+    it("steps checks scope, limit and cursor", withStore(async (store) => {
+      const run = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: null });
+      let version = run.version;
+      for (const index of [0, 1]) version = (await store.step(GRAPH, run.runId, version, step(index))).version;
+      expect(await store.steps(GRAPH, run.runId, { scope: { userId: "other" } })).toEqual({ items: [], nextCursor: null });
+      for (const limit of [0, 201])
+        await expect(store.steps(GRAPH, run.runId, { limit })).rejects.toEqual(code("InvalidConfiguration"));
+      const first = await store.steps(GRAPH, run.runId, { limit: 1 });
+      const other = await store.create({ graphId: GRAPH, scope: { userId: "u1" }, input: null });
+      await expect(store.steps(GRAPH, other.runId, { cursor: first.nextCursor! })).rejects.toEqual(code("InvalidCursor"));
+    }));
+
+    it("close is idempotent and every later call rejects Disposed", async () => {
+      const store = await factory();
+      await Promise.all([store.close(), store.close()]);
+      await store.close();
+      for (const call of [
+        () => store.create({ graphId: GRAPH, input: null }),
+        () => store.get(GRAPH, "r1"),
+        () => store.list({ graphId: GRAPH }),
+        () => store.claim(GRAPH, "r1", 1),
+        () => store.renew(GRAPH, "r1", 1),
+        () => store.step(GRAPH, "r1", 1, step(0)),
+        () => store.finish(GRAPH, "r1", 1, { status: "completed", state: {} }),
+        () => store.steps(GRAPH, "r1"),
+        () => store.delete(GRAPH, "r1"),
+      ])
+        await expect(call()).rejects.toEqual(code("Disposed"));
+    });
   });
 }

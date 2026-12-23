@@ -67,8 +67,9 @@ belong to the application.
 | `model?: string` | Default model; each request may override it |
 | `timeout?: number` | Default 30000 ms per HTTP attempt, including reading the body |
 | `maxRetries?: number` | Default 3 additional attempts; 0 disables retry |
-| `records?: RecordStore` | `backend.records` or a ready plugin's `tessar.storage.records` |
+| `records?: Records` | `createRecords(backend.records)` or a plugin's `tessar.storage.records`; the client registers its `typesafeCalls` record definition on it |
 | `headers?: Readonly<Record<string,string>>` | Additional provider headers; API key and JSON content type remain authoritative |
+| `metadataSchema?: z.ZodType` | Types `metadata` as the schema input and parses it before every HTTP call, even when left out; the record stores the output |
 
 Base URL is the service root (optionally a proxy path prefix); the client appends
 `/v1/systemone`. For example, `https://proxy.example/typesafe` becomes
@@ -79,7 +80,7 @@ Base URL is the service root (optionally a proxy path prefix); the client append
 | Argument | Fields |
 | --- | --- |
 | `request` | `state`, nonempty `questions`, optional `model`, optional `assets` |
-| `options` | Optional `id`, `scope`, JSON-object `metadata`, `signal: AbortSignal` |
+| `options` | `id`, `scope`, `metadata` (the `metadataSchema` input, required unless it accepts `undefined`; otherwise an optional JSON object), `signal: AbortSignal` |
 
 Payload and response follow [TypeSafe's OpenAPI](https://api.typesafe.ai/openapi.json).
 No local id, scope, metadata, timeout or retry option is added to its JSON body.
@@ -102,7 +103,9 @@ steps. There is no root/global instructions field.
 Inline images use `assets: { photo: { type: "image", format: "png", data_base64:
 "..." } }`, and require an explicit constructor header
 `{ "TypeSafe-Danger-Zone-Images": "true" }`. A reference such as `"photo"` in state
-is interpreted by the provider's asset protocol. File upload/multipart helpers
+is interpreted by the provider's asset protocol. TypeSafe answers HTTP 400
+"Invalid image dimensions." for small images (256 px squares were refused and
+512 px accepted in December 2026). File upload/multipart helpers
 and image encoding are not implemented in this package. Long context can use
 the provider's explicit `TypeSafe-Danger-Zone-Long-Context` header.
 
@@ -112,14 +115,16 @@ Install `@tessar/libsql` and `libsql@0.5.29`. The application owns and closes th
 native database; backend cleanup leaves it open.
 
 ```ts
-import { TypeSafe } from "@tessar/typesafe";
+import { createRecords } from "@tessar/core";
+import { TypeSafe, typesafeCalls } from "@tessar/typesafe";
 import Database from "libsql";
 import { createLibsqlBackend } from "@tessar/libsql";
 
 const database = new Database("./state.db");
 try {
   const backend = await createLibsqlBackend({ database });
-  const typesafe = new TypeSafe({ model: "jev-latest", records: backend.records });
+  const records = createRecords(backend.records);
+  const typesafe = new TypeSafe({ model: "jev-latest", records });
   try {
     const scope = { userId: "user-1" };
     const id = crypto.randomUUID(); // optional: omit it to let Tessar generate one
@@ -128,8 +133,8 @@ try {
       questions: { billing: { type: "noul", instructions: "Is this about billing?" } },
     }, { id, scope, metadata: { channel: "support", policyVersion: "v2" } });
 
-    console.log(await backend.records.get("typesafe.calls", id, { scope }));
-    console.log(await backend.records.list({ namespace: "typesafe.calls", scope, limit: 20 }));
+    console.log(await records.get(typesafeCalls, id, { scope }));
+    console.log(await records.list(typesafeCalls, { scope, limit: 20 }));
   } finally {
     await backend.close();
   }
@@ -146,6 +151,16 @@ stream IDs without creating runtime dependencies. API keys and outgoing headers
 are not recorded. Each id must be unique in the namespace; duplicate record IDs
 reject rather than overwrite. Locally invalid input is rejected before HTTP and
 is not recorded. Raw answers contain probabilities, not an invented explanation.
+
+With `metadataSchema` (a Zod schema; install `zod`), `metadata` is typed as the
+schema input and parsed before every request, async schemas included. It is
+required unless the schema input accepts `undefined` (an object-level `.default()`
+or `.optional()`); a left-out value is still parsed, so defaults apply. The record
+stores the schema output, which must be a plain JSON object (an `undefined` output
+stores none). A mismatch throws `TessarError` `InvalidData` with
+`details: { target: "metadata", issues }` (issue paths such as
+`ticket: expected string`), and nothing is sent or recorded. Read-back metadata is
+plain JSON; parse it with the same schema for the typed output.
 
 Record writes are awaited after provider handling. A failed write never retries
 the provider. If the provider succeeded, the original storage error is thrown;
@@ -169,9 +184,12 @@ because that limit applies to each attempt. Caller cancellation also stops
 backoff. Other 4xx, malformed successful responses, validation and storage errors
 are not retried.
 
-`TypeSafeAPIError` exposes `status`, parsed/raw `body` and nullable `requestId`.
+`TypeSafeAPIError` exposes `status`, parsed/raw `body` and nullable `requestId`;
+its `retryable` is `true` for 408, 429 and 5xx, the statuses the client retries.
 `TypeSafeResponseError` preserves the raw invalid response body. Network/timeout,
-caller abort reasons and storage errors retain their original exceptions;
+caller abort reasons and storage errors retain their original exceptions (core
+`errorInfo` reports a network failure, such as `ECONNRESET`, and the per-attempt
+timeout's `TimeoutError` as `retryable`);
 configuration errors use `TessarError`. Unknown provider behavior is not converted
 to a fabricated answer. Inspect native responses and errors rather than assuming
 every call yields a usable decision.

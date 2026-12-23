@@ -1,27 +1,27 @@
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineEffect } from "../../src/engine/tracked-effects.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { normalizeInstruction } from "../../src/instructions/instruction.js";
 import { TessarError } from "../../src/errors.js";
 import { Agent } from "../../src/agent.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
-const call = () => ({
+import { MockModel } from "../../src/testing/mock-model.js";
+const call = (toolCallId = "c") => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([
-        { type: "tool-call", toolCallId: "c", name: "work", arguments: {} },
+        { type: "tool-call", toolCallId, toolName: "work", arguments: {} },
       ]),
     ),
     usage: undefined,
   },
 });
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 it("tracks auxiliary model attempts under their originating tool", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       call(),
       { text: "aux", usage: { inputTokens: 20, outputTokens: 2 } },
@@ -32,17 +32,17 @@ it("tracks auxiliary model attempts under their originating tool", async () => {
         id: "work",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
               execute: async (_input, context) => {
                 for await (const _chunk of context.models.stream({
-                    model,
-                    instructions: normalizeInstruction("aux"),
-                    messages: [],
-                    tools: [],
-                  })) {
+                  model,
+                  instructions: normalizeInstruction("aux"),
+                  messages: [],
+                  tools: [],
+                })) {
                 }
                 return "aux completed";
               },
@@ -89,7 +89,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
       throw new TessarError("StorageUnavailable", "external ack lost");
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -97,7 +97,7 @@ it("requires reconciliation for unknown effects and does not invoke the executor
         setup(tessar) {
           tessar.effects.register(Effect);
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -144,7 +144,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
       return { value: input.value + 1 };
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -152,7 +152,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
         setup(tessar) {
           tessar.effects.register(Effect);
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -177,7 +177,7 @@ it("commits typed effect outcomes and reuses completed results by stable key", a
                     { value: 9 },
                     { key: "once" },
                   ),
-                ).rejects.toMatchObject({ code: "CommitConflict" });
+                ).rejects.toMatchObject({ code: "EffectKeyConflict" });
                 return "done";
               },
             }),
@@ -224,7 +224,7 @@ it("returns a completed effect's stored output on replay without parsing it agai
     },
   });
   const outputs: number[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [call(), { text: "done" }],
     plugins: [
       {
@@ -232,7 +232,7 @@ it("returns a completed effect's stored output on replay without parsing it agai
         setup(tessar) {
           tessar.effects.register(Effect);
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -270,11 +270,11 @@ it("lets plugins compose independent agents without a core child-execution proto
     toolHasExecutions = false;
   const worker = new Agent({
     id: "independent-worker",
-    model: new ScriptedProvider([
+    model: new MockModel([
       { text: "worker result", usage: { inputTokens: 20, outputTokens: 0 } },
     ]),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       { ...call(), usage: { inputTokens: 10, outputTokens: 0 } },
       { text: "done", usage: { inputTokens: 0, outputTokens: 0 } },
@@ -289,7 +289,7 @@ it("lets plugins compose independent agents without a core child-execution proto
             return event.payload;
           });
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -322,6 +322,175 @@ it("lets plugins compose independent agents without a core child-execution proto
     expect(records.stream).not.toHaveProperty("inclusiveUsage");
     expect(records.stream).not.toHaveProperty("parentStreamId");
     expect(records.tools[0]!.status).toBe("succeeded");
+  } finally {
+    await harness.dispose();
+  }
+});
+it("runs an effect at most once per key across streams of the same Thread", async () => {
+  let writes = 0;
+  const inputs = [1, 1, 9];
+  const outcomes: unknown[] = [];
+  const Effect = defineEffect({
+    id: "effect.charge",
+    version: 1,
+    inputSchema: z.object({ amount: z.number() }),
+    outputSchema: z.object({ receipt: z.number() }),
+    execute: async () => ({ receipt: ++writes }),
+  });
+  const harness = await MockRuntime.create({
+    modelScripts: inputs.flatMap((_, n) => [call("c" + n), { text: "done" }]),
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            defineTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                const amount = inputs[outcomes.length]!;
+                try {
+                  outcomes.push(
+                    await context.effects.execute(Effect, { amount }, { key: "order-1" }),
+                  );
+                } catch (error) {
+                  outcomes.push((error as TessarError).code);
+                }
+                return "done";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    for (const _ of inputs)
+      await harness.collect(
+        harness.admit({
+          kind: "input",
+          threadId: thread.id,
+          input: [MessageCodec.encode(new HumanMessage("charge"))],
+          model,
+        }),
+      );
+    expect(writes).toBe(1);
+    expect(outcomes).toEqual([{ receipt: 1 }, { receipt: 1 }, "EffectKeyConflict"]);
+  } finally {
+    await harness.dispose();
+  }
+});
+it("does not poison an effect key when execute succeeded but its output is invalid", async () => {
+  let executions = 0,
+    reconciles = 0;
+  const outcomes: unknown[] = [];
+  const Effect = defineEffect({
+    id: "effect.invalid-output",
+    version: 1,
+    inputSchema: z.object({}),
+    outputSchema: z.object({ receipt: z.number() }),
+    execute: async () => {
+      executions++;
+      return { receipt: "not-a-number" } as unknown as { receipt: number };
+    },
+    reconcile: async () => {
+      reconciles++;
+      return { status: "completed", output: { receipt: 7 } };
+    },
+  });
+  const harness = await MockRuntime.create({
+    modelScripts: [call(), { text: "done" }],
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            defineTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                for (let n = 0; n < 2; n++)
+                  try {
+                    outcomes.push(await context.effects.execute(Effect, {}, { key: "once" }));
+                  } catch (error) {
+                    outcomes.push((error as Error).name);
+                  }
+                return "done";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    await harness.collect(
+      harness.admit({
+        kind: "input",
+        threadId: thread.id,
+        input: [MessageCodec.encode(new HumanMessage("ask"))],
+        model,
+      }),
+    );
+    expect(executions).toBe(1);
+    expect(reconciles).toBe(1);
+    expect(outcomes).toEqual(["ZodError", { receipt: 7 }]);
+  } finally {
+    await harness.dispose();
+  }
+});
+it("turns a plain error thrown by an effect inside a tool into a tool failure the model sees", async () => {
+  const Effect = defineEffect({
+    id: "effect.declined",
+    version: 1,
+    inputSchema: z.object({}),
+    outputSchema: z.object({}),
+    execute: async () => {
+      throw new Error("card declined");
+    },
+  });
+  const harness = await MockRuntime.create({
+    modelScripts: [call(), { text: "done" }],
+    plugins: [
+      {
+        id: "work",
+        setup(tessar) {
+          tessar.effects.register(Effect);
+          tessar.tools.register(
+            defineTool({
+              name: "work",
+              description: "work",
+              inputSchema: z.object({}),
+              execute: async (_input, context) => {
+                await context.effects.execute(Effect, {}, { key: "once" });
+                return "unreachable";
+              },
+            }),
+          );
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread();
+    const stream = harness.admit({
+      kind: "input",
+      threadId: thread.id,
+      input: [MessageCodec.encode(new HumanMessage("ask"))],
+      model,
+    });
+    await harness.collect(stream);
+    const records = await harness.records(stream.id!);
+    expect(records.stream.status).toBe("completed");
+    expect(records.tools[0]!.status).toBe("failed");
+    expect(records.tools[0]!.error).toMatchObject({ source: "tool", toolName: "work" });
+    expect(JSON.stringify(records.tools[0]!.result)).toContain("Tool failed: card declined");
   } finally {
     await harness.dispose();
   }

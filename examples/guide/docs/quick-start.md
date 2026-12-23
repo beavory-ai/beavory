@@ -33,7 +33,7 @@ Save this as `agent.ts`:
 
 ```ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ const FORECASTS: Record<string, { temperature: number; conditions: string }> = {
   tokyo: { temperature: 24, conditions: "sunny" },
 };
 
-const getWeather = createTool({
+const getWeather = defineTool({
   name: "get_weather",
   description: "Get the current weather for a city. Temperatures are in °C.",
   inputSchema: z.object({ city: z.string().describe("City name, such as Paris") }),
@@ -66,7 +66,8 @@ const agent = new Agent({
 
 const result = await agent.generate("What's the weather like in Paris?");
 console.log(result.status);
-for (const message of result.output) {
+if (result.error) console.error(result.error.message); // for example, a wrong API key
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
   }
@@ -75,7 +76,7 @@ for (const message of result.output) {
 
 The file has three parts.
 
-**The tool.** A tool is a function the model can ask to call. `createTool()` takes four things:
+**The tool.** A tool is a function the model can ask to call. `defineTool()` takes four things:
 
 - `name` identifies the tool. The model sees the key you use in the Agent's `tools`, so keep them the same.
 - `description` is what the model reads to decide whether to call the tool. Say what it does and what it returns; a vague description is the most common reason a model ignores a tool.
@@ -104,22 +105,22 @@ Node runs the TypeScript file directly, and `--env-file` loads your credentials.
 1. It sent the instructions, the question and the `get_weather` schema. The model answered with a tool call: `get_weather` with `{ "city": "Paris" }`.
 2. Tessar validated the arguments, ran `execute`, and sent `{ city: "Paris", temperature: 18, conditions: "cloudy" }` back. With the data in hand, the model wrote its answer, and because it asked for no more tools, the execution ended.
 
-`result.output` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.output, { depth: null })`:
+`result.messages` holds all the messages the execution produced, not only the answer. That is why the code loops over messages and parts and prints only text. To see everything, replace the loop with `console.dir(result.messages, { depth: null })`:
 
 ```ts
-// result.output →
+// result.messages →
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_weather", arguments: { city: "Paris" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", toolName: "get_weather", arguments: { city: "Paris" } }] },
 //   { role: "tool", content: [{ type: "data", data: { city: "Paris", temperature: 18, conditions: "cloudy" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "It's 18°C and cloudy in Paris right now." }] },
 // ]
 ```
 
-Each message also has an `id` and a `schemaVersion`. Your question is not in `output`; it is the execution's input.
+Each message also has an `id` and a `schemaVersion`. Your question is not in `messages`; it is the execution's input.
 
 The rest of the result:
 
-- `status` is `"completed"` when the model gave a final answer. It is `"stopped"` when a limit ended the run first (by default 32 turns or 128 tool calls), and `"suspended"` when a tool is waiting for a person.
+- `status` is `"completed"` when the model gave a final answer. It is `"stopped"` when a limit ended the run first (by default 32 turns, 64 model requests or 128 tool calls), and `"suspended"` when a tool is waiting for a person.
 - `usage` sums the token counts of every model request in the execution.
 - `threadId` and `streamId` identify the execution; you need them later for storage and resuming.
 
@@ -140,7 +141,7 @@ Then replace everything from `const result = ...` to the end of the file with:
 ```ts
 for await (const event of agent.stream("What's the weather in Paris and Tokyo?")) {
   if (event.type === tool.start) {
-    console.log(`→ ${event.payload.name} ${JSON.stringify(event.payload.arguments)}`);
+    console.log(`→ ${event.payload.toolName} ${JSON.stringify(event.payload.arguments)}`);
   }
   if (event.type === text.delta) process.stdout.write(event.payload.delta);
   if (event.type === stream.end) {
@@ -164,9 +165,9 @@ What the loop handles:
 
 - `tool.start` arrives when a tool begins to run, with the name the model used and the validated `arguments`. Its partner `tool.end` carries the result and a `status` of `succeeded` or `failed`.
 - `text.delta` carries the next piece of the answer in `payload.delta`. Write the pieces as they arrive; together they form the text of the last message.
-- `stream.end` is always the last event. Its payload has the same `status`, `output` and `usage` as a `generate()` result, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
+- `stream.end` ends the run; only the `state.changed` snapshot it produces follows it. Its payload is the same object a `generate()` result is: `status`, `messages` and `usage`, plus `reason` (such as `MaxTurns` for a stopped run) and `error` for a failed one.
 
-The two ways to call differ in how they report a failure. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, while `generate()` throws the error. An error that keeps the execution from starting at all arrives as a `stream.error` event instead. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
+Both ways to call report a failure the same way. When the model request fails, for example because the API key is wrong, `stream()` ends with `stream.end` and status `"failed"`, and `generate()` resolves with that same outcome, so check `result.status` before you use the answer. Only an error that keeps the execution from starting or being recorded arrives as a `stream.error` event, and makes `generate()` throw. [Streaming](streaming.md) lists every event and shows how to render them in a UI.
 
 ## 5. Keep a conversation
 
@@ -181,14 +182,15 @@ import { HumanMessage } from "@tessar/core";
 
 const question = new HumanMessage("What's the weather like in Paris?");
 const first = await agent.generate(question);
+if (first.status !== "completed") throw new Error(`First answer ${first.status}`);
 const second = await agent.generate([
   question,
-  ...first.output,
+  ...first.messages,
   new HumanMessage("And in Tokyo?"),
 ]);
 ```
 
-`first.output` holds only what the execution produced, so add `question` yourself. This works well when your application already stores the history, such as in its own database. You decide what to keep and what to send.
+`first.messages` holds only what the execution produced, so add `question` yourself. This works well when your application already stores the history, such as in its own database. You decide what to keep and what to send.
 
 ### Let a Session keep the history
 
@@ -244,7 +246,7 @@ How the pieces work together:
 | `Set OPENAI_API_KEY and OPENAI_MODEL in .env.` | The env file was not loaded or is missing a value. Run from the project folder with `--env-file=.env`. |
 | `.env: not found` | Node cannot find the env file. Run the command in the folder that contains `.env`. |
 | `ERR_PACKAGE_PATH_NOT_EXPORTED` | The file runs as CommonJS. Set `"type": "module"` in `package.json`. |
-| An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` throws it; `stream()` ends with status `failed`. |
+| An error from OpenAI, such as 401 or "model not found" | The key or the model ID is wrong, or your account cannot use that model. `generate()` resolves and `stream()` ends with status `failed`; `result.error` holds the provider's error. |
 | The model answers without calling the tool | Make the tool's `description` and the Agent's `instructions` say when to use it. |
 | Status `stopped` with reason `MaxTurns` or `MaxToolCalls` | The model kept calling tools until a limit stopped it. See [Control executions](executions.md). |
 

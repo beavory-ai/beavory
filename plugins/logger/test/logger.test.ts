@@ -2,6 +2,10 @@ import {
   model as modelHooks,
   stream as streamHooks,
   diagnostic as diagnosticHooks,
+  shutdown as shutdownHooks,
+  text,
+  type ErrorInfo,
+  type PluginContext,
 } from "@tessar/core";
 import { expect, it, vi } from "vitest";
 import {
@@ -10,8 +14,8 @@ import {
   createMemoryBackend,
   type Plugin,
 } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
-import { LoggerPlugin, type LogEntry } from "@tessar/logger";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
+import { LOGGED_EVENTS, LoggerPlugin, type LogEntry } from "@tessar/logger";
 
 it("logs provider errors with execution identity and persists their source", async () => {
   const entries: LogEntry[] = [];
@@ -29,7 +33,7 @@ it("logs provider errors with execution identity and persists their source", asy
     ],
   });
   expect(logger).toBeInstanceOf(LoggerPlugin);
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ error }],
     plugins: [logger],
   });
@@ -49,7 +53,7 @@ it("logs provider errors with execution identity and persists their source", asy
       payload: {
         error: {
           source: "provider",
-          providerId: "scripted",
+          providerId: "mock",
           code: "rate_limit_exceeded",
           details: { status: 429 },
         },
@@ -74,7 +78,7 @@ it("reports observer and plugin notification failures without recursive logger e
       });
     },
   };
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "ok" }],
     plugins: [
       new LoggerPlugin({
@@ -133,7 +137,7 @@ it.each([false, true])(
       if (asynchronous) return Promise.reject(Error("sink unavailable"));
       throw Error("sink unavailable");
     });
-    const silent = await AgentHarness.create({
+    const silent = await MockRuntime.create({
       modelScripts: [{ text: "ok" }],
       plugins: [new LoggerPlugin({ transports: [{ write }] })],
     });
@@ -152,7 +156,7 @@ it.each([false, true])(
 it("logs storage failures and rethrows the original exception", async () => {
   const entries: LogEntry[] = [];
   const backend = createMemoryBackend();
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     backend,
     plugins: [
       new LoggerPlugin({
@@ -201,7 +205,7 @@ it("logs storage failures and rethrows the original exception", async () => {
 it("logs decision hook failures without exposing mutable services to diagnostics", async () => {
   const contexts: Record<string, unknown>[] = [];
   const entries: LogEntry[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       new LoggerPlugin({
         transports: [
@@ -252,7 +256,7 @@ it("logs decision hook failures without exposing mutable services to diagnostics
 
 it("writes JSON to stderr by default and stops receiving events after detach", async () => {
   const stderr = vi.spyOn(console, "error").mockImplementation(() => { });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "one" }, { text: "two" }],
     plugins: [new LoggerPlugin()],
   });
@@ -284,7 +288,7 @@ it("writes JSON to stderr by default and stops receiving events after detach", a
 it("logs model requests only at debug", async () => {
   for (const level of ["info", "debug"] as const) {
     const entries: LogEntry[] = [];
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [{ text: "ok" }],
       plugins: [new LoggerPlugin({ level, transports: [{ write: (entry) => { entries.push(entry); } }] })],
     });
@@ -296,4 +300,51 @@ it("logs model requests only at debug", async () => {
     const starts = entries.filter((entry) => entry.type === modelHooks.start);
     expect(starts.map((entry) => entry.level)).toEqual(level === "debug" ? ["debug"] : []);
   }
+});
+
+it("subscribes to exactly LOGGED_EVENTS and writes only those types", async () => {
+  const hooked: string[] = [];
+  new LoggerPlugin({ transports: [] }).setup({
+    hook: (name: string) => { hooked.push(name); },
+    defer: () => { },
+  } as unknown as PluginContext);
+  expect(hooked.filter((name) => name !== shutdownHooks)).toEqual([...LOGGED_EVENTS]);
+
+  const entries: LogEntry[] = [];
+  const harness = await MockRuntime.create({
+    modelScripts: [{ text: "ok" }],
+    plugins: [new LoggerPlugin({ level: "debug", transports: [{ write: (entry) => { entries.push(entry); } }] })],
+  });
+  try {
+    const session = await harness.controller.createSession({ model: harness.provider.ref });
+    await session.thread.create();
+    const done = new Promise<void>((resolve) => session.subscribe(streamHooks.end, () => resolve()));
+    await session.followUp(new HumanMessage("hi"));
+    await done;
+    await session.close();
+  } finally {
+    await harness.dispose();
+  }
+  expect(entries.length).toBeGreaterThan(10);
+  for (const entry of entries) expect(LOGGED_EVENTS).toContain(entry.type);
+});
+
+it("narrows the payload type by entry type", () => {
+  const inspect = (entry: LogEntry) => {
+    const timestamp: string = entry.timestamp;
+    void timestamp;
+    if (entry.type === modelHooks.error) {
+      const error: ErrorInfo = entry.payload.error;
+      void error;
+    }
+    if (entry.type === text.end) {
+      const value: string = entry.payload.text;
+      void value;
+      // @ts-expect-error text.end carries no error
+      entry.payload.error;
+    }
+    // @ts-expect-error the logger never writes model.select
+    if (entry.type === modelHooks.select) return;
+  };
+  void inspect;
 });

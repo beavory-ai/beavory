@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Agent, AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness, ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile } from "../src/index.js";
@@ -25,9 +26,9 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
   await writeFile(join(root, path), "pending: 1\npaid: 2\nkeep: 3\n");
   const edits = [{ oldText: "pending", newText: "paid" }, { oldText: "paid", newText: "archived" }];
   const response = MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "edit-order", name: "update_file", arguments: { path, edits } },
+    { type: "tool-call", toolCallId: "edit-order", toolName: "update_file", arguments: { path, edits } },
   ]));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({
       root,
       tools: { apply_patch: false, edit_file: { name: "update_file" }, read_file: false, exec_command: false },
@@ -38,7 +39,7 @@ it("registers the renamed edit tool, disables apply_patch and edits the original
     const result = await harness.agent.generate("Edit the order source file");
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]?.tools.map((tool) => tool.name)).toEqual(["update_file"]);
-    expect(result.output.find((message) => message.role === "tool")?.content).toEqual([
+    expect(result.messages.find((message) => message.role === "tool")?.content).toEqual([
       { type: "text", text: "Edited order.ts" },
     ]);
     expect(await readFile(join(root, path), "utf8")).toBe("paid: 1\narchived: 2\nkeep: 3\n");
@@ -51,10 +52,12 @@ it("matches LF input in a CRLF file while preserving the BOM and untouched bytes
   const path = "order.ts";
   const target = join(root, path);
   await writeFile(target, "\uFEFFfirst\r\nsecond\r\nkeep\nlast");
-  await createEditFile({ root }).execute({ path, edits: [
-    { oldText: "first\nsecond", newText: "mới\nsecond" },
-    { oldText: "last", newText: "" },
-  ] }, context);
+  await createEditFile({ root }).execute({
+    path, edits: [
+      { oldText: "first\nsecond", newText: "mới\nsecond" },
+      { oldText: "last", newText: "" },
+    ]
+  }, context);
   expect(await readFile(target, "utf8")).toBe("\uFEFFmới\r\nsecond\r\nkeep\n");
 });
 
@@ -65,9 +68,11 @@ it("checks all edits and rejects overlap, missing text and ambiguous text before
   await writeFile(target, existing);
   const edit = createEditFile({ root });
   for (const oldText of ["second third", "absent", "repeat"]) {
-    await expect(edit.execute({ path, edits: [
-      { oldText: "first second", newText: "updated" }, { oldText, newText: "replacement" },
-    ] }, context)).rejects.toHaveProperty("code", "InvalidEdit");
+    await expect(edit.execute({
+      path, edits: [
+        { oldText: "first second", newText: "updated" }, { oldText, newText: "replacement" },
+      ]
+    }, context)).rejects.toHaveProperty("code", "InvalidEdit");
     expect(await readFile(target, "utf8")).toBe(existing);
   }
 });
@@ -111,14 +116,16 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   const path = "order.ts";
   await writeFile(join(root, path), "original\n");
   const call = (name: string, args: Record<string, string | { oldText: string; newText: string }[]>) => ({
-    response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: name, name, arguments: args },
-    ])) },
+    response: {
+      message: MessageCodec.encode(new AssistantMessage([
+        { type: "tool-call", toolCallId: name, toolName: name, arguments: args },
+      ]))
+    },
   });
   const agent = new Agent({
     id: "standalone-files",
     tools: { edit_file: createEditFile({ root }), apply_patch: createApplyPatch({ root }) },
-    model: new ScriptedProvider([
+    model: new MockModel([
       call("edit_file", { path, edits: [{ oldText: "original", newText: "edited" }] }),
       call("apply_patch", { patch: "*** Begin Patch\n*** Update File: order.ts\n@@\n-edited\n+patched\n*** End Patch" }),
       { text: "done" },
@@ -127,7 +134,7 @@ it("runs both file tools on an Agent without the filesystem plugin", async () =>
   try {
     const result = await agent.generate("Update the order file");
     expect(result.status).toBe("completed");
-    expect(result.output.filter(({ role }) => role === "tool").map(({ content }) => content)).toEqual([
+    expect(result.messages.filter(({ role }) => role === "tool").map(({ content }) => content)).toEqual([
       [{ type: "text", text: "Edited order.ts" }],
       [{ type: "data", data: { paths: ["order.ts"] } }],
     ]);

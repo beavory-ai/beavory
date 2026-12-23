@@ -1,8 +1,14 @@
 import type { Plugin, PluginContext } from "@tessar/core";
 import { createCallEffect } from "./journal.js";
-import { buildRunCode, type CodeModeOptions } from "./run-code.js";
+import { buildRunCode, CODEMODE, type CodeModeOptions } from "./run-code.js";
 
 const PLUGIN_ID = "code-mode";
+
+declare module "@tessar/core" {
+  interface ToolMap {
+    [CODEMODE]: ReturnType<typeof buildRunCode>;
+  }
+}
 
 export class CodeModePlugin implements Plugin {
   readonly id = PLUGIN_ID;

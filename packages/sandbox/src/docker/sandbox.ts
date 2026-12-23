@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import type { Socket } from "node:net";
-import { extname, isAbsolute, posix, relative, sep } from "node:path";
+import { extname, posix, relative, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { asUnavailable, engineFailed, invalidConfiguration, restartRequired, sandboxClosed, sandboxUnavailable, TessarSandboxError } from "../errors.js";
-import { DEFAULT_DENY_READ, hiddenPaths, stringList } from "../options.js";
+import { checkProgram, commandDirectory, DEFAULT_DENY_READ, domainList, gitMetadata, hiddenPaths, isInside, stringList } from "../options.js";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "../types.js";
 import { Engine } from "./engine.js";
 import { demux } from "./stream.js";
@@ -54,6 +54,8 @@ const NO_NEW_PRIVILEGES = "no-new-privileges";
 const USER_HOME = "HOME=/tmp";
 // Docker answers an exec in a stopped container (after Docker Desktop restarts, say) with this status.
 const CONFLICT = 409;
+// Docker answers an exec in a container that no longer exists with this status.
+const NOT_FOUND = 404;
 // Bound read-only over a denied file: reads see an empty file.
 const EMPTY_FILE = "/dev/null";
 // The proxy runs startProxy from the module beside this one: .js when built, .ts when tests run the source.
@@ -72,13 +74,16 @@ const POLL_MS = 50;
 // runc starts every exec in its own session, so the wrapper's pid is the group kill() signals.
 const PID_DIRECTORY = "/tmp";
 const WRAPPER = 'echo $$ > "$1" && shift && exec "$@"';
+// Prints the real path of the directory $1 as commands see it, or fails when they cannot enter it.
+const REAL_DIRECTORY = 'cd -- "$1" && pwd -P';
 // Every process an exec starts inherits this variable; kill() also ends those that left the group (setsid, daemons).
 // shortcut: a process that leaves the group and scrubs its environment, or makes it unreadable (prctl PR_SET_DUMPABLE 0), escapes kill() until close().
 const EXEC_MARKER = "TESSAR_EXEC";
 const KILL_TRIES = 20;
 const KILL_RETRY_SECONDS = 0.1;
 // $1 is the marker, $2 the pid file (which the command may have deleted). Each pass retries the group too,
-// in case the wrapper writes its pid file after the first pass; at least two passes run.
+// in case the wrapper writes its pid file after the first pass; at least two passes run. It exits 1 when processes
+// were still found in the last pass.
 const KILL_SCRIPT = `marker="${EXEC_MARKER}=$1"
 i=0; while [ $i -lt ${KILL_TRIES} ]; do
   found=; [ -s "$2" ] && kill -9 -"$(cat "$2")" 2>/dev/null && found=1
@@ -87,9 +92,14 @@ i=0; while [ $i -lt ${KILL_TRIES} ]; do
     pid=\${environ#/proc/}; kill -9 "\${pid%/environ}" 2>/dev/null && found=1
   done
   [ -z "$found" ] && [ $i -gt 0 ] && exit 0; sleep ${KILL_RETRY_SECONDS}; i=$((i + 1))
-done`;
-// kill() resolves after this even if the process outlives the kill exec.
+done
+exit 1`;
+// Each kill() attempt waits this long for the kill exec and the command's exit.
 const KILL_TIMEOUT_MS = 4_000;
+// kill() rejects once the command outlives this many attempts.
+const KILL_ATTEMPTS = 3;
+// Between attempts, so a short engine hiccup does not use them all within milliseconds.
+const KILL_PAUSE_MS = 500;
 const SIGKILL_EXIT = 137;
 
 /** Changes when a path is replaced, which detaches a mask from it. */
@@ -143,7 +153,7 @@ export class DockerSandbox implements Sandbox {
     this.#memoryBytes = positiveInteger(memoryBytes, DEFAULT_MEMORY_BYTES, "memoryBytes");
     this.#pidsLimit = positiveInteger(pidsLimit, DEFAULT_PIDS_LIMIT, "pidsLimit");
     this.#engine = new Engine(nonEmptyString(socketPath, process.platform === "win32" ? WINDOWS_SOCKET : DEFAULT_SOCKET, "socketPath"));
-    this.#allowedDomains = stringList(allowedDomains, "allowedDomains").map((domain) => domain.toLowerCase());
+    this.#allowedDomains = domainList(allowedDomains, "allowedDomains");
     this.#denyRead = [...DEFAULT_DENY_READ, ...stringList(denyRead, "denyRead")];
     try {
       this.hostRoot = realpathSync(root);
@@ -159,6 +169,9 @@ export class DockerSandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
+    if (this.#closed) throw sandboxClosed();
+    checkProgram(file);
+    const cwd = commandDirectory(this.root, options.cwd, posix);
     const container = await this.#start();
     if (this.#closed) throw sandboxClosed();
     // Mounts are fixed when the container is created, and replacing a masked path on the host detaches its mask.
@@ -168,7 +181,8 @@ export class DockerSandbox implements Sandbox {
     const pidFile = posix.join(PID_DIRECTORY, `.tessar-${marker}.pid`);
     let handle: SandboxProcess;
     try {
-      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], posix.resolve(this.root, options.cwd ?? "."), { ...options.env, [EXEC_MARKER]: marker });
+      if (options.cwd !== undefined) await this.#checkDirectory(container, cwd, options.cwd);
+      const exec = await this.#exec(container, ["sh", "-c", WRAPPER, "sh", pidFile, file, ...(options.args ?? [])], cwd, { ...options.env, [EXEC_MARKER]: marker });
       handle = this.#track(container, exec.id, exec.socket, ["sh", "-c", KILL_SCRIPT, "sh", marker, pidFile]);
     } catch (error) {
       // close() removed the container while the exec started.
@@ -223,6 +237,7 @@ export class DockerSandbox implements Sandbox {
         proxy = PROXY_VARIABLES.map((name) => `${name}=${address}`);
       }
       const hidden = this.#hidden();
+      const git = gitMetadata(this.hostRoot);
       this.#masked = new Map(hidden.map(({ path }) => [path, identity(path)]));
       const { Id } = await engine.call<{ Id: string }>("POST", "/containers/create", {
         Image: this.#image, Entrypoint: KEEP_ALIVE, Cmd: [], WorkingDir: this.root, Labels: labels,
@@ -232,6 +247,9 @@ export class DockerSandbox implements Sandbox {
           Init: true, NetworkMode: network, Memory: this.#memoryBytes, PidsLimit: this.#pidsLimit, SecurityOpt: [NO_NEW_PRIVILEGES],
           Mounts: [
             { Type: "bind", Source: this.hostRoot, Target: this.root },
+            // A mount point cannot be renamed or removed, so commands cannot swap .git for their own.
+            ...this.#inside(git.pinned.map((path) => ({ path, directory: true }))).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target })),
+            ...this.#inside(git.readOnly).map(({ path, target }) => ({ Type: "bind", Source: path, Target: target, ReadOnly: true })),
             ...hidden.map(({ directory, target }) => directory ? { Type: "tmpfs", Target: target } : { Type: "bind", Source: EMPTY_FILE, Target: target, ReadOnly: true }),
           ],
         },
@@ -280,10 +298,14 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
 
   /** Existing denied paths under root; denied paths elsewhere are never mounted. */
   #hidden(): Hidden[] {
-    return hiddenPaths(this.hostRoot, this.#denyRead).flatMap(({ path, directory }) => {
-      const inner = relative(this.hostRoot, path);
-      if (inner === ".." || inner.startsWith(`..${sep}`) || isAbsolute(inner)) return [];
-      return [{ path, directory, target: posix.join(this.root, ...inner.split(sep)) }];
+    return this.#inside(hiddenPaths(this.hostRoot, this.#denyRead));
+  }
+
+  /** The paths under root, with the path commands see them at; paths elsewhere are never mounted. */
+  #inside(paths: readonly { path: string; directory: boolean }[]): Hidden[] {
+    return paths.flatMap(({ path, directory }) => {
+      if (!isInside(this.hostRoot, path)) return [];
+      return [{ path, directory, target: posix.join(this.root, ...relative(this.hostRoot, path).split(sep)) }];
     });
   }
 
@@ -303,6 +325,23 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     return { id: Id, socket: await this.#engine.upgrade(`/exec/${Id}/start`, { Detach: false, Tty: false }) };
   }
 
+  /**
+   * InvalidConfiguration unless commands can enter `cwd` and its real path stays inside root. Resolved in the container,
+   * since links commands create there name container paths (and on Windows the host cannot read them at all).
+   * shortcut: a command that swaps the directory for a link between this check and the exec starts outside root; it
+   * could cd there anyway, so this keeps the contract for honest callers, not a boundary.
+   */
+  async #checkDirectory(container: string, cwd: string, given: string): Promise<void> {
+    const { id, socket } = await this.#exec(container, ["sh", "-c", REAL_DIRECTORY, "sh", cwd], this.root);
+    const { stdout, stderr } = demux(socket);
+    const ended = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id));
+    const [real, , exit] = await Promise.all([new Response(stdout).text(), new Response(stderr).text(), ended]);
+    if (exit.exitCode === null) throw engineFailed(`Docker did not report whether spawn cwd ${given} is a directory`);
+    if (exit.exitCode !== 0) invalidConfiguration(`spawn cwd ${given} must be an existing directory commands can enter`);
+    // pwd ends its output with one newline.
+    if (!isInside(this.root, real.slice(0, -1), posix)) invalidConfiguration(`spawn cwd ${given} must be inside root`);
+  }
+
   #track(container: string, id: string, socket: Socket, killCommand: string[]): SandboxProcess {
     const { stdout, stderr } = demux(socket);
     const exited = new Promise<void>((done) => socket.once("close", done)).then(() => this.#exitOf(id));
@@ -319,12 +358,27 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
       exited,
       // Runs even after the command exited: processes it left in the background still carry its marker.
       kill: async () => {
-        // The container may already be gone (close()); then the process is too.
-        const killing = this.#exec(container, killCommand, this.root).then(({ socket: killer }) => {
-          killer.on("error", () => undefined).resume();
-          return new Promise((done) => killer.once("close", done));
-        }, () => undefined);
-        await Promise.race([killing.then(() => exited), sleep(KILL_TIMEOUT_MS, undefined, { ref: false })]);
+        for (let attempt = 0; attempt < KILL_ATTEMPTS; attempt++) {
+          if (attempt > 0) await sleep(KILL_PAUSE_MS, undefined, { ref: false });
+          let killer: Socket | undefined;
+          let abandoned = false;
+          // Whether every process is gone: the kill script ended them all, or the container itself is gone (close() or
+          // removed). Any other failure (engine restarting, 5xx, paused container) proves nothing, even if the command
+          // exited: processes it left in the background may live.
+          const killed = this.#exec(container, killCommand, this.root).then(async ({ id: killId, socket }) => {
+            killer = socket;
+            if (abandoned) socket.destroy();
+            socket.on("error", () => undefined).resume();
+            await new Promise<void>((done) => socket.once("close", done));
+            return (await this.#exitOf(killId, () => abandoned)).exitCode === 0 || this.#closed;
+          }, (error: unknown) => this.#closed || (error instanceof TessarSandboxError && error.details?.status === NOT_FOUND));
+          const gone = killed.then((ended) => ended && exited.then(() => true));
+          if (await Promise.race([gone, sleep(KILL_TIMEOUT_MS, false, { ref: false })])) return;
+          // A hung kill exec must not keep its engine connection.
+          abandoned = true;
+          killer?.destroy();
+        }
+        throw engineFailed("The command's processes outlived kill()", undefined, { attempts: KILL_ATTEMPTS });
       },
     };
     this.#running.add(handle);
@@ -332,13 +386,16 @@ startProxy(JSON.parse(process.env.${PROXY_DOMAINS})).ref().listen(${PROXY_PORT},
     return handle;
   }
 
-  /** The exit of an exec whose output has ended; Docker may record it a moment later. */
-  async #exitOf(id: string): Promise<SandboxExit> {
+  /** The exit of an exec whose output has ended; Docker may record it a moment later. Polls until then or `abandoned()`. */
+  async #exitOf(id: string, abandoned = () => false): Promise<SandboxExit> {
     for (; ;) {
       const exec = await this.#engine.call<{ Running: boolean; ExitCode: number | null }>("GET", `/exec/${id}/json`).catch(() => undefined);
       // close() removed the container, killing the process; otherwise the engine is gone and the exit unknown.
+      // shortcut: a dockerd restart with live-restore drops the attach connection and fails this call while the process
+      // lives, so `exited` (and kill()) report it gone; telling those apart needs the container's process list after the restart.
       if (exec === undefined) return { exitCode: this.#closed ? SIGKILL_EXIT : null, signal: null };
       if (!exec.Running) return { exitCode: exec.ExitCode, signal: null };
+      if (abandoned()) return { exitCode: null, signal: null };
       await sleep(POLL_MS);
     }
   }

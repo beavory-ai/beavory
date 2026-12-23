@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import { z } from "zod";
 import {
   fail,
   requireId,
@@ -6,6 +6,7 @@ import {
   errorInfo,
   errorFromInfo,
   type ErrorInfo,
+  type ErrorOrigin,
 } from "../errors.js";
 import {
   assertJson,
@@ -25,6 +26,7 @@ import { canonicalJson } from "../state/commit.js";
 import { abortable } from "./abort.js";
 
 const RECOVERY_REQUIRED = "RecoveryRequired";
+const EFFECT_KEY_CONFLICT = "EffectKeyConflict";
 export interface EffectContext {
   signal: AbortSignal;
   threadId: string;
@@ -62,10 +64,12 @@ export function defineEffect<I extends z.ZodType, O extends z.ZodType>(
     fail("InvalidConfiguration", "Invalid effect version");
   return Object.freeze({ ...definition });
 }
+/** The plugin state schema that keeps each effect's records by key. */
+export const EFFECT_STATE_SCHEMA = z.record(z.string(), z.json());
 export interface EffectBinding {
   definition: EffectDefinition;
   pluginId: string;
-  stateDefinition: PluginStateDefinition<JsonObject>;
+  stateDefinition: PluginStateDefinition<typeof EFFECT_STATE_SCHEMA>;
 }
 export interface TrackedServices {
   models: {
@@ -86,6 +90,8 @@ export interface TrackedServices {
   };
 }
 export interface ExecutionHookContext extends HookContext, TrackedServices {
+  /** The execution's parsed context, `null` when it has none. */
+  readonly context: JsonObject | null;
   readonly state: PluginStateContext;
   readonly signal: AbortSignal;
   readonly threadId: string;
@@ -107,6 +113,8 @@ export class EffectService {
     private readonly context: Omit<EffectContext, "key" | "operationId">,
     private readonly nextId: () => string,
     private readonly locks: Map<string, Promise<unknown>>,
+    /** Set when a tool's own call runs the effect: its errors are that tool's failures. */
+    private readonly origin?: ErrorOrigin,
   ) { }
   async execute<I extends z.ZodType, O extends z.ZodType>(
     definition: EffectDefinition<I, O>,
@@ -141,17 +149,21 @@ export class EffectService {
     const binding = this.lookup(definition.id);
     if (!binding || binding.definition.version !== definition.version)
       fail("ResumeIncompatible", "Effect contract is missing");
+    const origin: ErrorOrigin = this.origin ?? {
+      source: "plugin",
+      pluginId: binding.pluginId,
+    };
     const data = this.state.get(binding.stateDefinition),
       prior = data[key] as unknown as EffectRecord | undefined;
     if (prior && prior.digest !== digest)
       fail(
-        "CommitConflict",
+        EFFECT_KEY_CONFLICT,
         "Effect key reused with another input or contract",
       );
     const save = async (record: EffectRecord) => {
       this.state.update(binding.stateDefinition, (previous) => ({
         ...previous,
-        [key]: record as unknown as JsonValue,
+        [key]: record as unknown as z.JSONType,
       }));
       await this.commit();
     };
@@ -162,6 +174,19 @@ export class EffectService {
       throw errorFromInfo(prior.error as unknown as ErrorInfo);
     }
     const operationId = prior?.operationId ?? this.nextId();
+    if (prior?.status === "dispatched" && prior.error && !definition.reconcile) {
+      // Rethrow the invalid output as this caller's failure; the work ran, so the key stays dispatched.
+      const { name, code, message, retryable, details } =
+        prior.error as unknown as ErrorInfo;
+      throw errorFromInfo({
+        name,
+        code,
+        message,
+        retryable,
+        ...(details ? { details } : {}),
+        ...origin,
+      });
+    }
     if (prior) {
       const outcome = definition.reconcile
         ? await definition.reconcile({ input, key, id: operationId })
@@ -187,18 +212,19 @@ export class EffectService {
       input: input as JsonValue,
       operationId,
     });
+    let executed = false;
     try {
-      const output = definition.outputSchema.parse(
-        await abortable(
-          definition.execute(input, { ...this.context, key, operationId }),
-          this.context.signal,
-          () =>
-            new TessarError(
-              RECOVERY_REQUIRED,
-              "Effect cancelled with unknown external outcome",
-            ),
-        ),
+      const result = await abortable(
+        definition.execute(input, { ...this.context, key, operationId }),
+        this.context.signal,
+        () =>
+          new TessarError(
+            RECOVERY_REQUIRED,
+            "Effect cancelled with unknown external outcome",
+          ),
       );
+      executed = true;
+      const output = definition.outputSchema.parse(result);
       assertJson(output);
       await save({
         digest,
@@ -209,14 +235,22 @@ export class EffectService {
       });
       return immutable(output) as z.output<O>;
     } catch (error) {
-      const info = errorInfo(error, {
-        source: "plugin",
-        pluginId: binding.pluginId,
-      }),
+      const info = errorInfo(error, origin),
         unknown =
           ["StorageUnavailable", "OwnershipLost", RECOVERY_REQUIRED].includes(
             info.code,
           ) || info.source === "storage";
+      // The external call ran; an invalid output keeps the dispatched record so the next attempt reconciles.
+      if (executed && !unknown) {
+        await save({
+          digest,
+          status: "dispatched",
+          input: input as JsonValue,
+          error: info as unknown as JsonValue,
+          operationId,
+        });
+        throw error;
+      }
       await save({
         digest,
         status: unknown ? "unknown" : "failed",

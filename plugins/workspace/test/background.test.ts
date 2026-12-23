@@ -2,10 +2,21 @@ import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, type JsonObject, type MessageData } from "@tessar/core";
-import { AgentHarness, type ModelScript } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, type JsonObject, type MessageData, type SessionHookHandle } from "@tessar/core";
+import { type MockModelScript } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { WorkspacePlugin } from "../src/index.js";
+import type { SandboxProcess } from "@tessar/sandbox";
+import { BackgroundCommands } from "../src/background.js";
+import type { ToolExecutionContext } from "@tessar/core/tool";
+import { createExecCommand, WorkspacePlugin } from "../src/index.js";
+
+// When on, the log file opens in a directory that does not exist, as if it were removed or the disk were full.
+const unwritableLog = vi.hoisted(() => ({ on: false }));
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs")>();
+  return { ...fs, createWriteStream: (path: string, options?: object) => fs.createWriteStream(unwritableLog.on ? join(`${path}.missing`, "log") : path, options) };
+});
 
 const temporaryRoot = resolve(tmpdir());
 const WAIT = { timeout: 10_000 };
@@ -21,19 +32,21 @@ afterEach(async () => {
 });
 
 let calls = 0;
-const call = (name: string, args: JsonObject): ModelScript => ({
-  response: { message: MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: `${name}-${++calls}`, name, arguments: args },
-  ])) },
+const call = (name: string, args: JsonObject): MockModelScript => ({
+  response: {
+    message: MessageCodec.encode(new AssistantMessage([
+      { type: "tool-call", toolCallId: `${name}-${++calls}`, toolName: name, arguments: args },
+    ]))
+  },
 });
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;
 const background = (script: string) => ({ command: node(script), reason: "Run in the background", background: true });
-const lastMessage = (harness: AgentHarness, index: number): MessageData => harness.provider.calls[index]!.messages.at(-1)!;
+const lastMessage = (harness: MockRuntime, index: number): MessageData => harness.provider.calls[index]!.messages.at(-1)!;
 const job = (message: MessageData) => (message.content[0] as unknown as { data: { jobId: string } }).data;
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-async function start(scripts: ModelScript[], options: { maxBackgroundJobs?: number } = {}) {
-  const harness = await AgentHarness.create({
+async function start(scripts: MockModelScript[], options: { maxBackgroundJobs?: number } = {}) {
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: options } })],
     modelScripts: scripts,
   });
@@ -166,12 +179,93 @@ it("limits background commands per Session", async () => {
 });
 
 it("rejects a background command outside a Session", async () => {
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } })],
     modelScripts: [call("exec_command", background("console.log('ran')")), { text: "done" }],
   });
   try {
     const result = await harness.agent.generate("run it");
-    expect(JSON.stringify(result.output.find(({ role }) => role === "tool")?.content)).toContain("need a Session");
+    expect(JSON.stringify(result.messages.find(({ role }) => role === "tool")?.content)).toContain("need a Session");
   } finally { await harness.dispose(); }
+});
+
+// A command whose own process ends when killed while a process it started, outside its reach, keeps the output open.
+function heldOpen(): SandboxProcess {
+  let exit!: () => void;
+  return {
+    stdin: new WritableStream(),
+    stdout: new ReadableStream(),
+    stderr: new ReadableStream(),
+    exited: new Promise((resolve) => exit = () => resolve({ exitCode: 137, signal: null })),
+    kill: async () => exit(),
+  };
+}
+const fakeSession = (id: string) => ({ id, isDisposed: () => false, followUp: async () => { } }) as unknown as SessionHookHandle;
+const STOP_DEADLINE_MS = 5_000;
+
+it("reports no progress for a background command", async () => {
+  const commands = new BackgroundCommands();
+  const exec = createExecCommand({ root }, commands);
+  const progress: unknown[] = [];
+  const session = fakeSession("no-progress");
+  commands.claim("start", session);
+  try {
+    const context = { signal: AbortSignal.any([]), toolExecutionId: "start", progress: (value: unknown) => progress.push(value) };
+    await exec.execute(background("console.log('hi')"), context as unknown as ToolExecutionContext);
+    await vi.waitFor(() => {
+      commands.claim("read", session);
+      expect(commands.output("read", "job-1")).toMatchObject({ output: "hi\n", running: false });
+    }, WAIT);
+    expect(progress).toEqual([]);
+  } finally {
+    await commands.dispose();
+  }
+});
+
+it("stops a job, closes its Session and disposes without waiting forever for output a leftover process holds open", async () => {
+  const commands = new BackgroundCommands();
+  const session = fakeSession("held-open");
+  for (const id of ["one", "two", "three"]) {
+    commands.claim(id, session);
+    await commands.start(id, async () => heldOpen());
+  }
+  const started = Date.now();
+  commands.claim("stop", session);
+  await commands.stop("stop", "job-1");
+  await commands.close(session.id);
+  expect(Date.now() - started).toBeLessThan(STOP_DEADLINE_MS);
+  commands.claim("four", fakeSession("disposed"));
+  await commands.start("four", async () => heldOpen());
+  await commands.dispose();
+  expect(Date.now() - started).toBeLessThan(2 * STOP_DEADLINE_MS);
+}, 4 * STOP_DEADLINE_MS);
+
+it("keeps running and reporting output when the job's log file cannot be written", async () => {
+  const commands = new BackgroundCommands();
+  const session = fakeSession("unwritable-log");
+  let finish!: () => void;
+  commands.claim("start", session);
+  unwritableLog.on = true;
+  await commands.start("start", async () => {
+    let exit!: () => void;
+    const stdout = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new TextEncoder().encode("still here\n"));
+        finish = () => { controller.close(); exit(); };
+      }
+    });
+    return {
+      stdin: new WritableStream(), stdout, stderr: new ReadableStream({ start: (controller) => controller.close() }),
+      exited: new Promise((resolve) => exit = () => resolve({ exitCode: 0, signal: null })),
+      kill: async () => finish(),
+    };
+  });
+  await delay(100);
+  unwritableLog.on = false;
+  finish();
+  await vi.waitFor(() => {
+    commands.claim("read", session);
+    expect(commands.output("read", "job-1")).toEqual({ output: "still here\n", truncated: false, running: false, exitCode: 0 });
+  }, WAIT);
+  await commands.close(session.id);
 });

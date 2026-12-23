@@ -10,7 +10,7 @@ import { TessarError, errorInfo, fail } from "./errors.js";
 import { immutable, type Clock, type IdGenerator } from "./helpers/json.js";
 
 import type { AnyEvent, PayloadOf, ResultOf } from "./events/definition.js";
-import type { MessageData } from "./messages/message.js";
+import { withWellFormedText, type MessageData } from "./messages/message.js";
 import type { ModelResponse, ToolDescription } from "./models/contract.js";
 import type { CheckpointCause, RecordEntry } from "./state/schema.js";
 import {
@@ -20,7 +20,6 @@ import {
   type TurnRecord,
 } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
-import type { Tool } from "./tools/tool.js";
 import { buildContext } from "./engine/context.js";
 import { applySignals, signalMessages } from "./engine/signal-delivery.js";
 import { callTools } from "./engine/tool-executor.js";
@@ -29,8 +28,10 @@ import {
   bindExecutionModel,
   streamModel,
 } from "./models/stream.js";
-import { snapshotModelOptions } from "./models/options.js";
+import { mergeModelOptions } from "./models/options.js";
 import { providerRequest } from "./engine/provider-request.js";
+import { outputFormat } from "./engine/output.js";
+import { canonicalJson } from "./state/commit.js";
 import { observeParts } from "./engine/model-parts.js";
 import type { TrackedServices } from "./engine/tracked-effects.js";
 
@@ -63,7 +64,12 @@ export type LoopContext = {
   ): Promise<MessageData>;
   updateUsage(frame: ExecutionFrame): Promise<void>;
   appendMessage(frame: ExecutionFrame, message: MessageData, change?: () => void): Promise<void>;
-  services(frame: ExecutionFrame, toolExecutionId?: string): TrackedServices;
+  /** Pass toolName only for the tool's own call, so its effect errors fail that tool. */
+  services(
+    frame: ExecutionFrame,
+    toolExecutionId?: string,
+    toolName?: string,
+  ): TrackedServices;
   /** Report a failure that cannot reach the execution, such as detached notifications. */
   report(error: unknown): void;
   finish(
@@ -88,8 +94,10 @@ export async function loop(
       const start = frame.cp.state.messages.findIndex((message) => message.id === frame.stream.triggerMessageId);
       const payload = cursor.payload !== null
         ? cursor.payload as unknown as PayloadOf<typeof streamHooks.before>
-        : { input: initialInput ?? frame.signals?.transientInput ??
-            (start < 0 ? [] : frame.cp.state.messages.slice(start)) };
+        : {
+          input: initialInput ?? frame.signals?.transientInput ??
+            (start < 0 ? [] : frame.cp.state.messages.slice(start))
+        };
       const result = await context.hook(frame, streamHooks.before, payload);
       if (result?.decision === "stop") {
         await context.finish(frame, "stopped", result.reason ?? "PolicyStopped");
@@ -110,7 +118,7 @@ export async function loop(
         contextRevision: frame.cp.revision,
         assistantMessageId: null,
         status: "running",
-        stopReason: null,
+        reason: null,
         startedAt: context.clock.now(),
         endedAt: null,
         durationMs: null,
@@ -194,7 +202,7 @@ async function callModel(
     return false;
   }
   const selection = await context.hook(frame, modelHooks.select, {
-    model: position.modelRef,
+    model: position.model,
   });
   const adapter = bindExecutionModel(
     frame.registry,
@@ -202,12 +210,9 @@ async function callModel(
     frame.request.adapter,
     selection?.decision === "select" ? selection.model : undefined,
   );
-  if (adapter.options || position.modelOptions)
-    position.modelOptions = snapshotModelOptions({
-      ...adapter.options,
-      ...position.modelOptions,
-    });
-  const tools = frame.registry.list<Tool>("tool"),
+  const modelOptions = mergeModelOptions(adapter.options, position.modelOptions);
+  if (modelOptions) position.modelOptions = modelOptions;
+  const tools = frame.registry.list("tool"),
     descriptions: ToolDescription[] = tools.map((t) => ({
       name: t.name,
       description: t.description,
@@ -218,11 +223,13 @@ async function callModel(
     frame.cp,
     position.baseInstructions,
     descriptions,
-    position.modelRef,
+    position.model,
   );
   request = { ...request, messages: signalMessages(frame) };
   if (position.modelOptions)
     request = { ...request, options: position.modelOptions };
+  const output = position.output ? outputFormat(position.output) : undefined;
+  if (output) request = { ...request, output };
   request = await context.hook(frame, contextHooks.prepare, request);
   if (
     request.tools.some(
@@ -231,19 +238,21 @@ async function callModel(
   )
     fail("UnknownTool", "Context includes an unregistered tool");
   if (
-    request.model.providerId !== position.modelRef.providerId ||
-    request.model.modelId !== position.modelRef.modelId ||
-    request.model.connectionId !== position.modelRef.connectionId
+    request.model.providerId !== position.model.providerId ||
+    request.model.modelId !== position.model.modelId ||
+    request.model.connectionId !== position.model.connectionId
   )
     fail(
       "ModelContextIncompatible",
       "Request transform must not bypass ModelSelect",
     );
-  providerCall(position.modelRef, () => adapter.validate(request));
+  if (canonicalJson(request.output ?? null) !== canonicalJson(output ?? null))
+    fail("ModelContextIncompatible", "Request transform must not change structured output");
+  providerCall(position.model, () => adapter.validate(request));
   const attempt = createModelAttempt(
     context,
     frame.cp,
-    position.modelRef,
+    position.model,
     "primary",
   );
   const priorAttempts = context
@@ -260,7 +269,7 @@ async function callModel(
   await context.hook(frame, modelHooks.start, {
     attemptId: attempt.id,
     startedAt: attempt.startedAt,
-    model: position.modelRef,
+    model: position.model,
     request: immutable(request),
     purpose: attempt.purpose,
     turnId: attempt.turnId,
@@ -301,7 +310,10 @@ async function callModel(
     if (response.message.role !== "assistant")
       fail("InvalidMessage", "Model response must be assistant");
     const complete = response;
-    const message = await context.prepareMessage(frame, complete.message);
+    const message = await context.prepareMessage(
+      frame,
+      withWellFormedText(complete.message),
+    );
     const turn = context
       .rows<TurnRecord>(frame, "turns")
       .find((t) => t.id === position.turnId)!;
@@ -315,7 +327,7 @@ async function callModel(
           scope: frame.cp.state.scope,
           toolCallId: part.toolCallId,
           parentToolExecutionId: null,
-          toolName: part.name,
+          toolName: part.toolName,
           arguments: part.arguments,
           policyDecision: null,
           status: "pending",
@@ -324,13 +336,15 @@ async function callModel(
           durationMs: null,
           resultMessageId: null,
           result: null,
+          output: null,
           error: null,
           idempotencyKey: null,
         });
+    const endedAt = context.clock.now();
     await context.appendMessage(frame, message, () => {
       attempt.usage = complete.usage ?? attempt.usage;
       attempt.status = "succeeded";
-      attempt.endedAt = context.clock.now();
+      attempt.endedAt = endedAt;
       attempt.durationMs = Math.max(0, performance.now() - attemptStartedAt);
       attempt.finishReason = complete.finishReason ?? null;
       attempt.providerRequestId = complete.providerRequestId ?? null;
@@ -345,7 +359,7 @@ async function callModel(
       response,
       purpose: attempt.purpose,
       startedAt: attempt.startedAt,
-      endedAt: attempt.endedAt,
+      endedAt,
     });
     return true;
   } catch (error) {

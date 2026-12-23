@@ -1,7 +1,7 @@
 import type { Attributes } from "@opentelemetry/api";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
 import type { ModelRequest, ModelUsage } from "@tessar/core";
-import { mappedSpan, readJson } from "../attributes.js";
+import { TRACE_ATTRIBUTE, mappedSpan, readJson } from "../attributes.js";
 import { OTLPAdapter } from "./otlp.js";
 import { inputMessages } from "../messages.js";
 
@@ -9,7 +9,7 @@ export interface LangfuseOptions {
   publicKey?: string;
   secretKey?: string;
   /** Cloud region or self-hosted base URL. Defaults to LANGFUSE_BASE_URL or EU Cloud. */
-  baseUrl?: string;
+  baseURL?: string;
   prompt?: { name: string; version: number };
 }
 
@@ -53,7 +53,7 @@ export class LangfuseAdapter extends OTLPAdapter {
         "Langfuse requires publicKey and secretKey or LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY",
       );
     const base = (
-      options.baseUrl ??
+      options.baseURL ??
       process.env.LANGFUSE_BASE_URL ??
       "https://cloud.langfuse.com"
     ).replace(/\/+$/, "");
@@ -73,32 +73,33 @@ export class LangfuseAdapter extends OTLPAdapter {
     // A Langfuse Session groups invocation traces for one Tessar Thread.
     // The original Tessar Session ID remains in observation metadata.
     if (
-      span.attributes["tessar.metadata.sessionId"] &&
+      span.attributes[TRACE_ATTRIBUTE.METADATA_PREFIX + "sessionId"] &&
       typeof span.attributes["gen_ai.conversation.id"] === "string"
     )
       attributes["session.id"] = span.attributes["gen_ai.conversation.id"];
     const keys: Record<string, string> = {
-      "tessar.observation.type": "langfuse.observation.type",
-      "tessar.trace.name": "langfuse.trace.name",
-      "tessar.trace.tags": "langfuse.trace.tags",
-      "tessar.input": "langfuse.observation.input",
-      "tessar.output": "langfuse.observation.output",
-      "tessar.level": "langfuse.observation.level",
-      "tessar.status_message": "langfuse.observation.status_message",
-      "tessar.completion_start_time":
+      [TRACE_ATTRIBUTE.OBSERVATION_TYPE]: "langfuse.observation.type",
+      [TRACE_ATTRIBUTE.TRACE_NAME]: "langfuse.trace.name",
+      [TRACE_ATTRIBUTE.TRACE_TAGS]: "langfuse.trace.tags",
+      [TRACE_ATTRIBUTE.INPUT]: "langfuse.observation.input",
+      [TRACE_ATTRIBUTE.OUTPUT]: "langfuse.observation.output",
+      [TRACE_ATTRIBUTE.LEVEL]: "langfuse.observation.level",
+      [TRACE_ATTRIBUTE.STATUS_MESSAGE]: "langfuse.observation.status_message",
+      [TRACE_ATTRIBUTE.COMPLETION_START_TIME]:
         "langfuse.observation.completion_start_time",
-      "tessar.model.parameters": "langfuse.observation.model.parameters",
+      [TRACE_ATTRIBUTE.MODEL_PARAMETERS]:
+        "langfuse.observation.model.parameters",
       "gen_ai.request.model": "langfuse.observation.model.name",
     };
     for (const [key, value] of Object.entries(span.attributes)) {
       const target =
         keys[key] ??
-        (key.startsWith("tessar.metadata.")
-          ? key.replace("tessar.metadata.", "langfuse.observation.metadata.")
+        (key.startsWith(TRACE_ATTRIBUTE.METADATA_PREFIX)
+          ? key.replace(TRACE_ATTRIBUTE.METADATA_PREFIX, "langfuse.observation.metadata.")
           : undefined);
       if (target && value !== undefined) attributes[target] = value;
     }
-    const request = readJson<Partial<ModelRequest>>(span, "tessar.input");
+    const request = readJson<Partial<ModelRequest>>(span, TRACE_ATTRIBUTE.INPUT);
     if (request?.instructions && request.messages) {
       const { instructions, ...input } = request;
       attributes["langfuse.observation.input"] = JSON.stringify({
@@ -106,15 +107,15 @@ export class LangfuseAdapter extends OTLPAdapter {
         messages: inputMessages({ instructions, messages: request.messages }),
       });
     }
-    const usage = readJson<ModelUsage>(span, "tessar.usage");
+    const usage = readJson<ModelUsage>(span, TRACE_ATTRIBUTE.USAGE);
     const details = usage && usageDetails(usage);
     if (details)
       attributes["langfuse.observation.usage_details"] =
         JSON.stringify(details);
     if (
       this.#prompt &&
-      span.attributes["tessar.observation.type"] === "generation" &&
-      readJson(span, "tessar.metadata.purpose") !== "auxiliary"
+      span.attributes[TRACE_ATTRIBUTE.OBSERVATION_TYPE] === "generation" &&
+      readJson(span, TRACE_ATTRIBUTE.METADATA_PREFIX + "purpose") !== "auxiliary"
     ) {
       attributes["langfuse.observation.prompt.name"] = this.#prompt.name;
       attributes["langfuse.observation.prompt.version"] = this.#prompt.version;

@@ -3,9 +3,10 @@ import { z } from "zod";
 import { append, defineNodeInterruption, END, Graph, last, type GraphCheckpoint } from "../src/index.js";
 
 interface Finding { readonly rule: string }
+const finding = z.object({ rule: z.string() });
 
 if (false) {
-  const graph = new Graph({ id: "types", state: { findings: append<Finding>(), team: last<string>() } })
+  const graph = new Graph({ id: "types", state: { findings: append(finding), team: last(z.string().optional()) } })
     .node("a", (state) => {
       const findings: Finding[] = state.findings;
       void findings;
@@ -32,17 +33,18 @@ if (false) {
   graph.interruption(defineNodeInterruption({ id: "bad", version: 1, responseSchema, resolve: (answer) => ({ team: answer }) }));
   // @ts-expect-error an interruption's resolve may only write declared state fields
   graph.interruption(defineNodeInterruption({ id: "field", version: 1, responseSchema, resolve: () => ({ notAField: 1 }) }));
-  defineNodeInterruption({ id: "typed", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => {
-    const ok: boolean = answer.ok;
-    // @ts-expect-error the answer is typed from responseSchema
-    const text: string = answer.ok;
-    return { team: String(ok) + text };
-  } });
-  // @ts-expect-error inputSchema must parse to a partial of the graph's state
-  new Graph({ id: "input", state: { team: last<string>() }, inputSchema: z.object({ team: z.number() }) });
+  defineNodeInterruption({
+    id: "typed", version: 1, responseSchema: z.object({ ok: z.boolean() }), resolve: (answer) => {
+      const ok: boolean = answer.ok;
+      // @ts-expect-error the answer is typed from responseSchema
+      const text: string = answer.ok;
+      return { team: String(ok) + text };
+    }
+  });
   // @ts-expect-error a checkpoint's version is the engine's checkpoint version
-  const checkpoint: GraphCheckpoint["version"] = 2;
+  const checkpoint: GraphCheckpoint["version"] = 1;
   void checkpoint;
 }
 
+// GraphDescription.inputJsonSchema is checked by graph.test.ts, which reads it.
 it("type checks the public builder", () => expect(true).toBe(true));

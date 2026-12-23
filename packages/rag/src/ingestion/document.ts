@@ -10,6 +10,9 @@ const INVALID_CONFIGURATION = "InvalidConfiguration";
 export class DocumentReader {
   readonly #active = new Set<string>();
 
+  /** The metadata type is inferred from `metadata`; an explicit type argument requires the value. */
+  load<Metadata extends JsonObject>(input: ReadInput, options: ReadOptions<Metadata> & { metadata: Metadata }): ReadTask<Metadata>;
+  load(input: ReadInput, options?: ReadOptions): ReadTask;
   load(input: ReadInput, options: ReadOptions = {}): ReadTask {
     try {
       return this.#start(input, options);
@@ -46,7 +49,7 @@ export class DocumentReader {
     const completion = Promise.withResolvers<Content[]>();
     // A task may reject before an application calls result(). Preserve the
     // original rejecting promise while preventing unhandled-rejection noise.
-    void completion.promise.catch(() => {});
+    void completion.promise.catch(() => { });
     let settled = false;
     const work = Promise.resolve()
       .then(async () => {

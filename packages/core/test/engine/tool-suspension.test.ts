@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { stream as events } from "../../src/events/type.js";
 import { TessarError } from "../../src/errors.js";
 
@@ -14,7 +14,7 @@ function calls(names: string[]) {
         new AssistantMessage(
           names.map((name, i) => ({
             type: "tool-call" as const,
-            name,
+            toolName: name,
             toolCallId: `call-${i}`,
             arguments: {},
           })),
@@ -27,7 +27,8 @@ function calls(names: string[]) {
 it("does not count continuation as another tool call and can suspend again from resume", async () => {
   let executions = 0,
     resumes = 0;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -40,7 +41,7 @@ it("does not count continuation as another tool call and can suspend again from 
       return value === "again" ? context.suspend("second") : value;
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     limits: { maxToolCalls: 1 },
     modelScripts: [calls(["ask"]), { text: "done" }],
@@ -55,7 +56,7 @@ it("does not count continuation as another tool call and can suspend again from 
     });
     const one = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const second = h.admit({
       kind: "resume",
       threadId: thread.id,
@@ -64,7 +65,7 @@ it("does not count continuation as another tool call and can suspend again from 
     });
     const two = (await h.collect(second)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const end = await h.collect(
       h.admit({
         kind: "resume",
@@ -84,17 +85,18 @@ it("does not count continuation as another tool call and can suspend again from 
 
 it("suspends a tool, rejects invalid answers without consuming, and resumes its result once", async () => {
   let executions = 0;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string().min(1),
+    responseSchema: z.string().min(1),
     execute: (_input, context) => {
       executions++;
       return context.suspend({ question: "Database?" });
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [calls(["ask"]), { text: "done" }],
   });
@@ -108,7 +110,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
     });
     const pending = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(pending).toMatchObject({
       kind: "tool-result",
       payload: { question: "Database?" },
@@ -122,7 +124,7 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
           value: false,
         }),
       ),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     expect(
       (await h.queries.getRecord("interrupts", thread.id, pending.id))!.status,
     ).toBe("pending");
@@ -159,11 +161,12 @@ it("suspends a tool, rejects invalid answers without consuming, and resumes its 
 it("continues approval through the tool resume callback without re-executing its entry", async () => {
   let executions = 0,
     writes = 0;
-  const write = createTool({
+  const write = defineTool({
+    payloadSchema: z.json(),
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
-    resumeSchema: z.boolean(),
+    responseSchema: z.boolean(),
     execute: (_input, context) => {
       executions++;
       return context.suspend({ question: "Allow?" });
@@ -174,7 +177,7 @@ it("continues approval through the tool resume callback without re-executing its
       return "saved";
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { write },
     modelScripts: [calls(["write"]), { text: "done" }],
   });
@@ -188,7 +191,7 @@ it("continues approval through the tool resume callback without re-executing its
     });
     const pending = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.collect(
       h.admit({
         kind: "resume",
@@ -210,7 +213,8 @@ it("continues approval through the tool resume callback without re-executing its
 it("preserves completed siblings and two independently waiting tool requests in call order", async () => {
   let executions = 0,
     finished = 0;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -219,7 +223,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
       return context.suspend({ question: "Choose" });
     },
   });
-  const work = createTool({
+  const work = defineTool({
     name: "work",
     description: "Work",
     inputSchema: z.object({}),
@@ -228,7 +232,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
       return "worked";
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask, work },
     modelScripts: [calls(["work", "ask", "ask"]), { text: "done" }],
   });
@@ -242,7 +246,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
     });
     const one = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const next = h.admit({
       kind: "resume",
       threadId: thread.id,
@@ -251,7 +255,7 @@ it("preserves completed siblings and two independently waiting tool requests in 
     });
     const two = (await h.collect(next)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(two.id).not.toBe(one.id);
     await h.collect(
       h.admit({
@@ -278,13 +282,14 @@ it("preserves completed siblings and two independently waiting tool requests in 
 
 it("keeps queued siblings undispatched until the waiting call is answered", async () => {
   let work = 0;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
     execute: (_input, context) => context.suspend("Choose"),
   });
-  const later = createTool({
+  const later = defineTool({
     name: "later",
     description: "Later",
     inputSchema: z.object({}),
@@ -293,8 +298,9 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
       return "worked";
     },
   });
-  const h = await AgentHarness.create({
-    tools: { concurrency: 1, ask, later },
+  const h = await MockRuntime.create({
+    toolConcurrency: 1,
+    tools: { ask, later },
     modelScripts: [calls(["ask", "later"]), { text: "done" }],
   });
   try {
@@ -307,7 +313,7 @@ it("keeps queued siblings undispatched until the waiting call is answered", asyn
     });
     const question = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     expect(work).toBe(0);
     await h.collect(
       h.admit({
@@ -329,21 +335,22 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
   ): import("../../src/plugins/context.js").Plugin => ({
     id: "questions",
     setup(tessar) {
-      const resumeSchema: z.ZodType<string | number> = numeric
+      const responseSchema: z.ZodType<string | number> = numeric
         ? z.number()
         : z.string();
       tessar.tools.register(
-        createTool({
+        defineTool({
+          payloadSchema: z.json(),
           name: "ask",
           description: "Ask",
           inputSchema: z.object({}),
-          resumeSchema,
+          responseSchema,
           execute: (_input, context) => context.suspend("Choose"),
         }),
       );
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     plugins: [plugin(false)],
     modelScripts: [calls(["ask"]), { text: "done" }],
   });
@@ -357,7 +364,7 @@ it("rejects changed plugin resume contracts without consuming the waiting reques
     });
     const question = (await h.collect(first)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.registry.detach("questions");
     await h.registry.attach(plugin(true));
     await expect(
@@ -392,7 +399,8 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
   let asks = 0,
     writes = 0,
     known = false;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -401,7 +409,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       return context.suspend("Choose");
     },
   });
-  const write = createTool({
+  const write = defineTool({
     name: "write",
     description: "Write",
     inputSchema: z.object({}),
@@ -413,11 +421,11 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       idempotencyKey: () => "write-once",
       reconcile: async () =>
         known
-          ? { status: "completed", result: "saved" }
+          ? { status: "completed", output: "saved" }
           : { status: "unknown" },
     },
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask, write },
     modelScripts: [calls(["ask", "write"]), { text: "done" }],
   });
@@ -429,8 +437,9 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
       input: [MessageCodec.encode(new HumanMessage("ask"))],
       model: h.provider.ref,
     });
-    await expect(h.collect(first)).rejects.toMatchObject({
-      code: "RecoveryRequired",
+    expect((await h.collect(first)).find((event) => event.type === events.end)?.payload).toMatchObject({
+      status: "interrupted",
+      error: { code: "RecoveryRequired" },
     });
     known = true;
     const recovered = h.admit({
@@ -440,7 +449,7 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
     });
     const question = (await h.collect(recovered)).find(
       (e) => e.type === events.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     await h.collect(
       h.admit({
         kind: "resume",
@@ -461,14 +470,15 @@ it("reconciles an uncertain sibling before revealing a saved tool question", asy
 });
 
 it("resumes tool questions through separate Sessions without mixing their state", async () => {
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend("Choose"),
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     tools: { ask },
     modelScripts: [
       calls(["ask"]),
@@ -487,7 +497,7 @@ it("resumes tool questions through separate Sessions without mixing their state"
         (resolve) => {
           const off = session.subscribe(events.suspended, (event) => {
             off();
-            resolve(event.payload.interrupt);
+            resolve(event.payload.interrupt!);
           });
         },
       );
@@ -500,8 +510,8 @@ it("resumes tool questions through separate Sessions without mixing their state"
     const [one, two] = await Promise.all([pendingA, pendingB]);
     expect(one.threadId).not.toBe(two.threadId);
     await expect(
-      a.resume({ interruptId: one.id, value: false }),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+      a.resume({ interrupt: { id: one.id }, value: false }),
+    ).rejects.toMatchObject({ code: "InvalidData" });
     const finished = (session: typeof a) =>
       new Promise<void>((resolve) => {
         const off = session.subscribe(events.end, () => {
@@ -512,8 +522,8 @@ it("resumes tool questions through separate Sessions without mixing their state"
     const doneA = finished(a),
       doneB = finished(b);
     await Promise.all([
-      a.resume({ interruptId: one.id, value: "first answer" }),
-      b.resume({ interruptId: two.id, value: "second answer" }),
+      a.resume({ interrupt: { id: one.id }, value: "first answer" }),
+      b.resume({ interrupt: { id: two.id }, value: "second answer" }),
     ]);
     await Promise.all([doneA, doneB]);
     expect(

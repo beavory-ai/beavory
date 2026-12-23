@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AssistantMessage, MessageCodec } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { WorkspacePlugin, TessarWorkspaceError, createApplyPatch, createEditFile, createExecCommand, createReadFile } from "../src/index.js";
@@ -37,7 +37,7 @@ it.each([
       tools: ["apply_patch", "edit_file"],
     }));
   }
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [plugin],
     modelScripts: [{ text: "done" }],
   });
@@ -56,9 +56,9 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     "*** Add File: test/order.test.ts", "+// Order tests",
   );
   const response = MessageCodec.encode(new AssistantMessage([
-    { type: "tool-call", toolCallId: "patch-order", name: "apply_patch", arguments: { patch: source } },
+    { type: "tool-call", toolCallId: "patch-order", toolName: "apply_patch", arguments: { patch: source } },
   ]));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { edit_file: false, read_file: false, exec_command: false } })],
     modelScripts: [{ response: { message: response } }, { text: "done" }],
   });
@@ -66,7 +66,7 @@ it("registers only apply_patch through the plugin host and executes one multi-fi
     const result = await harness.agent.generate("Update the order and create a test file");
     expect(result.status).toBe("completed");
     expect(harness.provider.calls[0]?.tools.map((tool) => tool.name)).toEqual(["apply_patch"]);
-    expect(result.output.find((message) => message.role === "tool")?.content).toEqual([
+    expect(result.messages.find((message) => message.role === "tool")?.content).toEqual([
       { type: "data", data: { paths: ["order.ts", "test/order.test.ts"] } },
     ]);
     expect(await readFile(join(root, "order.ts"), "utf8")).toBe("const status = 'đã trả';\n");
@@ -93,10 +93,12 @@ it("checks every hunk before publishing changes", async () => {
 it("uses context across hunks and preserves BOM and original line endings", async () => {
   const target = join(root, "order.ts");
   await writeFile(target, "\uFEFFfirst\r\nstatus\r\nsecond\nstatus");
-  await createApplyPatch({ root }).execute({ patch: patch(
-    "*** Update File: order.ts", "@@", " first", "-status", "+paid",
-    "@@", " second", "-status", "+shipped",
-  ) }, context);
+  await createApplyPatch({ root }).execute({
+    patch: patch(
+      "*** Update File: order.ts", "@@", " first", "-status", "+paid",
+      "@@", " second", "-status", "+shipped",
+    )
+  }, context);
   expect(await readFile(target, "utf8")).toBe("\uFEFFfirst\r\npaid\r\nsecond\nshipped");
 });
 
@@ -139,10 +141,12 @@ it.skipIf(process.platform !== "win32")("checks Windows filenames before writing
   await writeFile(target, "before\n");
   const write = createApplyPatch({ root });
   for (const path of ["bad*file.ts", "CON.txt", "NUL"]) {
-    await expect(write.execute({ patch: patch(
-      "*** Update File: order.ts", "@@", "-before", "+after",
-      `*** Add File: ${path}`, "+bad",
-    ) }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
+    await expect(write.execute({
+      patch: patch(
+        "*** Update File: order.ts", "@@", "-before", "+after",
+        `*** Add File: ${path}`, "+bad",
+      )
+    }, context)).rejects.toBeInstanceOf(TessarWorkspaceError);
     expect(await readFile(target, "utf8")).toBe("before\n");
   }
 });

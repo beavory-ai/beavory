@@ -7,7 +7,7 @@ Run workflows as a graph of steps.
 - **Wiring.** Edges can be fixed, conditional, fan-out and fan-in, and loops are allowed.
 - **Pausing.** A node can suspend the graph until a person answers. Resuming never runs that node again.
 
-Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing. The first node failure cancels sibling nodes and determines the reported error.
+Runs execute in steps. All ready nodes run concurrently on one snapshot of the state. Their updates then merge in node definition order, so the result does not depend on timing. The first node failure cancels sibling nodes and determines the outcome's error.
 
 ## Install
 
@@ -21,38 +21,45 @@ npm install @tessar/core @tessar/graph zod
 
 ```ts
 import { append, END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-const graph = new Graph({ id: "triage", state: { text: last<string>(), tags: append<string>() } })
-  .node("pii", (s) => (/\d{3}-\d{2}-\d{4}/.test(s.text!) ? { tags: "pii" } : {}))
-  .node("lang", (s) => ({ tags: /[à-ỹ]/i.test(s.text!) ? "vi" : "en" }))
+const graph = new Graph({ id: "triage", state: { text: last(z.string()), tags: append(z.string()) } })
+  .node("pii", (s) => (/\d{3}-\d{2}-\d{4}/.test(s.text) ? { tags: "pii" } : {}))
+  .node("lang", (s) => ({ tags: /[à-ỹ]/i.test(s.text) ? "vi" : "en" }))
   .node("route", () => ({}))
   .edge(["pii", "lang"], "route")
   .edge("route", END)
   .start(["pii", "lang"]);
 
-const result = await graph.run({ text: "xin chào" });
+const outcome = await graph.run({ text: "xin chào" });
 for await (const event of graph.stream({ text: "hello" })) console.log(event.type);
 console.log(graph.toMermaid());
 ```
 
+`run` resolves with one `GraphOutcome`: `graphId`, `runId`, `status` (`completed`, `suspended`, `failed` or `cancelled`), `state`, `interrupts`, `checkpoint` (set only when suspended), `error`, `startedAt` and `endedAt` (null while suspended). `stream` yields `graph.started`, then `step.start`, `node.progress`, `node.end` and `step.end` for each step, and ends with one `graph.suspended` or `graph.end` that carries the same outcome. A node that throws, an invalid update (also in a step that suspends), a step limit or an aborted `signal` ends the run `failed` or `cancelled` with an `error`; `run` resolves with it. A cancelled run's `error.code` is core's `Cancelled`. Invalid wiring, options, input, context or answers, and a `signal` already aborted (core's `Cancelled`), reject before `graph.started`; nothing is created or claimed. Store failures reject too: before `graph.started` when the store cannot create or claim the run, and after it when a step write fails or the store refuses the outcome even as `failed`. `GraphOutcome<typeof graph>` and `GraphEvent<typeof graph>` type the state, interrupts and each node's progress.
+
+Both take one `GraphCallOptions`: `{ store?, runId?, scope?, context?, signal?, maxSteps? }`. `runId` and `scope` need a `store`; without one, the `runId` is a generated UUID.
+
 | Builder | Meaning |
 |---|---|
-| `last<T>()`, `append<T>()`, `reduce(fn, initial)` | how a state field merges updates |
-| `.node(name, fn)` | a step; `fn(state, ctx)` returns the fields it changes |
+| `last(schema)`, `append(item)`, `reduce(schema, fn, initial)` | a state field: its zod schema and how it merges updates |
+| `.node(name, fn, { progressSchema? })` | a step; `fn(state, ctx)` returns the fields it changes |
 | `.edge(a, b)`, `.edge(a, [b, c])`, `.edge(a, END)` | a fixed edge, a fan-out, the end of a branch |
 | `.edge(a, (s) => …, [b, END])` | a conditional edge, with every possible target |
 | `.edge([a, b], c)` | a fan-in: `c` waits for both |
 | `.start(a)` or `.start([a, b])` | the first step |
-| `new Graph({ id, state, inputSchema })` | an optional zod schema that parses run input; `describe()` returns it as JSON Schema |
+| `new Graph({ id, state })` | the field schemas compose the run-input schema; `describe()` returns its input side as JSON Schema |
+| `new Graph({ id, state, contextSchema })` | each run's `context` option is parsed by this zod schema; `describe().contextJsonSchema` is its input side |
 
-`ctx` gives a node four things:
+`ctx` gives a node five things:
 
 | Member | Use |
 |---|---|
 | `signal` | an AbortSignal for cancellation |
 | `step` | the step index |
-| `emit(data)` | live `node.event` stream events |
-| `suspend(interruption, payload)` | pause the graph |
+| `context` | the run's context parsed by `contextSchema`, `null` without one |
+| `progress(value)` | live `node.progress` stream events, parsed by the node's `progressSchema` (any JSON without one) |
+| `suspend(interruption, payload?)` | pause the graph; the payload is parsed by the interruption's `payloadSchema`, and there is none without one |
 
 ## Suspend and resume
 
@@ -62,31 +69,37 @@ import { defineNodeInterruption } from "@tessar/graph";
 
 const approval = defineNodeInterruption({
   id: "approve", version: 1,
+  payloadSchema: z.object({ amount: z.number() }),
   responseSchema: z.boolean(),
   resolve: (ok) => ({ approved: ok }),
 });
 graph.node("approve", (s, ctx) => ctx.suspend(approval, { amount: s.amount })).interruption(approval);
 
 const paused = await graph.run(input);
-if (paused.status === "suspended")
-  await graph.resume(paused.checkpoint, { [paused.interrupts[0].id]: true });
+if (paused.status === "suspended" && paused.checkpoint)
+  await graph.run({ resume: { checkpoint: paused.checkpoint, answers: [{ interrupt: paused.interrupts[0]!, value: true }] } });
 ```
 
-- **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update.
+- **Resuming.** The suspended node is not run again: the answer is parsed with the zod `responseSchema`, then `resolve` turns it into its update. `GraphInterruptOf<typeof graph>` narrows an interrupt's `payload` by `definitionId`, and `GraphAnswer<typeof graph>` types each answer's `value`.
+- **Rejected answers.** An answer to no pending interrupt is `InterruptNotFound`, a missing or duplicate answer `InvalidConfiguration`, and an answer that fails its schema `InvalidData` (`details.target` `"response"`). A checkpoint of another graph or version, one that names a node the graph no longer has, one that needs an interruption no longer registered, or one whose context no longer fits the graph (a context but no `contextSchema`, or no context for a graph that now has one and no new `context` passed), is `ResumeIncompatible`.
+- **Context.** Pass `{ context }` to `run` or `stream`, for a run or a resume. On a new run it is required by the type when the `contextSchema` input has a required key, as on an Agent; a resume may leave it out. It is parsed when the call starts: a mismatch is `InvalidData` (`details.target` `"context"`), and a context for a graph without `contextSchema` is `InvalidConfiguration`. The checkpoint and the stored run keep it. A resume without `context` uses the checkpoint's; a resume with one runs with the new context, which replaces the stored run's.
 - **Checkpoints.** A checkpoint is JSON that holds the whole state. Store it on the server, and never accept one from a client.
 
 ## Store runs
 
-`runGraph(store, graph, input, { scope })` and `resumeGraph(store, graph, runId, answers, { scope })` persist runs in a `GraphStore`.
+Pass `{ store }` to persist a run in a `GraphStore`: `graph.run(input, { store, runId?, scope? })`, and resume it by id with `graph.run({ resume: { runId, answers } }, { store, scope? })`. The stored run keeps the input as the state schema's output and the parsed `context` (`null` without one), and a resume stores the context it ran with. A checkpoint resume (`{ resume: { checkpoint, answers } }`) takes no store. No state field can be named `resume` or `recover`.
 
 | Behavior | Detail |
 |---|---|
-| First event | `run.start` (with `runId`) |
+| First event | `graph.started` (with `runId` and the stored run's `createdAt` as `startedAt`) |
 | Saving | after every step |
-| A failure | stored as `failed`, then ends the stream with a `graph.failed` event. The stored error keeps its `cause` but not the step log, which the step records already hold |
-| A caller abort | stored as `cancelled`, then rethrown |
+| A failure | stored as `failed`, and the outcome is `failed`. The error keeps its `cause` |
+| A caller abort | stored as `cancelled`, and the outcome is `cancelled` |
+| A consumer that leaves `stream` early | stored as `cancelled`; no further node starts |
+| An outcome the store refuses | stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects |
 | A second concurrent resume | rejected with `GraphRunConflict` |
-| A rejected start | an invalid graph, `maxSteps`, input or answer is rejected before a run is created or claimed |
+| A crashed run | stays `running`; its writer renews a 5-minute lease (`leaseExpiresAt`) while it runs. Once that expires, `graph.run({ recover: { runId } }, { store })` continues it after its last stored step, and the old writer stops at its next write with `GraphRunConflict` |
+| A rejected start | an invalid graph, `maxSteps`, input, context or answer is rejected before a run is created or claimed |
 | A pending step outside the resume budget | rejected with `GraphStepLimit` before the suspended run is claimed |
 
 `MemoryGraphStore` is an in-process store for tests and development. Database stores:
@@ -99,7 +112,7 @@ if (paused.status === "suspended")
 
 ## Implement a store
 
-A `GraphStore` keeps one record per run and one per completed step. `claim`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically; page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
+A `GraphStore` keeps one record per run and one per completed step. `claim`, `renew`, `step` and `finish` compare-and-set on the run's `version` and status. Build each new run with `prepareGraphRun` and each change with `claimGraphRun`, `renewGraphRun`, `stepGraphRun` or `finishGraphRun`, then write the result atomically (they reject unstorable data with `InvalidData` before you write); page with `graphPage`, reading the cursor position with `graphRunsAfter`/`graphStepsAfter` and the `graphRunsBinding`/`graphStepsBinding` bindings. Verify an implementation with the shared suite:
 
 ```ts
 import { graphStoreConformance } from "@tessar/graph/testing";
@@ -107,22 +120,21 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance("my store", async () => createMyStore());
 ```
 
-The suite needs `vitest` (an optional peer dependency).
+`close()` must be idempotent, and every later call must reject `Disposed`; the suite checks both. The suite needs `vitest` (an optional peer dependency).
 
 ## Errors
 
 Errors are `TessarGraphError` with a `code` from `GRAPH_ERROR_CODE`:
 
 - `GraphInvalid`
-- `GraphInvalidInput`
 - `GraphUnknownNode`
-- `GraphInvalidUpdate`
 - `GraphStateConflict`
 - `GraphJoinIncomplete`
 - `GraphStepLimit`
 - `GraphNodeFailed`
-- `GraphInvalidResume`
 - `GraphRunNotFound`
 - `GraphRunConflict`
 
-Failures raised during a run carry `{ step, state, steps }` in `details`.
+Invalid run input, run context, node updates, progress values and suspend payloads are core `InvalidData` errors with `details.target` `"input"`, `"context"`, `"update"`, `"progress"` or `"payload"` (and `details.node` for the last three), raised before any node runs for input and context. A store write of data that is not JSON or holds U+0000 or a lone surrogate is `InvalidData` with `details.target` `"input"`, `"context"`, `"state"`, `"update"` (with `details.node`) or `"payload"` (with `details.interruptId`).
+
+Failures during a run are the outcome's `error`, with the `step` they happened in in `details`; the outcome's `state` is the state before that step.

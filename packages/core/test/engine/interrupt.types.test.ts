@@ -1,7 +1,6 @@
 import { text } from "../../src/events/type.js";
-import { message as messageHooks } from "../../src/events/type.js";
 import { z } from "zod";
-import { it } from "vitest";
+import { expectTypeOf, it } from "vitest";
 
 import type { PluginContext } from "../../src/plugins/context.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
@@ -52,11 +51,24 @@ it("does not offer suspend on notification hooks", () => {
         context.state.withOwner({ type: "turn", id: "turn" }).snapshots();
       }
     });
-    tessar.hook("model.recover", (_event, context) => context.suspend(retry, {}));
+    tessar.hook("model.recover", (_event, context) => context.suspend(retry));
     tessar.hook(text.delta, (_event, context) => {
       // @ts-expect-error notifications cannot suspend the engine
       context.suspend({}, {});
     });
   };
   void check;
+});
+it("keeps the schema types an InterruptionMap entry is read with", () => {
+  const approval = defineInterruption({
+    id: "approval",
+    version: 1,
+    responseSchema: z.object({ ok: z.boolean() }),
+    payloadSchema: z.object({ question: z.string() }),
+    resolve: () => ({ decision: "allow" as const }),
+  });
+  expectTypeOf<z.output<typeof approval.responseSchema>>().toEqualTypeOf<{ ok: boolean }>();
+  expectTypeOf<z.output<NonNullable<typeof approval.payloadSchema>>>().toEqualTypeOf<{ question: string }>();
+  const bare = defineInterruption({ id: "bare", version: 1, responseSchema: z.string(), resolve: () => ({ decision: "allow" as const }) });
+  expectTypeOf(bare.payloadSchema).toEqualTypeOf<undefined>();
 });

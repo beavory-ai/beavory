@@ -5,8 +5,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, MessageCodec, TessarError, ToolMessage, createTool } from "@tessar/core";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
+import { AssistantMessage, MessageCodec, TessarError, ToolMessage, defineTool } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
@@ -65,7 +65,7 @@ const response = (name: string) => ({
   response: {
     message: MessageCodec.encode(
       new AssistantMessage([
-        { type: "tool-call" as const, toolCallId: "call", name, arguments: {} },
+        { type: "tool-call" as const, toolCallId: "call", toolName: name, arguments: {} },
       ]),
     ),
   },
@@ -77,7 +77,7 @@ const spanTime = (time: readonly [number, number]) =>
 it("starts Session Turns at their recorded start before commit and context preparation across follow-ups", async () => {
   const start = captured.spans.length;
   const starts = new Map<string, string>();
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "first answer" }, { text: "second answer" }],
     plugins: [createTracing(), {
       id: "slow-context",
@@ -112,8 +112,8 @@ it("starts Session Turns at their recorded start before commit and context prepa
 
 it("uses record lifetimes for Agent, model and tool spans despite delayed publication", async () => {
   const start = captured.spans.length;
-  const work = createTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
-  const h = await AgentHarness.create({ tools: { work }, modelScripts: [response("work"), { text: "done" }], plugins: [createTracing()] });
+  const work = defineTool({ name: "work", description: "Work", inputSchema: z.object({}), execute: () => "ok" });
+  const h = await MockRuntime.create({ tools: { work }, modelScripts: [response("work"), { text: "done" }], plugins: [createTracing()] });
   const stage = h.backend.commits.stage;
   h.backend.commits.stage = async (batch) => { await delay(5); await stage(batch); };
   let records: Awaited<ReturnType<typeof h.records>>;
@@ -135,8 +135,8 @@ it("uses record lifetimes for Agent, model and tool spans despite delayed public
 
 it("parents post-Turn auxiliary work to the Agent without reopening an ended Turn", async () => {
   const start = captured.spans.length;
-  const model = { providerId: "scripted", modelId: "test" };
-  const h = await AgentHarness.create({
+  const model = { providerId: "mock", modelId: "test" };
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }, { text: "auxiliary" }], plugins: [createTracing(), {
       id: "after-turn", setup(tessar) {
         tessar.hook("turn.decision", async (_event, context) => {
@@ -157,23 +157,23 @@ it("parents post-Turn auxiliary work to the Agent without reopening an ended Tur
 
 it.each([false, true])("ends a parallel tool span at execution completion, including failures=%s", async (fails) => {
   const start = captured.spans.length;
-  const fast = createTool({
+  const fast = defineTool({
     name: "fast", description: "Fast tool", inputSchema: z.object({}),
     execute: () => {
       if (fails) throw Error("Fast tool failed");
       return "fast result";
     },
   });
-  const slow = createTool({
+  const slow = defineTool({
     name: "slow", description: "Slow tool", inputSchema: z.object({}),
     execute: async () => { await delay(80); return "slow result"; },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { fast, slow },
     modelScripts: [{
       response: {
         message: MessageCodec.encode(new AssistantMessage(
-          ["fast", "slow"].map((name) => ({ type: "tool-call" as const, name, toolCallId: name, arguments: {} })),
+          ["fast", "slow"].map((name) => ({ type: "tool-call" as const, toolName: name, toolCallId: name, arguments: {} })),
         ))
       }
     }, { text: "done" }],
@@ -195,16 +195,18 @@ it.each([false, true])("ends a parallel tool span at execution completion, inclu
 
 it("uses publication time for a cached tool notification without a fresh start", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const cached = defineTool({ name: "cached", description: "Cached lookup", inputSchema: z.object({}), execute: () => "fresh" });
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
+    tools: { cached },
     plugins: [createTracing(), {
       id: "cached-tool-notification",
       setup(tessar) {
         tessar.hook("context.prepare", async (_event, context) => {
           await context.events.emit("tool.end", {
-            toolExecutionId: "cached-execution", toolCallId: "cached-call",
+            toolExecutionId: "cached-execution", toolCallId: "cached-call", toolName: "cached", output: null,
             result: MessageCodec.encode(new ToolMessage("saved result", { toolCallId: "cached-call" })),
-            status: "succeeded", error: null, endedAt: "2000-01-01T00:00:00.000Z",
+            status: "succeeded", error: null, startedAt: null, endedAt: "2000-01-01T00:00:00.000Z",
           });
         });
       },
@@ -216,12 +218,15 @@ it("uses publication time for a cached tool notification without a fresh start",
   const recovered = captured.spans[start]!.find((span) => metadata(span, "toolExecutionId") === "cached-execution")!;
   expect(recovered.endTime).toEqual(recovered.startTime);
   expect(decode(recovered, "tessar.output").content[0].text).toBe("saved result");
+  // Without a recorded model call, the span is still named and described from the event's toolName.
+  expect(recovered.name).toBe("cached");
+  expect(metadata(recovered, "toolDescription")).toBe("Cached lookup");
 });
 
 it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclusive token buckets", async () => {
   const start = captured.spans.length;
-  const model = { providerId: "scripted", modelId: "test" };
-  const helper = createTool({
+  const model = { providerId: "mock", modelId: "test" };
+  const helper = defineTool({
     name: "helper",
     description: "Helper",
     inputSchema: z.object({}),
@@ -236,13 +241,13 @@ it("exports stream/turn/model/tool hierarchy including auxiliary calls and exclu
       return "tool result";
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { helper },
     plugins: [
       createTracing({
         publicKey: "pk-test",
         secretKey: "sk-test",
-        baseUrl: "http://localhost:3000",
+        baseURL: "http://localhost:3000",
         traceName: "tool conversation",
         tags: ["demo", "tools"],
         prompt: { name: "agent-system", version: 2 },
@@ -361,7 +366,7 @@ it("isolates concurrent streams without registering or replacing the application
   const { trace } = await import("@opentelemetry/api");
   const global = trace.getTracerProvider();
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "first" }, { text: "second" }],
     plugins: [createTracing()],
   });
@@ -394,7 +399,7 @@ it("isolates concurrent streams without registering or replacing the application
 
 it("records each retry as a separate generation and omits unknown token counts", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ error: Error("busy") }, { text: "recovered" }],
     plugins: [
       createTracing(),
@@ -450,14 +455,15 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     }),
   );
   const filename = join(directory, "state.db");
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Wait",
     inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
-  const first = await AgentHarness.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename)}),
+  const first = await MockRuntime.create({
+    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
     tools: { ask },
     modelScripts: [response("ask")],
     plugins: [createTracing()],
@@ -472,7 +478,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     sessionId = session.id;
     const pending = new Promise<void>((resolve) =>
       session.subscribe("stream.suspended", (event) => {
-        interruptId = event.payload.interrupt.id;
+        interruptId = event.payload.interrupt!.id;
         streamId = event.streamId!;
         resolve();
       }),
@@ -482,8 +488,8 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
   } finally {
     await first.dispose();
   }
-  const second = await AgentHarness.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename)}),
+  const second = await MockRuntime.create({
+    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
     tools: { ask },
     modelScripts: [{ text: "resumed" }],
     plugins: [createTracing()],
@@ -493,7 +499,7 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
     const done = new Promise<void>((resolve) =>
       session.subscribe("stream.end", () => resolve()),
     );
-    await session.resume({ interruptId: interruptId!, value: "yes" });
+    await session.resume({ interrupt: { id: interruptId! }, value: "yes" });
     await done;
   } finally {
     await second.dispose();
@@ -548,20 +554,19 @@ it("gives restart/resume a fresh Agent trace grouped with the suspended segment"
 
 it("gives a direct Agent resume a separate trace without requiring a Session", async () => {
   const start = captured.spans.length;
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask", description: "Ask", inputSchema: z.object({}),
     execute: (_input, context) => context.suspend({ question: "Continue?" }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { ask }, modelScripts: [response("ask"), { text: "done" }],
     plugins: [createTracing()],
   });
   try {
     const pending = await harness.agent.generate("ask");
     expect(pending.status).toBe("suspended");
-    await harness.collect(harness.agent.resume({
-      threadId: pending.threadId, interruptId: pending.interrupt!.id, value: "yes",
-    }));
+    await harness.collect(harness.agent.stream({ resume: { interrupt: pending.interrupt!, value: "yes" } }));
   } finally { await harness.dispose(); }
   const roots = captured.spans[start]!.filter((span) => type(span) === "agent");
   expect(roots).toHaveLength(2);
@@ -577,7 +582,7 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     recursive: true, force: true, maxRetries: 5, retryDelay: 100,
   }));
   const filename = join(directory, "state.db");
-  const backend = await createLibsqlBackend({ database: createTestDatabase(filename)});
+  const backend = await createLibsqlBackend({ database: createTestDatabase(filename) });
   const originalStage = backend.commits.stage;
   let failed = false, executed = 0;
   backend.commits.stage = async (batch) => {
@@ -587,12 +592,12 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     }
     await originalStage(batch);
   };
-  const work = createTool({
+  const work = defineTool({
     name: "work", description: "Recover saved work", inputSchema: z.object({}),
     execute: () => { executed++; return "saved work"; },
   });
   let sessionId: string, streamId: string;
-  const first = await AgentHarness.create({
+  const first = await MockRuntime.create({
     backend, tools: { work }, modelScripts: [response("work")],
     plugins: [createTracing()],
   });
@@ -612,8 +617,8 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
     expect(saved.tools[0]!.result).not.toBeNull();
     expect(saved.messages.some((message) => message.role === "tool")).toBe(false);
   } finally { await first.dispose(); }
-  const second = await AgentHarness.create({
-    backend: await createLibsqlBackend({ database: createTestDatabase(filename)}), tools: { work },
+  const second = await MockRuntime.create({
+    backend: await createLibsqlBackend({ database: createTestDatabase(filename) }), tools: { work },
     modelScripts: [{ text: "recovered" }], plugins: [createTracing()],
   });
   try {
@@ -651,14 +656,14 @@ it("captures saved tool publication before stream.resumed after SQLite recovery 
 
 it("retains the actual Turn input and an empty output when its model fails", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ error: Error("provider unavailable") }],
     plugins: [createTracing()],
   });
   try {
     await expect(
       harness.agent.generate("hello", { model: harness.provider.ref }),
-    ).rejects.toThrow("provider unavailable");
+    ).resolves.toMatchObject({ status: "failed", error: { message: "provider unavailable" } });
   } finally {
     await harness.dispose();
   }
@@ -683,7 +688,7 @@ it("retains the actual Turn input and an empty output when its model fails", asy
 
 it("uses the effective request and committed messages after application transforms", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "raw answer" }],
     plugins: [
       createTracing(),
@@ -728,7 +733,7 @@ it("uses the effective request and committed messages after application transfor
 
 it("gives each Session follow-up an Agent trace with shared grouping, continuous Turns and complete history", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     instructions: "Remember the conversation.",
     modelScripts: [{ text: "first answer" }, { text: "second answer" }],
     plugins: [createTracing()],
@@ -811,7 +816,7 @@ it("gives each Session follow-up an Agent trace with shared grouping, continuous
 
 it("keeps Thread traces isolated and continues their numbers after switching back", async () => {
   const start = captured.spans.length;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       { text: "one" },
       { text: "two" },
@@ -912,8 +917,8 @@ it("restores Thread grouping and Turn counters with a fresh Agent trace after re
   const filename = join(directory, "state.db");
   let sessionId: string;
   for (const index of [0, 1]) {
-    const harness = await AgentHarness.create({
-      backend: await createLibsqlBackend({ database: createTestDatabase(filename)}),
+    const harness = await MockRuntime.create({
+      backend: await createLibsqlBackend({ database: createTestDatabase(filename) }),
       modelScripts: [{ text: `answer ${index}` }],
       plugins: [createTracing()],
     });
@@ -952,4 +957,67 @@ it("restores Thread grouping and Turn counters with a fresh Agent trace after re
         roots.some((root) => span.parentSpanContext?.spanId === root.spanContext().spanId && span.spanContext().traceId === root.spanContext().traceId),
     ),
   ).toBe(true);
+});
+
+it("saves Turn counters with the engine's own checkpoints instead of committing on every turn.start", async () => {
+  const harness = await MockRuntime.create({
+    modelScripts: [{ text: "first answer" }, { text: "second answer" }],
+    plugins: [createTracing()],
+  });
+  const causes: string[] = [];
+  const stage = harness.backend.commits.stage;
+  harness.backend.commits.stage = async (batch) => {
+    causes.push(batch.checkpoint.cause);
+    await stage(batch);
+  };
+  try {
+    const session = await harness.controller.createSession({ threadId: "turn-commits" });
+    for (const input of ["first", "second"]) {
+      const done = new Promise<void>((resolve, reject) => {
+        const stop = session.subscribe((event) => {
+          if (event.type === "stream.end") { stop(); resolve(); }
+          if (event.type === "stream.error") { stop(); reject(Error(event.payload.error.message)); }
+        });
+      });
+      await session.followUp(input);
+      await done;
+    }
+    expect(causes).not.toContain("PluginStateCommitted");
+    const saved = (await harness.backend.checkpoints.list("turn-commits")).at(-1)?.state.pluginStates.find(
+      (value) => value.pluginId === "opentelemetry" && value.namespace === "trace",
+    );
+    expect(saved?.data).toMatchObject({ turnCount: 2 });
+  } finally { await harness.dispose(); }
+});
+
+it("keeps a resumed Session run alive when tracing cannot read its checkpoint", async () => {
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
+    name: "ask", description: "Ask", inputSchema: z.object({}),
+    execute: (_input, context) => context.suspend({ question: "Continue?" }),
+  });
+  const harness = await MockRuntime.create({
+    tools: { ask }, modelScripts: [response("ask"), { text: "done" }],
+    plugins: [createTracing()],
+  });
+  try {
+    const session = await harness.controller.createSession({ threadId: "unreadable" });
+    const suspended = new Promise<string>((resolve) =>
+      session.subscribe("stream.suspended", (event) => resolve(event.payload.interrupt!.id)),
+    );
+    await session.followUp("ask");
+    const interruptId = await suspended;
+    let reads = 0;
+    harness.queries.getCheckpoint = async () => {
+      reads++;
+      throw new TessarError("StorageUnavailable", "checkpoint read failed");
+    };
+    const ended = new Promise<string>((resolve) => {
+      session.subscribe("stream.end", (event) => resolve(event.payload.status));
+      session.subscribe("stream.error", (event) => resolve("error: " + event.payload.error.message));
+    });
+    await session.resume({ interrupt: { id: interruptId }, value: "yes" });
+    expect(await ended).toBe("completed");
+    expect(reads).toBeGreaterThan(0);
+  } finally { await harness.dispose(); }
 });

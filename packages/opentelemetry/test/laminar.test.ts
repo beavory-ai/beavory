@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, buildInstruction, createTool } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, buildInstruction, defineTool } from "@tessar/core";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import { LaminarAdapter, OpenTelemetryPlugin } from "../src/index.js";
 
 class CaptureLaminar extends LaminarAdapter {
@@ -14,7 +14,7 @@ class CaptureLaminar extends LaminarAdapter {
         this.spans.push(...spans.map(span => this.mapSpan(span)));
         done({ code: 0 });
       },
-      shutdown: async () => {},
+      shutdown: async () => { },
     };
   }
 }
@@ -23,18 +23,23 @@ const read = (span: ReadableSpan, key: string) => JSON.parse(String(span.attribu
 it("maps Laminar conversations with effective System instructions, typed thinking and correlated tool results", async () => {
   const adapter = new CaptureLaminar();
   let requestNumber = 0;
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     instructions: "Use the weather tool.",
-    tools: { weather: createTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "reasoning", text: "Check first." },
-      { type: "tool-call", name: "weather", toolCallId: "weather-1", arguments: {} },
-      { type: "text", text: "Checking." },
-    ])) } }, { text: "It is 30 degrees." }, { text: "Bring water." }, { text: "New conversation." }],
+    tools: { weather: defineTool({ name: "weather", description: "Get weather", inputSchema: z.object({}), execute: () => ({ temperature: 30 }) }) },
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "reasoning", text: "Check first." },
+          { type: "tool-call", toolName: "weather", toolCallId: "weather-1", arguments: {} },
+          { type: "text", text: "Checking." },
+        ]))
+      }
+    }, { text: "It is 30 degrees." }, { text: "Bring water." }, { text: "New conversation." }],
     plugins: [new OpenTelemetryPlugin({ realtime: true, tags: ["laminar-test"], adapters: [adapter] }), {
       id: "prepared-instructions",
       setup(tessar) {
-        tessar.hook("context.prepare", event => ({ ...event.payload,
+        tessar.hook("context.prepare", event => ({
+          ...event.payload,
           instructions: buildInstruction([{ id: "prepared", content: `Prepared request ${++requestNumber}` }]),
         }));
       },
@@ -42,7 +47,7 @@ it("maps Laminar conversations with effective System instructions, typed thinkin
   });
   const session = await h.controller.createSession({ threadId: "laminar-first" });
   const ask = async (text: string) => {
-    let stop = () => {};
+    let stop = () => { };
     const done = new Promise<void>((resolve, reject) => {
       stop = session.subscribe(event => {
         if (event.type === "stream.end") resolve();

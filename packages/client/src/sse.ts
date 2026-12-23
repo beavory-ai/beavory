@@ -1,86 +1,139 @@
+import type { z } from "zod";
 import { CLIENT_ERROR_CODE, TessarClientError } from "./errors.js";
-import { MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
+import { parseOutput } from "./output.js";
+import { ABORT_EVENT, MIME, HEADER, isErrorInfo, isObject } from "./transport.js";
 import type { GraphStreamEvent, StateEvent } from "./types.js";
+import type { JsonValue } from "./wire.js";
+import type { AgentTypes, GraphTypes, UntypedAgent, UntypedGraph } from "./register.js";
 
 const STATE_CHANGED = "state.changed";
-const ABORT_EVENT = "abort";
 const SSE_FIELD = { EVENT: "event", DATA: "data" } as const;
 const MAX_SSE_EVENT_CHARS = 64 * 1024 * 1024;
 const GRAPH_EVENT = {
-  RUN_START: "run.start", STEP_START: "step.start", NODE_EVENT: "node.event", NODE_END: "node.end",
-  STEP_END: "step.end", SUSPENDED: "graph.suspended", COMPLETED: "graph.completed", FAILED: "graph.failed",
+  STARTED: "graph.started", STEP_START: "step.start", NODE_PROGRESS: "node.progress", NODE_END: "node.end",
+  STEP_END: "step.end", SUSPENDED: "graph.suspended", END: "graph.end",
 } as const;
-const GRAPH_RESULT_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed" } as const;
-export interface StateStream extends AsyncIterable<StateEvent> { }
-export interface GraphEventStream extends AsyncIterable<GraphStreamEvent> { }
+const GRAPH_OUTCOME_STATUS = { SUSPENDED: "suspended", COMPLETED: "completed", FAILED: "failed", CANCELLED: "cancelled" } as const;
+const ENDED_STATUSES: readonly unknown[] = [GRAPH_OUTCOME_STATUS.COMPLETED, GRAPH_OUTCOME_STATUS.FAILED, GRAPH_OUTCOME_STATUS.CANCELLED];
+/** An execution's or Session's state events, with the ids the server sent as headers before the first event; `Output` types a completed call's output. */
+export interface StateStream<A extends AgentTypes = UntypedAgent, Output = JsonValue> extends AsyncIterable<StateEvent<A, Output>> {
+  /** The execution's stream id; `null` on a Session state stream. */
+  readonly id: string | null;
+  readonly threadId: string | null;
+  /** Aborts the execution (on a Session state stream, the Session), then closes the stream. */
+  abort(reason?: string): Promise<void>;
+}
+export interface StateStreamControl {
+  /** Used when the response names no stream id, such as a continuation whose id the caller already knows. */
+  id?: string | null;
+  abort(id: string | null, reason?: string): Promise<void>;
+  /** Called once when the stream closes. */
+  closed?(): void;
+  /** The call's outputSchema, which parses the output of a completed state. */
+  outputSchema?: z.ZodType;
+}
+export interface GraphEventStream<G extends GraphTypes = UntypedGraph> extends AsyncIterable<GraphStreamEvent<G>> { }
+export interface GraphEventStreamControl {
+  /** The run id the call sent; used when the response names none, as when a browser's CORS setup hides the header. */
+  runId: string;
+  /** Called once when the stream closes. */
+  closed?(): void;
+}
 /** Turns one SSE event into a value, or `undefined` to skip it. */
 type Parse<T> = (event: string, data: string) => T | undefined;
 
-export function stateStream(response: Response, signal?: AbortSignal): Promise<StateStream> {
-  return open(response, signal, (event, data) => event === STATE_CHANGED ? parseEvent(data) : undefined);
+/** `A` types the events as the server's registered Agent sends them; the reader checks only their envelope. */
+export async function stateStream<A extends AgentTypes = UntypedAgent, Output = JsonValue>(response: Response, signal: AbortSignal | undefined, control: StateStreamControl): Promise<StateStream<A, Output>> {
+  const body = await sseBody(response);
+  let id: string | null, threadId: string | null;
+  try { [id, threadId] = [idHeader(response, HEADER.STREAM_ID) ?? control.id ?? null, idHeader(response, HEADER.THREAD_ID)]; }
+  catch (error) { await body.cancel(); throw error; }
+  return new StateReader(body.getReader(), signal, id, threadId, control) as StateStream<A, Output>;
 }
 
-/** Every SSE event of a graph stream is a graph event named by its own `type`. */
-export function graphEventStream(response: Response, signal?: AbortSignal): Promise<GraphEventStream> {
-  return open(response, signal, (event, data) => {
-    const value = parseJson(data);
-    if (!isObject(value) || value.type !== event || !validGraphEvent(value))
-      throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
-    return value as GraphStreamEvent;
-  });
+/** Ids are sent percent-encoded, so any id fits in a header. */
+function idHeader(response: Response, name: string): string | null {
+  const value = response.headers.get(name);
+  if (value === null) return null;
+  try { return decodeURIComponent(value); }
+  catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid " + name + " header", { cause }); }
+}
+
+/** Every SSE event of a graph stream is a graph event named by its own `type`; the run's id comes from a header. */
+export async function graphEventStream<G extends GraphTypes = UntypedGraph>(response: Response, signal: AbortSignal | undefined, control: GraphEventStreamControl): Promise<GraphEventStream<G> & { readonly runId: string }> {
+  const body = await sseBody(response);
+  let runId: string;
+  try { runId = idHeader(response, HEADER.RUN_ID) ?? control.runId; }
+  catch (error) { await body.cancel(); throw error; }
+  return new GraphReader(body.getReader(), signal, runId, control.closed) as GraphEventStream<G> & { readonly runId: string };
+}
+function parseGraphEvent(event: string, data: string): GraphStreamEvent {
+  const value = parseJson(data);
+  if (!isObject(value) || value.type !== event || !validGraphEvent(value))
+    throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid graph event");
+  return value as GraphStreamEvent;
 }
 
 function validGraphEvent(value: Record<string, unknown>): boolean {
   switch (value.type) {
-    case GRAPH_EVENT.RUN_START:
-      return typeof value.graphId === "string" && typeof value.runId === "string";
+    case GRAPH_EVENT.STARTED:
+      return typeof value.graphId === "string" && typeof value.runId === "string" && typeof value.startedAt === "string";
     case GRAPH_EVENT.STEP_START:
       return Number.isInteger(value.step) && strings(value.nodes);
-    case GRAPH_EVENT.NODE_EVENT:
-      return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "data");
+    case GRAPH_EVENT.NODE_PROGRESS:
+      return Number.isInteger(value.step) && typeof value.node === "string" && Object.hasOwn(value, "progress");
     case GRAPH_EVENT.NODE_END:
       return Number.isInteger(value.step) && typeof value.node === "string" && isObject(value.update);
     case GRAPH_EVENT.STEP_END:
       return Number.isInteger(value.step) && isObject(value.state);
-    case GRAPH_EVENT.FAILED:
-      return isErrorInfo(value.error);
     case GRAPH_EVENT.SUSPENDED:
-      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.SUSPENDED &&
-        isObject(value.result.state) && Array.isArray(value.result.interrupts);
-    case GRAPH_EVENT.COMPLETED:
-      return isObject(value.result) && value.result.status === GRAPH_RESULT_STATUS.COMPLETED && isObject(value.result.state);
+      return validOutcome(value.outcome) && value.outcome.status === GRAPH_OUTCOME_STATUS.SUSPENDED;
+    case GRAPH_EVENT.END:
+      return validOutcome(value.outcome) && ENDED_STATUSES.includes(value.outcome.status);
     default: return false;
   }
+}
+
+function validOutcome(value: unknown): value is Record<string, unknown> {
+  return isObject(value) && typeof value.graphId === "string" && typeof value.runId === "string" && isObject(value.state) &&
+    Array.isArray(value.interrupts) && (value.error === null || isErrorInfo(value.error)) && typeof value.startedAt === "string";
 }
 
 function strings(value: unknown): boolean {
   return Array.isArray(value) && value.every(item => typeof item === "string");
 }
 
-async function open<T>(response: Response, signal: AbortSignal | undefined, parse: Parse<T>): Promise<AsyncIterable<T>> {
+async function sseBody(response: Response): Promise<ReadableStream<Uint8Array>> {
   if (response.headers.get(HEADER.CONTENT_TYPE)?.split(";")[0]?.trim().toLowerCase() !== MIME.SSE || !response.body) {
     await response.body?.cancel();
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Expected an SSE response body");
   }
-  return new StreamReader(response.body.getReader(), parse, signal);
+  return response.body;
 }
 
 class StreamReader<T> implements AsyncIterable<T> {
   private consumed = false;
   private cleanup?: Promise<void>;
   private readonly iterator: AsyncGenerator<T>;
-  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal) {
+  constructor(private readonly reader: ReadableStreamDefaultReader<Uint8Array>, private readonly parse: Parse<T>, private readonly signal?: AbortSignal,
+    private readonly closed?: () => void) {
     this.iterator = this.decode();
-    if (signal?.aborted) this.abort();
-    else signal?.addEventListener(ABORT_EVENT, this.abort, { once: true });
+    if (signal?.aborted) this.onAbort();
+    else signal?.addEventListener(ABORT_EVENT, this.onAbort, { once: true });
   }
-  private readonly abort = (): void => { void this.stop(); };
-  private stop(): Promise<void> {
+  private readonly onAbort = (): void => { void this.stop(); };
+  protected stop(): Promise<void> {
     return this.cleanup ??= (async () => {
-      this.signal?.removeEventListener(ABORT_EVENT, this.abort);
+      this.signal?.removeEventListener(ABORT_EVENT, this.onAbort);
+      this.closed?.();
       try { await this.reader.cancel(); } catch { /* Preserve the read/fetch failure, not a cleanup error. */ }
       finally { this.reader.releaseLock(); }
     })();
+  }
+  /** Closes the stream; a pending or later `next()` ends. */
+  protected async close(): Promise<void> {
+    await this.stop();
+    await this.iterator.return(undefined);
   }
   [Symbol.asyncIterator](): AsyncIterator<T> {
     if (this.consumed) throw new TessarClientError(CLIENT_ERROR_CODE.CONSUMER_ALREADY_ATTACHED, "Stream already has a consumer");
@@ -138,17 +191,38 @@ class StreamReader<T> implements AsyncIterable<T> {
   }
 }
 
+class StateReader extends StreamReader<StateEvent> implements StateStream {
+  constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined,
+    readonly id: string | null, readonly threadId: string | null, private readonly control: StateStreamControl) {
+    super(reader, (event, data) => event === STATE_CHANGED ? parseEvent(data, control.outputSchema) : undefined, signal, control.closed);
+  }
+  async abort(reason?: string): Promise<void> {
+    // Called outside the try: a stream with nothing to abort throws and stays open.
+    const aborting = this.control.abort(this.id, reason);
+    try { await aborting; }
+    finally { await this.close(); }
+  }
+}
+
+class GraphReader extends StreamReader<GraphStreamEvent> {
+  constructor(reader: ReadableStreamDefaultReader<Uint8Array>, signal: AbortSignal | undefined, readonly runId: string, closed?: () => void) {
+    super(reader, parseGraphEvent, signal, closed);
+  }
+}
+
 function parseJson(text: string): unknown {
   try { return JSON.parse(text); }
   catch (cause) { throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid SSE JSON", { cause }); }
 }
 
-function parseEvent(text: string): StateEvent {
+function parseEvent(text: string, outputSchema: z.ZodType | undefined): StateEvent {
   const value = parseJson(text);
   if (!isObject(value) || value.type !== STATE_CHANGED || typeof value.timestamp !== "string" ||
     !isObject(value.payload) || !isObject(value.payload.state) ||
     typeof value.payload.state.status !== "string" || !Array.isArray(value.payload.state.messages) ||
     !Array.isArray(value.payload.state.tools) || typeof value.payload.state.queuedInputs !== "number")
     throw new TessarClientError(CLIENT_ERROR_CODE.INVALID_RESPONSE, "Invalid state event envelope");
-  return value as StateEvent;
+  const event = value as StateEvent, { state } = event.payload;
+  if (!outputSchema) return event;
+  return { ...event, payload: { ...event.payload, state: { ...state, output: parseOutput(outputSchema, state.status, state.output) } } };
 }

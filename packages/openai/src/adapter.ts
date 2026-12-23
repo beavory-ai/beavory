@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import OpenAI, { OpenAIError, type ClientOptions } from "openai";
 import type {
   ResponseUsage,
@@ -11,6 +12,7 @@ import {
   assertJson,
   snapshotModelOptions,
   type JsonObject,
+  type JsonValue,
   type ModelCallContext,
   type ModelAdapter,
   type ModelChunk,
@@ -22,16 +24,43 @@ import { Parts } from "./parts.js";
 import {
   functionArguments,
   functionIdentity,
+  markConnectionRetryable,
   responseError,
+  PROVIDER_INCOMPLETE,
+  PROVIDER_REFUSAL,
+  REFUSAL_MESSAGE,
 } from "./response-error.js";
 import { decodeOutput, encodeInput } from "./codec.js";
 
 const UNSUPPORTED_OPTION = "UnsupportedOption";
 export const OPENAI_ENDPOINT = "https://api.openai.com/v1";
+/** The provider id OpenAIChat, OpenAIPlugin and OpenAIEmbedding use unless given another. */
+export const OPENAI_PROVIDER_ID = "openai";
 export const OPENAI_API = { RESPONSES: "responses", CHAT_COMPLETIONS: "chat-completions" } as const;
+/** Provider strict mode for structured output unless a request sets its own. */
+const DEFAULT_STRICT_OUTPUT = true;
+const JSON_SCHEMA_FORMAT = "json_schema";
+/** The body field each protocol uses for structured output. */
+const OUTPUT_KEY = {
+  [OPENAI_API.RESPONSES]: "text",
+  [OPENAI_API.CHAT_COMPLETIONS]: "response_format",
+} as const;
+/** Responses keeps other `text` settings (such as verbosity) beside the output format. */
+const RESPONSES_FORMAT_KEY = "format";
+const OUTPUT_OWNED_MESSAGE = " is set from the call's outputSchema";
+const OUTPUT_CHANGED_MESSAGE = "Provider request cannot change the structured output format";
+const STRICT_REQUIRED_MESSAGE =
+  "Strict structured output needs every field required: use .nullable() instead of .optional() or .default(), or set strictOutput: false. Not required: ";
+/** Keywords whose values are maps of subschemas, lists of subschemas, or one subschema. */
+const SCHEMA_MAPS = ["properties", "$defs", "definitions", "patternProperties"];
+// Subtrees under not and allOf are left as they are: closing them could change what they match.
+const SCHEMA_LISTS = ["anyOf", "oneOf", "prefixItems"];
+const SCHEMA_VALUES = ["items", "additionalProperties"];
 export interface OpenAIOptions extends ClientOptions {
   providerId?: string;
   metadataPartition?: string;
+  /** Strict mode for structured output (default true): the provider enforces the schema but rejects schemas strict mode does not support. */
+  strictOutput?: boolean;
 }
 // Connection settings must never enter either protocol's request body.
 export const clientKeys = [
@@ -56,8 +85,53 @@ export const clientKeys = [
   "provider",
   "x509Transport",
 ] as const satisfies readonly (keyof ClientOptions)[];
+function isSchema(value: unknown): value is JsonObject {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+/** The structured output part of a body: Responses `text.format`, Chat `response_format`. */
+function outputPart(body: JsonObject, api: "responses" | "chat-completions"): JsonValue | undefined {
+  const value = body[OUTPUT_KEY[api]];
+  return api === OPENAI_API.RESPONSES && isSchema(value) ? value[RESPONSES_FORMAT_KEY] : value;
+}
+/**
+ * A copy of `schema` for OpenAI strict mode: every object closed with `additionalProperties: false`
+ * (a Zod object strips unknown keys anyway) and `oneOf` sent as `anyOf`. A property missing from `required` cannot be expressed: UnsupportedOption.
+ */
+function strictSchema(schema: JsonObject): JsonObject {
+  const copy: Record<string, JsonValue> = { ...schema };
+  // Strict mode rejects oneOf. Zod renders it only for discriminated unions, whose branches never overlap, so anyOf means the same.
+  if (Array.isArray(copy.oneOf) && !("anyOf" in copy)) {
+    const { oneOf, ...rest } = copy;
+    return strictSchema({ ...rest, anyOf: oneOf });
+  }
+  for (const key of SCHEMA_MAPS) {
+    const map = copy[key];
+    if (isSchema(map))
+      copy[key] = Object.fromEntries(
+        Object.entries(map).map(([name, value]) => [name, isSchema(value) ? strictSchema(value) : value]),
+      );
+  }
+  for (const key of SCHEMA_LISTS) {
+    const list = copy[key];
+    if (Array.isArray(list))
+      copy[key] = list.map((value) => (isSchema(value) ? strictSchema(value) : value));
+  }
+  for (const key of SCHEMA_VALUES) {
+    const value = copy[key];
+    if (isSchema(value)) copy[key] = strictSchema(value);
+  }
+  if (copy.type === "object" || (Array.isArray(copy.type) && copy.type.includes("object"))) {
+    const required = Array.isArray(copy.required) ? copy.required : [];
+    const missing = Object.keys(isSchema(copy.properties) ? copy.properties : {}).find(
+      (name) => !required.includes(name),
+    );
+    if (missing !== undefined) fail(UNSUPPORTED_OPTION, STRICT_REQUIRED_MESSAGE + missing);
+    if (!("additionalProperties" in copy)) copy.additionalProperties = false;
+  }
+  return copy;
+}
 export function createClient(options: OpenAIOptions): OpenAI {
-  const { providerId, metadataPartition, ...clientOptions } = options;
+  const { providerId, metadataPartition, strictOutput, ...clientOptions } = options;
   return new OpenAI(clientOptions);
 }
 export function validateRequest(
@@ -103,6 +177,17 @@ export function validateRequest(
           ? " is owned by the connection or Agent runtime"
           : " is owned by the model connection or Agent runtime"),
       );
+  const developer = request.options?.[OUTPUT_KEY[api]];
+  if (
+    request.output &&
+    developer !== undefined &&
+    (api === OPENAI_API.CHAT_COMPLETIONS || !isSchema(developer) || RESPONSES_FORMAT_KEY in developer)
+  )
+    fail(
+      UNSUPPORTED_OPTION,
+      (api === OPENAI_API.RESPONSES ? OUTPUT_KEY[api] + "." + RESPONSES_FORMAT_KEY : OUTPUT_KEY[api]) +
+      OUTPUT_OWNED_MESSAGE,
+    );
   validateLoopOptions(request.options ?? {}, api);
 }
 function validateLoopOptions(
@@ -153,6 +238,7 @@ function usage(value: ResponseUsage | null | undefined) {
 }
 export class OpenAIAdapter implements ModelAdapter {
   protected readonly client: OpenAI;
+  private readonly strictOutput: boolean;
   constructor(
     options: OpenAIOptions,
     readonly ref: ModelRef,
@@ -160,17 +246,40 @@ export class OpenAIAdapter implements ModelAdapter {
     readonly connection?: ModelConnectionDescriptor,
   ) {
     this.client = client ?? createClient(options);
+    this.strictOutput = options.strictOutput ?? DEFAULT_STRICT_OUTPUT;
+  }
+  /** The native structured output field, set after the request options so it cannot be replaced. Throws UnsupportedOption for a schema strict mode cannot take. */
+  protected outputBody(
+    request: ModelRequest,
+    api: "responses" | "chat-completions",
+  ): JsonObject {
+    if (!request.output) return {};
+    const strict = request.output.strict ?? this.strictOutput;
+    let schema = request.output.jsonSchema;
+    if (strict) {
+      const { $schema: _dialect, ...rest } = strictSchema(schema);
+      schema = rest;
+    }
+    const format = { name: request.output.name, schema, strict };
+    const developer = request.options?.[OUTPUT_KEY[api]];
+    return api === OPENAI_API.RESPONSES
+      ? {
+        [OUTPUT_KEY[api]]: {
+          ...(isSchema(developer) ? developer : {}),
+          [RESPONSES_FORMAT_KEY]: { type: JSON_SCHEMA_FORMAT, ...format },
+        },
+      }
+      : { [OUTPUT_KEY[api]]: { type: JSON_SCHEMA_FORMAT, json_schema: format } };
   }
   protected async prepareBody(
     body: object,
     api: "responses" | "chat-completions",
     context: ModelCallContext,
+    structured: boolean,
   ): Promise<JsonObject> {
     if (!context.prepareRequest) return body as JsonObject;
-    const prepared = await context.prepareRequest(
-      api,
-      snapshotModelOptions(body),
-    );
+    const snapshot = snapshotModelOptions(body);
+    const prepared = await context.prepareRequest(api, snapshot);
     context.signal.throwIfAborted();
     try {
       assertJson(prepared);
@@ -184,6 +293,8 @@ export class OpenAIAdapter implements ModelAdapter {
         UNSUPPORTED_OPTION,
         "Provider request cannot change the model or disable streaming",
       );
+    if (structured && !isDeepStrictEqual(outputPart(prepared, api), outputPart(snapshot, api)))
+      fail(UNSUPPORTED_OPTION, OUTPUT_CHANGED_MESSAGE);
     // Native OpenRouter routing may use a body field named provider; it is not
     // the SDK client's workload-identity provider option at this boundary.
     for (const key of [
@@ -199,6 +310,7 @@ export class OpenAIAdapter implements ModelAdapter {
   validate(request: ModelRequest): void {
     try {
       validateRequest(request, this.ref, OPENAI_API.RESPONSES);
+      this.outputBody(request, OPENAI_API.RESPONSES);
       encodeInput(request, this.connection);
     } catch (error) {
       errorInfo(error, { source: "tessar", ...this.ref });
@@ -238,9 +350,11 @@ export class OpenAIAdapter implements ModelAdapter {
             }
             : {}),
           stream: true,
+          ...this.outputBody(request, OPENAI_API.RESPONSES),
         },
         OPENAI_API.RESPONSES,
         context,
+        request.output !== undefined,
       );
       const stream = await this.client.responses.create(
         body as unknown as ResponseCreateParamsStreaming,
@@ -274,11 +388,11 @@ export class OpenAIAdapter implements ModelAdapter {
             break;
           case "response.output_item.added":
             if (event.item.type === "function_call") {
-              functionIdentity(this.ref, event.item.call_id, event.item.name);
               yield* parts.start(
                 "tool.call",
                 event.item.id ?? event.item.call_id,
                 "provider",
+                functionIdentity(this.ref, event.item.call_id, event.item.name),
               );
             }
             break;
@@ -357,7 +471,7 @@ export class OpenAIAdapter implements ModelAdapter {
                       "observed",
                     );
               } else if (item.type === "reasoning") {
-                for (const [index, content] of item.summary.entries())
+                for (const [index, content] of (item.summary ?? []).entries())
                   yield* parts.end(
                     "reasoning",
                     item.id + ":summary:" + index,
@@ -377,6 +491,16 @@ export class OpenAIAdapter implements ModelAdapter {
               }
             }
             yield { type: "usage", usage: normalized };
+            if (request.output)
+              for (const item of event.response.output)
+                if (item.type === "message")
+                  for (const content of item.content)
+                    if (content.type === "refusal")
+                      throw responseError(
+                        this.ref,
+                        REFUSAL_MESSAGE + content.refusal,
+                        PROVIDER_REFUSAL,
+                      );
             yield {
               type: "response",
               response: {
@@ -404,7 +528,7 @@ export class OpenAIAdapter implements ModelAdapter {
               (event.response.incomplete_details?.reason
                 ? `OpenAI response did not complete: ${event.response.incomplete_details.reason}`
                 : "OpenAI response did not complete"),
-              event.response.error?.code ?? "ProviderIncomplete",
+              event.response.error?.code ?? PROVIDER_INCOMPLETE,
             );
           case "error":
             throw responseError(
@@ -418,10 +542,11 @@ export class OpenAIAdapter implements ModelAdapter {
         throw responseError(
           this.ref,
           "OpenAI stream ended before completion",
-          "ProviderIncomplete",
+          PROVIDER_INCOMPLETE,
         );
     } catch (error) {
       if (context.signal.aborted) throw context.signal.reason;
+      markConnectionRetryable(error);
       errorInfo(error, {
         source: error instanceof OpenAIError ? "provider" : "tessar",
         ...this.ref,

@@ -79,16 +79,16 @@ export function normalizeCatalog(
         },
         pricing: cost
           ? {
-              currency: "USD",
-              basis: "million-tokens",
-              type: conditions.length ? "tiered" : "flat",
-              input: rate(cost.input),
-              output: rate(cost.output),
-              cacheRead: rate(cost.cache_read),
-              cacheWrite: rate(cost.cache_write),
-              reasoning: rate(cost.reasoning),
-              ...(conditions.length ? { tiers: conditions } : {}),
-            }
+            currency: "USD",
+            basis: "million-tokens",
+            type: conditions.length ? "tiered" : "flat",
+            input: rate(cost.input),
+            output: rate(cost.output),
+            cacheRead: rate(cost.cache_read),
+            cacheWrite: rate(cost.cache_write),
+            reasoning: rate(cost.reasoning),
+            ...(conditions.length ? { tiers: conditions } : {}),
+          }
           : null,
       };
     }

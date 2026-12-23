@@ -80,9 +80,17 @@ const workspace = new WorkspacePlugin({
 ```
 
 Set a tool to `false` to disable it; `exec_command: false` also removes
-`stop_command` and `command_output`. `name` changes the name advertised to the
+`stop_command` and `command_output`. `exec_command` also accepts `true` for its
+defaults. Any value other than `true`, `false` or an options object, such as
+`null`, throws `InvalidConfiguration`. `name` changes the name advertised to the
 model. `reconcile` takes the callback for that tool. Tools omitted from
 `tools` use their original names and default settings.
+
+The package declares the six tools in core's `ToolMap` under their default
+names, so a typed Agent's state, `tool.progress` and `tool.end` events and
+tool records carry each tool's output type (and `exec_command`'s progress type)
+with no code in your application. A renamed tool still runs, but the types list
+it under its default name.
 
 ## Paths and `confine`
 
@@ -171,6 +179,14 @@ limit is reached first. It drains all output from the child process and sets
 `truncated` to `true` when it drops output. It favors complete lines and keeps
 a partial tail if no complete line fits. Output is decoded as UTF-8.
 
+While the command runs, the tool reports its output as it arrives through
+`context.progress()` (core's `tool.progress` event), as
+`{ stream: "stdout" | "stderr", text }`. Reads are gathered and sent once they
+reach 8 KiB or after 100 ms, and a character cut between reads arrives whole. Progress covers only the first `maxOutputBytes` of output per call, the
+most the result keeps, so a large output cannot flood a stream consumer; after
+that, output reaches only the result, which then has `truncated: true`. The
+result is unchanged. A background command reports no progress.
+
 Set `shell` to select a different executable (see the defaults table),
 `timeoutMs` to set the execution deadline (default 30,000 ms), and
 `maxOutputBytes` to change the shared byte cap. A timeout throws
@@ -178,7 +194,9 @@ Set `shell` to select a different executable (see the defaults table),
 command exits, times out or is aborted, the processes it started are stopped
 with it: through the sandbox's `kill()`, or on macOS and Linux hosts through
 the command's process group, so background processes (`cmd &`, `nohup`) do not
-outlive the call.
+outlive the call. The call returns when the command exits: output that a
+background process still holds open is read for at most half a second more,
+then dropped.
 
 ```ts
 // Register only this tool on an Agent.
@@ -217,7 +235,9 @@ is still running. When the command exits, the plugin adds a message to the
 Session with the `jobId` and the exit code, naming `command_output`, which
 starts a new turn if the agent is idle. `stop_command` takes a `jobId` and
 stops that command and the processes it started. Stopping a command does not
-send that message.
+send that message. Stopping waits at most 2 seconds for the command's output
+to end: a process that left the command's process group (or, on Windows,
+outlived its shell) may survive and is no longer read.
 
 Background commands belong to the Session that started them. A Session can only
 stop its own commands. When the Session closes, or the Controller shuts down,
@@ -294,8 +314,7 @@ const applyPatch = createApplyPatch({
 ```
 
 An incomplete path list leaves recovery unknown. Normal tool calls record their
-existing `toolExecutionId` as the recovery key. Older patch executions without
-that key continue to recover as unknown if the outcome was interrupted.
+existing `toolExecutionId` as the recovery key.
 
 ## `edit_file`
 
@@ -351,26 +370,3 @@ await session.recover({ streamId });
 ```
 
 The application can also page through `thread.listToolExecutions({ status: "interrupted" })` and match the record's `streamId`. The original workspace must still be accessible when recovery runs. The callback runs when Tessar reconciles an interrupted edit. Regular edits reuse the existing checkpoint's idempotency key field. An unresolved edit remains `unknown` when the callback is omitted or the file can no longer be verified.
-
-## Migrating from 0.2
-
-- `new WorkspacePlugin(root, options)` becomes `new WorkspacePlugin({ root, ...options })`.
-  The `configurationId` for the same root and tools is unchanged, so a
-  checkpoint interrupted while `exec_command` was off (the 0.2 default) still
-  resumes. A checkpoint interrupted while `exec_command` was enabled cannot
-  resume after the upgrade (`ResumeIncompatible`), because the tool's schema
-  changed. Likewise, a 0.3 checkpoint saved with the defaults cannot resume if
-  `exec_command` is disabled later, since the plugin's command hooks are part
-  of it.
-- `exec_command` (with `stop_command` and `command_output`) is now on by
-  default. Set `tools: { exec_command: false }` to keep the 0.2 behavior.
-  `exec_command: true` is still accepted.
-- `tools.exec_command.sandbox` is removed. Pass a sandbox to the plugin instead:
-  `sandbox: true` becomes `sandbox: new LocalSandbox({ root })`, and
-  `sandbox: { allowedDomains, denyRead }` becomes
-  `new LocalSandbox({ root, allowedDomains, denyRead })`. With a sandbox the
-  file tools are confined by default.
-- A background call returns `{ jobId }` without `outputPath`; the model reads the
-  output with `command_output({ jobId })` instead of `read_file`.
-- `createReadFile`, `createEditFile`, `createApplyPatch` and `createExecCommand`
-  take exactly one of `root` or `sandbox`.

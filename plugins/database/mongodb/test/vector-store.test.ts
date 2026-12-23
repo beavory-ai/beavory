@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { MongoServerError, type Db } from "mongodb";
+import { z } from "zod";
+import { TessarRagError, type VectorFilter } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
 
-function fixture() {
+function fixture(metadataSchema?: z.ZodType<any, any>) {
   const collections = new Map<string, any>();
   const client = { startSession: vi.fn(), connect: vi.fn(), close: vi.fn() };
   const session = {
@@ -18,6 +20,7 @@ function fixture() {
     if (key === "$text") return true;
     if (value?.$in) return value.$in.includes(row[key]);
     if (value?.$all) return value.$all.every((v: string) => row[key].includes(v));
+    if (value?.$gt !== undefined) return row[key] > value.$gt;
     return row[key] === value;
   });
   const db = {
@@ -53,7 +56,7 @@ function fixture() {
     })
   };
   const embedding = { ref: { providerId: "test", modelId: "v1" }, embedDocuments: vi.fn(async (contents: readonly unknown[]) => contents.map(() => [1, 0])), embedQuery: vi.fn(async () => [1, 0]) };
-  const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding });
+  const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding, ...(metadataSchema ? { metadataSchema } : {}) });
   const content = { text: "hello world", format: "text" as const, metadata: { "a.$b": null, nested: { a: 1 } }, source: { uri: "doc", page: 1 } };
   const data = () => [...collections.values()].find(c => c.collectionName !== "tessar_vector_collections");
   return { store, db, collections, client, session, embedding, content, data };
@@ -75,14 +78,14 @@ describe("MongoDBVectorStore", () => {
     const ids = await f.store.insert([f.content, { ...f.content, text: "second" }]);
     expect(ids).toHaveLength(2);
     expect(await f.store.get(ids[0]!)).toMatchObject({ id: ids[0], content: f.content, vector: [1, 0] });
-    expect((await f.store.list()).map(r => r.id)).toEqual(ids);
+    expect((await f.store.list()).items.map(r => r.id)).toEqual(ids);
     expect(await f.store.info()).toMatchObject({ dimensions: 2 });
     expect(f.data().rows[0].filterTokens).toContain('["metadata","a.$b",null]');
     expect(f.data().rows[0].filterTokens).not.toContain('["metadata","nested",{"a":1}]');
     expect(f.data().createSearchIndex).not.toHaveBeenCalled();
     expect(f.session.endSession).toHaveBeenCalledTimes(1);
     await f.store.close(); await f.store.close();
-    await expect(f.store.get(ids[0]!)).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.get(ids[0]!)).rejects.toMatchObject({ code: "Disposed" });
     expect(f.client.connect).not.toHaveBeenCalled(); expect(f.client.close).not.toHaveBeenCalled();
   });
 
@@ -91,7 +94,7 @@ describe("MongoDBVectorStore", () => {
     const error = new MongoServerError({ message: "duplicate", code: 11000 }); f.data().insertMany.mockRejectedValueOnce(error);
     await expect(f.store.insert([f.content])).rejects.toBe(error);
     expect(await f.store.info()).toMatchObject({ dimensions: null });
-    expect(await f.store.list()).toEqual([]);
+    expect((await f.store.list()).items).toEqual([]);
     expect(f.session.endSession).toHaveBeenCalledOnce();
     await f.store.insert([f.content]);
     expect(f.data().rows[0].sequence).toBe(1);
@@ -110,9 +113,9 @@ describe("MongoDBVectorStore", () => {
 
   it("uses typed AND tokens for list and delete without interpreting arbitrary keys", async () => {
     const f = fixture(); const ids = await f.store.insert([f.content, { ...f.content, metadata: {} }]);
-    expect((await f.store.list({ filter: { metadata: { "a.$b": null }, source: { page: 1 } } })).map(r => r.id)).toEqual([ids[0]]);
+    expect((await f.store.list({ filter: { metadata: { "a.$b": null }, source: { page: 1 } } })).items.map(r => r.id)).toEqual([ids[0]]);
     expect(await f.store.delete({ filter: { metadata: { "a.$b": null } } })).toBe(1);
-    expect((await f.store.list()).map(r => r.id)).toEqual([ids[1]]);
+    expect((await f.store.list()).items.map(r => r.id)).toEqual([ids[1]]);
   });
 
   it("checks vector index readiness each call, filters before exact topK and approximates unfiltered search", async () => {
@@ -122,7 +125,7 @@ describe("MongoDBVectorStore", () => {
     const index = f.data().indexes[0]; expect(index.type).toBe("vectorSearch"); index.queryable = true;
     delete index.type;
     f.data().results = [{ _id: id, score: 0.75 }, { _id: "deleted", score: 1 }];
-    const result = await f.store.search("hello", { topK: 2, score_threshold: 0.5, filter: { metadata: { "a.$b": null } } });
+    const result = await f.store.search("hello", { topK: 2, scoreThreshold: 0.5, filter: { metadata: { "a.$b": null } } });
     expect(result).toEqual([expect.objectContaining({ id, score: 0.5, content: f.content })]);
     expect(f.data().pipeline[0]).toEqual({ $vectorSearch: expect.objectContaining({ exact: true, limit: 2, filter: { $and: [{ filterTokens: { $eq: '["metadata","a.$b",null]' } }] } }) });
     expect(f.data().pipeline[0].$vectorSearch).not.toHaveProperty("numCandidates");
@@ -137,11 +140,9 @@ describe("MongoDBVectorStore", () => {
     index.statusDetail[0].mainIndex.definitionVersion.version = 2;
     await expect(f.store.search("hello")).resolves.toHaveLength(1);
     expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: false, limit: 5, numCandidates: 100 });
-    await f.store.search("hello", { topK: 600 });
-    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: false, limit: 600, numCandidates: 10000 });
-    await f.store.search("hello", { topK: 10001 });
-    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: true, limit: 10001 });
-    expect(f.data().pipeline[0].$vectorSearch).not.toHaveProperty("numCandidates");
+    await f.store.search("hello", { topK: 1000 });
+    expect(f.data().pipeline[0].$vectorSearch).toMatchObject({ exact: false, limit: 1000, numCandidates: 10000 });
+    await expect(f.store.search("hello", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     index.latestDefinition = { fields: [] };
     await expect(f.store.search("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.data().createSearchIndex).toHaveBeenCalledOnce();
@@ -149,9 +150,9 @@ describe("MongoDBVectorStore", () => {
 
   it("uses explicit BM25/token mapping and never embeds lexical searches", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().indexes[0]; expect(index.definition.mappings.fields.text.similarity).toEqual({ type: "bm25" }); index.queryable = true;
-    await f.store.searchBM25("hello -world", { filter: { source: { page: 1 } } });
+    await f.store.searchText("hello -world", { filter: { source: { page: 1 } } });
     expect(f.data().pipeline[0].$search.compound.filter).toEqual([{ equals: { path: "filterTokens", value: '["source","page",1]' } }]);
     await f.store.searchNative('hello -world "phrase"');
     expect(f.data().createIndex).toHaveBeenCalledWith({ text: "text" }, { name: "tessar_native", default_language: "none" });
@@ -161,21 +162,28 @@ describe("MongoDBVectorStore", () => {
 
   it("accepts MongoDB's explicit default string mapping and rejects changed scoring fields", async () => {
     const f = fixture(); await f.store.insert([f.content]);
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidState" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidState" });
     const index = f.data().indexes[0];
     index.latestDefinition = structuredClone(index.definition);
     Object.assign(index.latestDefinition.mappings.fields.text, { indexOptions: "offsets", store: true, norms: "include" });
     index.queryable = true;
-    await expect(f.store.searchBM25("hello")).resolves.toEqual([]);
+    await expect(f.store.searchText("hello")).resolves.toEqual([]);
     index.latestDefinition.mappings.fields.text.norms = "omit";
-    await expect(f.store.searchBM25("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.searchText("hello")).rejects.toMatchObject({ code: "InvalidConfiguration" });
   });
 
   it("rejects oversized tokens and invalid options before any provider I/O", async () => {
     const f = fixture();
     await expect(f.store.insert([{ ...f.content, metadata: { huge: "é".repeat(17000) } }])).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(f.store.search("x", { score_threshold: 2 })).rejects.toMatchObject({ code: "InvalidData" });
-    await expect(f.store.list({ filter: { metadata: { bad: [] } } } as any)).rejects.toMatchObject({ code: "InvalidData" });
+    await expect(f.store.search("x", { scoreThreshold: 2 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.list({ filter: { metadata: { bad: [] } } } as any)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    await expect(f.store.list({ filter: { metadata: { huge: "é".repeat(17000) } } })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const options of [null, { limit: 0 }, { limit: 201 }, { limit: "1" }, { cursor: 1 }, { offset: 1 }])
+      await expect(f.store.list(options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const selector of [{}, { ids: [] }, { ids: [""] }, { filter: {} }, { ids: ["a"], filter: { source: { page: 1 } } }])
+      await expect(f.store.delete(selector as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    for (const options of [null, { topK: 0 }, { filter: { metadata: { x: undefined } } }, { scoreThreshold: 0.5 }])
+      await expect(f.store.searchText("x", options as never)).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.embedding.embedDocuments).not.toHaveBeenCalled(); expect(f.embedding.embedQuery).not.toHaveBeenCalled();
   });
 
@@ -197,7 +205,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); await f.store.insert([f.content]);
     f.embedding.embedDocuments.mockResolvedValueOnce([[1, 0, 0]]);
     await expect(f.store.insert([f.content])).rejects.toMatchObject({ code: "InvalidData" });
-    expect((await f.store.list())).toHaveLength(1);
+    expect((await f.store.list()).items).toHaveLength(1);
     expect(f.data().insertMany).toHaveBeenCalledWith(expect.any(Array), { session: f.session, ordered: true });
     expect(f.session.withTransaction).toHaveBeenCalledWith(expect.any(Function), {
       readConcern: { level: "snapshot" }, writeConcern: { w: "majority" }, readPreference: "primary",
@@ -209,7 +217,7 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); await f.store.insert([f.content]);
     const namespaced = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, namespace: "other" });
     const other = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, collection: "other" });
-    expect(await namespaced.list()).toEqual([]); expect(await other.list()).toEqual([]);
+    expect((await namespaced.list()).items).toEqual([]); expect((await other.list()).items).toEqual([]);
     expect([...f.collections.keys()]).toContain("other_tessar_vector_collections");
     const mismatch = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: { ...f.embedding, ref: { providerId: "test", modelId: "v2" } } });
     await expect(mismatch.info()).rejects.toMatchObject({ code: "InvalidConfiguration" });
@@ -230,5 +238,130 @@ describe("MongoDBVectorStore", () => {
     const f = fixture(); f.db.collection.mockClear();
     expect(() => new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, namespace })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
     expect(f.db.collection).not.toHaveBeenCalled();
+  });
+
+  it("parses metadata with metadataSchema before any provider or database write and stores the output", async () => {
+    const f = fixture(z.object({ team: z.string().transform(team => team.toUpperCase()), year: z.number().int() }));
+    const error = await f.store.insert([
+      { text: "good", format: "text", metadata: { team: "core", year: 2026 } },
+      { text: "bad", format: "text", metadata: { team: 1, year: "x" } },
+    ]).catch((error: unknown) => error);
+    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({ code: "InvalidData", details: { target: "metadata", index: 1, issues: ["team: expected string", "year: expected number"] } });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect(f.data().insertMany).not.toHaveBeenCalled();
+    const [id] = await f.store.insert([{ text: "good", format: "text", metadata: { team: "core", year: 2026 } }]);
+    expect((await f.store.get(id!))?.content.metadata).toEqual({ team: "CORE", year: 2026 });
+    expect(f.data().rows[0].filterTokens).toContain('["metadata","team","CORE"]');
+    expect((await f.store.list({ filter: { metadata: { team: "CORE" } } })).items.map(r => r.id)).toEqual([id]);
+  });
+
+  it("pages by keyset sequence with opaque cursors and rejects bad or foreign cursors as InvalidData", async () => {
+    const f = fixture();
+    const ids = await f.store.insert([1, 2, 3, 4, 5].map(n => ({ text: "r" + n, format: "text" as const, metadata: {} })));
+    const seen: string[] = [];
+    let page = await f.store.list({ limit: 2 });
+    seen.push(...page.items.map(r => r.id));
+    expect(page.nextCursor).toEqual(expect.any(String));
+    await f.store.delete({ ids: [ids[0]!, ids[3]!] });
+    const added = await f.store.insert([{ text: "n", format: "text", metadata: {} }]);
+    while (page.nextCursor !== null) {
+      page = await f.store.list({ limit: 2, cursor: page.nextCursor });
+      seen.push(...page.items.map(r => r.id));
+    }
+    expect(seen).toEqual([ids[0], ids[1], ids[2], ids[4], ...added]);
+    const all = await f.store.list({ limit: 4 });
+    expect(all.items).toHaveLength(4);
+    expect(all.nextCursor).toBeNull();
+    const foreign = Buffer.from(JSON.stringify(["other", 1])).toString("base64url");
+    for (const cursor of ["", "garbage", "2", foreign, Buffer.from(JSON.stringify(["default", 0])).toString("base64url")])
+      await expect(f.store.list({ cursor })).rejects.toMatchObject({ code: "InvalidData" });
+  });
+
+  it("parses async metadataSchema refinements and transforms, and names target and index for non-object output", async () => {
+    const f = fixture(z.object({ team: z.string().refine(async team => team !== "blocked").transform(async team => team.toUpperCase()) }));
+    await expect(f.store.insert([{ text: "a", format: "text", metadata: { team: "core" } }, { text: "b", format: "text", metadata: { team: "blocked" } }]))
+      .rejects.toMatchObject({ code: "InvalidData", details: { target: "metadata", issues: ["team: custom"], index: 1 } });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    const [id] = await f.store.insert([{ text: "a", format: "text", metadata: { team: "core" } }]);
+    expect((await f.store.get(id!))?.content.metadata).toEqual({ team: "CORE" });
+    const arrays = fixture(z.any().transform(() => [1]));
+    const error = await arrays.store.insert([{ text: "a", format: "text", metadata: {} }]).catch((error: unknown) => error);
+    expect(TessarRagError.isInstance(error)).toBe(true);
+    expect(error).toMatchObject({
+      code: "InvalidData", message: "metadata does not match its schema: result: expected object",
+      details: { target: "metadata", issues: ["result: expected object"], index: 0 }
+    });
+    expect(arrays.data().insertMany).not.toHaveBeenCalled();
+  });
+
+  const UNSTORABLE = ["value: expected text without U+0000 or lone surrogates"];
+
+  it("rejects a batch whose last content holds U+0000 or an oversized filter value before embedding", async () => {
+    const f = fixture();
+    await expect(f.store.insert([f.content, { ...f.content, metadata: { note: "a\u0000b" } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 1 },
+    });
+    await expect(f.store.insert([f.content, { ...f.content, metadata: { note: "x".repeat(40000) } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "metadata", index: 1 },
+    });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect((await f.store.list()).items).toEqual([]);
+  });
+
+  it("rejects lone surrogates in text, metadata keys and source, and in queries", async () => {
+    const f = fixture();
+    for (const bad of [{ ...f.content, text: "a\uD800b" }, { ...f.content, metadata: { ["k\uDC00"]: 1 } }, { ...f.content, source: { uri: "doc\uD800" } }])
+      await expect(f.store.insert([bad])).rejects.toMatchObject({ code: "InvalidData", details: { issues: UNSTORABLE, index: 0 } });
+    for (const query of ["a\u0000", "a\uD800"])
+      for (const search of [f.store.search, f.store.searchText, f.store.searchNative])
+        await expect(search.call(f.store, query)).rejects.toMatchObject({ code: "InvalidData", details: { target: "input", issues: UNSTORABLE } });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect(f.embedding.embedQuery).not.toHaveBeenCalled();
+  });
+
+  it("limits topK to 1000 and vectors to 8192 dimensions", async () => {
+    const f = fixture();
+    for (const search of [f.store.search, f.store.searchText, f.store.searchNative])
+      await expect(search.call(f.store, "q", { topK: 1001 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    f.embedding.embedDocuments.mockImplementationOnce(async contents => contents.map(() => Array.from({ length: 8193 }, () => 1)));
+    await expect(f.store.insert([f.content])).rejects.toMatchObject({ code: "InvalidData" });
+    expect((await f.store.list()).items).toEqual([]);
+    expect((await f.store.info()).dimensions).toBeNull();
+  });
+
+  it("rejects every call with Disposed after close", async () => {
+    const f = fixture();
+    await f.store.close(); await f.store.close();
+    for (const call of [
+      () => f.store.insert([f.content]), () => f.store.info(), () => f.store.get("id"), () => f.store.list(), () => f.store.search("a"),
+      () => f.store.searchText("a"), () => f.store.searchNative("a"), () => f.store.delete({ ids: ["id"] }),
+    ])
+      await expect(call()).rejects.toSatisfy(error => TessarRagError.isInstance(error) && error.code === "Disposed");
+  });
+
+  it("rejects filters with unstorable text or an oversized token as InvalidConfiguration", async () => {
+    const f = fixture();
+    for (const filter of [
+      { metadata: { note: "a\u0000b" } }, { metadata: { ["k\uD800"]: 1 } }, { source: { uri: "doc\uDC00" } },
+      { metadata: { note: "x".repeat(40000) } }, { source: { uri: "u".repeat(40000) } },
+    ] as VectorFilter[])
+      for (const call of [() => f.store.list({ filter }), () => f.store.search("a", { filter }), () => f.store.searchText("a", { filter }),
+      () => f.store.searchNative("a", { filter }), () => f.store.delete({ filter })])
+        await expect(call()).rejects.toMatchObject({ code: "InvalidConfiguration" });
+    expect(f.db.createCollection).not.toHaveBeenCalled();
+  });
+
+  it("rejects an oversized source value and unstorable metadataSchema output before embedding", async () => {
+    const f = fixture();
+    await expect(f.store.insert([{ ...f.content, source: { uri: "u".repeat(40000) } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "input", index: 0 },
+    });
+    const parsed = fixture(z.object({ note: z.string().transform(note => note + "\u0000") }));
+    await expect(parsed.store.insert([{ ...parsed.content, metadata: { note: "x" } }])).rejects.toMatchObject({
+      code: "InvalidData", details: { target: "metadata", issues: UNSTORABLE, index: 0 },
+    });
+    expect(f.embedding.embedDocuments).not.toHaveBeenCalled();
+    expect(parsed.embedding.embedDocuments).not.toHaveBeenCalled();
   });
 });

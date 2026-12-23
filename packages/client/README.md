@@ -3,7 +3,7 @@
 Typed HTTP/SSE access to a Tessar server from a browser or Node.js. Uses native fetch; no UI framework dependency.
 
 ```sh
-pnpm add @tessar/client
+pnpm add @tessar/client zod
 ```
 
 ```ts
@@ -18,42 +18,43 @@ const client = new TessarClient({
 const agents = await client.listAgents();
 const agent = client.getAgent(agents[0]!.id);
 const result = await agent.generate("Hello");
+if (result.status !== "completed") console.error(result.status, result.error);
 
 for await (const event of await agent.stream("Explain the result")) {
   console.log(event.payload.state);
 }
 ```
 
-Each direct Agent call starts its own execution with a new Thread. For a continuing conversation, use `agent.sessions` on an Agent the server registered through a Controller (its descriptor has `links.sessions`), described in the [client guide](../../examples/guide/docs/client.md).
+Each direct Agent call with new input starts its own execution with a new Thread. As in core, `generate` and `stream` also take `{ resume: { interrupt, value } }` to answer a pending interrupt (pass the outcome's `interrupt` as is) and `{ recover: { threadId, streamId } }` to continue or retry an execution of an Agent registered through a Controller. For a continuing conversation, use `agent.sessions` on an Agent the server registered through a Controller (its descriptor has `links.sessions`), described in the [client guide](../../examples/guide/docs/client.md).
 
 ## Configuration and resources
 
-`baseURL` is required and includes any integration prefix: `https://example.com/tessar` calls `/tessar/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime or peer dependencies: installing it does not install `@tessar/core`, `@tessar/server` or `zod`. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests.
+`baseURL` is required and includes any integration prefix: `https://example.com/tessar` calls `/tessar/api/...`. Optional `headers`, `credentials` and a native-compatible `fetch` override apply to JSON and SSE requests. Authentication and CORS policy belong to the application/server. This package has no runtime dependencies and one peer, `zod`, for `outputSchema`: installing it does not install `@tessar/core` or `@tessar/server`, and it imports nothing from zod at run time. Its JSON request/response types are self-contained; core is used only as a compatibility oracle in repository tests. To type the handles from your server, declare `declare module "@tessar/client" { interface Register { tessar: typeof tessar } }` once with a type-only import of your `Tessar`; see [Types from your server](../../examples/guide/docs/client.md#types-from-your-server).
 
 `getAgent`, `agent.sessions.get` and `session.thread.get` construct local handles without fetching or creating server resources. Call `info()` to fetch their descriptors. `agent.sessions.create` and thread `create/switch/fork` return handles using the response ID without a second request. Lists retain the server's arrays or `{ items, nextCursor }` pages.
 
 | Resource | Methods |
 | --- | --- |
 | Client | listAgents, getAgent, listGraphs, getGraph |
-| Agent | info, listTool, generate, stream, resume, sendSignal, abort; sessions.create/get/list; records.append/get/list |
-| Session | info, close, followUp, resume, recover, abort; queue.info; model.info/list/switch/setEffort; state.get/stream |
+| Agent | info, listTools, generate, stream, sendSignal, abort; sessions.create/get/list; records.append/get/list |
+| Session | info, dispose, followUp, resume, recover, sendSignal, abort; queue.count/isEmpty; model.info/list/switch/setEffort; state.get/stream |
 | Session thread | create, get, list, switch, rename, fork, delete, purge |
 | Graph | info, run, stream; runs.get/list |
-| Graph run | info, steps, resume, resumeStream, delete |
+| Graph run | info, steps, abort, delete |
 | Thread | info, snapshot, getHistory, listCheckpoints, getCheckpoint, getStream, getInterrupt, listStreams, listTurns, listModelAttempts, listToolExecutions, listInterrupts |
 
-All network operations accept an optional `signal`, combined with domain options where present. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
+All network operations accept an optional `signal`, combined with domain options where present. Session `followUp`, `resume` and `recover` take core's Session call options (`model`, `modelOptions`, `context`, `limits`, `outputSchema`); Agent calls also take `scope`, and `id` for new input. As in core, `outputSchema` is a Zod schema: the client sends it as JSON Schema within the server's limits and parses a completed `output` with it, so `output` is typed; a completed `output` that fails it rejects with `InvalidResponse`. Graph `run` and `stream` take the run's input, `{ resume: { runId, answers } }` or `{ recover: { runId } }`, with the graph's call options (`runId`, `maxSteps`, `scope`, `context`); aborting their `signal` aborts the run on the server, which answers its `cancelled` outcome. Inputs contain JSON data, model IDs/refs and encoded messages, not executable plugins/model adapters. Responses are JSON DTOs, not core class instances. Execution and record timestamps remain strings.
 
 ## Streams and errors
 
-`await graph.stream(...)` and `await run.resumeStream(...)` return a single-consumer `AsyncIterable<GraphStreamEvent>`: every graph event in order, starting with `run.start`. Leaving it does not cancel the run.
+`await graph.stream(...)` returns a single-consumer `AsyncIterable<GraphStreamEvent>` with the run's `runId`, from the `tessar-run-id` header: every graph event in order, starting with `graph.started`. Leaving it does not cancel the run.
 Graph events with missing or invalid required fields terminate iteration with `InvalidResponse`.
 
-`await agent.stream(...)`, `await agent.resume(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `AsyncIterable<StateEvent>`. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
+`await agent.stream(...)` and `await session.state.stream(...)` eagerly open the connection and return a single-consumer `StateStream`: an `AsyncIterable<StateEvent>` with `id` and `threadId` from the `tessar-stream-id`/`tessar-thread-id` headers (`id` is `null` on a Session stream) and `abort(reason?)`, which aborts the execution (or the Session), then closes the stream. Each event carries a complete `payload.state`, including current text/reasoning, tool activity, interruption and execution error. Inspect it directly; no token reducer is required. Open Session observation before submitting `followUp`.
 
-Breaking iteration or aborting the request signal closes the local connection. It does not abort server execution. Use `session.abort({ reason })` or `agent.abort(streamId, { reason })` to stop work. Use an AbortSignal to close an eagerly opened stream even if iteration has not begun. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
+Breaking iteration closes the local connection; it does not abort server execution. Aborting the `signal` of `agent.generate()` or `agent.stream()` aborts the execution on the server (the client sends its own `id` for new input, so this works before the response) and, as in core, the call ends with the cancelled outcome: `generate` resolves `cancelled`, and the stream ends with the cancelled state. Only when no abort can be sent (a `generate` resume without the interrupt's `streamId`) or the server refuses it does the client close the request and reject with the signal's reason. On other methods, such as `session.state.stream()`, the signal only closes the request. Use `session.abort({ reason })`, `agent.abort(streamId, { reason })` or `graph.runs.get(runId).abort({ reason })` to stop other work. Agent streams end at response EOF; Session observation normally stays open. Consume promptly or cancel when the view is destroyed.
 
-HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. The current server may also return a provider failure from `generate` as an HTTP error. SSE EOF alone is not proof of execution success.
+HTTP/protocol failures throw `TessarClientError` with `code`, optional `status` and optional `remote` ErrorInfo. It extends native `Error`, with `isInstance()` and `toJSON()`; it does not inherit from backend `TessarError`. Native network and abort errors retain their original identity. Failed executions in successful JSON/state responses remain data; inspect `error` and `status`. `generate` resolves every run that ran, including a model provider failure, with its `status` (`"failed"` with `error`, whose message the server replaces with a generic one); it rejects only when the server answers an error status. SSE EOF alone is not proof of execution success.
 
 The client closes the stream and throws `InvalidResponse` if buffered SSE lines for a single event exceed 64 Mi characters, including an incomplete line.
 

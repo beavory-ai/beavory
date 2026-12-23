@@ -24,17 +24,21 @@ install the test runner automatically.
 - When opting into Controller, initialize it before its sessions or plugin-backed
   executions and dispose it when finished.
 - `agent.stream()` creates an independent task; `agent.generate()` collects the
-  same execution. A Session manages a continuing conversation with
+  same execution and resolves with its `StreamOutcome`, including failed,
+  cancelled and interrupted runs, so check `result.status`. A Session manages a continuing conversation with
   `session.subscribe()` and queued `session.followUp()` inputs.
 - Core manages state and checkpoints, using memory storage by default.
 
-Tools can return `context.suspend(payload)` to wait for external input. Optional
-`resumeSchema` validates the response; `resume(response, input, context)` can
+A tool that declares `responseSchema` can return `context.suspend()` to wait for external
+input (`context.suspend(payload)` when it also declares `payloadSchema`); `responseSchema`
+validates the response; `resume(response, input, context)` can
 continue the tool without replaying `execute()`. Without that callback, the
 response becomes the tool result. Standalone callers continue through
-`agent.resume({ threadId, interruptId, value })`, which returns a new event stream
-for the same execution. Session callers use `session.resume()` and their existing
-subscription. See the [tool guide](../../examples/guide/docs/tools.md) for user questions,
+`agent.stream({ resume: { interrupt, value } })` (or `agent.generate(...)`), which
+returns a new event stream for the same execution. Session callers use `session.resume()` and their existing
+subscription. `recover` continues work a stopped process left unfinished and retries a `failed` execution that is
+still the Thread's latest work: `agent.stream({ recover: { threadId, streamId } })` on a Controller-bound Agent, or
+`session.recover({ streamId })`. It keeps the same stream ID and does not add the input again. See the [tool guide](../../examples/guide/docs/tools.md) for user questions,
 conditional approval, UI integration and persistence boundaries.
 
 With only the stream ID, call `await agent.abort(streamId, { reason, scope })`
@@ -44,11 +48,11 @@ optional. REST uses the authenticated scope for this check. Use
 
 ```ts
 import { Agent, Controller, HumanMessage, ToolMessage } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const addTool = createTool({
+const addTool = defineTool({
   name: "add",
   description: "Add two numbers",
   inputSchema: z.object({ a: z.number(), b: z.number() }),
@@ -65,21 +69,20 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("What is 1 + 2?");
-console.log(result.output);
+console.log(result.messages);
 ```
 
 `inputSchema` validates the model's arguments. An optional `outputSchema`
 types `execute` and `resume` and validates every non-suspension result: the
 parsed value is returned, and a `ToolMessage` or mismatching value fails with
-`InvalidToolResult` (`Tool add returned a result that does not match its
-outputSchema: sum: expected number`). The model sees `Tool failed: <message>`,
+`InvalidData` (`toolOutput does not match its schema: sum: expected number`). The model sees `Tool failed: <message>`,
 the tool execution record keeps the full error, and the call is not retried.
 An Agent used as a tool should normally return text; with an `outputSchema`,
 parse and retry inside `execute`, and treat core validation as the final guard.
 
 Tools can also be registered by plugins using `tessar.tools.register(addTool)`.
 Both paths share hooks and execution. Tool names must be unique.
-`tools: { concurrency: 4, addTool }` overrides the default limit of three
+`toolConcurrency: 4` on the Agent overrides the default limit of three
 concurrent calls, including plugin tools. Tools are authorized before dispatch
 and results enter the conversation in call order after the executions complete.
 Execution budgets such as `limits.maxToolCalls` still apply.
@@ -100,8 +103,7 @@ for await (const event of stream) console.log(event);
 A string model override keeps the default connection. An executable model
 instance selects its own connection and request defaults. `modelOptions`
 replaces top-level values, including whole nested objects, for that call only.
-Omitted provider settings are left to the provider SDK. Legacy object-input
-overloads/model references remain for existing Controller integrations.
+Omitted provider settings are left to the provider SDK.
 
 Zod validates arguments and infers executor input; Tessar generates the model's
 JSON Schema. Return text or JSON directly: Tessar wraps it in a `ToolMessage`
@@ -169,10 +171,9 @@ tessar.hook(session.model.beforeChange, event => console.log(event.payload.model
 
 Keys start lowercase and use camelCase for hyphens in the string identifier:
 `thread.beforeDelete === "thread.before-delete"`. There is no `events` prefix.
-The old `AgentEvents` and `SessionEvents` exports are replaced by these groups.
-Session selection policies are asynchronous: use `await session.model.switch(modelId, options)`
+Session selection policies are asynchronous: use `await session.model.switch(model, modelOptions)`
 before queuing input that should use the new model. See
-[plugin authoring](../../docs/plugin-authoring.md) for decisions and capabilities.
+[plugin authoring](../../examples/guide/plugins/authoring.md) for decisions and capabilities.
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for complete TypeScript
@@ -210,8 +211,8 @@ const failedTools = await thread.listToolExecutions({ status: "failed", limit: 2
 ```
 
 These methods and `thread.listStreams()` accept optional `ExecutionListOptions`
-(`status`, `limit`, `cursor`) and return `{ items, nextCursor }`. Required Stream/Turn
-ID arguments have been removed; records retain those IDs for inspecting relationships.
+(`status`, `limit`, `cursor`) and return `{ items, nextCursor }`. Records keep their
+Stream and Turn IDs for inspecting relationships.
 See the [storage guide](../../examples/guide/integrations/storage.md) for filtering and paging.
 
 `session.thread.delete()` is a soft delete. `session.thread.purge({ threadId })` permanently
@@ -225,8 +226,8 @@ readonly `{ id, name, profile }` entries. `switch(id, options?)` replaces previo
 Session overrides with destination defaults plus the supplied shallow options.
 Already accepted input keeps its model/options snapshot.
 
-Storage adapter authors must implement the new `sessions` CAS port, backend page
-and history queries, `threads.get(..., { includeDeleted })` and `threads.purge`.
-These are breaking storage-port changes; run storage conformance and query tests.
+Storage adapter authors implement the `sessions` CAS port, backend page and history
+queries, `threads.get(..., { includeDeleted })` and `threads.purge`; run storage
+conformance and query tests.
 
 `session.model.info()` returns the current immutable `{ id, name, profile, options? }` snapshot. `session.model.setEffort(level)` maps the level through the selected provider while preserving other options. Providers may omit effort support. Model, connection and option changes emit one `session.model.changed` after persistence.

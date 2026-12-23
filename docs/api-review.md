@@ -43,12 +43,12 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | --- | --- |
 | `@tessar/core` | Agent, Controller, Session, Thread, messages, instructions, tools, hooks, hợp đồng model/state/storage và các hàm nền tảng |
 | `@tessar/core/tool` | Tool, createTool, ToolSuspension và các type tool; cùng implementation với root |
-| `@tessar/core/testing` | ScriptedProvider, AgentHarness, ModelScript |
+| `@tessar/core/testing` | MockModel, MockModelScript, MockToolCall |
 | `@tessar/core/testing/storage-conformance` | initialBatch, storageConformance |
 | `@tessar/openai` | OpenAIChat, OpenAIEmbedding, OpenAIPlugin và các type cấu hình |
 | `@tessar/core/plugin` | PluginManager, PluginManagerOptions |
 | `@tessar/logger` | LoggerPlugin, FileTransport, ConsoleTransport, logGroup và các type logger; default export là một instance logger |
-| `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter và các type cấu hình |
+| `@tessar/opentelemetry` | OpenTelemetryPlugin, OTLPAdapter, LangfuseAdapter, LaminarAdapter, TRACE_ATTRIBUTE và các type cấu hình |
 | `@tessar/libsql` | LibsqlStoragePlugin, createLibsqlBackend, LibsqlStorageOptions |
 | `@tessar/libsql/vector` | LibsqlVectorStore, LibsqlVectorStoreOptions (requires optional RAG peer) |
 | `@tessar/postgresql` | PostgresqlStoragePlugin, createPostgresqlBackend, PostgresqlStorageOptions |
@@ -71,7 +71,7 @@ Danh mục gồm API ứng dụng, API viết plugin/provider/storage và các s
 | Plugin authoring | Class implements Plugin | setup, registration, hook, emit, defer, state/effect/interrupt/child/auxiliary APIs | Plugin identity, capability namespaces và context data |
 | Plugin distribution / logger | PluginManager, LoggerPlugin | discover/load/install/update/remove/dispose, setup; transports.write/close | directory bất biến, plugin id, LogEntry |
 | Storage | Ba storage plugin, ba backend factory, createMemoryBackend | setup, các StorageBackend port và close | Backend identity/capabilities, Session/checkpoint/trace DTO |
-| Foundation / testing | Error constructors, ScriptedProvider, AgentHarness factory | JSON/scope/paging/usage helpers, harness và conformance methods | Type contracts, metrics, fixture data |
+| Foundation / testing | Error constructors, MockModel | JSON/scope/paging/usage helpers, conformance methods | Type contracts, metrics, fixture data |
 
 Đây là đối chiếu toàn bộ entrypoint, constructors, methods, thuộc tính dữ liệu/namespace, callback và type public; không chỉ một nhóm getter. Chữ ký cụ thể của từng nhóm nằm bên dưới.
 
@@ -408,7 +408,7 @@ Thread không có constructor public; lấy handle qua `session.thread`. Các me
 
 Các thuộc tính đọc: `schemaVersion: 1`, `id`, `role`, `content`, `metadata?`, `providerState?`, `toolCallId?`. Hiện role không có `developer`.
 
-ContentPart có các dạng: text, reasoning (có providerState?), tool-call (toolCallId/name/arguments), image/audio/file (mediaType/data), data (JsonValue). Mọi part nhận `metadata?: JsonObject`, độc lập với metadata cấp message. Core kiểm tra object JSON và bảo toàn dữ liệu qua codec/event/history/checkpoint; key và cách xử lý do dev/plugin quyết định. OpenAI adapters không gửi metadata này cho provider và không lọc nội dung theo metadata. Chi tiết schema ở phụ lục; từng provider kiểm tra khả năng encode.
+ContentPart có các dạng: text, reasoning (có providerState?), tool-call (toolCallId/toolName/arguments), image/audio/file (mediaType/data), data (JsonValue). Mọi part nhận `metadata?: JsonObject`, độc lập với metadata cấp message. Core kiểm tra object JSON và bảo toàn dữ liệu qua codec/event/history/checkpoint; key và cách xử lý do dev/plugin quyết định. OpenAI adapters không gửi metadata này cho provider và không lọc nội dung theo metadata. Chi tiết schema ở phụ lục; từng provider kiểm tra khả năng encode.
 
 | API | Parameter | Trả về |
 | --- | --- | --- |
@@ -511,8 +511,8 @@ Custom events khai báo bằng module augmentation của `EventMap`. `HookSpec<P
 
 Context nền có `registry`, `sessionId?`, `signal?`, `session?`, `thread?`. Các identity khác xem EventContext; execution context bổ sung state và TrackedServices cho transformation/decision hooks.
 
-`context.registry.get<T>(kind: string, id: string): T | undefined`.
-`context.registry.list<T>(kind: string): readonly T[]`.
+`context.registry.get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined`.
+`context.registry.list<K extends string>(kind: K): readonly CapabilityOf<K>[]`.
 
 Session hook handle cung cấp identity `id`, method `scope()`, namespace `model`/`thread`, method `followUp()` với chữ ký như Session. Thread hook handle cung cấp `id` và các method `scope()`, `snapshot()`, `getHistory()`, `getCheckpoint()`, `listCheckpoints()`, `listInterrupts()` với chữ ký như Thread.
 
@@ -601,7 +601,7 @@ Mặc định level `info`, dùng ConsoleTransport ghi JSON qua stderr. LogLevel
 
 `new OpenTelemetryPlugin(options: OpenTelemetryOptions)`; `.id = "opentelemetry"`, `.setup(tessar): Promise<void>`. `adapters` bắt buộc là mảng không rỗng các TraceAdapter; `realtime?: boolean` mặc định false, `serviceName?`, `traceName?`, `tags?: readonly string[]`. Mỗi adapter có `createExporter(): SpanExporter`; OTLPAdapter còn có protected `mapSpan` cho lớp kế thừa.
 
-Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseUrl?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
+Adapter constructors nhận optional options: OTLP `{ endpoint?, headers? }`; Langfuse `{ publicKey?, secretKey?, baseURL?, prompt?: { name, version } }`; Laminar `{ apiKey?, endpoint? }`. Laminar dùng `LMNR_PROJECT_API_KEY`, optional `LMNR_BASE_URL`; endpoint explicit là URL đầy đủ `/v1/traces`. Credentials có thể lấy từ environment; xem [guide](../examples/guide/integrations/opentelemetry.md).
 
 Mỗi invocation/followUp có trace mới với Agent root. Langfuse Session nhóm theo Thread ID; Tessar Session ID giữ trong metadata. Resume/recover tạo segment mới, không tái sử dụng span đã đóng. `realtime: true` gửi mỗi span đã hoàn thành qua native SimpleSpanProcessor; không gửi token hoặc span đang chạy. Mặc định native batching; disposal flush các export đang chờ.
 
@@ -752,29 +752,12 @@ Scope hiện là `Readonly<Record<string, string | number | boolean>>`. Number p
 
 Các API này ở subpath testing public; không phải API điều khiển runtime sản phẩm.
 
-### ScriptedProvider
+### MockModel
 
-`new ScriptedProvider(scripts: readonly ModelScript[])`.
-`ModelScript = { text?: string; response?: ModelResponse; usage?: Partial<TokenCounts>; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`.
+`new MockModel(scripts: readonly MockModelScript[])`; throw `InvalidConfiguration` khi script sai dạng.
+`MockModelScript = { text?: string | readonly string[]; reasoning?: string | readonly string[]; toolCalls?: readonly MockToolCall[]; finishReason?: string; usage?: Partial<TokenCounts>; response?: ModelResponse; chunks?: readonly ModelChunk[]; error?: Error; gate?: Promise<void> }`; `MockToolCall = { name: string; input: JsonObject }`. `response` không đi cùng `text`, `reasoning`, `toolCalls`, `finishReason`. `error` không đi cùng `response`, `finishReason`, `usage`; khi có `text`, `reasoning` hoặc `toolCalls`, các part đó stream start và delta (không có end) rồi mới throw `error`.
 
 Thuộc tính `.ref: ModelRef`, `.calls: ModelRequest[]`. Methods `.withModel(modelId: string): ModelAdapter`, `.validate(request: ModelRequest): void`, `.stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>`.
-
-### AgentHarness
-
-| API | Parameter | Trả về |
-| --- | --- | --- |
-| `AgentHarness.create(options?)` | `{ modelScripts?: readonly ModelScript[]; plugins?: readonly Plugin[]; backend?: StorageBackend; instructions?: string; limits?: Partial<StreamLimits>; tools?: AgentTools }` | `Promise<AgentHarness>` |
-| `.agent`, `.controller`, `.provider`, `.backend` | — | Đối tượng được tạo cho test |
-| `.createThread(options?)` | `CreateThreadOptions`: title?, scope?, instructions?, messages?, metadata? | `Promise<ThreadInfo>`; đây là fixture helper, không phải Session.thread.create |
-| `.admit(request, target?)` | Test request và test delivery target ở dưới | `Stream` |
-| `.collect(stream)` | `Stream` | `Promise<StreamEvent[]>`; throw nếu gặp stream.error |
-| `.records(streamId)` | `string` | `Promise<{ stream: StreamRecord; turns: TurnRecord[]; attempts: ModelAttemptRecord[]; tools: ToolExecutionRecord[]; messages: readonly MessageData[] }>` |
-| `.checkpoint(threadId)` | `string` | `Promise<Checkpoint>` |
-| `.dispose()` | Không có | `Promise<void>` |
-
-Test request có một trong ba dạng: input `{ kind: "input", id?, threadId, input: readonly MessageData[], model: ModelRef, context?, limits? }`; resume `{ kind: "resume", threadId, interruptId, value: JsonValue, model?: ModelRef }`; recover `{ kind: "recover", threadId, streamId, model?: ModelRef }`. Field chung optional: signal, adapter, modelOptions, session hook handle, thread hook handle. Đây là parameter cho test harness, không export thêm execution engine vào root SDK.
-
-Test target optional là `{ kind: "iterator" }` hoặc `{ kind: "observer"; observe(event: StreamEvent): void; admitted?(receipt: ExecutionReceipt): void; rejected?(error: ErrorInfo): void; closed?(): void }`.
 
 ### Storage conformance
 
@@ -793,7 +776,7 @@ Các dòng này ghi nhận contract hiện tại sau đợt sửa tính nhất q
 - **Instructions:** Session.thread.create không nhận instructions; type CreateThreadOptions dùng trong hook/testing vẫn có field này.
 - **Suspend:** Agent.resume trả Stream; Session.resume/recover trả receipt và phát event qua subscription.
 - **Signal:** Agent.sendSignal nhận input theo streamId hoặc threadId; khác hàng đợi followUp. Metadata cấp content part đã có; core không định nghĩa visibility hoặc policy của metadata.
-- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache/catalog của ProfileResolver và registry/queries của harness không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
+- **Đã thu hẹp declaration:** service backend/registry/clock/ID generator/cancel nội bộ của Agent; diagnostics/report của Controller; cache/catalog của ProfileResolver không xuất hiện trong API public sau build. Session/Thread có constructor private; các factory nội bộ không export ra declaration. OpenAIChat chỉ công khai constructor một object configuration, không expose tham số shared connection nội bộ.
 - **Thay đổi cách đọc:** `agent.limits()`, `session.scope()`, `session.metadata()`, `thread.scope()`, `model.profile()` là method. Không có alias property trả cùng dữ liệu. Các field metadata/scope/profile trong DTO vẫn là dữ liệu và được giữ nguyên schema.
 
 ## 20. Chữ ký và kiểu dữ liệu đầy đủ
@@ -804,7 +787,7 @@ Các phần dưới đối chiếu trực tiếp declaration hiện tại để 
 
 ## Chữ ký public của các class
 
-Các block này giữ nguyên tham số từ declaration đã build, bỏ field private/protected. Session và Thread được tạo qua Controller/Session; không có constructor public. OpenAIChat được làm phẳng hai member kế thừa công khai `ref` và `connection`. `AgentHarness.collect()` dùng alias `StreamEvent[]` thay cho union event đã mở rộng. `OptionsFor<A>` là type hỗ trợ nội bộ, tương ứng Responses hoặc Chat options theo `A`, không phải root export.
+Các block này giữ nguyên tham số từ declaration đã build, bỏ field private/protected. Session và Thread được tạo qua Controller/Session; không có constructor public. OpenAIChat được làm phẳng hai member kế thừa công khai `ref` và `connection`. `OptionsFor<A>` là type hỗ trợ nội bộ, tương ứng Responses hoặc Chat options theo `A`, không phải root export.
 
 ### Agent
 
@@ -1146,44 +1129,13 @@ export declare class MongoDBStoragePlugin implements Plugin {
 ### Testing
 
 ```ts
-export declare class ScriptedProvider implements ModelAdapter {
+export declare class MockModel implements ModelAdapter {
     readonly ref: ModelRef;
     readonly calls: ModelRequest[];
-    constructor(scripts: readonly ModelScript[]);
+    constructor(scripts: readonly MockModelScript[]);
     withModel(modelId: string): ModelAdapter;
     validate(request: ModelRequest): void;
     stream(request: ModelRequest, context: ModelCallContext): AsyncIterable<ModelChunk>;
-}
-```
-
-### AgentHarness
-
-```ts
-export declare class AgentHarness {
-    readonly agent: Agent;
-    readonly controller: Controller;
-    readonly provider: ScriptedProvider;
-    readonly backend: StorageBackend;
-    static create(options?: {
-        modelScripts?: readonly ModelScript[];
-        plugins?: readonly Plugin[];
-        backend?: StorageBackend;
-        instructions?: string;
-        limits?: Partial<StreamLimits>;
-        tools?: AgentTools;
-    }): Promise<AgentHarness>;
-    admit(request: ExecutionRequest, target?: DeliveryTarget): Stream;
-    createThread(options?: CreateThreadOptions): Promise<import("../state/schema.js").ThreadInfo>;
-    collect(stream: Stream): Promise<StreamEvent[]>;
-    records(streamId: string): Promise<{
-        stream: import("../index.js").StreamRecord;
-        turns: import("../index.js").TurnRecord[];
-        attempts: import("../index.js").ModelAttemptRecord[];
-        tools: import("../index.js").ToolExecutionRecord[];
-        messages: readonly import("../index.js").MessageData[];
-    }>;
-    checkpoint(threadId: string): Promise<import("../state/schema.js").Checkpoint>;
-    dispose(): Promise<void>;
 }
 ```
 
@@ -1291,7 +1243,7 @@ export interface ThreadTarget {
 }
 ```
 
-### Stream và delivery target cho harness
+### Stream
 
 Nguồn: [packages/core/src/engine/delivery.ts](packages/core/src/engine/delivery.ts).
 
@@ -1302,58 +1254,7 @@ export interface Stream extends AsyncIterable<StreamEvent> {
     readonly handleId: string;
     abort(reason?: string): void;
 }
-
-export type DeliveryTarget = {
-    kind: "iterator";
-} | {
-    kind: "observer";
-    observe: (event: StreamEvent) => void;
-    admitted?: (receipt: {
-        streamId: string;
-        threadId: string;
-    }) => void;
-    rejected?: (error: ErrorInfo) => void;
-    closed?: () => void;
-};
 ```
-
-### Execution request cho harness
-
-Nguồn: [packages/core/src/engine/frame.ts](packages/core/src/engine/frame.ts).
-
-```ts
-export type ExecutionRequest = ({
-    kind: "input";
-    id?: string;
-    threadId: string;
-    input: readonly MessageData[];
-    model: ModelRef;
-    context?: JsonObject;
-    limits?: Partial<StreamLimits>;
-    initialSignal?: {
-        persist: boolean;
-    };
-} | {
-    kind: "resume";
-    threadId: string;
-    interruptId: string;
-    value: JsonValue;
-    model?: ModelRef;
-} | {
-    kind: "recover";
-    threadId: string;
-    streamId: string;
-    model?: ModelRef;
-}) & {
-    signal?: AbortSignal;
-    adapter?: ModelAdapter;
-    modelOptions?: JsonObject;
-    session?: SessionHookHandle;
-    thread?: ThreadHookHandle;
-};
-```
-
-`DeliveryTarget` và `ExecutionRequest` mô tả tham số testing của AgentHarness; không phải tên import từ root `@tessar/core`.
 
 ### Message và content parts
 
@@ -1370,7 +1271,7 @@ export type ContentPart = ({
 } | {
     readonly type: "tool-call";
     readonly toolCallId: string;
-    readonly name: string;
+    readonly toolName: string;
     readonly arguments: JsonObject;
 } | {
     readonly type: "image" | "audio" | "file";
@@ -1554,8 +1455,8 @@ Nguồn: [packages/core/src/plugins/context.ts](packages/core/src/plugins/contex
 export type Disposer = () => void | Promise<void>;
 /** Read access to capabilities captured for the current hook execution. */
 export interface CapabilityRegistry {
-    get<T = unknown>(kind: string, id: string): T | undefined;
-    list<T = unknown>(kind: string): readonly T[];
+    get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined;
+    list<K extends string>(kind: K): readonly CapabilityOf<K>[];
 }
 /** Controls that do not wait for completion of the active execution. */
 export type SessionHookHandle = Pick<Session, "id" | "scope" | "model" | "thread" | "followUp" | "state" | "isIdle" | "isDisposed">;
@@ -3111,15 +3012,22 @@ export interface MongoDBStorageOptions {
 }
 ```
 
-### Scripted model test options
+### Mock model test options
 
-Nguồn: [packages/core/src/testing/scripted-provider.ts](packages/core/src/testing/scripted-provider.ts).
+Nguồn: [packages/core/src/testing/mock-model.ts](packages/core/src/testing/mock-model.ts).
 
 ```ts
-export interface ModelScript {
-    text?: string;
-    response?: ModelResponse;
+export interface MockToolCall {
+    name: string;
+    input: JsonObject;
+}
+export interface MockModelScript {
+    text?: string | readonly string[];
+    reasoning?: string | readonly string[];
+    toolCalls?: readonly MockToolCall[];
+    finishReason?: string;
     usage?: Partial<TokenCounts>;
+    response?: ModelResponse;
     chunks?: readonly ModelChunk[];
     error?: Error;
     gate?: Promise<void>;
@@ -3519,7 +3427,7 @@ class OTLPAdapter implements TraceAdapter {
 interface LangfuseOptions {
   publicKey?: string;
   secretKey?: string;
-  baseUrl?: string;
+  baseURL?: string;
   prompt?: { name: string; version: number };
 }
 class LangfuseAdapter extends OTLPAdapter {
@@ -3532,6 +3440,21 @@ interface LaminarOptions {
 class LaminarAdapter extends OTLPAdapter {
   constructor(options?: LaminarOptions);
 }
+// Keys of the tessar.* span attributes; payload values are JSON strings.
+const TRACE_ATTRIBUTE: {
+  readonly OBSERVATION_TYPE: "tessar.observation.type";
+  readonly INPUT: "tessar.input";
+  readonly OUTPUT: "tessar.output";
+  readonly USAGE: "tessar.usage";
+  readonly MODEL_PARAMETERS: "tessar.model.parameters";
+  readonly COMPLETION_START_TIME: "tessar.completion_start_time";
+  readonly LEVEL: "tessar.level";
+  readonly STATUS_MESSAGE: "tessar.status_message";
+  readonly INSTRUCTIONS: "tessar.instructions";
+  readonly TRACE_NAME: "tessar.trace.name";
+  readonly TRACE_TAGS: "tessar.trace.tags";
+  readonly METADATA_PREFIX: "tessar.metadata."; // One attribute per metadata key.
+};
 ```
 
 `SpanExporter` and `ReadableSpan` above are external OTel SDK contracts, not
@@ -3738,8 +3661,9 @@ or raw-vector overloads. Re-inserting duplicates creates new records.
 Empty insert/search calls do not embed. Model refs are persisted separately;
 legacy unlabelled collections reject, with no migration or re-embedding.
 
-List returns records ordered by insertion sequence, with default limit 100,
-maximum 1000 and default offset 0. Filters combine exact source URI/page and exact
+List returns a page `{ items, nextCursor }` ordered by insertion sequence, with
+default limit 50 and maximum 200. An opaque keyset cursor (`nextCursor`, null on
+the last page) continues after the last listed record. Filters combine exact source URI/page and exact
 top-level scalar metadata matches. Text filters are not supported.
 Get returns null when absent; delete accepts exactly one nonempty IDs/filter
 selector and returns a count. All operations are collection-scoped. Retaining

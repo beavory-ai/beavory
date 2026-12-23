@@ -6,17 +6,18 @@ import {
 } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { ToolDecision } from "../../src/events/type.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 import { TessarError } from "../../src/errors.js";
 import { releaseSignals } from "../../src/engine/signal-delivery.js";
 const Approval = defineInterruption({
   id: "approval.request",
   version: 1,
+  payloadSchema: z.object({ question: z.string() }),
   responseSchema: z.object({ approved: z.boolean() }),
   resolve: (response) =>
     response.approved ? ToolDecision.allow() : ToolDecision.deny("declined"),
@@ -32,27 +33,32 @@ it("rejects a response schema JSON Schema cannot represent when defined", () => 
   ).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
 it("keeps an interrupt pending when a JavaScript resolver returns a decision for another boundary", async () => {
-  const invalid = defineInterruption({ id: "invalid-decision", version: 1,
+  const invalid = defineInterruption({
+    id: "invalid-decision", version: 1,
     responseSchema: z.unknown(),
     resolve: () => ({ decision: "retry" as const }),
   });
-  const h = await AgentHarness.create({ plugins: [{ id: "invalid", setup(tessar) {
-    tessar.interruptions.register(invalid);
-    tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any, {}));
-  } }] });
+  const h = await MockRuntime.create({
+    plugins: [{
+      id: "invalid", setup(tessar) {
+        tessar.interruptions.register(invalid);
+        tessar.hook("stream.before", (_event, context) => context.suspend(invalid as any));
+      }
+    }]
+  });
   try {
     const thread = await h.createThread();
-    const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "scripted", modelId: "test" } });
+    const first = h.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("hello"))], model: { providerId: "mock", modelId: "test" } });
     const paused = (await h.collect(first)).find(event => event.type === "stream.suspended")!;
-    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt.id, value: true }))).rejects.toMatchObject({ code: "InvalidResumeResponse" });
-    expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt.id))!.status).toBe("pending");
+    await expect(h.collect(h.admit({ kind: "resume", threadId: thread.id, interruptId: paused.payload.interrupt!.id, value: true }))).rejects.toMatchObject({ code: "InvalidData" });
+    expect((await h.queries.getRecord("interrupts", thread.id, paused.payload.interrupt!.id))!.status).toBe("pending");
   } finally { await h.dispose(); }
 });
 it("suspends durably, validates before consume, and resumes past previous handlers", async () => {
   let executions = 0,
     before = 0,
     after = 0;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       {
         response: {
@@ -61,7 +67,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "write",
+                toolName: "write",
                 arguments: {},
               },
             ]),
@@ -75,7 +81,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
         id: "tools",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "write",
               description: "write",
               inputSchema: z.object({}),
@@ -112,18 +118,18 @@ it("suspends durably, validates before consume, and resumes past previous handle
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("write"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(first),
       pending = events.find((e) => e.type === streamHooks.suspended)!;
     expect(pending).toBeDefined();
-    expect(pending.payload.interrupt.responseSchema).toMatchObject({
+    expect(pending.payload.interrupt!.responseJsonSchema).toMatchObject({
       type: "object",
       properties: { approved: { type: "boolean" } },
     });
     expect(executions).toBe(0);
     expect(before).toBe(1);
-    const interruptId = pending.payload.interrupt.id;
+    const interruptId = pending.payload.interrupt!.id;
     await expect(
       harness.collect(
         harness.admit({
@@ -133,7 +139,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
           value: { approved: "wrong" },
         }),
       ),
-    ).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    ).rejects.toMatchObject({ code: "InvalidData" });
     expect(
       (await harness.queries.getRecord("interrupts", thread.id, interruptId))!
         .status,
@@ -143,7 +149,7 @@ it("suspends durably, validates before consume, and resumes past previous handle
       threadId: thread.id,
       interruptId,
       value: { approved: true },
-      model: { providerId: "scripted", modelId: "alternate" },
+      model: { providerId: "mock", modelId: "alternate" },
     });
     const duplicate = harness.admit({
       kind: "resume",
@@ -200,13 +206,13 @@ it.each([
     }),
   });
   let asks = 0;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts:
       boundary === modelHooks.recover
         ? [
-            { error: new TessarError("ProviderError", "fixture failure") },
-            { text: "done" },
-          ]
+          { error: new TessarError("ProviderError", "fixture failure") },
+          { text: "done" },
+        ]
         : [{ text: "done" }],
     plugins: [
       {
@@ -215,7 +221,7 @@ it.each([
           tessar.interruptions.register(Resume);
           tessar.hook(boundary, (_event, context) => {
             asks++;
-            return (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume, {});
+            return (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume);
           });
         },
       },
@@ -227,11 +233,11 @@ it.each([
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       request = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.collect(
       harness.admit({
         kind: "resume",
@@ -254,7 +260,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
     resolve: () => ({ decision: "allow" as const }),
   });
   const ends: unknown[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [
       {
@@ -265,7 +271,7 @@ it("ends a turn once across a turn.decision suspension", async () => {
             ends.push(event);
           });
           tessar.hook(turnHooks.decision, (_event, context) =>
-            (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume, {}),
+            (context as import("../../src/engine/interrupt.js").DecisionHookContext).suspend(Resume),
           );
         },
       },
@@ -277,11 +283,11 @@ it("ends a turn once across a turn.decision suspension", async () => {
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const interrupt = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
-    )!.payload.interrupt;
+    )!.payload.interrupt!;
     const turn = (await harness.records(stream.id!)).turns[0]!;
     await harness.collect(
       harness.admit({
@@ -306,12 +312,14 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
     responseSchema: Approval.responseSchema,
     resolve: () => ({ decision: "allow" as const }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
-    plugins: [{ id: "pause", setup(tessar) {
-      tessar.interruptions.register(pause);
-      tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause, {}));
-    } }],
+    plugins: [{
+      id: "pause", setup(tessar) {
+        tessar.interruptions.register(pause);
+        tessar.hook(streamHooks.before, (_event, context) => context.suspend(pause));
+      }
+    }],
   });
   try {
     const thread = await harness.createThread(),
@@ -319,18 +327,65 @@ it("lets a valid concurrent resume proceed after another caller's invalid respon
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const interruptId = (await harness.collect(stream)).find(
       (e) => e.type === streamHooks.suspended,
-    )!.payload.interrupt.id;
+    )!.payload.interrupt!.id;
     // Simulate a restarted process, where no retained mailbox serializes resumes.
     releaseSignals(harness.agent, stream.id!);
     const invalid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: true }));
     const valid = harness.collect(harness.admit({ kind: "resume", threadId: thread.id, interruptId, value: { approved: true } }));
-    await expect(invalid).rejects.toMatchObject({ code: "InvalidResumeResponse" });
+    await expect(invalid).rejects.toMatchObject({ code: "InvalidData" });
     await valid;
     expect((await harness.records(stream.id!)).stream.status).toBe("completed");
+  } finally {
+    await harness.dispose();
+  }
+});
+it("stores decision interrupts with kind decision", async () => {
+  const harness = await MockRuntime.create({
+    modelScripts: [
+      {
+        response: {
+          message: MessageCodec.encode(
+            new AssistantMessage([{ type: "tool-call", toolCallId: "c", toolName: "write", arguments: {} }]),
+          ),
+        },
+      },
+    ],
+    plugins: [
+      {
+        id: "tools",
+        setup(tessar) {
+          tessar.tools.register(
+            defineTool({ name: "write", description: "write", inputSchema: z.object({}), execute: async () => "wrote" }),
+          );
+        },
+      },
+      {
+        id: "approval",
+        setup(tessar) {
+          tessar.interruptions.register(Approval);
+          tessar.hook(toolHooks.before, (_event, context) => context.suspend(Approval, { question: "allow?" }));
+        },
+      },
+    ],
+  });
+  try {
+    const thread = await harness.createThread(),
+      events = await harness.collect(
+        harness.admit({
+          kind: "input",
+          threadId: thread.id,
+          input: [MessageCodec.encode(new HumanMessage("write"))],
+          model: { providerId: "mock", modelId: "test" },
+        }),
+      ),
+      pending = events.find((e) => e.type === streamHooks.suspended)!,
+      stored = (await harness.queries.getRecord("interrupts", thread.id, pending.payload.interrupt!.id))!;
+    expect(stored.kind).toBe("decision");
+    expect(stored.responseJsonSchema).toEqual(Approval.responseJsonSchema);
   } finally {
     await harness.dispose();
   }

@@ -52,8 +52,8 @@ export function validateContent(
           fail(INVALID_MESSAGE, "Text is required");
         break;
       case "tool-call":
-        requireId(part.toolCallId, "toolCallId");
-        requireId(part.name, "tool name");
+        requireId(part.toolCallId, "toolCallId", INVALID_MESSAGE);
+        requireId(part.toolName, "toolName", INVALID_MESSAGE);
         if (
           !part.arguments ||
           typeof part.arguments !== "object" ||
@@ -64,7 +64,7 @@ export function validateContent(
       case "image":
       case "audio":
       case "file":
-        requireId(part.mediaType, "mediaType");
+        requireId(part.mediaType, "mediaType", INVALID_MESSAGE);
         if (typeof part.data !== "string")
           fail(INVALID_MESSAGE, "Media data required");
         break;
@@ -77,6 +77,17 @@ export function validateContent(
     }
   }
   return parts;
+}
+/** @internal Replace lone surrogates in text a tool or model produced: storage rejects them, and they cannot be encoded. */
+export function withWellFormedText<M extends MessageData>(message: M): M | MessageData {
+  if (message.content.every((part) => !("text" in part) || part.text.isWellFormed()))
+    return message;
+  return {
+    ...message,
+    content: message.content.map((part) =>
+      "text" in part ? { ...part, text: part.text.toWellFormed() } : part,
+    ),
+  };
 }
 export function normalizeContent(content: string | readonly ContentPart[]): readonly ContentPart[] {
   return immutable(validateContent(content));
@@ -94,14 +105,14 @@ export abstract class Message implements MessageData {
     options: MessageOptions = {},
     toolCallId?: string,
   ) {
-    this.id = requireId(options.id ?? randomIds.next("message"));
+    this.id = requireId(options.id ?? randomIds.next("message"), "message id", INVALID_MESSAGE);
     this.content = normalizeContent(content);
     if (options.metadata !== undefined)
       this.metadata = immutable(options.metadata);
     if (options.providerState !== undefined)
       this.providerState = immutable(options.providerState);
     if (toolCallId !== undefined)
-      this.toolCallId = requireId(toolCallId, "toolCallId");
+      this.toolCallId = requireId(toolCallId, "toolCallId", INVALID_MESSAGE);
     Object.freeze(this);
   }
 }

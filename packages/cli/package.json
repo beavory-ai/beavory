@@ -25,7 +25,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-metadata.mjs",
-    "prepack": "tsc -p tsconfig.json && node scripts/build-metadata.mjs && node ../../scripts/copy-license.mjs",
+    "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node scripts/build-metadata.mjs && node ../../scripts/copy-license.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

@@ -70,7 +70,7 @@ export function projectFiles(name: string, metadata: ScaffoldMetadata, options: 
       if (!backendVersion || !driverVersion || (options.backend === "postgresql" && !metadata.driverVersions.pgTypes)) {
         throw new TessarCLIError(CLI_ERROR_CODE.INVALID_CONFIGURATION, `Missing dependency versions for ${options.backend}.`);
       }
-      manifest.dependencies[`@tessar/${options.backend}`] = backendVersion;
+      manifest.dependencies[`@tessar/${options.backend}`] = `^${backendVersion}`;
       manifest.dependencies[driver] = driverVersion;
       if (options.backend === "postgresql") manifest.devDependencies["@types/pg"] = metadata.driverVersions.pgTypes;
       files[PACKAGE_MANIFEST] = JSON.stringify(manifest, null, 2) + "\n";

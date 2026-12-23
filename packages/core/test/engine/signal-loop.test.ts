@@ -5,11 +5,11 @@ import {
   Controller,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   turn,
   type Plugin,
 } from "../../src/index.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 
 it("waits for the complete parallel tool batch and retains transient message position", async () => {
   let release!: () => void;
@@ -20,7 +20,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
     resolve: () => release(),
   };
   let fastFinished = false;
-  const fast = createTool({
+  const fast = defineTool({
     name: "fast",
     description: "fast",
     inputSchema: z.object({}),
@@ -29,7 +29,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
       return "fast-result";
     },
   });
-  const wait = createTool({
+  const wait = defineTool({
     name: "wait",
     description: "wait",
     inputSchema: z.object({}),
@@ -44,13 +44,13 @@ it("waits for the complete parallel tool batch and retains transient message pos
         new AssistantMessage([
           {
             type: "tool-call",
-            name: "fast",
+            toolName: "fast",
             toolCallId: id + "1",
             arguments: {},
           },
           {
             type: "tool-call",
-            name: "wait",
+            toolName: "wait",
             toolCallId: id + "2",
             arguments: {},
           },
@@ -58,7 +58,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
       ),
     },
   });
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     calls("a"),
     calls("b"),
     { text: "done" },
@@ -109,7 +109,7 @@ it("waits for the complete parallel tool batch and retains transient message pos
 });
 
 it("processes a signal from turn.decision in the same stream and honors limits", async () => {
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "first" },
     { text: "second" },
   ]);
@@ -147,7 +147,7 @@ it("processes a signal from turn.decision in the same stream and honors limits",
 it.each(["policy", "attempt-limit"] as const)(
   "does not override %s with pending signals",
   async (mode) => {
-    const provider = new ScriptedProvider([{ text: "first" }]);
+    const provider = new MockModel([{ text: "first" }]);
     const agent = new Agent({ id: "signal-stop-" + mode, model: provider });
     const controller = new Controller({
       id: "signal-stop-" + mode,
@@ -186,7 +186,7 @@ it("honors cancellation without sending pending input to another model request",
   const gate = new Promise<void>((done) => {
     release = done;
   });
-  const provider = new ScriptedProvider([{ gate, text: "first" }]);
+  const provider = new MockModel([{ gate, text: "first" }]);
   const agent = new Agent({ id: "signal-cancel", model: provider });
   try {
     const stream = agent.stream("start");

@@ -8,7 +8,7 @@ const SCRIPT_FILENAME = "codemode.js";
 const CODEMODE = "codemode";
 // Read by await and JSON.stringify, so a namespace without such a tool answers undefined instead of the help.
 const PROTOCOL_KEYS = new Set(["then", "toJSON"]);
-const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
+const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", log: "log", done: "done" } as const;
 
 type ErrorInfo = { name: string; message: string; line?: number };
 type HostMessage =
@@ -74,8 +74,11 @@ function namespace(name: string, tools: Record<string, (input: unknown) => Promi
   });
 }
 
+// Sent as written, for progress, and kept for the result.
 function capture(...args: unknown[]): void {
-  logs.push(format(...args));
+  const text = format(...args);
+  logs.push(text);
+  send({ type: MESSAGE.log, text });
 }
 
 async function start(code: string, paths: string[]): Promise<void> {
@@ -100,7 +103,7 @@ async function start(code: string, paths: string[]): Promise<void> {
 }
 
 // A rejection the script leaves unhandled must not crash the child before it reports.
-process.on("unhandledRejection", () => {});
+process.on("unhandledRejection", () => { });
 createInterface({ input: process.stdin, crlfDelay: Infinity }).on("line", (line) => {
   const message = JSON.parse(line) as HostMessage;
   if (message.type === MESSAGE.hello) {

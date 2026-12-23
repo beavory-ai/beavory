@@ -19,13 +19,15 @@ import type { StoredModelSelection, SessionRecord } from "./state/schema.js";
 import { EventEnvelope, type EventContext } from "./events/definition.js";
 import { PluginHost } from "./plugins/host.js";
 import type { Plugin } from "./plugins/context.js";
-import type { Agent, ModelSelection } from "./agent.js";
+import type { Agent } from "./agent.js";
+import { refOf, useModelSelection } from "./models/selection.js";
 import type { Model } from "./models/profile.js";
-import type { ModelProviderRegistration } from "./models/contract.js";
+import type { ModelAdapter, ModelProviderRegistration, ModelRef } from "./models/contract.js";
 import { ModelRegistry } from "./models/registry.js";
 import { createMemoryBackend } from "./state/memory-backend.js";
 import { guardStorage } from "./state/storage-errors.js";
 import type { StorageBackend } from "./state/storage-ports.js";
+import { recordMap, registerRecord, type RecordDefinition } from "./state/records.js";
 import { StateQueries } from "./state/queries.js";
 import type { PageOptions, StateQuery } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
@@ -36,7 +38,8 @@ import { reserveId } from "./helpers/identity.js";
 
 const MAX_DIAGNOSTICS = 100;
 
-export class Controller {
+/** Carries its Agent's types, inferred from `new Controller({ agent })`, to its Sessions. */
+export class Controller<A extends Agent<any, any, any> = Agent> {
   private readonly liveSessions = new Set<Session>();
   /** @internal */ forgetSession(session: Session): void {
     this.liveSessions.delete(session);
@@ -61,7 +64,7 @@ export class Controller {
     return sessions[0];
   }
   readonly id: string;
-  readonly agent: Agent;
+  readonly agent: A;
   private readonly modelRegistry = new ModelRegistry();
   /** @internal */ readonly diagnostics: ErrorInfo[] = [];
   /** @internal */ readonly report = (
@@ -123,12 +126,16 @@ export class Controller {
   };
   constructor(options: {
     id: string;
-    agent: Agent;
+    agent: A;
     plugins?: readonly Plugin[];
+    /** Record definitions every plugin and the server can use; plugins add theirs with `storage.records.define`. */
+    records?: readonly RecordDefinition[];
   }) {
     this.id = requireId(options.id, "controller id");
     this.agent = options.agent;
     const model = this.agent.getModel();
+    const records = recordMap();
+    for (const definition of options.records ?? []) registerRecord(records, definition);
     this.hooks = new PluginHost({
       diagnostics: this.report,
       storage: () => {
@@ -145,7 +152,16 @@ export class Controller {
           pluginVersion: 1,
           configurationId: null,
         },
-        ...toolRegistrations(this.agent.id, this.agent.listTool()),
+        ...toolRegistrations(this.agent.id, this.agent.listTools()),
+        ...[...records.values()].map((definition) => ({
+          kind: "record",
+          id: definition.namespace,
+          value: definition,
+          version: 1,
+          pluginId: this.agent.id,
+          pluginVersion: 1,
+          configurationId: null,
+        })),
         ...(isModelAdapter(model)
           ? [
             {
@@ -248,7 +264,7 @@ export class Controller {
           this.modelRegistry.registerProvider(provider),
         );
   }
-  /** @internal */ resolveModel(value: ModelSelection | undefined): Model {
+  /** @internal */ resolveModel(value: ModelAdapter | Model | ModelRef | undefined): Model {
     this.requireReady();
     if (!value)
       fail(
@@ -268,19 +284,19 @@ export class Controller {
       return value as Model;
     return this.modelRegistry.get(ref);
   }
-  /** @internal */ sessionModel(value: ModelSelection): {
+  /** @internal */ sessionModel(value: ModelAdapter | Model | ModelRef): {
     model: Model;
     stored: StoredModelSelection;
-    adapter: import("./models/contract.js").ModelAdapter;
+    adapter: ModelAdapter;
   } {
     const selected = this.sessionAdapter(value);
     this.modelRegistry.retain(selected.adapter);
     return { ...selected, model: this.resolveModel(selected.adapter) };
   }
   /** @internal Resolve a selection without retaining a connection or model handle. */
-  sessionAdapter(value: ModelSelection): {
+  sessionAdapter(value: ModelAdapter | Model | ModelRef): {
     stored: StoredModelSelection;
-    adapter: import("./models/contract.js").ModelAdapter;
+    adapter: ModelAdapter;
   } {
     const ref = "ref" in value ? value.ref : value;
     const adapter = isModelAdapter(value)
@@ -295,7 +311,7 @@ export class Controller {
     });
     return { stored, adapter };
   }
-  async createSession(options: SessionOptions = {}): Promise<Session> {
+  async createSession(options: SessionOptions = {}): Promise<Session<A>> {
     this.requireReady();
     if (options.threadId !== undefined) {
       requireId(options.threadId, "thread id");
@@ -308,7 +324,11 @@ export class Controller {
     const id = requireId(options.id ?? randomIds.next("session"), "session id");
     if (await this.backend.sessions.get(id))
       fail("RegistrationConflict", "Session ID already exists: " + id);
-    const selected = this.sessionModel(options.model ?? this.agent.getModel()),
+    const selected = useModelSelection(
+      options.model ?? this.agent.defaultModel,
+      refOf(this.agent.defaultModel),
+      (resolved) => this.sessionModel(resolved),
+    ),
       now = this.agent.clock.now();
     const record: SessionRecord = immutable({
       id,
@@ -336,7 +356,7 @@ export class Controller {
     } catch (error) {
       // The Thread was never announced; remove it so the request can be retried.
       if (thread)
-        await deleteThread(this, thread.id).then(() => purgeThread(this, thread.id)).catch(() => {});
+        await deleteThread(this, thread.id).then(() => purgeThread(this, thread.id)).catch(() => { });
       throw error;
     }
     this.requireReady();
@@ -347,7 +367,7 @@ export class Controller {
   async getSession(
     id: string,
     query: StateQuery = {},
-  ): Promise<Session | null> {
+  ): Promise<Session<A> | null> {
     this.requireReady();
     const record = await this.backend.sessions.get(id, query);
     if (!record) return null;

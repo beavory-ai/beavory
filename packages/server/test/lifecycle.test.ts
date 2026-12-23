@@ -1,7 +1,7 @@
 import { startServer } from "./helpers.js";
 import { afterEach, expect, test, vi } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { Hono, MiddlewareHandler } from "hono";
 import Database from "libsql";
@@ -12,7 +12,7 @@ afterEach(async () => { await Promise.all(servers.map(server => server.shutdown(
 
 export async function start(options: Partial<ConstructorParameters<typeof Tessar>[0]> = {}, configure?: (app: Hono) => void) {
   const tessar = new Tessar({
-    agents: [new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) })], ...options,
+    agents: [new Agent({ id: crypto.randomUUID(), model: new MockModel([]) })], ...options,
     server: options.server
   });
   const server = await startServer(tessar, configure);
@@ -50,7 +50,7 @@ test("shutdown during initialization prevents listening and disposes supplied Co
   const gate = new Promise<void>(resolve => { release = resolve; });
   const controller = new Controller({
     id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "gate", async setup() { await gate; } }],
   });
   const tessar = new Tessar({ controllers: [controller] });
@@ -66,7 +66,7 @@ test("host shutdown leaves the developer database connection open", async () => 
   const close = vi.spyOn(database, "close");
   try {
     const controller = new Controller({
-      id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+      id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
       plugins: [new LibsqlStoragePlugin({ database })]
     });
     const { server } = await start({ agents: [], controllers: [controller] });
@@ -78,8 +78,9 @@ test("host shutdown leaves the developer database connection open", async () => 
 
 test("invalid adapter configuration during standalone startup disposes its runtime", async () => {
   let disposed = 0;
-  const controller = new Controller({ id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+  const controller = new Controller({
+    id: crypto.randomUUID(),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "owned", setup(context) { context.defer(() => { disposed++; }); } }],
   });
   const tessar = new Tessar({ controllers: [controller], server: { prefix: "/bad/" } });

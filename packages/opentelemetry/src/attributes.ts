@@ -4,29 +4,48 @@ import type { MessageData, ModelRequest } from "@tessar/core";
 import { genAIMessages } from "./messages.js";
 import type { ObservationAttributes, ObservationType } from "./types.js";
 
+/**
+ * Keys of the Tessar-specific span attributes. Payload values are JSON strings.
+ * Metadata is one attribute per key under `METADATA_PREFIX`.
+ */
+export const TRACE_ATTRIBUTE = {
+  OBSERVATION_TYPE: "tessar.observation.type",
+  INPUT: "tessar.input",
+  OUTPUT: "tessar.output",
+  USAGE: "tessar.usage",
+  MODEL_PARAMETERS: "tessar.model.parameters",
+  COMPLETION_START_TIME: "tessar.completion_start_time",
+  LEVEL: "tessar.level",
+  STATUS_MESSAGE: "tessar.status_message",
+  INSTRUCTIONS: "tessar.instructions",
+  TRACE_NAME: "tessar.trace.name",
+  TRACE_TAGS: "tessar.trace.tags",
+  METADATA_PREFIX: "tessar.metadata.",
+} as const;
+
 /** Shared spans contain standard GenAI fields and lossless Tessar payloads. */
 export function observationAttributes(
   type: ObservationType,
   value: ObservationAttributes,
   content = true,
 ): Attributes {
-  const result: Attributes = { "tessar.observation.type": type };
+  const result: Attributes = { [TRACE_ATTRIBUTE.OBSERVATION_TYPE]: type };
   for (const [key, data] of Object.entries({
-    input: content ? value.input : undefined,
-    output: content ? value.output : undefined,
-    usage: value.usage,
-    "model.parameters": value.modelParameters,
+    [TRACE_ATTRIBUTE.INPUT]: content ? value.input : undefined,
+    [TRACE_ATTRIBUTE.OUTPUT]: content ? value.output : undefined,
+    [TRACE_ATTRIBUTE.USAGE]: value.usage,
+    [TRACE_ATTRIBUTE.MODEL_PARAMETERS]: value.modelParameters,
   }))
-    if (data !== undefined) result["tessar." + key] = JSON.stringify(data);
+    if (data !== undefined) result[key] = JSON.stringify(data);
   if (value.completionStartTime !== undefined)
-    result["tessar.completion_start_time"] =
+    result[TRACE_ATTRIBUTE.COMPLETION_START_TIME] =
       value.completionStartTime.toISOString();
   for (const [key, data] of Object.entries(value.metadata ?? {}))
     if (data !== undefined)
-      result["tessar.metadata." + key] = JSON.stringify(data);
-  if (value.level !== undefined) result["tessar.level"] = value.level;
+      result[TRACE_ATTRIBUTE.METADATA_PREFIX + key] = JSON.stringify(data);
+  if (value.level !== undefined) result[TRACE_ATTRIBUTE.LEVEL] = value.level;
   if (value.statusMessage !== undefined)
-    result["tessar.status_message"] = value.statusMessage;
+    result[TRACE_ATTRIBUTE.STATUS_MESSAGE] = value.statusMessage;
   if (value.model !== undefined) result["gen_ai.request.model"] = value.model;
   if (typeof value.metadata?.providerId === "string")
     result["gen_ai.provider.name"] = value.metadata.providerId;

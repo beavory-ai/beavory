@@ -6,6 +6,7 @@ import { ForkService } from "../../src/state/fork.js";
 import { AssistantMessage, HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { definePluginState, PluginStateAccess } from "../../src/state/plugin-state.js";
+import { z } from "zod";
 it("copies a safe prefix with independent membership, scope and lineage", async () => {
   const backend = createMemoryBackend(),
     threads = new ThreadService(backend),
@@ -33,12 +34,14 @@ it("copies a safe prefix with independent membership, scope and lineage", async 
 
 it("resets forked state from an old checkpoint at the current schema version", async () => {
   const backend = createMemoryBackend();
-  const source = await new ThreadService(backend).create({}, { pluginStates: [{
-    pluginId: "test", namespace: "count", ownerType: "thread", ownerId: "source",
-    schemaVersion: 1, revision: 1, data: 5,
-  }] });
+  const source = await new ThreadService(backend).create({}, {
+    pluginStates: [{
+      pluginId: "test", namespace: "count", ownerType: "thread", ownerId: "source",
+      version: 1, revision: 1, data: 5,
+    }]
+  });
   const definition = definePluginState({
-    pluginId: "test", namespace: "count", schemaVersion: 2,
+    pluginId: "test", namespace: "count", version: 2, schema: z.number(),
     initial: 0, fork: "reset", migrate: () => 100,
   });
   const fork = await new ForkService(backend, [definition]).fork(source.id, {
@@ -56,7 +59,7 @@ it("rejects unsafe current checkpoints and conflicting or non-boundary selectors
     messages: [
       MessageCodec.encode(
         new AssistantMessage([
-          { type: "tool-call", toolCallId: "c", name: "write", arguments: {} },
+          { type: "tool-call", toolCallId: "c", toolName: "write", arguments: {} },
         ]),
       ),
     ],
@@ -108,5 +111,15 @@ it("forks by message with a logarithmic number of history reads", async () => {
   const fork = await forks.fork(source.id, { atMessageId: "m200" });
   expect((await backend.checkpoints.get(fork.currentCheckpointId))!.state.messages.at(-1)!.id).toBe("m200");
   expect(reads).toBeLessThan(20);
+  await backend.close();
+});
+
+it("rejects a fork whose explicit id names an existing Thread with RegistrationConflict", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend);
+  const source = await threads.create({});
+  const existing = await threads.create({});
+  await expect(new ForkService(backend).fork(source.id, { id: existing.id }))
+    .rejects.toMatchObject({ code: "RegistrationConflict" });
   await backend.close();
 });

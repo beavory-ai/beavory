@@ -88,26 +88,69 @@ the sandbox.
 
 ## What every sandbox guarantees
 
-- Commands start in `root` and can read and write it; a file a command writes
-  there appears at the same relative path on the host. Nothing is written to
+- Commands start in `root`, or in `cwd` (relative to `root`, or absolute inside
+  it; `spawn` rejects with `InvalidConfiguration` one outside `root`, also
+  through a link, as commands would resolve it, and one that is not an
+  existing directory commands can enter, such as one under a directory they
+  may not read), and can read and write it; a file a command writes there
+  appears at the same relative path on the host. Nothing is written to
   the host outside `root`, except, for `LocalSandbox`, its own temporary
   directory (removed by `close()`) and, only with `writableCaches: true`, the
   package caches in your home directory.
 - The temporary directory (`$TMPDIR`, else `/tmp`) keeps files between
   commands of the same sandbox until `close()`.
 - No network, except to the hosts in `allowedDomains` through an HTTP proxy
-  (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). `*.example.com`
-  matches subdomains.
+  (`HTTP_PROXY` and `HTTPS_PROXY` are set for commands). Each entry is a host
+  name or an IP address, matched without case; a leading `*.`
+  (`*.example.com`) matches subdomains of a name but not the name itself.
+  Entries are normalised the way the proxy sees a request's host: names are
+  lowercased, a Unicode name becomes its punycode form (`bücher.de` matches as
+  `xn--bcher-kva.de`), and IPv6 is bracketed (`::1` is `[::1]`). Labels hold
+  letters, digits, `-` and `_`, and do not start or end with `-`; an IPv4
+  address must be a dotted quad (`127.0.0.1`). Anything else throws
+  `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`):
+  `*`, `*.`, a URL or a port, a `*.` before an IP address, more than 253
+  characters, and entries the proxy would read as another host. A name must
+  read back as written, as given or as its Unicode form, compared in Unicode
+  NFC (a decomposed `ü` counts as the composed one), so `%`
+  (`ex%61mple.com`), whitespace, dropped characters such as a soft hyphen, and
+  mapped ones such as fullwidth letters (`ｅxample.com`), ideographic dots
+  (`example。com`) or ligatures (`ﬁle.com`) are rejected, while valid
+  internationalised names, including ones with a zero-width joiner or
+  non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`,
+  `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
 - Denied paths are unreadable: the default list `~/.ssh`, `~/.aws`, `~/.gnupg`,
   `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.netrc`,
   `~/.config/gh`, `~/.git-credentials`, every `.env*` entry at the top of
   `root`, and your `denyRead` (relative paths start at `root`).
 - `spawn` resolves `file` through the sandbox's own PATH and runs it with the
   sandbox's base environment plus `env`, which adds to and overrides the base
-  but never replaces it.
+  but never replaces it. A program not on that PATH exits with 127, as in a
+  shell. The built-in sandboxes start it through `/bin/sh -c 'exec "$@"'`, so
+  the shell adds `PWD` (bash also `SHLVL`), dash drops `env` names that are not
+  shell identifiers (such as `A-B`), and a `file` that starts with `-` (which
+  `exec` would read as an option) is rejected with `InvalidConfiguration`.
 - A process killed by a signal reports `exitCode` 128 + the signal number and
   `signal: null`, as shells do (`kill()` gives 137).
-- `kill()` stops the process and everything it started, then resolves.
+- `kill()` stops the process and everything it started, then resolves. When
+  it cannot confirm that, it rejects (`DockerSandbox`: `SandboxEngineFailed`).
+- `close()` is idempotent; afterwards `start()` and `spawn()` reject with
+  `SandboxClosed`, before any other check.
+- Git metadata the host runs code from stays as it is: when `root/.git` is a
+  directory, its `hooks`, `config` and `info` are read-only and `.git` itself
+  cannot be renamed or removed (the rest of `.git` stays writable, so `git
+  commit` works); when `root/.git` is a file (a worktree or submodule), that
+  file is read-only. Otherwise a command could plant a hook or a
+  `core.fsmonitor` command that your own git runs later, outside the sandbox.
+  Limits: `LocalSandbox` protects what exists when each command starts,
+  `DockerSandbox` what exists when the container is created, so a repository
+  a command creates (`git init`) is unprotected until the next command, or
+  for `DockerSandbox` until you create a new sandbox. Only `.git` at the top of
+  `root` is covered, not nested repositories or `.git/modules`; a `hooks`,
+  `config` or `info` that is a link is protected at its target, but the link
+  itself can be replaced; and a git directory outside `root` is protected
+  only by the sandbox's usual rules (read-only for `LocalSandbox`, not mounted
+  for `DockerSandbox`).
 
 `denyRead` applies to commands. Workspace's file tools run on the host and are
 bounded by their `confine` option (the root), not by `denyRead`; see
@@ -187,6 +230,15 @@ hidden too.
 The macOS profile is not tested in CI, nor are its temporary directory, the
 cache variables and the `writableCaches` rules; check it on a Mac before relying on it.
 
+**The macOS profile is not a security boundary against a hostile command.** It
+starts from `(allow default)` and denies only file writes, denied paths and
+network. Everything else stays allowed, including launchd and Mach services: a
+command can ask other processes on your Mac to act for it outside the sandbox
+(`open`, `osascript` or `launchctl` start programs that run unsandboxed), and
+name lookups through mDNSResponder still work, so DNS queries can leak data
+even without network. Use it to contain mistakes, not attacks; for commands
+that may be hostile, use `DockerSandbox`.
+
 ## DockerSandbox
 
 ```ts
@@ -215,7 +267,9 @@ directly; it needs neither the Docker CLI nor an SDK.
   image, whose home directory it could not write); `env` can override it.
 - **Paths.** On Linux and macOS `root` is mounted at the same path. On Windows
   it is mounted at `/workspace`: `sandbox.root` is `/workspace` and
-  `sandbox.hostRoot` the Windows path.
+  `sandbox.hostRoot` the Windows path. `spawn` resolves a `cwd` inside the
+  container, where links commands created point, so it runs one short exec
+  before the command when you pass `cwd`.
 - **Network.** With no `allowedDomains` the container has no network at all.
   Otherwise it joins an internal network whose only exit is a proxy sidecar
   container running the same domain filter (a proxy on the host cannot be
@@ -234,13 +288,20 @@ directly; it needs neither the Docker CLI nor an SDK.
 - **Images.** `start()` pulls a missing image. Pulls send no registry
   credentials, so pull private images yourself first.
 - **Limits of `kill()`.** `kill()` ends the command's process group and every
-  process that inherited its marker variable. A process that leaves the group
-  and scrubs or hides its environment survives until `close()`.
+  process that inherited its marker variable, and resolves only once its kill
+  script found nothing left and Docker reports the command gone (or the
+  container itself is gone). It tries 3 times, waiting up to 4 seconds each
+  and pausing 500 ms between attempts (so a short engine hiccup does not use
+  them all), then rejects with `SandboxEngineFailed`. A process that leaves the group and
+  scrubs or hides its environment survives until `close()`.
 - **Docker restarts.** If Docker stops the container (Docker Desktop
   restarted, say), the next `spawn` starts it once and retries. If that start
   fails, `spawn` rejects with `SandboxEngineFailed`; restart the sandbox. The
   proxy container for `allowedDomains` is not started again, so with allowed
-  domains restart the sandbox after Docker restarts.
+  domains restart the sandbox after Docker restarts. With `live-restore`,
+  processes survive a dockerd restart but their connections do not: running
+  commands then report an exit (`exitCode: null`) and `kill()` resolves while
+  they may still run, so restart the sandbox after a dockerd restart too.
 - **Leftovers after a crash.** `close()` removes everything; an application
   that crashes or is stopped (Ctrl+C) before `close()` leaves its containers
   and network behind. Every one carries the `tessar.sandbox` label, so remove
@@ -266,11 +327,11 @@ Errors are `TessarSandboxError` (a `TessarError`) with these codes:
 
 | Code | When |
 | --- | --- |
-| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor, and by `LocalSandbox.spawn` on Linux for an `env` value containing a NUL byte. |
+| `InvalidConfiguration` | Bad options, or a platform the sandbox cannot run on (`LocalSandbox` on Windows, Linux without usable bubblewrap). Thrown by the constructor; `spawn` rejects with it for a `cwd` outside `root` (also through a link) or not an existing directory commands can enter, a `file` that is empty or starts with `-`, and (`LocalSandbox` on Linux) an `env` value containing a NUL byte. |
 | `SandboxUnavailable` | `start()` failed: Docker Engine unreachable or not ready, image pull failed, proxy did not start. |
-| `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started. |
+| `SandboxEngineFailed` | A Docker Engine call failed after the sandbox started, or `DockerSandbox` `kill()` could not end the command. |
 | `SandboxRestartRequired` | `DockerSandbox`: a denied path appeared or was replaced after start. |
-| `SandboxClosed` | `start()` or `spawn()` after `close()`. |
+| `SandboxClosed` | `start()` or `spawn()` after `close()` (before any other check). |
 
 ## Write your own sandbox
 
@@ -285,8 +346,9 @@ interface Sandbox {
   readonly hostRoot?: string;     // the same directory on the host; required when local
   readonly files?: SandboxFiles;  // read(path) and write(path, data); required when remote
   start(): Promise<void>;         // idempotent; concurrent calls share one start
+  // cwd inside root (links followed) and a directory commands can enter, file not starting with -, else InvalidConfiguration; a missing program exits 127
   spawn(file: string, options?: { args?: readonly string[]; cwd?: string; env?: Readonly<Record<string, string>> }): Promise<SandboxProcess>;
-  close(): Promise<void>;
+  close(): Promise<void>;         // idempotent; later start(), spawn() and files reject SandboxClosed
 }
 
 interface SandboxProcess {
@@ -294,7 +356,7 @@ interface SandboxProcess {
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
   readonly exited: Promise<{ exitCode: number | null; signal: string | null }>;
-  kill(): Promise<void>; // stops the whole process tree
+  kill(): Promise<void>; // stops the whole process tree; rejects when it cannot confirm that
 }
 ```
 
@@ -310,14 +372,24 @@ dependency of this entry):
 ```ts
 import { sandboxConformance } from "@tessar/sandbox/testing";
 
-sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
+sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
 ```
 
 The factory receives a fresh project directory (under your home directory, so
-it is outside the temporary directory) and the paths to deny. The suite checks
-that a command:
+it is outside the temporary directory), the paths to deny and the hosts to
+allow (empty except in the `allowedDomains` case). A third argument adjusts
+the suite: `allowedDomains: false` skips that case for a sandbox without
+allow-listing, and `hostName` (default `localhost`) is how a command inside
+the sandbox names this machine, where the suite serves the allowed host
+(`DockerSandbox` passes `host.docker.internal`). The suite checks that a
+command:
 
 - starts in `root` and reports stdout, stderr and its exit code;
+- runs in a `cwd` inside `root`, given relative or absolute or through a link
+  to a directory inside `root`, and that a `cwd` of `..`, `/`, a missing
+  directory or a link leading out of `root` rejects with `InvalidConfiguration`;
+- exits with 127 when the program does not exist, and that a program name
+  starting with `-` rejects with `InvalidConfiguration`;
 - gets `env` on top of a base environment that keeps `PATH`;
 - has two-way stdin, and its output keeps flowing after stdin closes;
 - finds a file it wrote to the temporary directory (`$TMPDIR`, else `/tmp`) in
@@ -326,6 +398,8 @@ that a command:
   `files` for a remote sandbox) and nothing in the parent of `root` or the
   home directory;
 - cannot reach a server on the host's loopback or external address;
+- reaches a host listed in `allowedDomains` through the proxy, but not a host
+  that is not listed;
 - cannot connect to a host Unix socket in the temporary directory (not run on
   Windows hosts);
 - cannot read `.env` or a denied directory, nor a `.env.local` created after
@@ -334,10 +408,16 @@ that a command:
 - leaves nothing running in the background once it has exited and `kill()`
   returned;
 - killed by `SIGTERM` reports 143;
-- and that concurrent `start()` calls share one start.
+- cannot write `.git/hooks`, `.git/config` or `.git/info`, remove them or
+  rename `.git`, but can write elsewhere in `.git`;
+- and that concurrent `start()` calls share one start, and that `close()`
+  kills a running command within 5 seconds, can be called twice, and makes
+  `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a
+  remote sandbox, `files` reject with `SandboxClosed`.
 
-The probes need `sh` and, for the network checks, one of `node`, `bash`, `curl`,
-`wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check); a case
+The probes need `sh`, `mkdir` and `ln` (the `cwd` check) and, for the network checks, one of `node`, `bash`, `curl`,
+`wget` or `nc` (`node`, `python3`, `curl` or `nc` for the socket check; `curl`,
+`wget` or `node` for the `allowedDomains` check); a case
 with none of them fails rather than passing untested. Each case allows 120
 seconds, so a sandbox can pull an image in `start()`.
 
@@ -352,7 +432,7 @@ nothing.
 
 The package also holds the Firecracker boot runner from phase 1 of the microVM
 plan ([TD-009](../../docs/technical-debt.md#td-009--linux-microvm-sandbox)). It
-is not exported. `src/boot.ts` boots one guest and waits for it to shut down. It
+is not exported and is source-only: it is not in the published package. `src/boot.ts` boots one guest and waits for it to shut down. It
 requires Linux x86_64 with access to `/dev/kvm`:
 
 ```sh

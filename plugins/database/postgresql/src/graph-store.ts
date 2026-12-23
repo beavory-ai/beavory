@@ -2,14 +2,17 @@ import type { PoolClient } from "pg";
 import { canonicalJson, immutable, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
 import { scopeFilter } from "./queries.js";
 import { GRAPH_TABLE, initializeGraphSchema } from "./schema.js";
 import { transaction } from "./transaction.js";
+import { guardClosed } from "./closed.js";
 
-/** A GraphStore in the developer's PostgreSQL pool; `close()` leaves the pool open. */
+const GRAPH_STORE_CLOSED = "Graph store closed";
+
+/** A GraphStore in the developer's PostgreSQL pool; `close()` leaves the pool open; later calls reject `Disposed`. */
 export async function createPostgresqlGraphStore(options: PostgresqlStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   await initializeGraphSchema(db);
@@ -28,7 +31,8 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
   // Writes to one run hold its advisory lock, so each read-check-write is atomic.
   const write = <T>(graphId: string, runId: string, action: (client: PoolClient) => Promise<T>) =>
     transaction(db, action, [GRAPH_TABLE.RUNS + ":" + canonicalJson([graphId, runId])]);
-  return {
+  let closed = false;
+  return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
       const { rowCount } = await db.pool.query(
@@ -38,6 +42,8 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
     },
     claim: async (graphId, runId, version, query) => write(graphId, runId, async (client) =>
       save(client, claimGraphRun(await find(client, graphId, runId, query?.scope) ?? graphRunNotFound(runId), version))),
+    renew: async (graphId, runId, version) => write(graphId, runId, async (client) =>
+      save(client, renewGraphRun(await find(client, graphId, runId) ?? graphRunNotFound(runId), version))),
     step: async (graphId, runId, version, entry) => write(graphId, runId, async (client) => {
       const next = stepGraphRun(await find(client, graphId, runId) ?? graphRunNotFound(runId), version, entry);
       const stored = await client.query(`SELECT 1 FROM ${steps} WHERE graph_id=$1 AND run_id=$2 AND step_index=$3`, [graphId, runId, next.step.index]);
@@ -80,6 +86,8 @@ export async function createPostgresqlGraphStore(options: PostgresqlStorageOptio
       await client.query(`DELETE FROM ${runs} WHERE graph_id=$1 AND run_id=$2`, [graphId, runId]);
       return true;
     }),
-    close: async () => {},
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, GRAPH_STORE_CLOSED);
 }

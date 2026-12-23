@@ -54,7 +54,7 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("What can an agent do with tools?");
-for (const message of result.output) {
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
   }
@@ -65,9 +65,9 @@ for (const message of result.output) {
 node --env-file=.env agent.ts
 ```
 
-Agent runs directly, without Controller initialization. `generate()` returns the
-result when execution completes or suspends; it can include multiple model requests
-and tool calls. Use `stream()` to consume events as they arrive:
+Agent runs directly, without Controller initialization. `generate()` resolves with
+the outcome when execution ends or suspends, including a failed run, so check
+`result.status`; it can include multiple model requests and tool calls. Use `stream()` to consume events as they arrive:
 
 ```ts
 import { text, stream } from "@tessar/core";
@@ -89,10 +89,10 @@ conversation, or pass the messages you want each call to receive.
 ## Add your own tools
 
 ```ts
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-const add = createTool({
+const add = defineTool({
   name: "add",
   description: "Add two numbers.",
   inputSchema: z.object({ a: z.number(), b: z.number() }),

@@ -2,15 +2,18 @@ import { MongoServerError, type ClientSession, type Filter } from "mongodb";
 import { canonicalJson, limitOf, type Scope } from "@tessar/core";
 import {
   claimGraphRun, finishGraphRun, graphRunsAfter, graphStepsAfter, graphPage, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, graphRunsBinding,
-  graphStepsBinding, prepareGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
+  graphStepsBinding, prepareGraphRun, renewGraphRun, stepGraphRun, type GraphRun, type GraphStepRecord, type GraphStore,
 } from "@tessar/graph";
 import { openDatabase, type MongoDBStorageOptions } from "./database.js";
 import { decode, scopeFilter, scopeTokens, SIMPLE_COLLATION, type Row } from "./queries.js";
 import { MONGO_ERROR_CODE } from "./error-codes.js";
 import { initializeGraphSchema } from "./schema.js";
 import { transaction } from "./transaction.js";
+import { guardClosed } from "./closed.js";
 
-/** A GraphStore in the developer's MongoDB database; `close()` leaves the client open. */
+const GRAPH_STORE_CLOSED = "Graph store closed";
+
+/** A GraphStore in the developer's MongoDB database; `close()` leaves the client open; later calls reject `Disposed`. */
 export async function createMongoDBGraphStore(options: MongoDBStorageOptions): Promise<GraphStore> {
   const db = openDatabase(options);
   const { runs, steps } = await initializeGraphSchema(db);
@@ -23,7 +26,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
     return run;
   };
   // A snapshot transaction makes each read-check-write atomic: a concurrent write to the run aborts and retries it.
-  return {
+  let closed = false;
+  return guardClosed<GraphStore>({
     create: async (input) => {
       const run = prepareGraphRun(input);
       try {
@@ -39,6 +43,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
     },
     claim: async (graphId, runId, version, query) => transaction(db, async (session) =>
       save(claimGraphRun(await find(graphId, runId, query?.scope, session) ?? graphRunNotFound(runId), version), session)),
+    renew: async (graphId, runId, version) => transaction(db, async (session) =>
+      save(renewGraphRun(await find(graphId, runId, undefined, session) ?? graphRunNotFound(runId), version), session)),
     step: async (graphId, runId, version, entry) => transaction(db, async (session) => {
       const next = stepGraphRun(await find(graphId, runId, undefined, session) ?? graphRunNotFound(runId), version, entry);
       const id = canonicalJson([graphId, runId, next.step.index]);
@@ -79,6 +85,8 @@ export async function createMongoDBGraphStore(options: MongoDBStorageOptions): P
       await runs.deleteOne({ _id: runKey(graphId, runId) }, { session, collation: SIMPLE_COLLATION });
       return true;
     }),
-    close: async () => {},
-  };
+    close: async () => {
+      closed = true;
+    },
+  }, () => closed, GRAPH_STORE_CLOSED);
 }

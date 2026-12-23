@@ -4,27 +4,27 @@ import {
   AssistantMessage,
   Controller,
   MessageCodec,
-  createTool,
+  defineTool,
   normalizeUsage,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 
 // Exercise built public contracts without harness admission or internal imports.
 const worker = new Agent({
   id: "public-worker",
-  model: new ScriptedProvider([
+  model: new MockModel([
     { text: "worker answer", usage: { inputTokens: 20, outputTokens: 1 } },
     { text: "stream answer" },
   ]),
 });
 const parent = new Agent({
   id: "public-parent",
-  model: new ScriptedProvider([
+  model: new MockModel([
     {
       response: {
         message: MessageCodec.encode(new AssistantMessage([
-          { type: "tool-call", toolCallId: "delegate-call", name: "delegate", arguments: {} },
+          { type: "tool-call", toolCallId: "delegate-call", toolName: "delegate", arguments: {} },
         ])),
         usage: normalizeUsage({ inputTokens: 10, outputTokens: 0 }),
       },
@@ -40,7 +40,7 @@ const controller = new Controller({
     id: "delegate-plugin",
     setup(tessar) {
       tessar.agent.register(worker);
-      tessar.tools.register(createTool({
+      tessar.tools.register(defineTool({
         name: "delegate",
         description: "Ask an independent agent",
         inputSchema: z.object({}),
@@ -48,7 +48,7 @@ const controller = new Controller({
           const result = await worker.generate("independent task");
           assert.equal(result.status, "completed");
           assert.equal(result.usage.metrics.inputTokens.knownTotal, 20);
-          assert.deepEqual(result.output[0]!.content, [{ type: "text", text: "worker answer" }]);
+          assert.deepEqual(result.messages[0]!.content, [{ type: "text", text: "worker answer" }]);
           delegated = true;
           return "worker completed";
         },

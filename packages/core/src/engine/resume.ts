@@ -1,7 +1,8 @@
+import { checkToolContexts } from "./execution-context.js";
 import { bindExecutionModel } from "../models/stream.js";
 import { model as modelHooks, stream as streamHooks, tool as toolHooks, turn as turnHooks } from "../events/type.js";
 
-import type { StreamRecord, ToolExecutionRecord } from "../trace/records.js";
+import { STREAM_STATUS, TERMINAL_STREAM_STATUSES, type StreamRecord, type ToolExecutionRecord } from "../trace/records.js";
 import type { Attachment } from "./delivery.js";
 import {
   createFrame,
@@ -12,26 +13,34 @@ import {
   type ExecutionFrame,
   type ExecutionRequest,
 } from "./frame.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 import { planRecovery } from "./recovery.js";
 import { recoverTools } from "./tool-executor.js";
-import { TessarError, fail } from "../errors.js";
-import { assertJson, immutable, type JsonValue } from "../helpers/json.js";
+import { fail } from "../errors.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
+import { checkJson, DATA_TARGET, invalid, parseData } from "../helpers/schema-data.js";
 import type { Tool } from "../tools/tool.js";
 import { canonicalJson } from "../state/commit.js";
 import type { StorageBackend } from "../state/storage-ports.js";
 import type { RegistryLease } from "../plugins/registry.js";
-import type { InterruptionDefinition } from "./interrupt.js";
+import { isSuspension, type InterruptionDefinition } from "./interrupt.js";
+import { bindSignals } from "./signal-delivery.js";
 import type { ControlDecision } from "../events/type.js";
 import { isTerminalDecision, validateDecision } from "../events/decision.js";
-import { ExecutionPhase, type InterruptRecord } from "../state/schema.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
+import { ExecutionPhase, type Checkpoint, type ExecutionPosition, type InterruptRecord } from "../state/schema.js";
 
 const EXECUTION_TRANSITION = "ExecutionTransition";
+const TERMINAL_CAUSE = "Terminal";
 
+const RESOLVE_REJECTED_ISSUE = "resolve rejected the response";
+const RESOLVED_DECISION_ISSUE = "resolved decision is invalid for ";
+const RESOLVE_SUSPENDED_ISSUE = "resolve must return a resolved decision";
 const ERROR_CODE = {
   RESUME_INCOMPATIBLE: "ResumeIncompatible",
-  INVALID_RESUME_RESPONSE: "InvalidResumeResponse",
+  ALREADY_TERMINAL: "AlreadyTerminal",
+  INVALID_DATA: "InvalidData",
 } as const;
+const OUTPUT_FAILURE_MESSAGE = "An execution that failed on its output cannot be retried; send new input instead";
 export function phaseForEvent(id: string): ExecutionPhase {
   const phases: Record<string, ExecutionPhase> = {
     [streamHooks.before]: ExecutionPhase.BeforeTurn,
@@ -91,6 +100,7 @@ export async function validateResume(
   threadId: string,
   interruptId: string,
   value: JsonValue,
+  found?: (interrupt: InterruptRecord) => void,
 ): Promise<{
   interrupt: InterruptRecord;
   decision: ControlDecision | null;
@@ -101,6 +111,7 @@ export async function validateResume(
   });
   if (!interrupt)
     fail("InterruptNotFound", "Interrupt does not belong to thread");
+  found?.(interrupt);
   if (interrupt.status !== "pending")
     fail("AlreadyResumed", "Interrupt already consumed");
   if (interrupt.kind === "tool-result") {
@@ -112,24 +123,16 @@ export async function validateResume(
       !tool ||
       registration!.pluginId !== interrupt.pluginId ||
       registration!.version !== interrupt.definitionVersion ||
-      canonicalJson(tool.resumeJsonSchema) !==
-      canonicalJson(interrupt.responseSchema)
+      canonicalJson(tool.responseJsonSchema) !==
+      canonicalJson(interrupt.responseJsonSchema)
     )
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Waiting tool contract changed");
-    try {
-      const parsed = tool.resumeSchema ? tool.resumeSchema.parse(value) : value;
-      assertJson(parsed);
-      return {
-        interrupt,
-        decision: null,
-        value: immutable(parsed) as JsonValue,
-      };
-    } catch {
-      fail(
-        ERROR_CODE.INVALID_RESUME_RESPONSE,
-        "Response does not satisfy tool resume schema",
-      );
-    }
+    const details = { tool: tool.name };
+    if (!tool.responseSchema) checkJson(value, DATA_TARGET.RESPONSE, details);
+    const parsed = tool.responseSchema
+      ? parseData(tool.responseSchema, value, DATA_TARGET.RESPONSE, details)
+      : value;
+    return { interrupt, decision: null, value: immutable(parsed) as JsonValue };
   }
   const binding = registry.find<{
     definition: InterruptionDefinition;
@@ -144,55 +147,95 @@ export async function validateResume(
       ERROR_CODE.RESUME_INCOMPATIBLE,
       "Interruption definition is missing or incompatible",
     );
+  const details = { interruption: binding.definition.id };
+  const parsed = parseData(binding.definition.responseSchema, value, DATA_TARGET.RESPONSE, details);
   let decision: ControlDecision;
   try {
-    const parsed = binding.definition.responseSchema.parse(value);
     decision = binding.definition.resolve(parsed, interrupt.payload);
     immutable(decision);
   } catch (error) {
-    throw new TessarError(
-      ERROR_CODE.INVALID_RESUME_RESPONSE,
-      "Response does not satisfy interruption contract",
-    );
+    invalid(DATA_TARGET.RESPONSE, [RESOLVE_REJECTED_ISSUE], details, error);
   }
   if ((decision as ControlDecision).decision === "suspend")
-    fail(ERROR_CODE.INVALID_RESUME_RESPONSE, "Resolver must return a resolved decision");
+    invalid(DATA_TARGET.RESPONSE, [RESOLVE_SUSPENDED_ISSUE], details);
   return { interrupt, decision: immutable(decision) };
 }
 
+/** A continuation parses with the schema it is given or the Agent's, which must be the one the execution stored (both absent counts as equal). */
+function checkOutput(position: ExecutionPosition, request: Pick<ExecutionRequest, "output">): void {
+  if (request.output?.fingerprint !== position.output?.fingerprint)
+    fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Output schema changed");
+}
+
+/** Overrides given on a continuation replace the stored values for the rest of the execution. */
+function continueWith(
+  position: ExecutionPosition,
+  request: Pick<ExecutionRequest, "limits" | "modelOptions" | "context">,
+): void {
+  if (request.limits)
+    position.budgets.limits = { ...position.budgets.limits, ...request.limits };
+  if (request.context !== undefined) position.context = request.context;
+  if (request.modelOptions)
+    position.modelOptions = { ...position.modelOptions, ...request.modelOptions };
+}
+
+/**
+ * The position a failed execution can be retried from: the Thread head must still be the failure's
+ * Terminal checkpoint, whose parent holds the position; null once anything else ran.
+ */
+export async function retryPosition(backend: StorageBackend, head: Checkpoint): Promise<Checkpoint | null> {
+  if (head.cause !== TERMINAL_CAUSE || !head.parentCheckpointId) return null;
+  return structuredClone(await backend.checkpoints.get(head.parentCheckpointId));
+}
+
+/**
+ * Load a recover target's frame. Recover also retries a failed execution from the last position it committed;
+ * cancel passes `recovering: false`, which neither checks the manifest nor accepts a failed execution.
+ */
 export async function restoreFrame(
   execution: ExecutionContext,
   request: Extract<ExecutionRequest, { kind: "recover" }>,
   sink: Attachment,
   registry: RegistryLease,
-  checkManifest = true,
+  recovering = true,
 ): Promise<ExecutionFrame> {
-  const head = await execution.runtime.backend.threads.get(request.threadId);
+  const { backend } = execution.runtime;
+  const head = await backend.threads.get(request.threadId);
   if (!head) fail("ThreadNotFound", "Thread not found");
-  const stored = await execution.runtime.backend.executions.get(
+  const stored = await backend.executions.get(
     "streams",
     request.streamId,
     { threadId: request.threadId },
   );
   if (!stored) fail("StreamNotFound", "Execution not found");
-  if (["completed", "failed", "stopped", "cancelled"].includes(stored.status))
-    fail("AlreadyTerminal", "Execution already ended");
-  const cp = structuredClone(
-    (await execution.runtime.backend.checkpoints.get(
-      head.currentCheckpointId,
-    ))!,
-  );
-  if (cp.execution?.streamId !== request.streamId)
+  const retry = recovering && stored.status === STREAM_STATUS.FAILED;
+  if (!retry && TERMINAL_STREAM_STATUSES.includes(stored.status))
+    fail(ERROR_CODE.ALREADY_TERMINAL, "Execution already ended");
+  // The retry position follows the committed answer, so a retry would only parse the same text again.
+  if (retry && stored.error?.code === ERROR_CODE.INVALID_DATA && stored.error.details?.target === DATA_TARGET.OUTPUT)
+    fail(ERROR_CODE.ALREADY_TERMINAL, OUTPUT_FAILURE_MESSAGE);
+  const cp = structuredClone((await backend.checkpoints.get(head.currentCheckpointId))!);
+  const position = retry ? await retryPosition(backend, cp) : cp;
+  if (position?.execution?.streamId !== request.streamId)
     fail("InvalidTransition", "Execution is not current thread work");
-  if (checkManifest)
-    validateManifest(cp.execution.registryManifest, registry, request.model);
-  const lease = await execution.runtime.backend.ownership.acquire({
+  // The next commit follows the head, carrying the position's history and state without the failure's closing.
+  cp.state = position.state;
+  cp.execution = position.execution;
+  if (recovering) {
+    validateManifest(position.execution.registryManifest, registry, request.model);
+    checkToolContexts(registry.list("tool"), request.context ?? position.execution.context);
+    checkOutput(position.execution, request);
+  }
+  const leaseSentAt = Date.now();
+  const lease = await backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
     ttlMs: LEASE_TTL_MS,
   });
   try {
-    const records = await loadRecords(execution, request.threadId, request.streamId);
+    const records = await loadRecords(
+      execution, request.threadId, request.streamId, retry ? position.id : undefined,
+    );
     const stream = (
       records.get("streams:" + request.streamId) as { data: StreamRecord }
     ).data;
@@ -201,12 +244,15 @@ export async function restoreFrame(
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records,
       admitted: true,
     });
-    if (checkManifest)
+    // Rows rewound to the position differ from what storage holds: write them all with the next commit.
+    if (retry) frame.committedRecords.clear();
+    if (recovering)
       bindExecutionModel(
         registry,
         cp.execution!,
@@ -228,8 +274,19 @@ export async function prepareRecovery(
   registry: RegistryLease,
 ): Promise<ExecutionFrame> {
   const frame = await restoreFrame(execution, request, sink, registry);
+  const retry = frame.stream.status === STREAM_STATUS.FAILED;
+  if (retry) {
+    // The failure's end is replaced by the retry's own, whichever way it continues; its closing tool results were not restored.
+    frame.stream.reason = null;
+    frame.stream.endedAt = null;
+    frame.stream.durationMs = null;
+    frame.stream.outputMessageIds = frame.stream.outputMessageIds.filter((id) =>
+      frame.cp.state.messages.some((message) => message.id === id));
+  }
   try {
     watchLease(execution, frame);
+    // restoreFrame has bound the model, which drops stored options when the provider changes.
+    continueWith(frame.cp.execution!, request);
     if (frame.cp.cause === "InputCommitted" && frame.cp.execution!.phase === ExecutionPhase.BeforeTurn)
       frame.cp.execution!.handlerCursor ??= INITIAL_STREAM_CURSOR;
     const plan = planRecovery(
@@ -238,13 +295,15 @@ export async function prepareRecovery(
       execution.rows(frame, "tool_executions"),
     );
     if (plan.kind === "pending-interrupt") {
-      if (request.model) await execution.commit(frame, EXECUTION_TRANSITION);
+      if (request.model || request.modelOptions || request.limits || request.context !== undefined)
+        await execution.commit(frame, EXECUTION_TRANSITION);
       return frame;
     }
     frame.stream.status = "interrupted";
     if (plan.kind === "incompatible")
       fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Invalid recovery cursor");
-    if (plan.kind === "model") {
+    // A retried attempt keeps its recorded failure; the caller's retry is the recovery decision.
+    if (plan.kind === "model" && !retry) {
       plan.attempt.status = "interrupted";
       plan.attempt.endedAt = execution.clock.now();
       plan.attempt.error = {
@@ -264,16 +323,23 @@ export async function prepareRecovery(
           "RecoveryRequired",
           "Model retry requires an explicit recovery policy",
         );
-      frame.cp.execution!.phase = ExecutionPhase.BeforeModel;
     }
+    if (plan.kind === "model") frame.cp.execution!.phase = ExecutionPhase.BeforeModel;
     if (plan.kind === "tools" && !(await recoverTools(frame, execution)))
       return frame;
     frame.stream.status = "running";
+    frame.stream.error = null;
     await execution.commit(frame, "Resumed");
     return frame;
   } catch (error) {
-    if (frame.heartbeat) clearInterval(frame.heartbeat);
+    frame.stopHeartbeat?.();
     await execution.runtime.backend.ownership.release(frame.lease);
+    // model.recover suspended it: keep the suspended stream's signal mailbox, as for a run that suspends in its loop, so
+    // agent.abort() and signals find it. Without the frame, whose lease is gone: signals take their own lease.
+    if (isSuspension(error)) {
+      bindSignals(execution, frame);
+      frame.signals!.frame = undefined;
+    }
     throw error;
   }
 }
@@ -311,6 +377,8 @@ async function prepareResumeFrame(
     request.threadId,
     request.interruptId,
     request.value,
+    // A rejected answer's stream.error then names the stream it targeted.
+    (interrupt) => sink.setId(interrupt.streamId),
   );
   const head = await execution.runtime.backend.threads.get(request.threadId);
   if (!head) fail("ThreadNotFound", "Thread not found");
@@ -323,6 +391,9 @@ async function prepareResumeFrame(
   )
     fail("InvalidTransition", "Thread is not waiting for this interruption");
   validateManifest(stored.execution.registryManifest, registry, request.model);
+  checkToolContexts(registry.list("tool"), request.context ?? stored.execution.context);
+  checkOutput(stored.execution, request);
+  const leaseSentAt = Date.now();
   const lease = await execution.runtime.backend.ownership.acquire({
     threadId: request.threadId,
     ownerToken: execution.ids.next("owner"),
@@ -344,10 +415,9 @@ async function prepareResumeFrame(
       try {
         validateDecision(eventId, decision);
       } catch {
-        fail(
-          ERROR_CODE.INVALID_RESUME_RESPONSE,
-          "Resolved decision is invalid for " + eventId,
-        );
+        invalid(DATA_TARGET.RESPONSE, [RESOLVED_DECISION_ISSUE + eventId], {
+          interruption: interrupt.definitionId,
+        });
       }
     }
     const stream = (
@@ -373,6 +443,7 @@ async function prepareResumeFrame(
       sink,
       registry,
       lease,
+      leaseSentAt,
       cp,
       stream,
       records,
@@ -386,11 +457,12 @@ async function prepareResumeFrame(
       frame.request.adapter,
       request.model,
     );
+    continueWith(position, request);
     let resolved = decision;
     if (interrupt.kind === "tool-result") {
       if (!waitingTool || waitingTool.status !== "suspended")
         fail(ERROR_CODE.RESUME_INCOMPATIBLE, "Tool is not waiting for a response");
-      waitingTool.resume = { interruptId: interrupt.id, value: value! };
+      waitingTool.response = { interruptId: interrupt.id, value: value! };
       waitingTool.status = "resuming";
       position.handlerCursor = null;
       position.phase = ExecutionPhase.BeforeTool;
@@ -413,17 +485,20 @@ async function prepareResumeFrame(
       const provider = registry.values.find(
         (r) => r.kind === "provider" && r.id === request.model!.providerId,
       );
-      if (!provider) fail("MissingProvider", "Override model provider missing");
-      position.registryManifest = [
-        ...position.registryManifest,
-        {
-          pluginId: provider.pluginId,
-          kind: provider.kind,
-          id: provider.id,
-          version: provider.version,
-          requiredForContinuation: true,
-        },
-      ];
+      // A direct adapter (a standalone Agent's) carries its own provider.
+      if (!provider && !frame.request.adapter)
+        fail("MissingProvider", "Override model provider missing");
+      if (provider)
+        position.registryManifest = [
+          ...position.registryManifest,
+          {
+            pluginId: provider.pluginId,
+            kind: provider.kind,
+            id: provider.id,
+            version: provider.version,
+            requiredForContinuation: true,
+          },
+        ];
     }
     stream.status = "running";
     execution.put(frame, "interrupts", {

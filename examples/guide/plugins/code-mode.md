@@ -9,7 +9,7 @@ Code Mode is for agents with many tools. Normally every tool's name, description
 
 `@tessar/code-mode` replaces all of that with one tool, `codemode`. Its description lists only your tool namespaces (groups such as `calendar` or `mail`). Inside a script, the model calls `codemode.search()` and `codemode.describe()` to find the tools it needs and read their TypeScript declarations, then writes a short JavaScript script that calls them, filters the results and returns only what it needs. The context stays small however many tools you add, several dependent calls cost one round trip, and large intermediate results never reach the model.
 
-Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Tessar tools made with `createTool`, and they run in your process; only the model's script runs in a separate Node process.
+Code Mode is a [plugin](plugins-and-hooks.md). Your tools stay ordinary Tessar tools made with `defineTool`, and they run in your process; only the model's script runs in a separate Node process.
 
 ## Quickstart
 
@@ -22,13 +22,13 @@ npm install @tessar/code-mode
 Save this as `code-mode.ts`. The scripted model writes the script a real model would write, so it runs without an API key:
 
 ```ts
-import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller } from "@tessar/core";
+import { defineTool } from "@tessar/core/tool";
+import { MockModel } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { z } from "zod";
 
-const listEvents = createTool({
+const listEvents = defineTool({
   name: "listEvents",
   description: "List calendar events on one day.",
   inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),
@@ -36,7 +36,7 @@ const listEvents = createTool({
   execute: () => [{ title: "Standup", start: "09:00" }, { title: "Review", start: "15:00" }],
 });
 
-const sendEmail = createTool({
+const sendEmail = defineTool({
   name: "sendEmail",
   description: "Send an email to one address.",
   inputSchema: z.object({ to: z.string(), subject: z.string(), body: z.string() }),
@@ -48,15 +48,8 @@ const script = `
 const events = await calendar.listEvents({ date: "2026-12-18" });
 return events.map(event => event.start + " " + event.title);
 `;
-const model = new ScriptedProvider([
-  {
-    response: {
-      message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", name: "codemode", arguments: { code: script } },
-      ])),
-      finishReason: "tool_calls",
-    },
-  },
+const model = new MockModel([
+  { toolCalls: [{ name: "codemode", input: { code: script } }] },
   { text: "You have Standup at 09:00 and Review at 15:00." },
 ]);
 
@@ -298,7 +291,7 @@ return late.map(event => event.title);
 // → { result: ["Review"], logs: ["found 2"] }
 ```
 
-- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs`. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
+- **Globals.** The only extra globals are your namespaces, `codemode` and a `console` whose output is captured into `logs` and reported as [progress](#hooks-and-inner-calls) as the script writes it. There is no `require`, `import`, `fetch`, `process` or `setTimeout`, and no file access. `eval` and `new Function` throw.
 - **Input.** A call without an argument, such as `crm.listCustomers()`, sends `{}`. The input must be JSON.
 - **Results.** A tool that returns an object or array gives the script that value. A tool that returns text gives a string. A tool whose result holds other content, such as an image, rejects with `UnsupportedToolResult`.
 - **Order.** Inner calls run one at a time, in the order the script makes them, even under `Promise.all`. Writing `Promise.all` is fine; it does not make the calls parallel.
@@ -323,7 +316,7 @@ throw new Error("boom");
 
 - An input that fails the tool's `inputSchema` rejects inside the script with the validation message and the tool's declaration, so the model can correct the call without another `describe`. The tool does not run.
 - A tool that throws rejects inside the script with the tool's error. A script can catch it with `try`/`catch` and continue.
-- A result that fails the tool's `outputSchema` rejects with the name `InvalidToolResult`.
+- A result that fails the tool's `outputSchema` rejects with the name `InvalidData`.
 - `line` points at the script line, counting from 1, when the error came from the script's own code.
 
 Code Mode's own errors use these names:
@@ -352,17 +345,34 @@ From Tessar's point of view, a script is one tool call: `codemode`. Hooks follow
 
 - `tool.prepare`, `tool.before`, `tool.start`, `tool.result` and `tool.end` run for the `codemode` call, not for the tools the script calls. A `tool.before` policy that blocks `sendEmail`, like the ones in [Example plugins](examples.md), does not stop a script from calling `mail.sendEmail`.
 - A `tool.before` hook can still read the script in `event.payload.arguments.code` and deny the whole `codemode` call.
-- Each inner call that runs is reported as progress of `codemode`, through `tool.update` events (`toolExecutionId` is the `codemode` call's):
+- Each inner call that runs is reported as progress of `codemode`, through `tool.progress` events (`toolExecutionId` is the `codemode` call's):
 
 ```ts
-// payload.progress of each tool.update event, for a script that called listEvents twice:
+// payload.progress of each tool.progress event, for a script that called listEvents twice:
 // { tool: "calendar.listEvents", seq: 0, status: "started" }
 // { tool: "calendar.listEvents", seq: 0, status: "completed" }
 // { tool: "calendar.listEvents", seq: 1, status: "started" }
 // { tool: "calendar.listEvents", seq: 1, status: "completed" }
 ```
 
-`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool reports its own progress with `context.emit(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
+`seq` is the call's position in the script. `status` is `failed` when the tool throws or its result is rejected. When an inner tool that declares a `progressSchema` reports its own progress with `context.progress(value)`, it arrives as `{ tool, seq, progress: value }`. Show these in your UI to tell the user which tool the script is running. A call answered from a stored result after an approval does not run and emits nothing.
+
+Lines the script writes to `console` arrive the same way as `{ logs }`, while the script runs. They are gathered and sent once they reach 8 KiB as JSON or after 100 ms, and always before the next call's status, so the order is kept. Reporting stops at the first line that would take the reported lines past 1,000,000 characters as JSON, so a script that logs a lot cannot flood a slow stream consumer; the result's `logs` is trimmed separately, as described above. A script that runs again after an approval reports only the lines written after the call it paused at.
+
+`@tessar/code-mode` declares `codemode` in core's `ToolMap`, so with a typed Agent these progress values, the `{ result, logs }` or `{ error, logs }` output and the paused run's `CodeModePending` payload are typed without a cast:
+
+```ts
+import { tool } from "@tessar/core";
+
+for await (const event of agent.stream("What is on my calendar today?")) {
+  if (event.type !== tool.progress || event.payload.toolName !== "codemode") continue;
+  const progress = event.payload.progress;
+  if ("logs" in progress) for (const line of progress.logs) console.log("script:", line);
+  else if ("status" in progress) console.log(progress.tool, progress.status);
+}
+```
+
+An inner tool that declares a `contextSchema` reads `context.context` as it would when the Agent calls it: Code Mode parses the execution context with that schema at each call. Inner tools are not registered on the Controller, so admission does not check their `contextSchema` before the model runs. A context the schema rejects fails that call with `InvalidData`, which the script can catch.
 
 So control inner calls in Code Mode's own options: a tool that needs a person's approval inside scripts goes in `requireApproval`, and a tool a script must never call does not go in `tools` at all.
 
@@ -390,17 +400,13 @@ Show the payload to a person and resume with `{ approved: boolean }`:
 
 ```ts
 if (outcome.status === "suspended" && outcome.interrupt) {
-  for await (const event of agent.resume({
-    threadId: outcome.threadId,
-    interruptId: outcome.interrupt.id,
-    value: { approved: true },
-  })) {
+  for await (const event of agent.stream({ resume: { interrupt: outcome.interrupt, value: { approved: true } } })) {
     // Handle events as usual.
   }
 }
 ```
 
-In a [Session](../docs/sessions-and-threads.md), call `session.resume({ interruptId, value: { approved: true } })` instead.
+In a [Session](../docs/sessions-and-threads.md), call `session.resume({ interrupt, value: { approved: true } })` instead.
 
 - **Approved:** the tool runs and the script continues. If it reaches another call that needs approval, the run pauses again.
 - **Declined:** the script ends, and the model gets `{ error: { name: "CodeApprovalDeclined", message: "The call to mail.sendEmail was declined." } }` as the `codemode` result. The agent's run continues, so the model can tell the user. Calls the script made before the pause stay done.
@@ -425,11 +431,11 @@ The `codemode` description tells the model not to let `Date.now()` or `Math.rand
 
 ### Inner tools that suspend on their own
 
-A tool in `tools` that asks for input itself, with `context.suspend()` and a `resumeSchema`, pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `resumeSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
+A tool in `tools` that asks for input itself, with `context.suspend()` and a `responseSchema` (and a `payloadSchema` if it passes a payload), pauses the script the same way. The payload then has `kind: "suspension"`, the tool's own `payload` and its `responseJsonSchema`; answer it as that tool expects. See [Tools](../docs/tools.md) for writing such a tool.
 
 ### What approval costs
 
-Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `resumeSchema`. Then every inner call is saved in the Thread's plugin state through Tessar's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
+Calls are stored only when something can pause: `requireApproval` is set or a listed tool has `resume` or `responseSchema`. Then every inner call is saved in the Thread's plugin state through Tessar's tracked effects, which writes the Thread's checkpoint twice per call. The records last as long as the Thread, so long Threads with many calls grow storage. Pending approvals survive a restart only with persistent [storage](../integrations/storage.md).
 
 When nothing can pause, calls run directly and nothing is stored. Then, if your process crashes while a script runs, Tessar runs `codemode` again on recovery and calls that already completed may run a second time. With stored calls, a completed call does not run again; a call that was running during the crash fails as recovery required.
 
@@ -466,7 +472,7 @@ try {
 
 - **Only the script moves.** Your tools still run on the host, so their credentials never enter the sandbox. Tool lookup, validation, ordering, replay, approval, the timeout, the size cap and `transformResult` also stay on the host.
 - **The script behaves the same.** It still cannot read files, even in a sandbox shared with Workspace.
-- **`node` must be on the sandbox's PATH**, version 24.22.1 or newer. The default `DockerSandbox` image has it. If the sandbox cannot find `node`, the run fails with `InvalidConfiguration`.
+- **`node` must be on the sandbox's PATH**, version 24.22.1 or newer. The default `DockerSandbox` image has it. If the sandbox cannot find `node`, the run fails with `InvalidConfiguration`: every sandbox reports a missing program as exit code 127, which Code Mode reads as `node` missing.
 - **Startup.** The plugin starts the sandbox during `controller.initialize()`, so an unavailable sandbox fails there, not on the first script. The host then waits up to 30 seconds for each new process to answer; the run's `timeoutMs` still applies.
 - **You own the sandbox.** The plugin starts it but never closes it. Close it after the Controller.
 
@@ -487,14 +493,14 @@ new CodeModePlugin({
 });
 ```
 
-`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
+`truncateResult` counts about 4 characters per token (default `maxTokens` 6000, about 24,000 characters). `maxTokens` must be a positive safe integer; `NaN`, `0`, a fraction, `Infinity` or options that are not an object throw `InvalidConfiguration`. Each pass halves every array, then every long string, then every object's keys, and leaves a marker that says how much was dropped:
 
 ```ts
 truncateResult({ rows: fiftyRows }, { maxTokens: 100 });
 // → { rows: [ {...}, {...}, {...}, {...}, {...}, {...}, "--- TRUNCATED --- 44 more items" ] }
 ```
 
-The marker tells the model there is more, so it can write a narrower script. If `transformResult` throws, the model gets `{ error, logs }` as for any failure.
+The marker tells the model there is more, so it can write a narrower script. If `transformResult` throws, the model gets `{ error, logs }` as for any failure. If it returns a value that is not JSON, the `codemode` call fails with `InvalidData` (`details.target` `"toolOutput"`).
 
 ## Use Code Mode without the plugin
 
@@ -508,17 +514,18 @@ const runCode = createRunCode({ tools: { calendar: [listEvents, createEvent] } }
 const agent = new Agent({ id: "assistant", model, tools: { codemode: runCode } });
 ```
 
-It cannot pause: calls are never stored, so there is nothing to replay. `requireApproval` throws `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script. A `sandbox` passed here is started on the first run instead of at initialization.
+It cannot pause: calls are never stored, so there is nothing to replay. `requireApproval` throws `InvalidConfiguration`, and a call to a tool that suspends rejects inside the script. A `sandbox` passed here is started on the first run instead of at initialization. `createRunCode()` returns a plain `Tool`, so an Agent without a `contextSchema` takes it; registered as `codemode`, its events and state still get the `ToolMap` types above.
 
 ## Choosing how to control inner calls
 
 | You need | Use |
 | --- | --- |
 | A person approves some calls a script makes | `requireApproval` with `CodeModePlugin` |
-| A tool asks the person for its own input | A tool with `context.suspend()` and `resumeSchema`, listed in `tools`, with `CodeModePlugin` |
+| A tool asks the person for its own input | A tool with `context.suspend()` and `responseSchema`, listed in `tools`, with `CodeModePlugin` |
 | A script must never call a tool | Leave it out of `tools` |
 | Block or inspect the whole script | A `tool.before` hook on `codemode`, reading `arguments.code` |
-| Show which tool a script is running | `tool.update` events with `{ tool, seq, status }` |
+| Show which tool a script is running | `tool.progress` events with `{ tool, seq, status }` |
+| Show a script's console output as it runs | `tool.progress` events with `{ logs }` |
 | Approval without a Controller plugin | Not possible; use `CodeModePlugin` |
 
 ## Related

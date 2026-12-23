@@ -4,14 +4,16 @@ import { once } from "node:events";
 import type { Server } from "node:http";
 import { TessarServer } from "../src/framework/hono.js";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
-import type { TessarOptions } from "../src/index.js";
+import type { GraphRegistration, TessarOptions } from "../src/index.js";
 
-export async function start<User = unknown>(options: TessarOptions<User> = {}, boot = startServer) {
-  const tessar = new Tessar<User>({
+export async function start<User extends object = any>(
+  options: TessarOptions<readonly Agent[], readonly Controller[], readonly GraphRegistration[], User> = {}, boot = startServer,
+) {
+  const tessar = new Tessar({
     ...(options.agents === undefined && options.controllers === undefined && options.graphs === undefined ? {
-      controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "Hello" }]) }) })],
+      controllers: [new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "Hello" }]) }) })],
     } : {}),
     ...options
   });
@@ -28,7 +30,7 @@ export async function start<User = unknown>(options: TessarOptions<User> = {}, b
   return { server, url, request };
 }
 
-export async function startServer(tessar: Tessar<any>, configure?: (app: Hono) => void) {
+export async function startServer(tessar: Tessar, configure?: (app: Hono) => void) {
   const app = new Hono();
   configure?.(app);
   const hostname = "127.0.0.1";

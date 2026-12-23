@@ -76,3 +76,17 @@ it("pins history pages while new committed messages arrive and rejects cursor re
   ).toBeNull();
   await backend.close();
 });
+it("only get reads a soft-deleted Thread with includeDeleted; page and list always skip it", async () => {
+  const backend = createMemoryBackend(),
+    threads = new ThreadService(backend),
+    queries = new StateQueries(backend);
+  const kept = await threads.create();
+  const deleted = await threads.create();
+  await threads.delete(deleted.id);
+  expect((await backend.threads.get(deleted.id, { includeDeleted: true }))?.id).toBe(deleted.id);
+  expect(await backend.threads.get(deleted.id)).toBeNull();
+  expect((await backend.threads.page({ includeDeleted: true } as never)).items.map((t) => t.id)).toEqual([kept.id]);
+  expect((await queries.listThreads({})).items.map((t) => t.id)).toEqual([kept.id]);
+  expect((await backend.threads.list({})).map((t) => t.id)).toEqual([kept.id]);
+  await backend.close();
+});

@@ -1,5 +1,9 @@
 import { TessarError, type JsonValue } from "@tessar/core";
 
+// HTTP statuses a later attempt may pass, as core's errorInfo reports them: timeout, rate limit and server errors.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
+
 /** HTTP provider failure, with its original body and response identity. */
 export class TypeSafeAPIError extends TessarError {
   readonly name = "TypeSafeAPIError";
@@ -11,6 +15,7 @@ export class TypeSafeAPIError extends TessarError {
     super("TypeSafeAPIError", `TypeSafe HTTP ${status}`, {
       source: "provider",
       details: { status, body, requestId },
+      retryable: RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS,
     });
   }
 }

@@ -1,5 +1,5 @@
-import { Agent, AssistantMessage, Controller, createTool, HumanMessage, MessageCodec, stream as events, type JsonValue, type Plugin } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { Agent, AssistantMessage, Controller, defineTool, HumanMessage, MessageCodec, stream as events, ToolSuspension, type JsonObject, type JsonValue, type Plugin } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { Sandbox } from "@tessar/sandbox";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -9,10 +9,10 @@ import { CodeModePlugin } from "../src/index.js";
 import { createCallEffect } from "../src/journal.js";
 import { buildRunCode, type CodeModeOptions } from "../src/run-code.js";
 
-const model = { providerId: "scripted", modelId: "test" };
+const model = { providerId: "mock", modelId: "test" };
 const any = z.looseObject({});
 
-const double = createTool({
+const double = defineTool({
   name: "double",
   description: "Double a number",
   inputSchema: z.object({ n: z.number() }),
@@ -23,23 +23,24 @@ function callRunCode(code: string, id = "call-0") {
   return {
     response: {
       message: MessageCodec.encode(
-        new AssistantMessage([{ type: "tool-call", toolCallId: id, name: "codemode", arguments: { code } }]),
+        new AssistantMessage([{ type: "tool-call", toolCallId: id, toolName: "codemode", arguments: { code } }]),
       ),
     },
   };
 }
 
-async function drive(plugin: Plugin, code: string, responses: JsonValue[] = []) {
-  const harness = await AgentHarness.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin] });
+async function drive(plugin: Plugin, code: string, responses: JsonValue[] = [], options: { contextSchema?: z.ZodType; context?: JsonObject } = {}) {
+  const harness = await MockRuntime.create({ modelScripts: [callRunCode(code), { text: "done" }], plugins: [plugin], contextSchema: options.contextSchema });
   try {
     const thread = await harness.createThread();
-    let stream = harness.admit({ kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model });
+    const input = [MessageCodec.encode(new HumanMessage("go"))];
+    let stream = harness.admit({ kind: "input", threadId: thread.id, input, model, ...(options.context ? { context: options.context } : {}) });
     let pending = 0;
-    for (;;) {
+    for (; ;) {
       const collected = await harness.collect(stream);
       const interrupt = collected.find((e) => e.type === events.suspended)?.payload.interrupt;
-      if (interrupt === undefined) break;
-      stream = harness.agent.resume({ threadId: thread.id, interruptId: interrupt.id, value: responses[pending++]! });
+      if (!interrupt) break;
+      stream = harness.agent.stream({ resume: { interrupt, value: responses[pending++]! } });
     }
     const message = harness.provider.calls[1]!.messages.findLast((m) => m.role === "tool")!;
     return (message.content[0] as { data: unknown }).data;
@@ -64,7 +65,7 @@ it("fails a second instance with a registration conflict", async () => {
 });
 
 it("fails when another tool is already named codemode", async () => {
-  const other = createTool({ name: "codemode", description: "Other", inputSchema: any, execute: () => 1 });
+  const other = defineTool({ name: "codemode", description: "Other", inputSchema: any, execute: () => 1 });
   const controller = new Controller({
     id: "clash",
     agent: new Agent({ id: "a", model }),
@@ -80,26 +81,58 @@ it("validates options at construction", () => {
 
 it("approves through the plugin", async () => {
   let reads = 0;
-  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
-  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
+  const read = defineTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = defineTool({ name: "send", description: "Send", inputSchema: any, execute: () => "ok" });
   const plugin = new CodeModePlugin({ tools: { mail: [read, send] }, requireApproval: ["mail.send"] });
   const data = await drive(plugin, "const a = await mail.read({}); await mail.send({ a }); return a;", [{ approved: true }]);
   expect(data).toEqual({ result: 1, logs: [] });
   expect(reads).toBe(1);
 });
 
-it("says a suspending tool without resume cannot continue in a script", async () => {
-  const ask = createTool({ name: "ask", description: "Ask", inputSchema: any, execute: (_input, ctx) => ctx.suspend({ q: 1 }) });
-  const data = await drive(new CodeModePlugin({ tools: { mail: [ask] } }), "try { await mail.ask({}); } catch (e) { return e.message; }");
-  expect(data).toEqual({ result: expect.stringContaining("declares no resume"), logs: [] });
-  expect(data).not.toEqual({ result: expect.stringContaining("needs CodeModePlugin"), logs: [] });
+it("gives an inner tool the execution context parsed by its contextSchema", async () => {
+  const who = defineTool({
+    name: "who",
+    description: "Who",
+    inputSchema: any,
+    contextSchema: z.object({ tenantId: z.string(), plan: z.string().default("free") }),
+    execute: (_input, ctx) => ctx.context,
+  });
+  const plugin = () => new CodeModePlugin({ tools: { t: [who] } });
+  const code = "return await t.who({});";
+  const expected = { result: { tenantId: "t1", plan: "free" }, logs: [] };
+  // With and without an Agent contextSchema: codemode's own contextSchema accepts either context.
+  expect(await drive(plugin(), code, [], { contextSchema: z.object({ tenantId: z.string() }), context: { tenantId: "t1" } })).toEqual(expected);
+  expect(await drive(plugin(), code, [], { context: { tenantId: "t1" } })).toEqual(expected);
+});
+
+it("fails the inner call whose contextSchema rejects the execution context with InvalidData", async () => {
+  const region = defineTool({ name: "region", description: "Region", inputSchema: any, contextSchema: z.object({ region: z.string() }), execute: (_input, ctx) => ctx.context.region });
+  const code = "try { return await t.region({}); } catch (e) { return e.name + ': ' + e.message; }";
+  // Inner tools are not registry tools, so admission does not check them; the call does.
+  const data = await drive(new CodeModePlugin({ tools: { t: [region, double] } }), code);
+  expect(data).toMatchObject({ result: expect.stringMatching(/^InvalidData: context does not match/) });
+});
+
+// A suspension built by hand bypasses ctx.suspend, which a tool without responseSchema does not have.
+const handBuilt = defineTool({ name: "ask", description: "Ask", inputSchema: any, execute: () => new ToolSuspension({ q: 1 }) });
+
+it("fails a suspension from a tool without responseSchema in a script", async () => {
+  const data = await drive(new CodeModePlugin({ tools: { mail: [handBuilt] } }), "try { await mail.ask({}); } catch (e) { return e.name; }");
+  expect(data).toEqual({ result: "InvalidConfiguration", logs: [] });
+});
+
+it("fails a suspension from a tool without responseSchema in a journaled script", async () => {
+  // The approval makes the run journaled.
+  const plugin = new CodeModePlugin({ tools: { mail: [handBuilt, double] }, requireApproval: ["mail.double"] });
+  const data = await drive(plugin, "try { return await mail.ask({}); } catch (e) { return e.name; }", ["accepted anyway"]);
+  expect(data).toEqual({ result: "InvalidConfiguration", logs: [] });
 });
 
 it("approves and replays with an in-process executor", async () => {
   let reads = 0;
   const sent: JsonValue[] = [];
-  const read = createTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
-  const send = createTool({ name: "send", description: "Send", inputSchema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
+  const read = defineTool({ name: "read", description: "Read", inputSchema: any, execute: () => ++reads });
+  const send = defineTool({ name: "send", description: "Send", inputSchema: any, execute: (input) => { sent.push(input as JsonValue); return "ok"; } });
   // Ignores the code: calls read, then send with read's result, then returns it. Rejects with signal.reason on abort.
   const executor: CodeExecutor = {
     execute: (_code, fns, signal) => new Promise((resolve, reject) => {
@@ -134,8 +167,8 @@ function hostSandbox(): Sandbox & { start: ReturnType<typeof vi.fn> } {
     location: "local",
     root: ".",
     hostRoot: ".",
-    start: vi.fn(async () => {}),
-    close: async () => {},
+    start: vi.fn(async () => { }),
+    close: async () => { },
     spawn: async (_file, options) => spawnNode([...options!.args!]),
   };
 }
@@ -149,7 +182,7 @@ it("starts the sandbox once in setup", async () => {
 
 it("runs the next script after a child exhausts its heap in the sandbox", async () => {
   const codes = ["const a = []; while (true) a.push(new Array(1e6).fill(1));", "return 1 + 1;"];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [...codes.map((code, n) => callRunCode(code, `call-${n}`)), { text: "done" }],
     plugins: [new CodeModePlugin({ tools: { mail: [double] }, sandbox: hostSandbox() })],
   });

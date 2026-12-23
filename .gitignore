@@ -9,6 +9,7 @@ docs/superpowers
 *.db-wal
 .env
 .env.storage
+.env.live
 /packages/*/LICENSE
 /plugins/*/LICENSE
 /plugins/logger/target/

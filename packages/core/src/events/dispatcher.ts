@@ -7,11 +7,21 @@ import {
   type ResultOf,
   type EventKind,
 } from "./definition.js";
-import type { HookContext } from "../plugins/context.js";
+import type { CapabilityOf, HookContext } from "../plugins/context.js";
 import type { RegistryLease } from "../plugins/registry.js";
 import type { ProviderRequest } from "../models/contract.js";
 import { validateProviderRequest } from "../models/provider-request.js";
 import { isTerminalDecision, mergeDecision, validateDecision } from "./decision.js";
+import { PluginStateAccess } from "../state/plugin-state.js";
+import { attempt } from "../helpers/attempt.js";
+
+/** Framework failures a hook must not swallow: the caller recovers from them. */
+const RECOVERY_CODES = ["StorageUnavailable", "CommitConflict", "OwnershipLost"];
+/** Whether a hook's failure is one of core's own recovery failures; false, not a throw, for one whose reads throw. */
+function isRecoveryFailure(cause: unknown): boolean {
+  return attempt(() => TessarError.isInstance(cause) && cause.source === "tessar" && RECOVERY_CODES.includes(cause.code), false);
+}
+
 export async function dispatch<D extends AnyEvent>(
   lease: RegistryLease,
   definition: D,
@@ -26,8 +36,8 @@ export async function dispatch<D extends AnyEvent>(
   const hookContext: HookContext & EventContext = {
     ...context,
     registry: Object.freeze({
-      get: <T = unknown>(kind: string, id: string) => lease.find<T>(kind, id),
-      list: <T = unknown>(kind: string) => Object.freeze(lease.list<T>(kind)),
+      get: <K extends string>(kind: K, id: string) => lease.find<CapabilityOf<K>>(kind, id),
+      list: <K extends string>(kind: K) => Object.freeze(lease.list(kind)),
     }),
   };
   let current: unknown =
@@ -59,7 +69,13 @@ export async function dispatch<D extends AnyEvent>(
         kind === "transformation" ? current : payload,
         context,
       );
-      const result = await registration.handler(event, hookContext);
+      const state = hookContext.state;
+      const result = await registration.handler(
+        event,
+        state instanceof PluginStateAccess
+          ? { ...hookContext, state: state.forPlugin(registration.pluginId) }
+          : hookContext,
+      );
       if (kind === "decision") validateDecision(definition, result);
       if (kind === "transformation" && result !== undefined)
         current =
@@ -83,14 +99,7 @@ export async function dispatch<D extends AnyEvent>(
         if ((result as { decision?: string }).decision === "suspend") break;
       }
     } catch (cause) {
-      if (
-        TessarError.isInstance(cause) &&
-        cause.source === "tessar" &&
-        ["StorageUnavailable", "CommitConflict", "OwnershipLost"].includes(
-          cause.code,
-        )
-      )
-        throw cause;
+      if (isRecoveryFailure(cause)) throw cause;
       const error =
         cause !== null && typeof cause === "object"
           ? cause

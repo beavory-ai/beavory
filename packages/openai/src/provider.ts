@@ -20,11 +20,13 @@ import {
   clientKeys,
   OPENAI_API,
   OPENAI_ENDPOINT,
+  OPENAI_PROVIDER_ID,
   type OpenAIOptions,
 } from "./adapter.js";
 import { OpenAIChatAdapter } from "./chat-adapter.js";
 
 const UNSUPPORTED_OPTION = "UnsupportedOption";
+const INVALID_CONFIGURATION = "InvalidConfiguration";
 const ENDPOINT_HASH_ALGORITHM = "sha256";
 export const CATALOG_MAPPING_VERSION = 1;
 
@@ -40,6 +42,12 @@ export type OpenAIModelOptions = Omit<
   | "previous_response_id"
   | "context_management"
 >;
+declare module "@tessar/core" {
+  interface ModelOptionsMap {
+    /** Responses API options; a Chat Completions adapter types its own options. */
+    [OPENAI_PROVIDER_ID]: OpenAIModelOptions;
+  }
+}
 export type OpenAIAPI = "responses" | "chat-completions";
 export type OpenAIChatModelOptions = Omit<
   ChatCompletionCreateParamsStreaming,
@@ -118,14 +126,17 @@ export class OpenAIChat<
   ) {
     const {
       model,
-      providerId = "openai",
+      providerId = OPENAI_PROVIDER_ID,
       metadataPartition,
       connectionId,
       api = OPENAI_API.RESPONSES,
+      strictOutput,
       ...fields
     } = configuration;
     if (api !== OPENAI_API.RESPONSES && api !== OPENAI_API.CHAT_COMPLETIONS)
-      fail("InvalidConfiguration", "Choose responses or chat-completions");
+      fail(INVALID_CONFIGURATION, "Choose responses or chat-completions");
+    if (strictOutput !== undefined && typeof strictOutput !== "boolean")
+      fail(INVALID_CONFIGURATION, "strictOutput must be a boolean");
     requireId(model, "model id");
     requireId(providerId, "provider id");
     const clientOptions = selectClientOptions(fields);
@@ -167,7 +178,7 @@ export class OpenAIChat<
       endpoint: selected.endpoint,
     });
     super(
-      clientOptions,
+      { ...clientOptions, strictOutput },
       Object.freeze({
         providerId,
         modelId: model,
@@ -180,12 +191,12 @@ export class OpenAIChat<
     this.api = api as A;
     if (api === OPENAI_API.CHAT_COMPLETIONS)
       this.chat = new OpenAIChatAdapter(
-        clientOptions,
+        { ...clientOptions, strictOutput },
         this.ref,
         selected.client,
         descriptor,
       );
-    this.clientOptions = { ...clientOptions, providerId, metadataPartition };
+    this.clientOptions = { ...clientOptions, providerId, metadataPartition, strictOutput };
     this.sharedConnection = selected;
     this.registration = {
       id: providerId,

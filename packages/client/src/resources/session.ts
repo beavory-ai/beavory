@@ -1,33 +1,57 @@
-import type { JsonObject } from "../wire.js";
+import type { JsonObject, ModelRef } from "../wire.js";
 import { Transport, HTTP_METHOD, MIME, resourceId, type RequestOptions } from "../transport.js";
 import { stateStream, type StateStream } from "../sse.js";
 import { ThreadClient } from "./thread.js";
 import { RESOURCE } from "./paths.js";
-import type { SessionInfo, Input, InputReceipt, ResumeInput, RecoverInput, ContinuationReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
+import { wireOptions } from "../output.js";
+import { CallSignal, withinAbortLimit } from "./call-signal.js";
+import type { AgentTypes, UntypedAgent } from "../register.js";
+import type { SessionInfo, Input, CallArguments, ResumeInput, RecoverInput, SessionCallOptions, SessionContinuationOptions, SessionSignalInput, ExecutionReceipt, AbortOptions, ModelInfo, State, CreateThreadOptions, ThreadDescriptor, PageOptions, Page, ThreadData, ThreadTarget, ForkOptions } from "../types.js";
 
-export class SessionClient {
+/** `A` is the Session's Agent's registered types (see `Register`); JSON without a registration. */
+export class SessionClient<A extends AgentTypes = UntypedAgent> {
   constructor(private readonly transport: Transport, private readonly path: readonly string[], readonly id: string) { }
   info(options?: RequestOptions): Promise<SessionInfo> { return this.transport.request(HTTP_METHOD.GET, this.path, options); }
-  close(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.CLOSE, {}, options); }
-  followUp(input: Input, options?: RequestOptions): Promise<InputReceipt> { return this.post(RESOURCE.FOLLOW_UP, { input }, options); }
-  resume(input: ResumeInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RESUME, input, options); }
-  recover(input: RecoverInput, options?: RequestOptions): Promise<ContinuationReceipt> { return this.post(RESOURCE.RECOVER, input, options); }
+  dispose(options?: RequestOptions): Promise<void> { return this.post(RESOURCE.DISPOSE, {}, options); }
+  /** Aborting `signal`, during the call or after it, cancels this input's execution, as in core; see `call`. */
+  async followUp(input: Input, ...[options]: CallArguments<SessionCallOptions<A>>): Promise<ExecutionReceipt> {
+    const { signal, ...call } = options ?? {};
+    return this.call(RESOURCE.FOLLOW_UP, { input, options: wireOptions(call) }, signal);
+  }
+  /** Pass the state's `interrupt` as is; only its `id` is sent. */
+  async resume(input: ResumeInput<A>, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
+    const { signal, ...call } = options;
+    return this.call(RESOURCE.RESUME, { interrupt: { id: input.interrupt.id }, value: input.value, options: wireOptions(call) }, signal);
+  }
+  async recover(input: RecoverInput, options: SessionContinuationOptions<A> = {}): Promise<ExecutionReceipt> {
+    const { signal, ...call } = options;
+    return this.call(RESOURCE.RECOVER, { streamId: input.streamId, options: wireOptions(call) }, signal);
+  }
+  sendSignal(input: SessionSignalInput, options?: RequestOptions): Promise<void> { return this.post(RESOURCE.SIGNALS, input, options); }
   abort(options: AbortOptions = {}): Promise<void> { const { reason, signal } = options; return this.post(RESOURCE.ABORT, { reason }, { signal }); }
-  readonly queue = { info: (options?: RequestOptions): Promise<{ count: number; isEmpty: boolean }> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.QUEUE], options) };
+  readonly queue = {
+    count: async (options?: RequestOptions): Promise<number> => (await this.queueInfo(options)).count,
+    isEmpty: async (options?: RequestOptions): Promise<boolean> => (await this.queueInfo(options)).isEmpty,
+  };
+  private queueInfo(options?: RequestOptions): Promise<{ count: number; isEmpty: boolean }> {
+    return this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.QUEUE], options);
+  }
   readonly model = {
     info: (options?: RequestOptions): Promise<ModelInfo> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.MODEL], options),
     list: (options?: RequestOptions): Promise<readonly ModelInfo[]> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.MODELS], options),
-    switch: (modelId: string, options: RequestOptions & { options?: JsonObject } = {}): Promise<void> => {
-      const { signal, options: modelOptions } = options;
-      return this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL], { signal, body: { modelId, options: modelOptions } });
+    /** A string is read against the selected model, as in core; `modelOptions` apply over its defaults. */
+    switch: (model: string | ModelRef, options: RequestOptions & { modelOptions?: JsonObject } = {}): Promise<void> => {
+      const { signal, modelOptions } = options;
+      return this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL], { signal, body: { model, modelOptions } });
     },
     setEffort: (level: string, options?: RequestOptions): Promise<void> => this.transport.request(HTTP_METHOD.PUT, [...this.path, RESOURCE.MODEL, RESOURCE.EFFORT], { ...options, body: { level } }),
   };
   readonly state = {
-    get: (options?: RequestOptions): Promise<State> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE], options),
-    stream: async (options?: RequestOptions): Promise<StateStream> => {
+    get: (options?: RequestOptions): Promise<State<A>> => this.transport.request(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE], options),
+    /** A viewer: `signal` and leaving a `for await` loop only close it; its `abort()` aborts the Session. */
+    stream: async (options?: RequestOptions): Promise<StateStream<A>> => {
       const response = await this.transport.response(HTTP_METHOD.GET, [...this.path, RESOURCE.STATE, RESOURCE.STREAM], options, MIME.SSE);
-      return stateStream(response, options?.signal);
+      return stateStream<A>(response, options?.signal, { id: null, abort: (_id, reason) => this.abort({ reason }) });
     },
   };
   readonly thread = {
@@ -54,6 +78,24 @@ export class SessionClient {
     delete: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal }),
     purge: (options: ThreadTarget): Promise<void> => this.transport.request(HTTP_METHOD.DELETE, [...this.path, RESOURCE.THREADS, options.threadId], { signal: options.signal, query: { permanent: true } }),
   };
+  /**
+   * Spec 6.9: aborting `signal` aborts the call's execution through the abort route with its receipt's `streamId`, so a
+   * queued input is discarded and a running one cancelled, while the rest of the queue stays. Before the receipt, the
+   * request stays open and the abort waits for it; without one after 30 seconds, the request closes and the call rejects
+   * with the signal's reason. The call resolves with the receipt at once, as core's does, while the abort is sent and its
+   * cancellation stored in the background. The signal keeps working after the call resolves, as a core call's does.
+   */
+  private async call(resource: string, body: object, signal: AbortSignal | undefined): Promise<ExecutionReceipt> {
+    let receipt!: Promise<ExecutionReceipt>;
+    const call = new CallSignal(signal, async () => {
+      const { streamId } = await withinAbortLimit(receipt);
+      const { reason } = signal!;
+      await this.post(RESOURCE.ABORT, { reason: typeof reason === "string" ? reason : undefined, streamId });
+    });
+    receipt = this.post<ExecutionReceipt>(resource, body, { signal: call.request });
+    try { return await receipt; }
+    catch (error) { call.detach(); throw error; }
+  }
   private post<T>(resource: string, body: unknown, options?: RequestOptions): Promise<T> {
     return this.transport.request(HTTP_METHOD.POST, [...this.path, resource], { ...options, body });
   }

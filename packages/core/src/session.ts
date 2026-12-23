@@ -5,9 +5,9 @@ import {
   stream as streamHooks,
   stateChanged,
 } from "./events/type.js";
-import { StateView, stateTool, type RuntimeState, type StateTool } from "./runtime-state.js";
+import { StateView, stateTool, statusAfterError, type RuntimeState, type StateTool } from "./runtime-state.js";
 import type { Controller } from "./controller.js";
-import { Thread, type ThreadStreamOptions } from "./thread.js";
+import { Thread, type AgentThread, type ThreadStreamOptions } from "./thread.js";
 
 import {
   EventEnvelope,
@@ -16,10 +16,24 @@ import {
   type StreamEvent,
   type EventContext,
 } from "./events/definition.js";
+import { DISCARD_CAUSE, type DiscardCause } from "./events/payload-values.js";
+import type { ExecutionReceipt } from "./events/type.js";
+import type { z } from "zod";
 import {
-  type ExecutionReceipt,
-  type QueuedInputReceipt,
-} from "./events/type.js";
+  requireCallOptions,
+  validateLimits,
+  type Agent,
+  type AgentCallOptions,
+  type AgentEvent,
+  type AgentState,
+  type CallArguments,
+  type ContextInput,
+  type ContinuationCallOptions,
+  type InterruptAnswer,
+  type StartInput,
+} from "./agent.js";
+import type { SendSignalOptions } from "./signal.js";
+import type { StreamStatus } from "./trace/records.js";
 import {
   errorInfo,
   errorFromInfo,
@@ -29,8 +43,6 @@ import {
 } from "./errors.js";
 import {
   immutable,
-  randomIds,
-  type JsonValue,
   type JsonObject,
 } from "./helpers/json.js";
 import { inputMessages } from "./messages/codec.js";
@@ -38,18 +50,25 @@ import { InputCapacity } from "./helpers/input-capacity.js";
 import type { Model, ModelProfile } from "./models/profile.js";
 import type { ModelRegistry } from "./models/registry.js";
 import {
+  mergeModelOptions,
   snapshotModelOptions,
   validateModelOptions,
 } from "./models/options.js";
-import type { ModelRef } from "./models/contract.js";
+import type { ModelAdapter, ModelOptionsFor, ModelRef, ModelSelection } from "./models/contract.js";
+import { useModelSelection } from "./models/selection.js";
 import { HumanMessage, type MessageData } from "./messages/message.js";
-import type { Scope, PageOptions, SessionRecord, ThreadInfo } from "./state/schema.js";
+import type { Scope, PageOptions, SessionRecord, StreamLimits, ThreadInfo } from "./state/schema.js";
 import { canonicalJson } from "./state/commit.js";
 import type { CreateThreadOptions } from "./state/threads.js";
 import type { ForkOptions } from "./state/fork.js";
 import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
-import { TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
+import { aggregateUsage } from "./trace/usage.js";
+import { DEFAULT_CANCEL_REASON } from "./engine/abort.js";
+import { admitContext } from "./engine/execution-context.js";
+import { requireSchema } from "./helpers/schema-data.js";
+import { retryPosition } from "./engine/resume.js";
 import {
   createThread,
   prepareThread,
@@ -64,6 +83,7 @@ import {
 const ERROR_CODE = {
   THREAD_NOT_SELECTED: "ThreadNotSelected",
   SESSION_BUSY: "SessionBusy",
+  CANCELLED: "Cancelled",
 } as const;
 const RECORD_KIND = {
   STREAMS: "streams",
@@ -71,10 +91,18 @@ const RECORD_KIND = {
   INTERRUPTS: "interrupts",
 } as const;
 const HYDRATION_PAGE_SIZE = 200;
+const DISCARD_CAUSES: readonly string[] = Object.values(DISCARD_CAUSE);
+function isDiscardCause(status: StreamStatus): status is StreamStatus & DiscardCause {
+  return DISCARD_CAUSES.includes(status);
+}
+/** A discard cause is the status the foreground Stream ended with; anything else reads as failed. */
+function discardCause(status: StreamStatus): DiscardCause {
+  return isDiscardCause(status) ? status : DISCARD_CAUSE.FAILED;
+}
 export interface SessionOptions {
   id?: string;
   scope?: Scope;
-  model?: Model | ModelRef;
+  model?: ModelSelection;
   metadata?: JsonObject;
   threadId?: string;
 }
@@ -90,30 +118,50 @@ export interface SessionModelInfo {
 export interface ThreadTarget {
   threadId?: string;
 }
+/** The Agent's call options without those a Session owns: its stream ids and scope. `M` is the call's model selection. */
+export type SessionCallOptions<A = Agent, M = ModelSelection> = Omit<AgentCallOptions<M, ContextInput<A>>, "id" | "scope">;
+/** Options of a Session resume or recover: `context` stays optional because the stored one is kept unless given. */
+export type SessionContinuationOptions<A = Agent, M = ModelSelection> = Omit<ContinuationCallOptions<M, ContextInput<A>>, "scope">;
+/** What `session.resume` takes: an interrupt of the selected Thread and its answer, correlated like ResumeTarget. */
+export type SessionResumeTarget<A = Agent> = InterruptAnswer<A, {}>;
 type Observer = (event: StreamEvent) => unknown;
 interface QueuedInput {
-  receipt: QueuedInputReceipt;
+  receipt: ExecutionReceipt;
   thread: Thread;
   model: ModelRef;
+  adapter?: ModelAdapter;
   modelOptions?: JsonObject;
+  context?: JsonObject;
+  limits?: Partial<StreamLimits>;
+  outputSchema?: z.ZodType;
+  signal?: AbortSignal;
   messages: readonly MessageData[];
   release: () => void;
+  /** Stops listening to the signal once the entry leaves the queue. */
+  detach: () => void;
 }
 interface Foreground {
   thread: Thread;
   stream?: Stream;
-  status: string;
+  /** Settles once admit() has returned, with or without a stream. */
+  admitting: Promise<void>;
+  status: StreamStatus;
   done: Promise<void>;
   close: () => void;
   admitted: boolean;
   closed: boolean;
+  /** Set by session.abort(), which drops the queue; a call's own signal cancels only its execution. */
+  abortedBySession?: boolean;
+  /** Set once its failed admission was reported as stream.error: a later abort cannot also report it as cancelled. */
+  failureReported?: boolean;
 }
 
-export class Session {
+/** Carries its Controller's Agent types: call options, state and events. */
+export class Session<A extends Agent<any, any, any> = Agent> {
   private readonly view = new StateView();
-  readonly state = Object.freeze({ get: (): RuntimeState => this.view.get() });
+  readonly state = Object.freeze({ get: (): AgentState<A> => this.view.get() as AgentState<A> });
   isIdle(): boolean {
-    return !this.busy && this.queue.length === 0 && !this.controlPending
+    return !this.busy && this.queued.length === 0 && !this.controlPending
       && !this.signalAdmission && this.pendingAdmissions === 0;
   }
   isDisposed(): boolean {
@@ -128,9 +176,14 @@ export class Session {
     }
     const snapshot = await this.selection.readSnapshot();
     const records = { threadId: this.selection.id, atCheckpointId: snapshot.currentCheckpointId };
-    const stream = snapshot.activeStreamId
-      ? await this.controller.backend.executions.get(RECORD_KIND.STREAMS, snapshot.activeStreamId, records)
+    // Without active work, a failed execution stays visible while recover can still retry it.
+    const streamId = snapshot.activeStreamId
+      ?? (await retryPosition(this.controller.backend, snapshot))?.execution?.streamId;
+    const found = streamId
+      ? await this.controller.backend.executions.get(RECORD_KIND.STREAMS, streamId, records)
       : null;
+    const failed = !snapshot.activeStreamId && found?.status === STREAM_STATUS.FAILED;
+    const stream = snapshot.activeStreamId || failed ? found : null;
     const interruptId = snapshot.execution?.pendingInterruptId;
     const tools: StateTool[] = [];
     if (stream) {
@@ -146,23 +199,27 @@ export class Session {
     }
     this.view.update({
       ...empty,
+      threadId: this.selection.id,
+      streamId: failed ? stream!.id : snapshot.activeStreamId,
+      usage: stream?.directUsage ?? empty.usage,
+      ...(failed ? { error: stream!.error, reason: stream!.reason } : {}),
       messages: snapshot.state.messages,
       status: stream?.status ?? "idle",
       interrupt: interruptId
         ? await this.controller.backend.executions.get(RECORD_KIND.INTERRUPTS, interruptId, records)
         : null,
       tools,
-      queuedInputs: this.queue.length,
+      queuedInputs: this.queued.length,
     });
     if (snapshot.activeStreamId) this.blocked.add(this.selection.id);
     else this.blocked.delete(this.selection.id);
   }
   private publishState(patch: Partial<RuntimeState> = {}): void {
     this.notify(stateChanged, {
-      state: this.view.update({ ...patch, queuedInputs: this.queue.length }),
+      state: this.view.update({ ...patch, queuedInputs: this.queued.length }),
     });
   }
-  readonly agent;
+  readonly agent: A;
   private readonly sessionScope: Scope;
   readonly id: string;
   metadata(): JsonObject {
@@ -174,7 +231,7 @@ export class Session {
   private selection: Thread | null = null;
   private selectedModel: Model;
   private readonly observers = new Set<Observer>();
-  private readonly queue: QueuedInput[] = [];
+  private readonly queued: QueuedInput[] = [];
   private readonly inputCapacity = new InputCapacity();
   private readonly blocked = new Set<string>();
   private foreground?: Foreground;
@@ -254,17 +311,17 @@ export class Session {
   }
 
   /** @internal */
-  static create(
-    controller: Controller,
+  static create<A extends Agent<any, any, any>>(
+    controller: Controller<A>,
     record: SessionRecord,
     model: Model,
     modelCatalog: ModelRegistry,
     thread: Thread | null = null,
-  ): Session {
+  ): Session<A> {
     return new Session(controller, record, model, modelCatalog, thread);
   }
   private constructor(
-    readonly controller: Controller,
+    readonly controller: Controller<A>,
     private record: SessionRecord,
     model: Model,
     private readonly modelCatalog: ModelRegistry,
@@ -352,8 +409,9 @@ export class Session {
         })),
       );
     },
-    switch: (modelId: string, options?: JsonObject): Promise<void> =>
-      this.control(() => this.changeModel(modelId, options)),
+    /** A string is read against the selected model like every `model` option; `modelOptions` apply over its defaults. */
+    switch: <S extends ModelSelection>(model: S, modelOptions?: ModelOptionsFor<S>): Promise<void> =>
+      this.control(() => this.changeModel(model, modelOptions as JsonObject | undefined)),
     setEffort: (level: string): Promise<void> =>
       this.control(async () => {
         requireId(level, "effort level");
@@ -387,38 +445,31 @@ export class Session {
   }
   private checkThreadSelectionChange(): void {
     this.checkSelectionChange();
-    if (this.queue.length) fail(ERROR_CODE.SESSION_BUSY, "Session has queued input");
+    if (this.queued.length) fail(ERROR_CODE.SESSION_BUSY, "Session has queued input");
   }
   private selected(id?: string): string {
     const value = id ?? this.selection?.id;
     if (!value) fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
     return value;
   }
-  private async target(id?: string): Promise<Thread> {
+  private async target(id?: string): Promise<AgentThread<A>> {
     const thread = await getThread(this.controller, this.selected(id), {
       scope: this.scope(),
     });
     if (!thread) fail("ThreadNotFound", "Thread does not match Session scope");
     return thread;
   }
+  /** A per-call model; it does not change the selected model. */
+  private callModel(model: ModelSelection) {
+    return useModelSelection(model, this.selectedModel.ref, (resolved) => this.controller.sessionModel(resolved));
+  }
   private async changeModel(
-    modelId: string,
+    model: ModelSelection,
     options?: JsonObject,
   ): Promise<void> {
-    requireId(modelId, "model id");
     validateModelOptions(options);
     const previous = this.selectedModel.ref;
-    const slash = modelId.indexOf("/");
-    const ref =
-      slash < 0
-        ? { ...previous, modelId }
-        : modelId.slice(0, slash) === previous.providerId
-          ? { ...previous, modelId: modelId.slice(slash + 1) }
-          : {
-            providerId: modelId.slice(0, slash),
-            modelId: modelId.slice(slash + 1),
-          };
-    const selected = this.controller.sessionAdapter(ref);
+    const selected = useModelSelection(model, previous, (resolved) => this.controller.sessionAdapter(resolved));
     const effective =
       options === undefined
         ? selected.stored.options
@@ -453,13 +504,13 @@ export class Session {
     this.selectedModel = next;
     this.notify(sessionHooks.model.changed, payload);
   }
-  subscribe(observer: Observer): () => void;
+  subscribe(observer: (event: AgentEvent<A>) => unknown): () => void;
   subscribe<N extends AnyEvent>(
     name: N,
-    observer: (event: EventEnvelope<PayloadOf<N>, N>) => unknown,
+    observer: (event: AgentEvent<A, N>) => unknown,
   ): () => void;
   subscribe(
-    nameOrObserver: AnyEvent | Observer,
+    nameOrObserver: AnyEvent | ((event: any) => unknown),
     observer?: (event: any) => unknown,
   ): () => void {
     this.check();
@@ -478,7 +529,7 @@ export class Session {
     if (event.type === stateChanged) {
       const snapshot = event.payload.state as RuntimeState;
       if (snapshot !== this.view.get())
-        this.view.update({ ...snapshot, queuedInputs: this.queue.length });
+        this.view.update({ ...snapshot, queuedInputs: this.queued.length });
       event = new EventEnvelope(
         stateChanged,
         { state: this.view.get() },
@@ -513,7 +564,7 @@ export class Session {
       .catch((error) => this.controller.report(errorInfo(error)));
   }
   readonly thread = {
-    create: (options: SessionThreadOptions = {}): Promise<Thread> =>
+    create: (options: SessionThreadOptions = {}): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.checkThreadSelectionChange();
         if (
@@ -540,7 +591,7 @@ export class Session {
         this.publishThreadStarted(thread, await this.controller.queries.requireThread(thread.id));
         return thread;
       }),
-    switch: (id: string): Promise<Thread> =>
+    switch: (id: string): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.checkThreadSelectionChange();
         const thread = await this.target(id);
@@ -562,7 +613,7 @@ export class Session {
         this.publishState();
         return thread;
       }),
-    get: (id: string): Promise<Thread | null> => {
+    get: (id: string): Promise<AgentThread<A> | null> => {
       this.check();
       return getThread(this.controller, id, { scope: this.scope() });
     },
@@ -589,7 +640,7 @@ export class Session {
           { threadId: id, thread, scope: thread.scope() },
         );
       }),
-    fork: (options: ForkOptions & ThreadTarget = {}): Promise<Thread> =>
+    fork: (options: ForkOptions & ThreadTarget = {}): Promise<AgentThread<A>> =>
       this.control(async () => {
         this.check();
         const sourceThreadId = this.selected(options.threadId),
@@ -602,6 +653,7 @@ export class Session {
             },
             this,
           );
+        this.publishThreadStarted(thread, await this.controller.queries.requireThread(thread.id));
         const source = await this.target(sourceThreadId);
         this.notify(
           threadHooks.forked,
@@ -667,62 +719,105 @@ export class Session {
       );
     });
   }
-  readonly followUp = Object.assign(
-    async (
-      input: string | MessageData | readonly MessageData[],
-    ): Promise<QueuedInputReceipt> => {
-      this.check();
+  async followUp<M extends ModelSelection = ModelSelection>(
+    input: StartInput,
+    ...args: CallArguments<SessionCallOptions<A, M>>
+  ): Promise<ExecutionReceipt> {
+    const [options = {}] = args as [SessionCallOptions?];
+    this.check();
+    requireCallOptions(options);
+    if (this.controlPending)
+      fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
+    if (!this.selection)
+      fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
+    const { signal, context, outputSchema } = options;
+    const limits = validateLimits(options.limits ?? {});
+    requireSchema(outputSchema, "outputSchema");
+    // Rejected now so nothing is queued; the engine parses the original value again at admission.
+    admitContext(this.agent, context);
+    const called = options.model === undefined ? undefined : this.callModel(options.model);
+    const modelOptions = mergeModelOptions(
+      called ? called.stored.options : this.record.selectedModel.options,
+      options.modelOptions,
+    );
+    this.inputCapacity.check(input);
+    const messages = inputMessages(typeof input === "string" ? new HumanMessage(input) : input);
+    const release = this.inputCapacity.reserve(messages);
+    this.pendingAdmissions++;
+    let queued = false;
+    try {
+      await this.assertCurrent();
+      // Rejected now so nothing is queued, like context; admission renders and checks it again.
+      if (outputSchema) {
+        const registry = this.agent.registry.capture();
+        try {
+          await this.agent.admitOutput({
+            kind: "input",
+            threadId: this.selection.id,
+            input: messages,
+            model: called ? called.stored.ref : this.record.selectedModel.ref,
+            adapter: called?.adapter,
+            modelOptions,
+            outputSchema,
+          }, registry);
+        } finally {
+          await registry.release();
+        }
+      }
       if (this.controlPending)
         fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
-      if (!this.selection)
-        fail(ERROR_CODE.THREAD_NOT_SELECTED, "Select or create a Thread first");
-      this.inputCapacity.check(input);
-      const messages = inputMessages(typeof input === "string" ? new HumanMessage(input) : input);
-      const release = this.inputCapacity.reserve(messages);
-      this.pendingAdmissions++;
-      let queued = false;
-      try {
-        await this.assertCurrent();
-        if (this.controlPending)
-          fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
-        const selected = this.selection;
-        if (this.blocked.has(selected.id)) {
-          const head = await this.controller.queries.requireThread(selected.id, { scope: selected.scope() });
-          this.check();
-          if (this.controlPending || this.selection !== selected)
-            fail(ERROR_CODE.SESSION_BUSY, "Session selection changed while checking Thread activity");
-          if (!head.activeStreamId) this.blocked.delete(selected.id);
-        }
-        const receipt = immutable({
-          id: randomIds.next("input"),
-          threadId: this.selection.id,
-        });
-        this.queue.push({
-          receipt,
-          thread: this.selection,
-          model: immutable(this.record.selectedModel.ref),
-          modelOptions: this.record.selectedModel.options,
-          messages,
-          release,
-        });
-        queued = true;
-        this.notify(sessionHooks.input.queued, { receipt });
-        this.publishState();
-        queueMicrotask(() => this.pump());
-        return receipt;
-      } finally {
-        this.pendingAdmissions--;
-        if (!queued) release();
+      const selected = this.selection;
+      if (this.blocked.has(selected.id)) {
+        const head = await this.controller.queries.requireThread(selected.id, { scope: selected.scope() });
+        this.check();
+        if (this.controlPending || this.selection !== selected)
+          fail(ERROR_CODE.SESSION_BUSY, "Session selection changed while checking Thread activity");
+        if (!head.activeStreamId) this.blocked.delete(selected.id);
       }
-    },
-    {
-      count: (): number => this.queue.length,
-      isEmpty: (): boolean => this.queue.length === 0,
-    },
-  );
-  private discard(cause: string): void {
-    for (const entry of this.queue.splice(0)) {
+      if (signal?.aborted) fail(ERROR_CODE.CANCELLED, "Follow-up cancelled before it was queued");
+      const receipt = immutable({
+        streamId: this.agent.ids.next("stream"),
+        threadId: this.selection.id,
+      });
+      const entry: QueuedInput = {
+        receipt,
+        thread: this.selection,
+        model: called ? called.stored.ref : immutable(this.record.selectedModel.ref),
+        adapter: called?.adapter,
+        modelOptions,
+        context,
+        limits,
+        outputSchema,
+        signal,
+        messages,
+        release,
+        detach: () => signal?.removeEventListener("abort", cancelQueued),
+      };
+      // Aborted while waiting, the input never starts; once started, the signal cancels its execution.
+      const cancelQueued = () => this.discard(DISCARD_CAUSE.CANCELLED, entry);
+      signal?.addEventListener("abort", cancelQueued, { once: true });
+      this.queued.push(entry);
+      queued = true;
+      this.notify(sessionHooks.input.queued, { receipt });
+      this.publishState();
+      queueMicrotask(() => this.pump());
+      return receipt;
+    } finally {
+      this.pendingAdmissions--;
+      if (!queued) release();
+    }
+  }
+  readonly queue = Object.freeze({
+    count: (): number => this.queued.length,
+    isEmpty: (): boolean => this.queued.length === 0,
+  });
+  /** Drop every queued input, or only `only` while it is still queued. */
+  private discard(cause: DiscardCause, only?: QueuedInput): void {
+    const index = only ? this.queued.indexOf(only) : 0;
+    if (index < 0) return;
+    for (const entry of this.queued.splice(index, only ? 1 : this.queued.length)) {
       entry.release();
+      entry.detach();
       this.notify(sessionHooks.input.discarded, {
         receipt: entry.receipt,
         cause,
@@ -736,31 +831,43 @@ export class Session {
       this.closing ||
       this.busy ||
       (this.foreground && !this.foreground.closed) ||
-      !this.queue.length ||
-      this.blocked.has(this.queue[0]!.thread.id)
+      !this.queued.length ||
+      this.blocked.has(this.queued[0]!.thread.id)
     )
       return;
-    const entry = this.queue.shift()!;
+    const entry = this.queued.shift()!;
     entry.release();
+    entry.detach();
     void this.attach(
       entry.thread,
       {
         input: entry.messages,
+        id: entry.receipt.streamId,
         model: entry.model,
+        adapter: entry.adapter,
         modelOptions: entry.modelOptions,
+        context: entry.context,
+        limits: entry.limits,
+        outputSchema: entry.outputSchema,
+        signal: entry.signal,
       },
       true,
+      entry.receipt,
     ).catch(() => { });
   }
   private attach(
     thread: Thread,
     options: ThreadStreamOptions,
     input: boolean,
+    receipt?: ExecutionReceipt,
   ): Promise<ExecutionReceipt> {
     const previous = this.foreground;
+    const before = this.view.get();
     const { promise: done, resolve: close } = Promise.withResolvers<void>();
+    const { promise: admitting, resolve: admitReturned } = Promise.withResolvers<void>();
     const foreground: Foreground = {
       thread,
+      admitting,
       status: "running",
       done,
       close,
@@ -768,17 +875,35 @@ export class Session {
       closed: false,
     };
     this.foreground = foreground;
-    this.publishState({ status: "running", interrupt: null, error: null });
+    this.publishState({
+      status: "running", interrupt: null, error: null,
+      // A new execution does not carry the previous one's outcome; a resumed one keeps its own.
+      ...(input ? { streamId: receipt?.streamId ?? null, usage: aggregateUsage([]), reason: null } : {}),
+    });
     let discardQueued = true;
+    // The inputs queued when the foreground's end was observed; input sent after it, even from its listener, still runs.
+    let queuedAtEnd: readonly QueuedInput[] | undefined;
     return new Promise((resolve, reject) => {
       const rejected = (error: ErrorInfo) => {
         reject(errorFromInfo(error));
       };
+      const cancelledBeforeAdmission = () => !foreground.admitted && !foreground.failureReported &&
+        !!(foreground.abortedBySession || (receipt && options.signal?.aborted));
       const closed = () => {
         foreground.closed = true;
         foreground.close();
         if (!foreground.admitted && !input) {
           this.foreground = previous;
+          return;
+        }
+        // An input cancelled before admission never started: its own signal drops only that input, session.abort() the queue too.
+        if (cancelledBeforeAdmission()) {
+          if (this.foreground === foreground) this.foreground = previous;
+          if (receipt) this.notify(sessionHooks.input.discarded, { receipt, cause: DISCARD_CAUSE.CANCELLED });
+          if (foreground.abortedBySession) this.discard(DISCARD_CAUSE.CANCELLED);
+          const { status, interrupt, error, streamId, usage, reason } = before;
+          this.publishState({ status, interrupt, error, streamId, usage, reason });
+          queueMicrotask(() => this.pump());
           return;
         }
         if (this.foreground === foreground) {
@@ -789,8 +914,11 @@ export class Session {
             this.blocked.add(thread.id);
           else {
             this.foreground = undefined;
-            if (foreground.status !== "completed" && discardQueued)
-              this.discard(foreground.status);
+            if (foreground.status !== "completed" && discardQueued) {
+              const cause = discardCause(foreground.status);
+              if (queuedAtEnd) for (const entry of queuedAtEnd) this.discard(cause, entry);
+              else this.discard(cause);
+            }
           }
         }
         queueMicrotask(() => this.pump());
@@ -806,15 +934,20 @@ export class Session {
               resolve(receipt);
             },
             rejected,
+            withdrawn: () => !!input && cancelledBeforeAdmission(),
             observe: (event) => {
+              if (event.type === streamHooks.end || event.type === streamHooks.error) queuedAtEnd = [...this.queued];
               if (event.type === streamHooks.end) {
                 foreground.status = event.payload.status;
-                discardQueued = !options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN;
+                discardQueued = (!options.recover || event.payload.reason !== TOOL_OUTCOME_UNKNOWN) &&
+                  !(event.payload.status === "cancelled" && options.signal?.aborted && !foreground.abortedBySession);
               }
               if (event.type === streamHooks.suspended)
                 foreground.status = "suspended";
-              if (event.type === streamHooks.error)
-                foreground.status = event.payload.persistedStatus ?? "failed";
+              if (event.type === streamHooks.error) {
+                foreground.status = statusAfterError(event.payload.persistedStatus);
+                if (!foreground.admitted) foreground.failureReported = true;
+              }
               this.emit(event);
             },
             closed,
@@ -823,51 +956,83 @@ export class Session {
         );
       } catch (error) {
         foreground.status = "failed";
-        this.publishState({ status: "failed", error: errorInfo(error) });
-        rejected(errorInfo(error));
+        const info = errorInfo(error);
+        this.publishState({ status: "failed", error: info });
+        // Reported like a failed admission that admit() delivers itself, so observers, a waiting abort and hooks see it. An
+        // input already cancelled is reported once, by closed(), as discarded: the abort wins before admission.
+        if (!(input && cancelledBeforeAdmission())) {
+          foreground.failureReported = true;
+          void this.notify(streamHooks.error, {
+            target: "execution", error: info, lastKnownCheckpointId: null, persistedStatus: null, startedAt: null, endedAt: null,
+          }, { threadId: thread.id, streamId: receipt?.streamId ?? options.recover?.streamId, thread });
+        }
+        rejected(info);
         closed();
       }
+      admitReturned();
     });
   }
   private continue(
-    options: ThreadStreamOptions,
+    command:
+      | { resume: NonNullable<ThreadStreamOptions["resume"]> }
+      | { recover: NonNullable<ThreadStreamOptions["recover"]> },
+    options: SessionCallOptions,
   ): Promise<ExecutionReceipt> {
     return this.control(async () => {
+      const limits = validateLimits(options.limits ?? {});
+      requireSchema(options.outputSchema, "outputSchema");
+      if (options.context !== undefined) admitContext(this.agent, options.context);
+      // Like an Agent continuation: given options are merged over the stored ones by the engine.
+      const modelOptions = mergeModelOptions(undefined, options.modelOptions);
       this.checkSelectionChange();
       const thread = await this.target();
       this.checkSelectionChange();
       await this.foreground?.done;
       this.checkSelectionChange();
-      const ref = options.model ?? (await thread.readSnapshot()).execution?.modelRef;
-      const adapter = ref ? this.controller.sessionModel(ref).adapter : undefined;
-      return this.attach(thread, { ...options, adapter }, false);
+      const selected = options.model !== undefined
+        ? this.callModel(options.model)
+        : await thread.readSnapshot().then(({ execution }) =>
+          execution?.model ? this.controller.sessionModel(execution.model) : undefined);
+      return this.attach(thread, {
+        ...command,
+        model: options.model !== undefined ? selected?.stored.ref : undefined,
+        adapter: selected?.adapter,
+        modelOptions,
+        context: options.context,
+        limits,
+        outputSchema: options.outputSchema,
+        signal: options.signal,
+      }, false);
     });
   }
-  resume(options: {
-    interruptId: string;
-    value: JsonValue;
-    model?: Model | ModelRef;
-  }): Promise<ExecutionReceipt> {
-    return this.continue({
-      resume: { interruptId: options.interruptId, value: options.value },
-      model: options.model,
-    });
+  async resume<M extends ModelSelection = ModelSelection>(
+    options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>,
+  ): Promise<ExecutionReceipt> {
+    requireCallOptions(options);
+    return this.continue(
+      { resume: { interruptId: options.interrupt.id, value: options.value } },
+      options,
+    );
   }
-  recover(options: {
-    streamId: string;
-    model?: Model | ModelRef;
-  }): Promise<ExecutionReceipt> {
-    return this.continue({
-      recover: { streamId: options.streamId },
-      model: options.model,
-    });
+  async recover<M extends ModelSelection = ModelSelection>(
+    options: SessionContinuationOptions<A, M> & { streamId: string },
+  ): Promise<ExecutionReceipt> {
+    requireCallOptions(options);
+    return this.continue({ recover: { streamId: options.streamId } }, options);
   }
-  async abort(reason = "Cancelled"): Promise<void> {
+  /** Send a signal to the selected Thread, like `agent.sendSignal({ threadId })`. */
+  async sendSignal(options: Omit<SendSignalOptions, "threadId" | "streamId" | "scope">): Promise<void> {
+    this.check();
+    return this.agent.sendSignal({ ...options, threadId: this.selected(), scope: this.scope() });
+  }
+  async abort({ reason = DEFAULT_CANCEL_REASON }: { reason?: string } = {}): Promise<void> {
     this.check();
     const foreground = this.foreground;
     if (foreground?.status === "running") {
-      if (foreground.stream) this.agent.abortSessionStream(foreground.stream, reason);
-      await foreground.done;
+      foreground.abortedBySession = true;
+      // Before admit() returns, as from an observer of the running state or a stream.error hook of a synchronously failed admission, wait for its stream.
+      if (!foreground.stream) await foreground.admitting;
+      if (foreground.stream) await this.agent.abortSessionStream(foreground.stream, reason);
       return;
     }
     const thread = await this.target(),
@@ -886,7 +1051,7 @@ export class Session {
     );
     this.blocked.delete(thread.id);
     this.foreground = undefined;
-    this.discard("cancelled");
+    this.discard(DISCARD_CAUSE.CANCELLED);
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
@@ -907,7 +1072,7 @@ export class Session {
     this.disposal = (async () => {
       try {
         await this.foreground?.done;
-        this.discard("Closed");
+        this.discard(DISCARD_CAUSE.CLOSED);
         this.disposed = true;
         this.publishState({ status: "closed" });
         this.controller.forgetSession(this);

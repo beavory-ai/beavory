@@ -17,7 +17,7 @@ compatible peer dependency, shared with the application.
 
 ## Graph runs
 
-`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/libsql/graph` exports `createLibsqlGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` (prefixed by `namespace`) the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -44,8 +44,8 @@ try {
   });
   try {
     const ids = await store.insert(chunks);
-    const records = await store.list({ filter: { metadata: { project: "handbook" } }, limit: 20, offset: 0 });
-    const first = records[0];
+    const page = await store.list({ filter: { metadata: { project: "handbook" } }, limit: 20 });
+    const first = page.items[0];
     if (first) {
       console.log(await store.get(first.id));
       await store.delete({ ids: [first.id] });
@@ -68,21 +68,34 @@ all with the same dimensions. Empty arrays insert nothing and make no model call
 Provider calls run outside the database transaction; saved rows and both indexes
 commit atomically after validation. Provider errors retain their identity.
 
+Pass `metadataSchema`, a zod schema whose output is a JSON object, to type the
+store's metadata (`insert` takes the schema input; records, results and filters
+use its output) and to parse every content's metadata on insert, before the
+model call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`; issues name paths, never
+values. The store saves the schema output and does not parse stored records
+again on read.
+
 Each saved record is `{ id, createdAt, content, vector }`. IDs are generated UUIDs;
 createdAt is an automatic ISO 8601 UTC insertion time. Neither may be supplied by
 the caller. Insert returns IDs in input order; ignoring them does not lose access
 to records. List/get return persisted IDs and dates after restart. Re-inserting
 the same content creates new records, not updates.
 
-`list(options?)` returns up to `limit` records (default 100, maximum 1000), ordered
-by insertion sequence. `offset` defaults to 0. It returns [] when no rows match.
-Pages are not a snapshot if other connections insert/delete between calls.
+`list(options?)` returns a page `{ items, nextCursor }` of up to `limit` records
+(default 50, maximum 200), ordered by insertion sequence. Pass `nextCursor` back
+as `cursor` for the next page; it is null on the last page. The cursor is opaque
+and marks the collection and the last listed record, so inserts and deletes
+between calls never make a page skip or repeat a record. A cursor that does not
+decode or comes from another collection fails with `InvalidData`; a `limit`
+outside 1-200 and other malformed list, search or delete options fail with
+`InvalidConfiguration`.
 `get(id)` returns one record or null, always within the selected collection.
 
 List and delete share a filter. All specified conditions must match:
 
 ```ts
-const records = await store.list({
+const page = await store.list({
   filter: {
     source: { uri: "file:///manual.pdf", page: 3 }, // Exact matches.
     metadata: { project: "handbook", active: true }, // Exact top-level JSON scalars.
@@ -111,8 +124,14 @@ the same database; closing either handle leaves the native database open.
 
 Constructor validation/model identity conflicts throw TessarRagError with code
 InvalidConfiguration. Invalid content, vectors, queries or selectors reject with
-InvalidData, including a provider returning incompatible dimensions. Closed-handle
-operations reject with InvalidState; close is idempotent.
+InvalidData, including a provider returning incompatible dimensions or more than
+65536 dimensions, libSQL's maximum. Text, metadata keys and values, source values
+and queries holding U+0000 or a lone surrogate reject with InvalidData before the
+model call, with `details: { target, issues }` naming no value (plus the content's `index` on insert). So does a
+source value or top-level scalar metadata value whose filter token,
+`canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes: libSQL could
+store it, but every Tessar vector store keeps MongoDB Search's term limit. After
+`close()` every other method rejects with Disposed; close is idempotent.
 Use `TessarRagError.isInstance(error)` from `@tessar/rag` or the parent TessarError
 guard. Native SQLite/I/O errors retain their identity; transaction failures roll
 back without replacing the original error. No automatic retries.
@@ -126,7 +145,7 @@ exact readback; the index stores a float32 representation. Insert/query validati
 rejects magnitudes that overflow or underflow the native cosine norm calculation
 with `InvalidData`; vectors are never automatically normalized or rewritten.
 This includes subnormal norm products, which have too little float32 precision.
-Finite cosine scores are bounded to [-1, 1] before applying score_threshold.
+Finite cosine scores are bounded to [-1, 1] before applying scoreThreshold.
 Search also rejects nonfinite similarity scores from damaged or legacy indexes.
 Index settings use engine defaults; building large or high-dimensional indexes
 can be expensive.
@@ -150,7 +169,7 @@ and searches the selected collection:
 ```ts
 const results = await store.search("How do I configure Tessar?", {
   topK: 5,
-  score_threshold: 0.7, // Optional inclusive minimum cosine similarity.
+  scoreThreshold: 0.7, // Optional inclusive minimum cosine similarity.
   filter: { metadata: { project: "handbook" } }, // Optional source/metadata.
 });
 // Or await store.search("How do I configure Tessar?"); options are optional.
@@ -159,10 +178,10 @@ for (const result of results) {
 }
 ```
 
-`topK` is optional (default 5) and must be a positive safe integer. Search returns
+`topK` is optional (default 5) and must be a positive safe integer of at most 1000. Search returns
 up to that many `{ id, createdAt, content, score }` items, or [] for an empty
 collection. Content retains source, metadata and chunk position; vectors are not
-returned. The query must be nonblank text. Returned query vectors must match the
+returned. The query must be nonblank text without U+0000 or lone surrogates (InvalidData). Returned query vectors must match the
 saved dimensions, contain finite numbers and have nonzero direction. Empty
 collections return [] without calling the model. Raw vectors are not accepted.
 
@@ -174,7 +193,7 @@ can slightly exceed those bounds. Equal scores do not promise stable candidate
 selection. This method does not run keyword search, rerank or put content into
 agent context. Native engine errors propagate.
 
-`score_threshold` is optional, finite and between -1 and 1. It includes scores
+`scoreThreshold` is optional, finite and between -1 and 1. It includes scores
 equal to the threshold; omitted means no threshold (negative scores are retained).
 `filter` uses the same nonempty source/metadata equality conditions as list/delete,
 combined with AND. Text filtering is not supported. Filters restrict the records
@@ -190,20 +209,20 @@ the event loop longer. There is no implicit oversampling or new index tuning.
 Search the text of saved chunks without embedding the question:
 
 ```ts
-const results = await store.searchBM25("configuration Tessar", {
+const results = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
-// Or await store.searchBM25("configuration Tessar");
+// Or await store.searchText("configuration Tessar");
 for (const result of results) console.log(result.score, result.content);
 ```
 
-The query is required nonblank plain text without NUL characters. Options are optional; `topK` defaults
-to 5 and must be a positive safe integer. `filter` supports the same nonempty
+The query is required nonblank plain text without U+0000 or lone surrogates. Options are optional; `topK` defaults
+to 5 and must be a positive safe integer of at most 1000. `filter` supports the same nonempty
 source/metadata equality conditions as list/delete (AND), applied before topK.
-There is no `score_threshold`: BM25 is not on the cosine similarity scale.
+There is no `scoreThreshold`: BM25 is not on the cosine similarity scale.
 
-`searchBM25` uses native FTS5 `bm25()`, not a Tessar ranking algorithm. Returns
+`searchText` uses native FTS5 `bm25()`, not a Tessar ranking algorithm. Returns
 `{ id, createdAt, content, score }[]` with original provenance, without vectors;
 score is `-bm25()` so larger means better. It is not normalized to 0..1 or a
 percentage and cannot be compared directly with vector scores. Results are
@@ -215,6 +234,8 @@ and wildcard characters are treated as input text, not FTS commands. The default
 FTS5 unicode61 tokenizer handles case/punctuation/diacritics inside segments;
 there is no language-specific segmentation, stemming or custom tokenizer option.
 Punctuation-only queries with no searchable tokens return [].
+There is no `searchNative()` on libSQL: FTS5 is its native text search, and
+`searchText` already uses it.
 
 Each collection has its own FTS5 table and BM25 corpus statistics. Filters
 restrict results, not the collection statistics used to compute BM25. The text
@@ -260,7 +281,7 @@ Configure RAM (`new Database(":memory:")`), local files, remote authentication
 and embedded replicas on the native database. Call native `sync()` directly;
 Tessar provides no sync wrapper. Live remote deployments have not been verified.
 The application owns and closes the database, including after initialization
-failure. Backend `close()` is a no-op because it owns no persistent resources.
+failure. Backend `close()` leaves your connection open; later calls reject `Disposed`.
 Tessar does not override `journal_mode` or `busy_timeout`; foreign keys are enabled
 for data integrity.
 
@@ -301,8 +322,9 @@ before committing; an expired lease rolls back the complete publication.
 See the [storage guide](../../../examples/guide/integrations/storage.md) for persistent conversations
 and restoring a Session after restart.
 
-Independent JSON records are available through `backend.records.append/get/list`
-or `tessar.storage.records` after Controller initialization. They use one
+Independent JSON records are available through the typed `createRecords(backend.records)`
+facade or `tessar.storage.records` after Controller initialization, each namespace
+typed by a `defineRecord` schema. They use one
 `tessar_records` table and do not require a Session/Thread or become checkpoint
 state. Initialization adds the table/index to existing stores without resetting
 data. See [independent records](../../../examples/guide/integrations/storage.md)

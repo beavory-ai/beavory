@@ -39,14 +39,15 @@ try {
 ## Constructor
 
 ```ts
-new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[] })
+new Controller(options: { id: string; agent: Agent; plugins?: readonly Plugin[]; records?: readonly RecordDefinition[] })
 ```
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `id` (required) | `string` | | Non-empty ID. Only one live Controller per ID is allowed in a process; a duplicate throws `RegistrationConflict` until the first is disposed. |
-| `agent` (required) | `Agent` | | The Agent this Controller owns. Throws `AgentAlreadyBound` if another Controller owns it. |
+| `agent` (required) | `Agent` | | The Agent this Controller owns. Throws `AgentAlreadyBound` if another Controller owns it. The Controller and its Sessions carry this Agent's types ([Types from your Agent](agent.md#types-from-your-agent)), inferred without type arguments. |
 | `plugins` | `readonly Plugin[]` | `[]` | Plugins set up by `initialize()`, in array order. See [Plugin](plugin.md). |
+| `records` | `readonly RecordDefinition[]` | `[]` | Record definitions from `defineRecord`, usable by every plugin's [`storage.records`](plugin.md#storagerecords) and served over HTTP. Two definitions of one namespace with different schemas throw `RegistrationConflict`. |
 
 ## Properties
 
@@ -77,7 +78,7 @@ isReady(): boolean
 ### createSession()
 
 ```ts
-createSession(options?: SessionOptions): Promise<Session>
+createSession(options?: SessionOptions): Promise<Session<typeof agent>>
 ```
 
 Creates and stores a new Session for this Controller's Agent.
@@ -86,14 +87,14 @@ Creates and stores a new Session for this Controller's Agent.
 | --- | --- | --- | --- |
 | `id` | `string` | generated | Session ID. Throws `RegistrationConflict` if it exists. |
 | `scope` | `Scope` | `{}` | Filters every Thread the Session reads or creates. Values must be strings, finite numbers or booleans; otherwise `InvalidConfiguration`. |
-| `model` | `Model \| ModelRef` | Agent default | Initially selected model. |
+| `model` | [`ModelSelection`](model-provider.md#modelselection) | Agent default | Initially selected model. A bare `"modelId"` is read against the Agent's default model. |
 | `metadata` | `JsonObject` | `{}` | Stored with the Session. Read it with `session.metadata()`. |
-| `threadId` | `string` | | Creates a new Thread with this ID and selects it. Throws `RegistrationConflict` if the Thread exists. Without it, call `session.thread.create()` or `session.thread.switch()` before the first `followUp()`. |
+| `threadId` | `string` | | Creates a new Thread with this ID and selects it. Throws `RegistrationConflict` if the Thread exists, also when two creates of the ID race ([details](thread.md)). Without it, call `session.thread.create()` or `session.thread.switch()` before the first `followUp()`. |
 
 ### getSession()
 
 ```ts
-getSession(id: string, query?: { scope?: Scope }): Promise<Session | null>
+getSession(id: string, query?: { scope?: Scope }): Promise<Session<typeof agent> | null>
 ```
 
 Restores a stored Session, or returns `null` if it does not exist or does not match `scope`. Throws `SessionAgentMismatch` if it belongs to another Agent, `ModelContextIncompatible` if its stored model connection no longer matches the provider's, and `ThreadNotFound` if its selected Thread is gone. A restored Session never resumes unfinished work by itself; call [`session.resume()`](session.md#resume) or [`session.recover()`](session.md#recover).

@@ -2,6 +2,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { assertJson, type JsonValue } from "@tessar/core";
 import { TypeSafeAPIError, TypeSafeResponseError } from "./errors.js";
 
+const MAX_RETRY_AFTER_MS = 60_000;
+const RETRY_BASE_DELAY_MS = 500;
+const RETRY_MAX_DELAY_MS = 5_000;
+
 function retryDelay(headers: Headers | undefined, attempt: number): number {
   const milliseconds = headers?.get("retry-after-ms");
   const after = headers?.get("retry-after");
@@ -14,9 +18,9 @@ function retryDelay(headers: Headers | undefined, attempt: number): number {
           : Date.parse(after) - Date.now()
         : Number.NaN;
   // Match the provider SDK's bounded Retry-After policy; larger values use backoff.
-  return Number.isFinite(value) && value >= 0 && value <= 60_000
+  return Number.isFinite(value) && value >= 0 && value <= MAX_RETRY_AFTER_MS
     ? value
-    : Math.min(500 * 2 ** attempt, 5_000);
+    : Math.min(RETRY_BASE_DELAY_MS * 2 ** attempt, RETRY_MAX_DELAY_MS);
 }
 
 export async function sendRequest(
@@ -63,16 +67,14 @@ export async function sendRequest(
           response.status,
           value as JsonValue,
           response.headers.get("x-request-id") ??
-            response.headers.get("request-id"),
+          response.headers.get("request-id"),
         );
       return { value, raw };
     } catch (error) {
       options.signal?.throwIfAborted();
       if (TypeSafeResponseError.isInstance(error)) throw error;
       const retryable = TypeSafeAPIError.isInstance(error)
-        ? error.status === 408 ||
-          error.status === 429 ||
-          (error.status >= 500 && error.status <= 599)
+        ? error.retryable
         : timeout.aborted || error instanceof TypeError;
       if (!retryable || attempt >= options.maxRetries) throw error;
       try {

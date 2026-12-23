@@ -3,6 +3,7 @@ import {
   checkpoint as checkpointHooks,
   stream as streamHooks,
   stateChanged,
+  type StreamOutcome,
 } from "../events/type.js";
 import { StateView, type RuntimeState } from "../runtime-state.js";
 import { fail, errorInfo, type ErrorInfo } from "../errors.js";
@@ -20,7 +21,7 @@ const MAX_BUFFERED_EVENTS = 512;
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
 const encoder = new TextEncoder();
 
-export interface Stream extends AsyncIterable<StreamEvent> {
+export interface Stream<Event = StreamEvent> extends AsyncIterable<Event> {
   readonly id: string | null;
   readonly threadId: string;
   readonly handleId: string;
@@ -29,17 +30,21 @@ export interface Stream extends AsyncIterable<StreamEvent> {
 export type DeliveryTarget =
   | { kind: "iterator" }
   | {
-      kind: "observer";
-      observe: (event: StreamEvent) => void;
-      admitted?: (receipt: { streamId: string; threadId: string }) => void;
-      rejected?: (error: ErrorInfo) => void;
-      closed?: () => void;
-    };
+    kind: "observer";
+    observe: (event: StreamEvent) => void;
+    admitted?: (receipt: { streamId: string; threadId: string }) => void;
+    rejected?: (error: ErrorInfo) => void;
+    closed?: () => void;
+    /** True when the owner reports a failed admission itself, as a cancellation that won before admission. */
+    withdrawn?: () => boolean;
+  };
 export interface Attachment {
   stream: Stream;
   controller: AbortController;
   /** Set when the caller cancelled through the handle or its `signal`, not when the runtime aborted. */
   readonly cancelReason: string | undefined;
+  /** The payload of the last `stream.end` or `stream.suspended` (without `checkpointId`). */
+  readonly outcome: StreamOutcome | undefined;
   setId(id: string): void;
   seedState(state: Partial<RuntimeState>): void;
   emit<N extends AnyEvent>(
@@ -49,23 +54,27 @@ export interface Attachment {
   ): void;
   close(): void;
   admitted(): void;
+  /** Called when admission fails, before any `stream.error` hook runs. */
+  admissionFailed(): void;
   rejected(error: ErrorInfo): void;
+  /** Whether the target reports this execution's failed admission itself, so no stream.error is sent. */
+  withdrawn(): boolean;
 }
 export function createDelivery(
   threadId: string,
   ids: IdGenerator,
   target: DeliveryTarget,
   external?: AbortSignal,
-  diagnostics: (error: ErrorInfo, context?: EventContext) => void = () => {},
+  diagnostics: (error: ErrorInfo, context?: EventContext) => void = () => { },
   limits = { maxEvents: MAX_BUFFERED_EVENTS, maxBytes: MAX_BUFFERED_BYTES },
   initialId?: string,
-  changed: (state: RuntimeState, context: EventContext) => void = () => {},
+  changed: (state: RuntimeState, context: EventContext) => void = () => { },
   failed: (
     event: EventEnvelope<
       PayloadOf<typeof streamHooks.error>,
       typeof streamHooks.error
     >,
-  ) => void = () => {},
+  ) => void = () => { },
 ): Attachment {
   const view = new StateView();
   const controller = new AbortController(),
@@ -86,6 +95,7 @@ export function createDelivery(
     }
   };
   let cancelReason: string | undefined;
+  let outcome: StreamOutcome | undefined;
   const cancel = () => {
     if (closed) return;
     cancelReason ??= cancelReasonOf(external?.reason);
@@ -175,6 +185,8 @@ export function createDelivery(
           error,
           lastKnownCheckpointId: lastCheckpoint,
           persistedStatus: null,
+          startedAt: null,
+          endedAt: null,
         },
         { ...context, streamId: id, threadId, handleId },
       );
@@ -199,6 +211,9 @@ export function createDelivery(
     get cancelReason() {
       return cancelReason;
     },
+    get outcome() {
+      return outcome;
+    },
     seedState(state) {
       view.update(state);
     },
@@ -207,6 +222,13 @@ export function createDelivery(
     },
     emit(definition, payload, context) {
       if (closed) return;
+      if (definition === streamHooks.end)
+        outcome = payload as StreamOutcome;
+      else if (definition === streamHooks.suspended) {
+        const { checkpointId: _checkpointId, ...value } =
+          payload as PayloadOf<typeof streamHooks.suspended>;
+        outcome = Object.freeze(value);
+      }
       const identity = {
         ...context,
         timestamp: context.timestamp ?? systemClock.now(),
@@ -237,8 +259,12 @@ export function createDelivery(
       if (id && target.kind === "observer")
         target.admitted?.({ streamId: id, threadId });
     },
+    admissionFailed() { },
     rejected(error) {
       if (target.kind === "observer") target.rejected?.(error);
+    },
+    withdrawn() {
+      return target.kind === "observer" && !!target.withdrawn?.();
     },
   };
 }

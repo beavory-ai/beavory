@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { TessarError } from "@tessar/core";
 import * as rag from "@tessar/rag";
 import type { EmbeddingModel } from "@tessar/rag";
+import * as ragTesting from "@tessar/rag/testing";
 import { OpenAIEmbedding, OpenAIReranker } from "@tessar/openai";
 import { LibsqlVectorStore } from "@tessar/libsql/vector";
 import { PostgresqlVectorStore } from "@tessar/postgresql/vector";
@@ -16,6 +17,18 @@ import { MongoDBVectorStore } from "@tessar/mongodb/vector";
 assert.equal(typeof PostgresqlVectorStore, "function");
 assert.equal(typeof MongoDBVectorStore, "function");
 assert.deepEqual(Object.keys(rag).sort(), ["DocumentReader", "DocumentSplitter", "TessarRagError"]);
+assert.deepEqual(Object.keys(ragTesting).sort(), ["MockEmbedding", "MockReranker"]);
+const mockDatabase = new Database(":memory:");
+const mockStore = new LibsqlVectorStore({ database: mockDatabase, embedding: new ragTesting.MockEmbedding() });
+try {
+  const [pie] = await mockStore.insert(["red apple pie", "blue ocean", "!!!"].map(text => ({ text, format: "text" as const, metadata: {} })));
+  assert.equal((await mockStore.search("apple pie", { topK: 1 }))[0]!.id, pie);
+  const ranked = await new ragTesting.MockReranker().rerank("apple pie", ["blue ocean", "red apple pie"]);
+  assert.equal(ranked[0]!.document, "red apple pie");
+} finally {
+  await mockStore.close();
+  mockDatabase.close();
+}
 const reader = new rag.DocumentReader();
 const metadata = { project: "handbook", nested: { revision: 1 } };
 const source = { text: "# Setup\n\nRun locally.", mimeType: "text/markdown" };
@@ -69,7 +82,7 @@ const database = new Database(":memory:");
 const vectorStore = new LibsqlVectorStore({ database, embedding });
 try {
   const ids = await vectorStore.insert(chunks);
-  const stored = await vectorStore.list();
+  const stored = (await vectorStore.list()).items;
   assert.deepEqual(stored.map(record => record.content), chunks);
   assert.deepEqual(stored.map(record => record.vector), documentVectors);
   assert.deepEqual(stored.map(record => record.id), ids);
@@ -80,11 +93,11 @@ try {
   assert.ok(Math.abs(matches[0]!.score - 1) < 1e-5);
   assert.ok(!("vector" in matches[0]!) && !("distance" in matches[0]!));
   const filtered = await vectorStore.search(chunks[0]!.text, {
-    topK: 1, score_threshold: 0.9, filter: { metadata: { project: "handbook" } },
+    topK: 1, scoreThreshold: 0.9, filter: { metadata: { project: "handbook" } },
   });
   assert.equal(filtered.length, 1);
   assert.ok(filtered[0]!.score >= 0.9);
-  const textMatches = await vectorStore.searchBM25("Setup Run", {
+  const textMatches = await vectorStore.searchText("Setup Run", {
     topK: 1, filter: { metadata: { project: "handbook" } },
   });
   assert.equal(textMatches.length, 1);
@@ -92,9 +105,9 @@ try {
   assert.ok(textMatches[0]!.score > 0);
   assert.ok(!("vector" in textMatches[0]!));
   assert.equal(await vectorStore.delete({ ids }), ids.length);
-  assert.deepEqual(await vectorStore.list(), []);
+  assert.deepEqual((await vectorStore.list()).items, []);
   assert.deepEqual(await vectorStore.search("question"), []);
-  assert.deepEqual(await vectorStore.searchBM25("Setup Run"), []);
+  assert.deepEqual(await vectorStore.searchText("Setup Run"), []);
 } finally {
   await vectorStore.close();
   database.close();

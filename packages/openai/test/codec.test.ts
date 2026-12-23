@@ -86,14 +86,15 @@ it("roundtrips ordered reasoning and two function calls with opaque IDs", () => 
     call_id: "c1",
     output: "ok",
   });
-  expect(() =>
+  // Another model gets the stored content without the encrypted reasoning item.
+  expect(
     encodeInput({
       model: { providerId: "other", modelId: "x" },
       instructions: normalizeInstruction(""),
       messages: [message],
       tools: [],
     }),
-  ).toThrow();
+  ).toEqual(items.slice(1).map(({ id: _id, ...item }) => item));
 });
 it("rejects malformed tool arguments and unsupported parts without losing content", () => {
   expect(() =>

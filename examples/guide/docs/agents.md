@@ -16,11 +16,11 @@ A tool is a typed function the model can call. This agent answers with a tool th
 ```ts
 // agent.ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const getOrder = createTool({
+const getOrder = defineTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -35,8 +35,8 @@ export const support = new Agent({
 });
 
 const result = await support.generate("Where is order 42?");
-console.log(result.status); // "completed"
-for (const message of result.output)
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+for (const message of result.messages)
   for (const part of message.content)
     if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
 ```
@@ -45,7 +45,7 @@ Run it with `node --env-file=.env agent.ts` in a project set up as in [Installat
 
 When `generate()` runs, Tessar sends the model your instructions, the question and a description of `get_order`. The model can't look the order up itself, so it answers with a request to call `get_order` with `{ "orderId": "42" }`. Tessar checks those arguments against `inputSchema`, runs `execute`, and sends the model the result. Now the model has what it needs and answers in text. A response without tool calls ends the execution, and `generate()` returns.
 
-- `result.output` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
+- `result.messages` holds the messages the execution produced: the tool call, its result and the final answer. See [Read the output](#read-the-output).
 - `result.status` says how the execution ended: `"completed"` here. See [How an execution runs](#how-an-execution-runs) for the others.
 - The model sees each tool under its key in `tools` (here `get_order`), with its `description` and `inputSchema`. Arguments that don't match the schema go back to the model as an error, so it can try again. See [Tools](tools.md).
 
@@ -73,13 +73,14 @@ The model decides how many turns it needs. A simple question takes one turn; a r
 
 | `status` | When | What you have |
 | --- | --- | --- |
-| `"completed"` | The model answered without asking for more tools | The answer is the last message in `output` |
-| `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, by default 32 turns, 64 model requests or 128 tool calls, or a plugin stopped it | The work so far; `output` may end without an answer |
-| `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.resume()` |
+| `"completed"` | The model answered without asking for more tools | The answer is the last message in `messages` |
+| `"stopped"` | A [limit](executions.md#limit-how-long-a-run-can-go) was reached, by default 32 turns, 64 model requests or 128 tool calls, or a plugin stopped it | The work so far; `messages` may end without an answer |
+| `"suspended"` | A tool is [waiting for a person](tools.md#ask-the-user-before-continuing) | `result.interrupt` holds the question; answer it with `agent.generate({ resume: { interrupt, value } })` |
 | `"cancelled"` | Someone [cancelled](executions.md#cancel-an-execution) the execution | The work done before the cancel |
-| `"failed"` | A plugin failed, or the model sent an invalid response | `result.error` describes it |
+| `"failed"` | The model provider failed (for example a rate limit), a plugin failed, or the model sent an invalid response | `result.error` describes it |
+| `"interrupted"` | The execution stopped while a tool was running, and whether the tool's action happened is unknown | `result.error` describes it; [recover](state-and-checkpoints.md#recover-after-a-crash) or abort the execution |
 
-`generate()` returns in all of these cases, so check `result.status`. It throws instead when the model provider fails (you get the provider's own error, such as a rate-limit error), when Tessar can't start or record the execution (for example `StorageUnavailable`), and when an option is invalid. [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
+`generate()` returns in all of these cases, including provider failures, so always check `result.status` before you use the answer. It throws only when nothing ran or the outcome couldn't be recorded: an invalid option, a `signal` that was already aborted, or Tessar unable to start or record the execution (for example `StorageUnavailable`). [Handle a failed execution](executions.md#handle-a-failed-execution) shows how to handle both.
 
 A tool that throws does not fail the execution. The model receives the error message as the tool's result and can try something else or explain the problem to the user; see [Tools: handle errors](tools.md#handle-errors).
 
@@ -117,6 +118,7 @@ import { text } from "@tessar/core";
 
 // Wait for the result:
 const result = await support.generate("Where is order 42?");
+if (result.status !== "completed") console.error(result.status, result.error?.message);
 
 // Or show the answer as it is written:
 for await (const event of support.stream("Where is order 42?")) {
@@ -127,18 +129,18 @@ for await (const event of support.stream("Where is order 42?")) {
 | | `generate()` | `stream()` |
 | --- | --- | --- |
 | Returns | A promise of the result | An async iterable of events, right away |
-| You see | The end result: `status`, `output`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
+| You see | The end result: `status`, `messages`, `usage` | Text as it is written, tool calls and progress, then `stream.end` with the same result |
 | Use it for | Scripts, jobs, API handlers that answer once | Terminals and UIs where a person watches, or code that reacts to a step |
 
 Both start the execution immediately and accept the same options. `generate()` is a stream that Tessar reads for you. See [Streaming](streaming.md) for the events and their order.
 
 ## Read the output
 
-`result.output` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
+`result.messages` is an array of messages, in the order the execution produced them. Each message has a `role` and a `content` array of parts:
 
 ```ts
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "call_1", name: "get_order", arguments: { orderId: "42" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "call_1", toolName: "get_order", arguments: { orderId: "42" } }] },
 //   { role: "tool", toolCallId: "call_1", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "Order 42 has shipped and should arrive on Friday." }] },
 // ]
@@ -147,10 +149,10 @@ Both start the execution immediately and accept the same options. `generate()` i
 There is no single `text` field, because an execution can produce text in several messages: a short note before a tool call, then the answer. To get the answer, read the text parts of the last assistant message:
 
 ```ts
-import type { GenerateOutcome } from "@tessar/core";
+import type { StreamOutcome } from "@tessar/core";
 
-function answerText(result: GenerateOutcome): string {
-  const last = result.output.at(-1);
+function answerText(result: StreamOutcome): string {
+  const last = result.messages.at(-1);
   if (last?.role !== "assistant") return "";
   return last.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
 }
@@ -160,10 +162,13 @@ This helper reads only the last message, which holds the answer of a completed e
 
 The other fields of the result:
 
-- `output` doesn't include your input. Keep it if you want to [continue the conversation](executions.md#continue-a-conversation).
+- `messages` doesn't include your input. Keep it if you want to [continue the conversation](executions.md#continue-a-conversation).
 - `usage.metrics` has token counts summed over all model requests, such as `usage.metrics.outputTokens.knownTotal`. A count is `null` when the provider didn't report it; see [Streaming: read token usage](streaming.md#read-token-usage).
 - `threadId` and `streamId` identify the conversation and the execution, for example to resume a paused one.
+- `reason` says why the execution stopped, for example `"MaxTurns"`, and is `null` when it completed.
+- `startedAt` and `endedAt` are ISO timestamps; `endedAt` is `null` while the execution is suspended.
 - `interrupt` is the pending question when `status` is `"suspended"`, and `error` describes a failure.
+- `output` is the parsed structured output when the call passed an [`outputSchema`](../reference/agent.md#agentcalloptions), and `null` otherwise. See [Structured output](structured-output.md).
 
 Messages can also hold `reasoning` parts from reasoning models, and `image`, `audio` or `file` parts. The [Messages reference](../reference/messages.md) lists them.
 
@@ -190,12 +195,14 @@ export async function handleAsk(request: Request): Promise<Response> {
   const { question } = (await request.json()) as { question: string };
   try {
     const result = await support.generate(question);
-    if (result.status !== "completed")
+    if (result.status !== "completed") {
+      console.error(result.status, result.error); // provider failures arrive here; keep details out of the response
       return Response.json({ error: `The agent ${result.status}.` }, { status: HTTP_BAD_GATEWAY });
+    }
     return Response.json({ answer: answerText(result) });
   } catch (error) {
-    console.error(error); // provider failures arrive here; keep details out of the response
-    return Response.json({ error: "The model is unavailable." }, { status: HTTP_BAD_GATEWAY });
+    console.error(error); // the execution could not start or be recorded
+    return Response.json({ error: "The agent is unavailable." }, { status: HTTP_BAD_GATEWAY });
   }
 }
 ```
@@ -224,7 +231,7 @@ const model = new OpenAIChat({
 - **Other providers with an OpenAI-compatible API**, such as gateways or local servers, use `api: "chat-completions"` with their `baseURL`. Provider options such as `max_output_tokens` or `reasoning` go in the constructor; Tessar adds none of its own. See the [OpenAI integration](../integrations/openai.md).
 - **A different model for one call**, such as a cheaper one for short questions, is an option of `generate()` and `stream()`; see [Change the model for one call](executions.md#change-the-model-for-one-call).
 - **Model references.** In a [Controller](controller.md), `model` can also be a reference such as `{ providerId: "openai", modelId: "..." }`, resolved by a provider plugin. A standalone Agent needs an instance; a reference without a Controller fails with `MissingProvider`.
-- **Tests.** `ScriptedProvider` from `@tessar/core/testing` replays responses you write, so tests need no API key; see [Reference: Testing](../reference/testing.md).
+- **Tests.** Pass a `MockModel` from `@tessar/core/testing` as your Agent's model; it plays the text and tool calls you script, so tests need no API key; see [Reference: Testing](../reference/testing.md).
 
 Choose a model that is good at tool calling. A model that writes poor tool arguments wastes turns on validation errors.
 
@@ -233,7 +240,9 @@ Choose a model that is good at tool calling. A model that writes poor tool argum
 | Goal | Start here |
 | --- | --- |
 | Give the Agent functions to call | [Tools](tools.md) |
+| Check the per-request `context` your hooks read | [Pass request data to hooks](../plugins/plugins-and-hooks.md#pass-request-data-to-hooks) (`contextSchema`) |
 | Show text and tool progress as they happen | [Streaming](streaming.md) |
+| Get the answer as typed, validated JSON | [Structured output](structured-output.md) |
 | Keep a conversation across messages and restarts | [Sessions and threads](sessions-and-threads.md) |
 | Pause for a person's approval, then continue | [Tools: ask the user before continuing](tools.md#ask-the-user-before-continuing) |
 | Build instructions from sections, set limits, cancel a run or send it new information | [Control executions](executions.md) |

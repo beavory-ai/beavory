@@ -5,24 +5,26 @@ import {
   createMemoryBackend,
   type Plugin,
 } from "../src/index.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { ModelRegistry } from "../src/models/registry.js";
 
 it("refreshes the catalog for mapped providers without a metadata resolver", async () => {
   const refresh = vi.spyOn(ModelRegistry.prototype, "refreshCatalog")
     .mockResolvedValue(undefined);
   try {
-    const h = await AgentHarness.create({ plugins: [{
-      id: "catalog-only",
-      setup(tessar) {
-        tessar.models.register({
-          id: "catalog-only",
-          create() { throw Error("catalog reads must not create adapters"); },
-          catalogModelRef: (ref) => ref,
-          catalogMappingVersion: 1,
-        });
-      },
-    }] });
+    const h = await MockRuntime.create({
+      plugins: [{
+        id: "catalog-only",
+        setup(tessar) {
+          tessar.models.register({
+            id: "catalog-only",
+            create() { throw Error("catalog reads must not create adapters"); },
+            catalogModelRef: (ref) => ref,
+            catalogMappingVersion: 1,
+          });
+        },
+      }]
+    });
     try { expect(refresh).toHaveBeenCalledOnce(); }
     finally { await h.dispose(); }
   } finally { refresh.mockRestore(); }
@@ -30,16 +32,20 @@ it("refreshes the catalog for mapped providers without a metadata resolver", asy
 
 it("closes live Session handles before disposing plugins and permits repeated Session disposal", async () => {
   const seen: string[] = [];
-  const h = await AgentHarness.create({ plugins: [{ id: "lifecycle", setup(tessar) {
-    tessar.hook("session.closed", () => { seen.push("session.closed"); });
-    tessar.defer(() => { seen.push("plugin.disposed"); });
-  } }] });
+  const h = await MockRuntime.create({
+    plugins: [{
+      id: "lifecycle", setup(tessar) {
+        tessar.hook("session.closed", () => { seen.push("session.closed"); });
+        tessar.defer(() => { seen.push("plugin.disposed"); });
+      }
+    }]
+  });
   const session = await h.controller.createSession();
   session.subscribe("session.closed", () => { seen.push("subscriber.closed"); });
   await h.dispose();
   expect(session.isDisposed()).toBe(true);
   expect(session.state.get().status).toBe("closed");
-  expect(session.followUp.count()).toBe(0);
+  expect(session.queue.count()).toBe(0);
   await expect(session.dispose()).resolves.toBeUndefined();
   expect(seen).toEqual(["subscriber.closed", "session.closed", "plugin.disposed"]);
 });

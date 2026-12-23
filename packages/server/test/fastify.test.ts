@@ -1,19 +1,21 @@
 import fastify from "fastify";
 import { expect, test } from "vitest";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { TessarClient } from "@tessar/client";
 import { TessarServer } from "../src/framework/fastify.js";
 import { Tessar } from "../src/index.js";
 
 test("mounts native routes under the app's prefix and preserves host ownership", async () => {
   const app = fastify({ bodyLimit: 128 });
-  const model = new ScriptedProvider([{ text: "done" }]);
+  const model = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "assistant", model });
-  const tessar = new Tessar({ agents: [agent], server: {
-    fastifyOptions: { bodyLimit: 1024 },
-    configure() { throw Error("Self-host configuration must not run inside the application"); },
-  } });
+  const tessar = new Tessar({
+    agents: [agent], server: {
+      fastifyOptions: { bodyLimit: 1024 },
+      configure() { throw Error("Self-host configuration must not run inside the application"); },
+    }
+  });
   let server: TessarServer | undefined;
   app.get("/business", async () => ({ business: true }));
   app.register(async scope => {
@@ -44,7 +46,7 @@ test("mounts native routes under the app's prefix and preserves host ownership",
 
 test("application shutdown closes mounted Tessar SSE without disposing the runtime", async () => {
   const app = fastify();
-  const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: "main", agent: new Agent({ id: "assistant", model: new MockModel([]) }) });
   const tessar = new Tessar({ controllers: [controller] });
   const server = new TessarServer({ app, tessar, prefix: "/tessar" });
   await server.init();
@@ -61,5 +63,48 @@ test("application shutdown closes mounted Tessar SSE without disposing the runti
     await app.close();
     expect(await ended).toBe(true);
     expect(controller.isReady()).toBe(true);
+  } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
+});
+
+test("routes IDs longer than the app's Fastify parameter limit, and leaves unknown paths to the app", async () => {
+  const id = "assistant-" + "a".repeat(110);
+  const app = fastify();
+  app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new MockModel([{ text: "long" }]) })] });
+  const server = new TessarServer({ app, tessar, prefix: "/tessar" });
+  await server.init();
+  try {
+    const described = await app.inject("/tessar/api/agents/" + id);
+    expect(described.statusCode, described.body).toBe(200);
+    expect(described.json()).toMatchObject({ id });
+    expect((await app.inject({ method: "HEAD", url: "/tessar/api/agents/" + id })).statusCode).toBe(200);
+    const generated = await app.inject({ method: "POST", url: `/tessar/api/agents/${id}/generate`, payload: { input: "hi" } });
+    expect(generated.statusCode, generated.body).toBe(200);
+    expect(generated.json()).toMatchObject({ status: "completed" });
+    expect((await app.inject({ method: "POST", url: `/tessar/api/agents/${id}/generate`, headers: { "content-type": "text/plain" }, payload: "{}" })).statusCode).toBe(415);
+    expect((await app.inject("/tessar/api/agents/missing-" + "b".repeat(110))).json()).toMatchObject({ error: { code: "NotFound" } });
+    expect((await app.inject("/tessar/api/nope/" + "c".repeat(110) + "/x")).json()).toEqual({ app: "not found" });
+  } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
+});
+
+test("leaves unknown /api paths to the app even when its Fastify parameter limit adds Tessar's wildcard", async () => {
+  const id = "assistant-" + "a".repeat(110);
+  const app = fastify();
+  app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({ app: "not found" }));
+  const tessar = new Tessar({ agents: [new Agent({ id, model: new MockModel([{ text: "long" }]) })] });
+  const server = new TessarServer({ app, tessar });
+  await server.init();
+  const upload = { method: "POST" as const, url: "/api/business/upload", headers: { "content-type": "text/plain" }, payload: "x" };
+  try {
+    const unknown = await app.inject(upload);
+    expect(unknown.statusCode, unknown.body).toBe(404);
+    expect(unknown.json()).toEqual({ app: "not found" });
+    expect((await app.inject("/api/agents/" + id)).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/api/agents/${id}/generate`, headers: { "content-type": "text/plain" }, payload: "{}" })).statusCode).toBe(415);
+    await server.shutdown();
+    const closed = await app.inject(upload);
+    expect(closed.statusCode, closed.body).toBe(404);
+    expect(closed.json()).toEqual({ app: "not found" });
+    expect((await app.inject("/api/agents/" + id)).statusCode).toBe(503);
   } finally { await server.shutdown(); await app.close(); await tessar.shutdown(); }
 });

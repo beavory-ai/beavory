@@ -68,7 +68,7 @@ Here is what happens:
 
 1. `createSession({ threadId, scope })` stores a Session, creates the Thread `ticket-1042` and selects it. `scope` tags both with the customer, so this Session can only ever see that customer's Threads.
 2. `session.subscribe(text.delta, ...)` prints each piece of text as it streams. A Session delivers every event of its executions to its subscribers, plus its own events such as `session.input.queued`.
-3. `followUp()` appends your message to a queue and resolves with a receipt, `{ id, threadId }`, as soon as it is queued. It does not wait for the model.
+3. `followUp()` appends your message to a queue and resolves with a receipt, `{ streamId, threadId }`, as soon as it is queued. It does not wait for the model.
 4. The Session starts an execution for the queued message. The model answers, Tessar saves the new messages to the Thread, and `stream.end` arrives with `status: "completed"`.
 5. `getHistory()` reads the Thread back from storage: two questions and two answers.
 
@@ -119,40 +119,57 @@ declare const photoBase64: string;
 
 Content parts are in the [Messages reference](../reference/messages.md).
 
+`followUp()` returns a receipt `{ streamId, threadId }`. The stream id is reserved when the input is queued, so you can match the receipt to its `stream.started` and `stream.end` events and read the stored result later with `thread.getStream(receipt.streamId)`. When the answer ends, the last `session.state.get()` carries the same `status`, `reason`, `usage`, `interrupt` and `error` as `agent.generate()` would return.
+
+A second argument takes the same call options as `agent.generate()`, except `id` and `scope`, which the Session owns:
+
+```ts
+const controller = new AbortController();
+const receipt = await session.followUp("Summarize this ticket.", {
+  model: "gpt-5-mini",              // this follow-up only; session.model stays as selected
+  modelOptions: { temperature: 0 }, // merged over the selected model's options
+  context: { tenant: "acme" },      // passed to hooks as context
+  limits: { maxTurns: 4 },
+  signal: controller.signal,
+});
+```
+
+`model` takes an id like `session.model.switch()` does, or a model object. Aborting `signal` while the input waits in the queue drops it with a `session.input.discarded` event whose `cause` is `"cancelled"`. Once it runs, aborting cancels that answer with the signal's reason, and input queued behind it still runs: a call's signal stops only its own work. `session.abort()` cancels the answer and discards the whole queue.
+
 ### Queueing while busy
 
 You can call `followUp()` at any time, even while an answer is running. Each call adds one entry to the Session's queue, and entries run one after another, in order:
 
 ```ts
 session.subscribe(event => {
-  if (event.type === "session.input.queued") console.log("queued", event.payload.receipt.id);
-  if (event.type === "session.input.discarded") console.log("dropped", event.payload.receipt.id, event.payload.cause);
+  if (event.type === "session.input.queued") console.log("queued", event.payload.receipt.streamId);
+  if (event.type === "session.input.discarded") console.log("dropped", event.payload.receipt.streamId, event.payload.cause);
 });
 
 await session.followUp("Summarize ticket 1042.");
 await session.followUp("Then draft a reply to the customer."); // waits for the first answer
-console.log(session.followUp.count()); // 1: the second message is still waiting
+console.log(session.queue.count()); // 1: the second message is still waiting
 ```
 
 - **Each entry keeps the model that was selected when you queued it.** Switching the model afterwards affects only later input.
-- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
+- **A failed, stopped or cancelled answer drops what waits behind it.** Every waiting entry is discarded with a `session.input.discarded` event whose `cause` is the status, such as `"failed"`. An answer cancelled through its own call's `signal` is the exception: the entries behind it still run. The follow-ups were written for an answer that did not happen, so Tessar does not run them against a different history. Show the user that the message was not sent, and let them send it again.
 - **A paused answer holds the queue.** While an execution waits for [input from a person](#pause-for-input-inside-a-session), queued messages wait too, and run after it completes.
 - **The queue lives in memory.** Input that has not started yet is lost if the process stops. Once an entry starts, its message is in the Thread.
 - **The queue is bounded.** It holds at most 100 entries and 4 MiB per Session. Beyond that, `followUp()` throws `InputQueueFull`.
 
-`session.isIdle()` is `true` when nothing is running, queued or being admitted. An answer paused for input counts as idle. `session.followUp.count()` and `isEmpty()` read the queue length, and `session.state.get().queuedInputs` carries the same number into your UI.
+`session.isIdle()` is `true` when nothing is running, queued or being admitted. An answer paused for input counts as idle. `session.queue.count()` and `session.queue.isEmpty()` read the queue length, and `session.state.get().queuedInputs` carries the same number into your UI.
 
-`followUp()` throws instead of queueing in three cases: `ThreadNotSelected` when the Session has no Thread yet, `SessionBusy` while a Thread or model operation is pending (await it first), and `Disposed` after the Session is closed.
+`followUp()` throws instead of queueing in four cases: `ThreadNotSelected` when the Session has no Thread yet, `SessionBusy` while a Thread or model operation is pending (await it first), `Cancelled` when its `signal` is already aborted, and `Disposed` after the Session is closed.
 
 ### Send information to a running answer
 
 `followUp()` starts a new answer after the current one. To add information to the answer that is running now, such as "the build finished" while the Agent waits on CI, send a signal to the Thread instead:
 
 ```ts
-await agent.sendSignal({ threadId: session.thread.getId()!, content: "The CI checks have passed." });
+await session.sendSignal({ content: "The CI checks have passed." });
 ```
 
-The model sees the signal as a user message before its next request. If the Thread is idle, the signal starts a new answer, like `followUp()`. A `threadId` signal needs a live Session that has that Thread selected. [Control executions](executions.md) explains signals.
+The model sees the signal as a user message before its next request. If the Thread is idle, the signal starts a new answer, like `followUp()`. `session.sendSignal()` targets the selected Thread and throws `ThreadNotSelected` without one; it is the same as `agent.sendSignal({ threadId })`, which needs a live Session that has that Thread selected. [Control executions](executions.md) explains signals.
 
 ## Read history and state
 
@@ -184,11 +201,14 @@ declare function render(view: object): void;
 
 | Field | What it holds |
 | --- | --- |
-| `status` | `"idle"` before the first answer and right after a restore, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. `"closed"` after the Session is disposed. |
+| `status` | `"idle"` before the first answer, and after a restore or switch when nothing is in progress on the Thread, `"running"` while an answer streams, then that answer's final status, such as `"completed"` or `"suspended"`. A restore or switch shows `"failed"`, with that answer's `streamId`, `error`, `reason` and `usage`, while a failed answer is still the Thread's latest work and can be [retried](executions.md#retry-a-failed-execution). `"closed"` after the Session is disposed. |
 | `messages` | Every message of the Thread, plus the one being streamed, in order |
 | `currentMessage` | The assistant message being streamed, or `null` |
 | `tools` | Tool calls of the current answer with their status, progress and result |
 | `interrupt` | The pending question while an answer is paused, or `null` |
+| `usage` | Token usage of the current answer, updated after each model request |
+| `reason` | Why the last answer stopped, failed or paused, or `null` |
+| `threadId`, `streamId` | The Thread and the answer the snapshot shows |
 | `queuedInputs` | How many messages wait in the queue |
 | `error` | The last answer's error, or `null` |
 
@@ -240,7 +260,7 @@ await session.model.setEffort("low");           // provider-specific effort mapp
 ```
 
 - A bare model ID keeps the current provider, connection and credentials. A full `providerId/modelId` from `model.list()` switches to another registered provider.
-- `switch(modelId, options)` applies the destination's default options plus yours, replacing overrides from earlier switches. Connection settings such as `apiKey` are not allowed and throw `UnsupportedOption`.
+- `switch(model, modelOptions)` applies the destination's default options plus yours, replacing overrides from earlier switches. Connection settings such as `apiKey` are not allowed and throw `UnsupportedOption`.
 - `setEffort(level)` maps a level such as `"low"` or `"high"` to the provider's options. A provider without an effort mapping throws `UnsupportedOption`.
 - The selection is saved with the Session, so a restored Session keeps it. Input already queued keeps the model it was queued with, and a paused answer resumes with the model it started with unless you pass `model` to `resume()`.
 - A switch that changes nothing does nothing. A real change emits `session.model.changed`, and a `session.model.before-change` hook can veto it with `OperationDenied`, for example to keep free-tier users off an expensive model.
@@ -276,7 +296,7 @@ session.subscribe(text.delta, event => process.stdout.write(event.payload.delta)
 console.log(session.thread.getId(), session.model.get(), session.state.get().status);
 ```
 
-The restored Session has its scope, metadata, selected Thread and model. Its snapshot is rebuilt from storage, with `status: "idle"` if nothing was in progress. What is not restored: your subscribers (subscribe again) and input that was queued but not started (it was in memory).
+The restored Session has its scope, metadata, selected Thread and model. Its snapshot is rebuilt from storage, with `status: "idle"` if nothing was in progress, or `"failed"` if the last answer failed and nothing ran after it. What is not restored: your subscribers (subscribe again) and input that was queued but not started (it was in memory).
 
 A restored Session never continues unfinished work by itself. If the process stopped while an answer was paused for approval, `session.state.get().interrupt` holds the question; answer it with `resume()`. If it stopped in the middle of an answer, the Thread still shows that answer as active, and new input waits in the queue until you `recover()` or `abort()` it. [State and checkpoints](state-and-checkpoints.md#restore-a-session-after-a-restart) walks through each case, and [Storage](../integrations/storage.md) has a complete restore example.
 
@@ -288,19 +308,22 @@ A tool can stop and ask a person before it continues, for example to approve a p
 import { stream } from "@tessar/core";
 
 session.subscribe(stream.suspended, event => {
-  const { id, payload } = event.payload.interrupt;
+  const { id, payload } = event.payload.interrupt!; // always set while suspended
   showApprovalDialog(id, payload); // for example { question: "Publish r-1?" }
 });
 
 // Later, when the person answers, maybe in another request:
-await session.resume({ interruptId, value: true });
+const interrupt = session.state.get().interrupt;
+if (interrupt?.definitionId === "publish_report") await session.resume({ interrupt, value: true });
 
 declare function showApprovalDialog(id: string, payload: unknown): void;
-declare const interruptId: string;
 ```
 
+- `resume()` takes the interrupt record, from the state, the event or `thread.getInterrupt(id)`, and its type pairs each interrupt with its answer: narrowing by `definitionId` (the tool's alias, or the interruption's id) makes `value` the input of that `responseSchema`. See [Types from your Agent](../reference/agent.md#types-from-your-agent).
+
 - `session.state.get().interrupt` holds the pending question too, so a UI rendering from snapshots shows it without listening for the event.
-- `resume()` checks the answer against the tool's `resumeSchema` (or the hook's interruption schema). An invalid answer rejects with `InvalidResumeResponse` and the question stays pending, so the person can try again. Answering the same question twice throws `AlreadyResumed`.
+- `resume()` checks the answer against the tool's `responseSchema` (or the hook's interruption schema). An invalid answer rejects with `InvalidData` and the question stays pending, so the person can try again. Answering the same question twice throws `AlreadyResumed`.
+- `resume()` takes the same call options as `followUp()`; `model` and `modelOptions` apply to the rest of this execution, and given `modelOptions` are merged over the stored ones. `recover({ streamId })` takes them too.
 - `resume()` resolves once the answer is accepted. The rest of the execution arrives as events on your subscribers, ending with `stream.end`.
 - While suspended, the Session counts as idle: you can switch Threads, and queued input waits until the paused answer finishes. `dispose()` is allowed and leaves the question pending in storage.
 - The pause survives a restart with storage. A user can approve tomorrow, from another process.
@@ -310,11 +333,11 @@ declare const interruptId: string;
 ## Stop an answer and close a Session
 
 ```ts
-await session.abort("user pressed stop"); // cancel the current answer
+await session.abort({ reason: "user pressed stop" }); // cancel the current answer
 await session.dispose();                  // close this Session handle
 ```
 
-`abort(reason)` cancels the running or paused answer on the selected Thread and resolves once it has stopped. The answer ends with `stream.end`, `status: "cancelled"` and your `reason` (default `"Cancelled"`), and input waiting in the queue is discarded with `cause: "cancelled"`. A tool call that was running gets a result telling the model it was cancelled, so the next answer sees a consistent history. When nothing is active, `abort()` does nothing.
+`abort({ reason })` cancels the running or paused answer on the selected Thread and resolves once the cancellation is stored. An abort that arrives while one of the answer's awaited hooks is running, or that such a hook awaits, resolves once the cancel is accepted, not stored, because the answer cannot end until that hook returns. Handlers of per-delta events count: with a plugin that does I/O on `text.delta` or `reasoning.delta`, such as a logging or tracing plugin, an abort during model streaming often resolves before the cancellation is stored. The answer ends with `stream.end`, `status: "cancelled"` and your `reason` (default `"Cancelled"`), and input waiting in the queue is discarded with `cause: "cancelled"`. A tool call that was running gets a result telling the model it was cancelled, so the next answer sees a consistent history. When nothing is active, `abort()` does nothing.
 
 `dispose()` closes the handle: it discards queued input, emits `session.closed` and removes your subscribers. The stored Session and its Threads stay, so you can restore it later. It throws `SessionBusy` while an answer is running, so call `abort()` first; a paused answer does not block it. After `dispose()`, every method throws `Disposed`. `controller.dispose()` closes every live Session for you.
 
@@ -331,7 +354,7 @@ All three run the same Agent. They differ in who keeps the history and who decid
 | Messages that arrive while busy | Start an unrelated execution | Queue in order | Not applicable |
 | Needs a Controller | No | Yes | No; nodes call Agents |
 | Survives a restart | No | With a storage plugin | With a graph store |
-| Pause for a person | `agent.resume()` in the same process | `session.resume()`, from any process with storage | A node waits for input |
+| Pause for a person | `agent.generate({ resume })` in the same process | `session.resume()`, from any process with storage | A node waits for input |
 | Typical use | A script, a classifier, one request in a handler | A chat, a support ticket, a long-running task a user follows | Research, then summarize, then approve |
 
 You can mix them: a Graph node can call `agent.generate()` on an Agent that also serves Sessions through its Controller.

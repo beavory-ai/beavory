@@ -18,29 +18,22 @@ The repository ships three small plugins in [`examples/plugins/`](../../plugins/
 Copy the files into your project, then pass instances to the Controller of your Agent. This example guards an email tool; the scripted model tries to send one, so it runs without an API key:
 
 ```ts
-import { Agent, AssistantMessage, Controller, MessageCodec } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller } from "@tessar/core";
+import { defineTool } from "@tessar/core/tool";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { EnvironmentContextPlugin } from "./environment-context.js";
 import { ToolApprovalPlugin } from "./tool-approval.js";
 
-const sendEmail = createTool({
+const sendEmail = defineTool({
   name: "send_email",
   description: "Send an email.",
   inputSchema: z.object({ to: z.string(), body: z.string() }),
   execute: () => ({ sent: true }),
 });
 
-const model = new ScriptedProvider([
-  {
-    response: {
-      message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "call-1", name: "send_email", arguments: { to: "ana@example.com", body: "Hi!" } },
-      ])),
-      finishReason: "tool_calls",
-    },
-  },
+const model = new MockModel([
+  { toolCalls: [{ name: "send_email", input: { to: "ana@example.com", body: "Hi!" } }] },
   { text: "I did not send the email." },
 ]);
 
@@ -108,18 +101,20 @@ Because `context.prepare` runs before each request and never writes to the store
 `ToolApprovalPlugin` takes the tool names to guard. Its `tool.before` hook ignores every other tool. For a guarded tool it returns `execution.suspend()` with `{ toolName, arguments }` as the payload, so the run stops before the tool does anything. Show the payload in your UI and pass the person's answer back:
 
 ```ts
-await session.resume({ interruptId, value: { approved: approvedByUser } });
+await session.resume({ interrupt, value: { approved: approvedByUser } });
 ```
 
-Without a Session, use `agent.resume({ threadId, interruptId, value: { approved } })` and read the returned stream to the end.
+Without a Session, pass the interrupt from the outcome back with `agent.generate({ resume: { interrupt, value: { approved } } })`.
 
 What happens next:
 
 - `{ approved: true }` lets the tool run, and the execution continues as if nothing had paused it.
 - `{ approved: false }` gives the model `The user declined this action.` as the tool result. The run continues and the model answers without the tool's effect.
-- The answer must be exactly `{ approved: boolean }`; the schema is strict. Anything else, including extra keys, is rejected with `InvalidResumeResponse` and the interrupt stays pending, so the person can answer again.
+- The answer must be exactly `{ approved: boolean }`; the schema is strict. Anything else, including extra keys, is rejected with `InvalidData` and the interrupt stays pending, so the person can answer again.
 
 Things to keep in mind when you adapt it:
+
+- The file declares its interruption in core's `InterruptionMap` under `tool-approval:confirm`, so a typed Agent lists it in `outcome.interrupt` and `resume` checks the `{ approved }` answer at compile time ([Type plugin tools and interruptions](plugins-and-hooks.md#type-plugin-tools-and-interruptions)). Keep the key equal to the interruption's id if you rename the plugin. When your application declares other interruptions or has tools with a `responseSchema`, check `interrupt.definitionId === "tool-approval:confirm"` before you resume.
 
 - The plugin sets `configurationId` from its sorted tool list. If you restart with a different list, interrupts saved under the old list fail to resume with `ResumeIncompatible`. That is deliberate: an approval asked under one policy should not be answered under another. Change the list when no approvals are pending.
 - Pending approvals survive a restart only with a persistent [storage backend](../integrations/storage.md). With the default in-memory storage they are lost when the process exits.

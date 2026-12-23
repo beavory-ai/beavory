@@ -1,15 +1,22 @@
-import { limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
+import { fail, limitOf, matchesScope, type JsonObject, type Page, type PageOptions, type StateQuery } from "@tessar/core";
 import { graphRunsAfter, graphStepsAfter, graphPage, graphRunsBinding, graphStepsBinding } from "./cursor.js";
 import type { StepEntry } from "./events.js";
-import { claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, stepGraphRun } from "./run-state.js";
+import {
+  claimGraphRun, finishGraphRun, graphRunAlreadyExists, graphRunNotFound, graphStepAlreadyExists, prepareGraphRun, renewGraphRun, stepGraphRun,
+} from "./run-state.js";
 import type { CreateGraphRun, GraphRun, GraphRunOutcome, GraphRunsQuery, GraphStepRecord, GraphStore } from "./store.js";
+
+const DISPOSED = "Disposed";
+const GRAPH_STORE_CLOSED = "Graph store closed";
 
 /** In-process GraphStore for tests and development; runs are lost when the process exits. */
 export class MemoryGraphStore implements GraphStore {
   readonly #runs = new Map<string, GraphRun>();
   readonly #steps = new Map<string, GraphStepRecord[]>();
+  #closed = false;
 
   async create(run: CreateGraphRun): Promise<GraphRun> {
+    this.#assertOpen();
     const stored = prepareGraphRun(run);
     const key = keyOf(stored.graphId, stored.runId);
     if (this.#runs.has(key)) graphRunAlreadyExists(stored.runId);
@@ -19,10 +26,17 @@ export class MemoryGraphStore implements GraphStore {
   }
 
   async claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun> {
+    this.#assertOpen();
     return this.#save(claimGraphRun(this.#find(graphId, runId, query) ?? graphRunNotFound(runId), version));
   }
 
+  async renew(graphId: string, runId: string, version: number): Promise<GraphRun> {
+    this.#assertOpen();
+    return this.#save(renewGraphRun(this.#find(graphId, runId) ?? graphRunNotFound(runId), version));
+  }
+
   async step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun> {
+    this.#assertOpen();
     const next = stepGraphRun(this.#find(graphId, runId) ?? graphRunNotFound(runId), version, step);
     const stored = this.#steps.get(keyOf(graphId, runId))!;
     if (stored.some(({ index }) => index === next.step.index)) graphStepAlreadyExists(runId, next.step.index);
@@ -31,14 +45,17 @@ export class MemoryGraphStore implements GraphStore {
   }
 
   async finish(graphId: string, runId: string, version: number, outcome: GraphRunOutcome): Promise<GraphRun> {
+    this.#assertOpen();
     return this.#save(finishGraphRun(this.#find(graphId, runId) ?? graphRunNotFound(runId), version, outcome));
   }
 
   async get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null> {
+    this.#assertOpen();
     return this.#find(graphId, runId, query) ?? null;
   }
 
   async list(query: GraphRunsQuery): Promise<Page<GraphRun>> {
+    this.#assertOpen();
     const limit = limitOf(query.limit);
     const binding = graphRunsBinding(query);
     const after = graphRunsAfter(query, binding);
@@ -53,6 +70,7 @@ export class MemoryGraphStore implements GraphStore {
   }
 
   async steps(graphId: string, runId: string, query: StateQuery & PageOptions = {}): Promise<Page<GraphStepRecord>> {
+    this.#assertOpen();
     const limit = limitOf(query.limit);
     const binding = graphStepsBinding(graphId, runId, query.scope);
     const after = graphStepsAfter(query, binding);
@@ -64,13 +82,22 @@ export class MemoryGraphStore implements GraphStore {
   }
 
   async delete(graphId: string, runId: string, query?: StateQuery): Promise<boolean> {
+    this.#assertOpen();
     if (!this.#find(graphId, runId, query)) return false;
     this.#runs.delete(keyOf(graphId, runId));
     this.#steps.delete(keyOf(graphId, runId));
     return true;
   }
 
-  async close(): Promise<void> {}
+  async close(): Promise<void> {
+    this.#closed = true;
+    this.#runs.clear();
+    this.#steps.clear();
+  }
+
+  #assertOpen(): void {
+    if (this.#closed) fail(DISPOSED, GRAPH_STORE_CLOSED);
+  }
 
   #find(graphId: string, runId: string, query?: StateQuery): GraphRun | undefined {
     const run = this.#runs.get(keyOf(graphId, runId));

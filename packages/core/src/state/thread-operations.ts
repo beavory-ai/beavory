@@ -1,5 +1,6 @@
+import type { Agent } from "../agent.js";
 import type { Controller } from "../controller.js";
-import { Thread } from "../thread.js";
+import { Thread, type AgentThread } from "../thread.js";
 import { thread as threadHooks } from "../events/type.js";
 import { fail } from "../errors.js";
 import { immutable } from "../helpers/json.js";
@@ -11,13 +12,18 @@ import type { PageOptions, StateQuery, ThreadInfo } from "./schema.js";
 import type { PluginStateDefinition } from "./plugin-state.js";
 import type { SessionHookHandle } from "../plugins/context.js";
 
-export async function prepareThread(
+// A fork copies the source's messages and instructions, so its preparation may only set these.
+const FORK_PREPARE_KEYS = ["id", "scope", "metadata"];
+/** Keys only a new Thread takes: a fork drops them from `thread.prepare`, so a create-time default does not break forks. */
+const CREATE_ONLY_KEYS = ["title", "instructions", "messages"];
+
+/** Runs `thread.prepare`, which may not change the scope or a supplied id. */
+async function dispatchPrepare(
   controller: Controller,
-  options: CreateThreadOptions = {},
-  reservedId?: string,
+  options: CreateThreadOptions,
+  id: string | undefined,
   session?: SessionHookHandle,
-): Promise<ThreadInfo> {
-  controller.requireReady();
+): Promise<CreateThreadOptions> {
   const prepared = await controller.hooks.dispatch(
     threadHooks.prepare,
     options,
@@ -33,42 +39,57 @@ export async function prepareThread(
     canonicalJson(prepared.scope ?? {}) !== canonicalJson(options.scope ?? {})
   )
     fail("ThreadScopeMismatch", "Thread preparation cannot change scope");
-  const id = reservedId ?? options.id;
   if (id !== undefined && prepared.id !== undefined && prepared.id !== id)
     fail(
       "InvalidConfiguration",
       "Thread preparation cannot change a supplied id",
     );
+  return prepared;
+}
+
+function dispatchStarted(controller: Controller, info: ThreadInfo) {
+  return controller.hooks.dispatch(threadHooks.started, info, {
+    controllerId: controller.id,
+    agentId: controller.agent.id,
+    threadId: info.id,
+    scope: info.scope,
+  });
+}
+
+export async function prepareThread(
+  controller: Controller,
+  options: CreateThreadOptions = {},
+  reservedId?: string,
+  session?: SessionHookHandle,
+): Promise<ThreadInfo> {
+  controller.requireReady();
+  const id = reservedId ?? options.id;
+  const prepared = await dispatchPrepare(controller, options, id, session);
   const info = await new ThreadService(controller.backend).create({
     ...prepared,
     ...(id !== undefined ? { id } : {}),
   });
   if (!session)
-    await controller.hooks.dispatch(threadHooks.started, info, {
-      controllerId: controller.id,
-      agentId: controller.agent.id,
-      threadId: info.id,
-      scope: info.scope,
-    });
+    await dispatchStarted(controller, info);
   return info;
 }
 
-export async function createThread(
-  controller: Controller,
+export async function createThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   options: CreateThreadOptions = {},
   session?: SessionHookHandle,
-): Promise<Thread> {
+): Promise<AgentThread<A>> {
   return Thread.create(
     controller,
     await prepareThread(controller, options, undefined, session),
   );
 }
 
-export async function getThread(
-  controller: Controller,
+export async function getThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   id: string,
   query: StateQuery = {},
-): Promise<Thread | null> {
+): Promise<AgentThread<A> | null> {
   controller.requireReady();
   const info = await controller.queries.getThread(id, query);
   return info ? Thread.create(controller, info) : null;
@@ -97,7 +118,7 @@ export async function deleteThread(
   };
   await controller.hooks.authorize(
     threadHooks.beforeDelete,
-    immutable({ threadId: id }),
+    immutable({ threadId: id, permanent: false }),
     context,
   );
   controller.requireReady();
@@ -105,7 +126,7 @@ export async function deleteThread(
   if (!session)
     await controller.hooks.dispatch(
       threadHooks.deleted,
-      { threadId: id },
+      { threadId: id, permanent: false },
       context,
     );
 }
@@ -162,12 +183,12 @@ export async function renameThread(
     await controller.hooks.dispatch(threadHooks.renamed, payload, context);
 }
 
-export async function forkThread(
-  controller: Controller,
+export async function forkThread<A extends Agent<any, any, any>>(
+  controller: Controller<A>,
   id: string,
   options: ForkOptions & StateQuery = {},
   session?: SessionHookHandle,
-): Promise<Thread> {
+): Promise<AgentThread<A>> {
   controller.requireReady();
   options = immutable(options);
   const context = {
@@ -182,20 +203,40 @@ export async function forkThread(
     context,
   );
   controller.requireReady();
+  const prepared = await dispatchPrepare(
+    controller,
+    {
+      ...(options.id !== undefined ? { id: options.id } : {}),
+      scope: context.scope,
+      ...(options.metadata ? { metadata: options.metadata } : {}),
+    },
+    options.id,
+    session,
+  );
+  if (Object.keys(prepared).some((key) => !FORK_PREPARE_KEYS.includes(key) && !CREATE_ONLY_KEYS.includes(key)))
+    fail(
+      "InvalidConfiguration",
+      "Fork preparation accepts id, scope and metadata only",
+    );
+  controller.requireReady();
   const defs = controller.hooks
     .registrations()
     .filter((r) => r.kind === "state")
     .map((r) => r.value as PluginStateDefinition<any>);
-  const info = await new ForkService(controller.backend, defs).fork(
-    id,
-    options,
-  );
-  if (!session)
+  // Like prepareThread, a supplied id wins; the prepared metadata replaces the supplied one.
+  const info = await new ForkService(controller.backend, defs).fork(id, {
+    ...options,
+    id: options.id ?? prepared.id,
+    metadata: prepared.metadata,
+  });
+  if (!session) {
+    await dispatchStarted(controller, info);
     await controller.hooks.dispatch(
       threadHooks.forked,
       { threadId: id, forkedThreadId: info.id },
       context,
     );
+  }
   return Thread.create(controller, info);
 }
 

@@ -150,20 +150,28 @@ Records hold JSON that must be inspected apart from any conversation, such as a 
 
 ```ts
 import Database from "libsql";
+import { z } from "zod";
+import { createRecords, defineRecord } from "@tessar/core";
 import { createLibsqlBackend } from "@tessar/libsql";
+
+const decisions = defineRecord({
+  namespace: "decisions",
+  schema: z.object({ request: z.object({ question: z.string() }), response: z.object({ escalate: z.boolean() }) }),
+});
 
 const database = new Database("./state.db");
 try {
   const backend = await createLibsqlBackend({ database });
   try {
+    const records = createRecords(backend.records);
+    records.define(decisions);
     const scope = { userId: "demo-user" };
-    const record = await backend.records.append({
-      namespace: "decisions",
+    const record = await records.append(decisions, {
       scope,
       data: { request: { question: "Escalate?" }, response: { escalate: true } },
     });
-    console.log(await backend.records.get("decisions", record.id, { scope }));
-    console.log((await backend.records.list({ namespace: "decisions", scope, limit: 20 })).items);
+    console.log(await records.get(decisions, record.id, { scope })); // data typed by the schema
+    console.log((await records.list(decisions, { scope, limit: 20 })).items);
   } finally {
     await backend.close();
   }
@@ -172,7 +180,7 @@ try {
 }
 ```
 
-Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` needs a `namespace` and defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, use `tessar.storage.records` after the `ready` hook fires.
+`createRecords` puts the typed facade over the backend's untyped `records` port: `append` validates `data` with the schema, and reads parse each row again (`InvalidData`, `details.target: "record"`). Appending never updates a record, and a duplicate `(namespace, id)` throws `RegistrationConflict`. `list` defaults to 50 items (range 1-200). Omitting `scope` queries every scope, so pass the caller's scope. Records are not part of checkpoints, forks or Thread deletion. Inside a plugin, `define` the record in `setup()` and use `tessar.storage.records` after the `ready` hook fires; see [Store independent records](../docs/state-and-checkpoints.md#store-independent-records).
 
 ## Store graph runs
 

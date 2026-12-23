@@ -36,6 +36,14 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
+    "./testing/vector-store-conformance": {
+      "types": "./dist/testing/vector-store-conformance.d.ts",
+      "import": "./dist/testing/vector-store-conformance.js"
     }
   },
   "dependencies": {
@@ -46,11 +54,12 @@
     "pdfjs-dist": "^6.4.299",
     "read-excel-file": "^9.3.13"
   },
-  "peerDependencies": { "@tessar/core": "workspace:^" },
-  "devDependencies": { "@tessar/core": "workspace:*" },
+  "peerDependencies": { "@tessar/core": "workspace:^", "vitest": "^5.0.4" },
+  "peerDependenciesMeta": { "vitest": { "optional": true } },
+  "devDependencies": { "@tessar/core": "workspace:*", "vitest": "5.0.4" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "prepack": "tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",
+    "prepack": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.json && node ../../scripts/copy-license.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   }
 }

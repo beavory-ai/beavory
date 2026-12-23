@@ -2,17 +2,21 @@ import { mkdtemp, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { AssistantMessage, MessageCodec, tool, ToolDecision } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, tool, ToolDecision, type ToolMessage } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import type { Sandbox, SandboxExit, SandboxProcess, SandboxSpawnOptions } from "@tessar/sandbox";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createExecCommand, TessarWorkspaceError, WorkspacePlugin } from "../src/index.js";
 
 const temporaryRoot = resolve(tmpdir());
-const context = { signal: AbortSignal.any([]) } as ToolExecutionContext;
+const message = (completion: unknown) => (completion as { message: ToolMessage }).message;
+const context = { signal: AbortSignal.any([]), progress: () => { } } as unknown as ToolExecutionContext;
 const node = `"${process.execPath}"`;
 const input = { command: `${node} command.mjs`, reason: "Run the project fixture" };
+const LEFTOVER_LIFETIME_MS = 8_000;
+const RETURN_DEADLINE_MS = 4_000;
+const SLOW_CONSUMER_MS = 2;
 let root: string;
 
 beforeEach(async () => {
@@ -31,10 +35,10 @@ it("runs from the project root and returns stdout, stderr and a nonzero exit cod
     process.exitCode = 7;
   `);
   const result = await createExecCommand({ root }).execute(input, context);
-  const { stdout } = (result.content[0] as unknown as { data: { stdout: string } }).data;
+  const { stdout } = (message(result).content[0] as unknown as { data: { stdout: string } }).data;
   // Windows may report the directory by its 8.3 short name (RUNNER~1); compare canonical paths.
   expect(await realpath(stdout)).toBe(await realpath(root));
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout, stderr: "failed", exitCode: 7, truncated: false } },
   ]);
 });
@@ -44,7 +48,7 @@ it("passes quoted arguments and pipelines through the platform shell", async () 
   await writeFile(join(root, "consume.mjs"), "process.stdin.pipe(process.stdout);");
   const command = `${node} command.mjs "quoted argument" | ${node} consume.mjs`;
   const result = await createExecCommand({ root }).execute({ ...input, command }, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "quoted argument", stderr: "", exitCode: 0, truncated: false } },
   ]);
 });
@@ -53,7 +57,7 @@ it("drains large output and keeps the tail of a line that exceeds the byte budge
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("0123456789".repeat(20_000));');
   const exec = createExecCommand({ root, maxOutputBytes: 5 });
   const result = await exec.execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "56789", stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -64,7 +68,7 @@ it("keeps the last complete lines when the shared byte budget cuts an older line
     setTimeout(() => process.stderr.write("fatal\\n"), 100);
   `);
   const result = await createExecCommand({ root, maxOutputBytes: 14 }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "ready\n", stderr: "fatal\n", exitCode: 0, truncated: true } },
   ]);
 });
@@ -75,7 +79,7 @@ it("keeps the tail of a cut stream that has no newline while the other stream ha
     setTimeout(() => process.stderr.write("fatal\\n"), 100);
   `);
   const result = await createExecCommand({ root, maxOutputBytes: 14 }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "23456789", stderr: "fatal\n", exitCode: 0, truncated: true } },
   ]);
 });
@@ -83,7 +87,7 @@ it("keeps the tail of a cut stream that has no newline while the other stream ha
 it("retains at most 2,000 lines even below the byte limit", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("old\\n" + "x\\n".repeat(1_999) + "last");');
   const result = await createExecCommand({ root }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "x\n".repeat(1_999) + "last", stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -91,7 +95,7 @@ it("retains at most 2,000 lines even below the byte limit", async () => {
 it("keeps at most 50 KiB of output by default", async () => {
   await writeFile(join(root, "command.mjs"), 'process.stdout.write("x".repeat(60 * 1024));');
   const result = await createExecCommand({ root }).execute(input, context);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "x".repeat(50 * 1024), stderr: "", exitCode: 0, truncated: true } },
   ]);
 });
@@ -133,7 +137,7 @@ it("passes only basic host variables and the configured env to the command", asy
     await writeFile(join(root, "command.mjs"),
       "process.stdout.write(JSON.stringify([process.env.TESSAR_TEST_SECRET ?? null, process.env.EXTRA, !!process.env.PATH]));");
     const result = await createExecCommand({ root, env: { EXTRA: "given" } }).execute(input, context);
-    expect(result.content).toEqual([
+    expect(message(result).content).toEqual([
       { type: "data", data: { stdout: '[null,"given",true]', stderr: "", exitCode: 0, truncated: false } },
     ]);
   } finally {
@@ -154,7 +158,7 @@ it("rejects an invalid command or timeout configuration", async () => {
 
 it("exposes the model's reason to the policy hook before execution", async () => {
   await writeFile(join(root, "command.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("ran", "");');
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [new WorkspacePlugin({ root, tools: { exec_command: true } }), {
       id: "command-policy",
       setup(tessar) {
@@ -164,13 +168,17 @@ it("exposes the model's reason to the policy hook before execution", async () =>
         });
       },
     }],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "run", name: "exec_command", arguments: input },
-    ])) } }, { text: "done" }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const result = await harness.agent.generate("Run the project fixture");
-    expect(result.output.find(({ role }) => role === "tool")?.content)
+    expect(result.messages.find(({ role }) => role === "tool")?.content)
       .toEqual([{ type: "text", text: "Command declined" }]);
     await expect(stat(join(root, "ran"))).rejects.toHaveProperty("code", "ENOENT");
   } finally {
@@ -183,11 +191,121 @@ it.skipIf(process.platform === "win32")("stops background processes the command 
     { command: "sleep 30 >/dev/null 2>&1 & echo $!", reason: "Start a background process" },
     context,
   );
-  const pid = Number((result.content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
+  const pid = Number((message(result).content[0] as unknown as { data: { stdout: string } }).data.stdout.trim());
   expect(pid).toBeGreaterThan(0);
   const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   for (let attempt = 0; attempt < 50 && alive(); attempt++) await delay(20);
   expect(alive()).toBe(false);
+});
+
+it("reports stdout and stderr as tool.progress events while the command runs and returns the same result", async () => {
+  await writeFile(join(root, "command.mjs"), 'process.stdout.write("out"); process.stderr.write("err");');
+  const progress: unknown[] = [];
+  const harness = await MockRuntime.create({
+    plugins: [new WorkspacePlugin({ root }), {
+      id: "progress",
+      setup(tessar) {
+        tessar.hook(tool.progress, ({ payload }) => void progress.push(payload.progress));
+      },
+    }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: input },
+        ]))
+      }
+    }, { text: "done" }],
+  });
+  try {
+    const result = await harness.agent.generate("Run the project fixture");
+    expect(result.messages.find(({ role }) => role === "tool")?.content).toEqual([
+      { type: "data", data: { stdout: "out", stderr: "err", exitCode: 0, truncated: false } },
+    ]);
+    expect(progress).toHaveLength(2);
+    expect(progress).toEqual(expect.arrayContaining([{ stream: "stdout", text: "out" }, { stream: "stderr", text: "err" }]));
+  } finally {
+    await harness.dispose();
+  }
+});
+
+type Progress = { stream: string; text: string };
+async function runWithProgress(script: Parameters<typeof fakeSandbox>[0], options: { maxOutputBytes?: number } = {}) {
+  const { sandbox } = fakeSandbox(script);
+  const exec = createExecCommand({ sandbox, ...options });
+  const progress: Progress[] = [];
+  const result = await exec.execute({ command: "greet", reason: "Greet" }, { ...context, progress: (value) => progress.push(exec.checkProgress(value) as Progress) });
+  return { progress, data: (message(result).content[0] as unknown as { data: { stdout: string; truncated: boolean } }).data };
+}
+const encoded = (text: string) => new TextEncoder().encode(text);
+
+it("keeps a character split between reads whole and gathers small reads into few events", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    for (const byte of encoded("héllo wörld")) stdout.enqueue(Uint8Array.of(byte));
+    setTimeout(() => exit(0), 10);
+  });
+  expect(data.stdout).toBe("héllo wörld");
+  expect(progress).toEqual([{ stream: "stdout", text: "héllo wörld" }]);
+});
+
+it("reports at most maxOutputBytes of progress per call and marks the result truncated", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    stdout.enqueue(encoded("0123456789"));
+    stdout.enqueue(encoded("abcdefghij"));
+    setTimeout(() => exit(0), 10);
+  }, { maxOutputBytes: 15 });
+  expect(progress.map(({ text }) => text).join("")).toBe("0123456789abcde");
+  expect(data).toMatchObject({ stdout: "56789abcdefghij", truncated: true });
+});
+
+it("reports the end of an incomplete character at the end of output as the result does", async () => {
+  const { progress, data } = await runWithProgress(({ stdout, exit }) => {
+    stdout.enqueue(Uint8Array.of(0x61, 0xc3));
+    setTimeout(() => exit(0), 10);
+  });
+  expect(data.stdout).toBe("a\uFFFD");
+  expect(progress.map(({ text }) => text).join("")).toBe("a\uFFFD");
+});
+
+it("keeps a slow stream consumer attached through 8 MB of output", async () => {
+  const command = `${node} -e "process.stdout.write('x'.repeat(8 * 1024 * 1024))"`;
+  const harness = await MockRuntime.create({
+    plugins: [new WorkspacePlugin({ root })],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "run", toolName: "exec_command", arguments: { command, reason: "Write a lot" } },
+        ]))
+      }
+    }, { text: "done" }],
+  });
+  const seen: string[] = [];
+  let progressBytes = 0;
+  try {
+    for await (const event of harness.agent.stream("Write a lot")) {
+      seen.push(event.type);
+      if (event.type === tool.progress) progressBytes += Buffer.byteLength((event.payload.progress as Progress).text);
+      if (event.type === "stream.end") expect(event.payload.status).toBe("completed");
+      await delay(SLOW_CONSUMER_MS);
+    }
+  } finally {
+    await harness.dispose();
+  }
+  expect(seen).not.toContain("stream.error");
+  expect(seen).toContain(tool.end);
+  expect(seen).toContain("stream.end");
+  expect(progressBytes).toBe(50 * 1024);
+}, 60_000);
+
+it("returns when the command exits even though a process it left in the background holds its output open", async () => {
+  // The leftover inherits stdout and stderr, as with `npm start &`; on Windows it starts elsewhere so root can be removed.
+  const leftover = `${node} -e "setTimeout(() => {}, ${LEFTOVER_LIFETIME_MS})"`;
+  const command = process.platform === "win32" ? `start /b /d "${tmpdir()}" "" ${leftover} & echo started` : `${leftover} & echo started`;
+  const started = Date.now();
+  const result = await createExecCommand({ root, timeoutMs: LEFTOVER_LIFETIME_MS }).execute({ command, reason: "Start a server" }, context);
+  expect(Date.now() - started).toBeLessThan(RETURN_DEADLINE_MS);
+  const { data } = message(result).content[0] as unknown as { data: { stdout: string; exitCode: number } };
+  expect(data.stdout.trim()).toBe("started");
+  expect(data.exitCode).toBe(0);
 });
 
 function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController<Uint8Array>; exit(code: number): void }) => void) {
@@ -198,8 +316,8 @@ function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController
     location: "local",
     root: "/workspace",
     hostRoot: root,
-    start: async () => {},
-    close: async () => {},
+    start: async () => { },
+    close: async () => { },
     async spawn(file, options) {
       calls.push({ file, options });
       let stdout!: ReadableStreamDefaultController<Uint8Array>;
@@ -230,7 +348,7 @@ function fakeSandbox(script: (process: { stdout: ReadableStreamDefaultController
 }
 
 it("requires exactly one of root or sandbox", () => {
-  const { sandbox } = fakeSandbox(() => {});
+  const { sandbox } = fakeSandbox(() => { });
   expect(() => createExecCommand({ root, sandbox })).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
   expect(() => createExecCommand({})).toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });
@@ -243,13 +361,13 @@ it("runs the command through the sandbox's shell with only the configured env", 
   const result = await createExecCommand({ sandbox, env: { EXTRA: "given" } })
     .execute({ command: "echo hi", reason: "Greet" }, context);
   expect(calls).toEqual([{ file: "/bin/sh", options: { args: ["-c", "echo hi"], env: { EXTRA: "given" } } }]);
-  expect(result.content).toEqual([
+  expect(message(result).content).toEqual([
     { type: "data", data: { stdout: "hi\n", stderr: "", exitCode: 3, truncated: false } },
   ]);
 });
 
 it("kills the sandbox process when the command times out", async () => {
-  const { sandbox, kills } = fakeSandbox(() => {});
+  const { sandbox, kills } = fakeSandbox(() => { });
   await expect(createExecCommand({ sandbox, timeoutMs: 50 }).execute({ command: "sleep 9", reason: "Wait" }, context))
     .rejects.toMatchObject({ code: "CommandTimeout", source: "tool" });
   expect(kills).toEqual([1]);

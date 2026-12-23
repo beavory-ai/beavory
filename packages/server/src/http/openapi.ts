@@ -1,13 +1,17 @@
-import { HTTP_STATUS } from "./protocol.js";
+import { HTTP_STATUS, ID_HEADER } from "./protocol.js";
 
 type Schema = Record<string, unknown>;
 const object: Schema = { type: "object", additionalProperties: true };
 const string: Schema = { type: "string" };
+const nullableString: Schema = { type: ["string", "null"] };
+const nullableObject: Schema = { type: ["object", "null"] };
+const positiveInteger: Schema = { type: "integer", minimum: 1 };
 const ref = (name: string): Schema => ({ $ref: "#/components/schemas/" + name });
 const array = (items: Schema): Schema => ({ type: "array", items });
 const GRAPH_RUN = /^\/api\/graphs\/:graphId\/(run|stream)$/;
-const GRAPH_RESUME = /^\/api\/graphs\/:graphId\/runs\/:runId\/resume(\/stream)?$/;
-const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/(stream|runs\/:runId\/resume\/stream)$/;
+const GRAPH_ABORT = /^\/api\/graphs\/:graphId\/runs\/:runId\/abort$/;
+const GRAPH_STREAM = /^\/api\/graphs\/:graphId\/stream$/;
+const WRITE_METHODS: readonly string[] = ["POST", "PUT", "PATCH"];
 const shape = (properties: Record<string, Schema>, required: string[] = []): Schema => ({ type: "object", properties, required, additionalProperties: false });
 
 const schemas: Record<string, Schema> = {
@@ -28,35 +32,73 @@ const schemas: Record<string, Schema> = {
   Page: { type: "object", properties: { items: array(object), nextCursor: { type: ["string", "null"] } }, required: ["items"], additionalProperties: true },
   State: {
     type: "object", required: ["status", "messages"], properties: {
-      status: string, messages: array(ref("Message")), currentMessage: { anyOf: [ref("Message"), { type: "null" }] },
-      tools: array(object), queuedInputs: { type: "integer", minimum: 0 }, error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
+      status: string, threadId: nullableString, streamId: nullableString, messages: array(ref("Message")),
+      currentMessage: { anyOf: [ref("Message"), { type: "null" }] }, tools: array(object), interrupt: nullableObject,
+      output: {}, usage: object, reason: nullableString, queuedInputs: { type: "integer", minimum: 0 },
+      error: { anyOf: [ref("ErrorInfo"), { type: "null" }] },
     }, additionalProperties: true
   },
+  ExecutionReceipt: shape({ streamId: string, threadId: string }, ["streamId", "threadId"]),
   Outcome: {
     type: "object", properties: {
-      status: string, streamId: string, threadId: string, output: array(ref("Message")),
+      threadId: string, streamId: string, status: string, reason: nullableString, startedAt: string, endedAt: nullableString,
+      messages: array(ref("Message")), output: {}, usage: object, interrupt: nullableObject,
       error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }
-    }, required: ["status", "output"], additionalProperties: true
+    }, required: ["threadId", "streamId", "status", "reason", "startedAt", "endedAt", "messages", "output", "usage", "interrupt", "error"],
+    additionalProperties: true
+  },
+  GraphOutcome: {
+    type: "object", properties: {
+      graphId: string, runId: string, status: { enum: ["completed", "suspended", "failed", "cancelled"] }, state: object,
+      interrupts: array(object), error: { anyOf: [ref("ErrorInfo"), { type: "null" }] }, startedAt: string, endedAt: nullableString,
+    }, required: ["graphId", "runId", "status", "state", "interrupts", "error", "startedAt", "endedAt"], additionalProperties: true
   },
 };
 
+/** AgentCallOptions as JSON (`outputJsonSchema` for `outputSchema`): Sessions own `id` and `scope`; continuations take no `id`. */
+const sessionOptions: Record<string, Schema> = { model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, context: object, limits: object, outputJsonSchema: object };
+const continuationOptions: Record<string, Schema> = { ...sessionOptions, scope: object };
+const tool = shape({
+  name: string, description: string, inputJsonSchema: object, outputJsonSchema: object, progressJsonSchema: object,
+  contextJsonSchema: object, payloadJsonSchema: object, responseJsonSchema: object,
+}, ["name", "description", "inputJsonSchema", "responseJsonSchema"]);
+const agent = { type: "object", properties: { id: string, model: ref("ModelRef"), contextJsonSchema: nullableObject, links: object }, required: ["id", "model", "contextJsonSchema", "links"], additionalProperties: true };
+/** Ids sent before the first event, percent-encoded. */
+const idHeader = (description: string): Schema => ({ description, schema: string });
+const AGENT_STREAM_HEADERS = { [ID_HEADER.STREAM_ID]: idHeader("The execution's stream id"), [ID_HEADER.THREAD_ID]: idHeader("The execution's Thread id") };
+const STATE_STREAM_HEADERS = { [ID_HEADER.THREAD_ID]: idHeader("The selected Thread's id, when one is selected") };
+const GRAPH_STREAM_HEADERS = { [ID_HEADER.RUN_ID]: idHeader("The run's id") };
+/** GraphCallOptions as JSON; a resume or recover names its run in `resume.runId` or `recover.runId`. */
+const graphResumeOptions: Record<string, Schema> = { maxSteps: positiveInteger, scope: object, context: object };
+const graphAnswer = shape({ interrupt: shape({ id: string }, ["id"]), value: {} }, ["interrupt", "value"]);
+const signal: Record<string, Schema> = { content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object };
+
 function requestSchema(path: string, method: string): Schema | undefined {
   const scoped = { id: string, scope: object, metadata: object };
-  if (GRAPH_RUN.test(path)) return shape({ input: {}, scope: object }, ["input"]);
-  if (GRAPH_RESUME.test(path)) return shape({ answers: object, scope: object }, ["answers"]);
-  if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return shape({
-    input: ref("Input"), options: shape({
-      id: string, model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object, scope: object, context: object, limits: object,
-    })
-  }, ["input"]);
-  if (/\/agents\/:agentId\/resume$/.test(path)) return shape({ threadId: string, interruptId: string, value: {}, scope: object }, ["threadId", "interruptId", "value"]);
-  if (path.endsWith("/signals")) return shape({ streamId: string, threadId: string, content: {}, persist: { type: "boolean" }, tagName: string, attributes: object, metadata: object }, ["content"]);
+  if (GRAPH_RUN.test(path)) return {
+    oneOf: [
+      shape({ input: {}, options: shape({ runId: string, ...graphResumeOptions }) }, ["input"]),
+      shape({ resume: shape({ runId: string, answers: array(graphAnswer) }, ["runId", "answers"]), options: shape(graphResumeOptions) }, ["resume"]),
+      shape({ recover: shape({ runId: string }, ["runId"]), options: shape(graphResumeOptions) }, ["recover"]),
+    ]
+  };
+  if (GRAPH_ABORT.test(path)) return shape({ reason: string, scope: object });
+  if (/\/agents\/:agentId\/(generate|stream)$/.test(path)) return {
+    oneOf: [
+      shape({ input: ref("Input"), options: shape({ id: string, ...continuationOptions }) }, ["input"]),
+      shape({ resume: shape({ interrupt: shape({ id: string, threadId: string }, ["id", "threadId"]), value: {} }, ["interrupt", "value"]), options: shape(continuationOptions) }, ["resume"]),
+      shape({ recover: shape({ threadId: string, streamId: string }, ["threadId", "streamId"]), options: shape(continuationOptions) }, ["recover"]),
+    ]
+  };
+  if (/\/agents\/:agentId\/signals$/.test(path)) return shape({ streamId: string, threadId: string, scope: object, ...signal }, ["content"]);
+  if (path.endsWith("/signals")) return shape(signal, ["content"]);
   if (path.endsWith("/sessions")) return shape({ ...scoped, model: ref("ModelRef"), threadId: string });
-  if (path.endsWith("/follow-up")) return shape({ input: ref("Input") }, ["input"]);
-  if (path.endsWith("/resume")) return shape({ interruptId: string, value: {}, model: ref("ModelRef") }, ["interruptId", "value"]);
-  if (path.endsWith("/recover")) return shape({ streamId: string, model: ref("ModelRef") }, ["streamId"]);
-  if (path.endsWith("/abort")) return shape({ reason: string });
-  if (path.endsWith("/model")) return shape({ modelId: string, options: object }, ["modelId"]);
+  if (path.endsWith("/follow-up")) return shape({ input: ref("Input"), options: shape(sessionOptions) }, ["input"]);
+  if (path.endsWith("/resume")) return shape({ interrupt: shape({ id: string }, ["id"]), value: {}, options: shape(sessionOptions) }, ["interrupt", "value"]);
+  if (path.endsWith("/recover")) return shape({ streamId: string, options: shape(sessionOptions) }, ["streamId"]);
+  if (/\/agents\/:agentId\/streams\/:streamId\/abort$/.test(path)) return shape({ reason: string, scope: object });
+  if (path.endsWith("/abort")) return shape({ reason: string, streamId: string });
+  if (path.endsWith("/model")) return shape({ model: { anyOf: [string, ref("ModelRef")] }, modelOptions: object }, ["model"]);
   if (path.endsWith("/model/effort")) return shape({ level: string }, ["level"]);
   if (path.endsWith("/threads")) return shape({ id: string, title: string, messages: array(ref("Message")), metadata: object });
   if (path.endsWith("/thread")) return shape({ threadId: string }, ["threadId"]);
@@ -68,14 +110,18 @@ function requestSchema(path: string, method: string): Schema | undefined {
 
 function success(path: string, method: string): { status: number; schema?: Schema; streaming?: boolean; events?: boolean } {
   if (GRAPH_STREAM.test(path)) return { status: 200, streaming: true, events: true };
-  if (GRAPH_RUN.test(path) || GRAPH_RESUME.test(path)) return { status: 200, schema: object };
+  if (GRAPH_RUN.test(path)) return { status: 200, schema: ref("GraphOutcome") };
   if (path.endsWith("/generate")) return { status: 200, schema: ref("Outcome") };
-  if (path.endsWith("/state/stream") || /\/agents\/:agentId\/(stream|resume)$/.test(path)) return { status: 200, streaming: true };
+  if (path.endsWith("/state/stream") || /\/agents\/:agentId\/stream$/.test(path)) return { status: 200, streaming: true };
   if (method === "PUT" && path.endsWith("/thread")) return { status: 200, schema: object };
-  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(close|abort|signals)$/.test(path)) return { status: 204 };
-  if (method === "POST") return { status: /\/(follow-up|resume|recover)$/.test(path) ? 202 : /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
+  if (method === "DELETE" || method === "PUT" || method === "PATCH" || /\/(dispose|abort|signals)$/.test(path)) return { status: 204 };
+  if (method === "POST" && /\/(follow-up|resume|recover)$/.test(path)) return { status: 202, schema: ref("ExecutionReceipt") };
+  if (method === "POST") return { status: /\/(sessions|threads|fork|records\/:namespace)$/.test(path) ? 201 : 200, schema: object };
   if (path.endsWith("/state")) return { status: 200, schema: ref("State") };
-  if (path === "/api/agents" || path === "/api/graphs" || /\/(tools|models)$/.test(path)) return { status: 200, schema: array(object) };
+  if (path === "/api/agents") return { status: 200, schema: array(agent) };
+  if (path === "/api/agents/:agentId") return { status: 200, schema: agent };
+  if (path.endsWith("/tools")) return { status: 200, schema: array(tool) };
+  if (path === "/api/graphs" || path.endsWith("/models")) return { status: 200, schema: array(object) };
   if (/\/(sessions|threads|history|checkpoints|streams|turns|model-attempts|tool-executions|interrupts|records\/:namespace|runs|steps)$/.test(path)) return { status: 200, schema: ref("Page") };
   return { status: 200, schema: object };
 }
@@ -111,12 +157,15 @@ export function openapiDocument(routes: readonly { path: string; method: string 
       [result.status]: {
         description: result.events ? "SSE graph events in order, each named by its type; disconnect detaches the viewer without cancelling the run"
           : result.streaming ? "SSE state.changed snapshots; disconnect detaches the viewer without aborting execution" : result.status === 204 ? "No content" : "Success",
+        ...(/\/agents\/:agentId\/stream$/.test(route.path) ? { headers: AGENT_STREAM_HEADERS } : route.path.endsWith("/state/stream") ? { headers: STATE_STREAM_HEADERS }
+          : GRAPH_STREAM.test(route.path) ? { headers: GRAPH_STREAM_HEADERS } : {}),
         ...(result.streaming ? { content: { "text/event-stream": { schema: string } } } : result.schema ? { content: { "application/json": { schema: result.schema } } } : {})
       }
     };
-    for (const [status, description] of [[HTTP_STATUS.BAD_REQUEST, "Invalid request"], [HTTP_STATUS.UNAUTHORIZED, "Authentication required"], [HTTP_STATUS.FORBIDDEN, "Request not permitted"], [HTTP_STATUS.NOT_FOUND, "Resource not found"], [HTTP_STATUS.CONFLICT, "State conflict"], [HTTP_STATUS.PAYLOAD_TOO_LARGE, "Request body too large"], [HTTP_STATUS.TOO_MANY_REQUESTS, "Pending input capacity exceeded"], [HTTP_STATUS.INTERNAL_SERVER_ERROR, "Unexpected error"], [HTTP_STATUS.BAD_GATEWAY, "Provider error"], [HTTP_STATUS.SERVICE_UNAVAILABLE, "Unavailable runtime or storage"]] as const)
+    const writes = WRITE_METHODS.includes(route.method);
+    for (const [status, description] of [[HTTP_STATUS.BAD_REQUEST, "Invalid request"], [HTTP_STATUS.UNAUTHORIZED, "Authentication required"], [HTTP_STATUS.FORBIDDEN, "Request not permitted"], [HTTP_STATUS.NOT_FOUND, "Resource not found"], [HTTP_STATUS.CONFLICT, "State conflict"], [HTTP_STATUS.PAYLOAD_TOO_LARGE, "Request body too large"], ...(writes ? [[HTTP_STATUS.UNSUPPORTED_MEDIA_TYPE, "Request body is not JSON"] as const] : []), [HTTP_STATUS.TOO_MANY_REQUESTS, "Pending input capacity exceeded"], [HTTP_STATUS.INTERNAL_SERVER_ERROR, "Unexpected error"], [HTTP_STATUS.BAD_GATEWAY, "Provider error"], [HTTP_STATUS.SERVICE_UNAVAILABLE, "Unavailable runtime or storage"]] as const)
       responses[status] = { description, content: { "application/json": { schema: ref("Error") } } };
-    const body = ["POST", "PUT", "PATCH"].includes(route.method) ? requestSchema(route.path, route.method) : undefined;
+    const body = writes ? requestSchema(route.path, route.method) : undefined;
     (paths[path] ??= {})[route.method.toLowerCase()] = {
       operationId: route.method.toLowerCase() + route.path.replace(/[^A-Za-z0-9]+/g, "_"), parameters,
       ...(body ? { requestBody: { required: true, content: { "application/json": { schema: body } } } } : {}), responses,

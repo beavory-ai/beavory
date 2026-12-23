@@ -1,14 +1,14 @@
 import { afterEach, expect, test } from "vitest";
 import { Hono } from "hono";
-import { Agent, Controller, AssistantMessage, MessageCodec, createTool } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import { TessarServer } from "../src/framework/hono.js";
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
-const agent = () => new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "answer" }]) });
+const agent = () => new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "answer" }]) });
 
 test("multiple independent Agents run without registering or creating Controllers", async () => {
   const researcher = agent(), coder = agent();
@@ -22,7 +22,7 @@ test("multiple independent Agents run without registering or creating Controller
   const listed = await (await app.request("/api/agents")).json();
   expect(listed.map((item: { id: string }) => item.id)).toEqual([researcher.id, coder.id]);
   expect(listed.map((item: { links: object }) => item.links)).toEqual([{}, {}]);
-  const sessions = await app.request(`/api/agents/${researcher.id}/sessions`, { method: "POST", body: "{}" });
+  const sessions = await app.request(`/api/agents/${researcher.id}/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
   expect(sessions.status).toBe(404);
   expect((await sessions.json()).error).toMatchObject({ code: "SessionsNotSupported", message: expect.stringContaining(researcher.id) });
   expect((await app.request(`/api/agents/${researcher.id}/records/notes`)).status).toBe(404);
@@ -83,14 +83,15 @@ test("Agents registered by Controller plugins are not automatically exposed by T
 });
 
 test("independent Agent HTTP streaming retains suspension and resume without a Controller", async () => {
-  const ask = createTool({
-    name: "ask", description: "Ask", inputSchema: z.object({}), resumeSchema: z.string(),
+  const ask = defineTool({
+    payloadSchema: z.json(),
+    name: "ask", description: "Ask", inputSchema: z.object({}), responseSchema: z.string(),
     execute: (_, context) => context.suspend({ question: "Choose" }),
   });
-  const model = new ScriptedProvider([{
+  const model = new MockModel([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "ask", toolCallId: "call", arguments: {} },
+        { type: "tool-call", toolName: "ask", toolCallId: "call", arguments: {} },
       ]))
     }
   }, { text: "resumed" }]);
@@ -105,9 +106,8 @@ test("independent Agent HTTP streaming retains suspension and resume without a C
   const suspended = frames(await (await post("stream", { input: "ask" })).text()).at(-1)!;
   expect(suspended.payload.state.status).toBe("suspended");
   expect(suspended.controllerId).toBeUndefined();
-  const resumed = frames(await (await post("resume", {
-    threadId: suspended.threadId,
-    interruptId: suspended.payload.state.interrupt.id, value: "chosen",
+  const resumed = frames(await (await post("stream", {
+    resume: { interrupt: { id: suspended.payload.state.interrupt.id, threadId: suspended.threadId }, value: "chosen" },
   })).text()).at(-1)!;
   expect(resumed.payload.state.status).toBe("completed");
   expect(JSON.stringify(resumed.payload.state.messages)).toContain("resumed");

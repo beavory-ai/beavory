@@ -120,9 +120,9 @@ runtime hosting, watch mode and an interactive chat interface are outside its sc
 ## Maintaining templates
 
 Editable source templates live in `templates/`: a project directory and separate
-agent, tool, controller, session and plugin templates. `.tpl` files contain ordinary output
+agent, tool, controller, session, plugin and graph templates. `.tpl` files contain ordinary output
 text with `{{name}}`, `{{className}}`, `{{variableName}}`, `{{event}}` or dependency
-version placeholders. Generated projects use a compatible Core range so the
+version placeholders. Generated projects give every `@tessar/*` dependency a compatible `^` range, so the
 selected backend's peer requirement can pick a newer Core patch. Missing
 placeholder values fail before writing output.
 
@@ -145,16 +145,13 @@ serve your runtime over HTTP/SSE, start it from your own code with
 with an adapter. See the [server guide](../../examples/guide/docs/server/index.md).
 A future `tessar dev` will open a playground for looking at agents and runs.
 
-**0.x change:** `tessar dev` used to start the standalone server. Start it from
-your code instead.
-
 ## Source organization
 
 `src/bin.ts` is the executable entry; `src/cli.ts` parses arguments and dispatches
 commands. `commands/` contains the new and generate handlers, and `runner.ts`,
 which starts the child runner. `development/` owns that runner, `graph-runner.ts`,
 and `project.ts`, which loads the project's default `Tessar` export.
-`scaffolding/` owns project options,
+`graph/command.ts` parses and runs the `tessar graph` subcommands. `scaffolding/` owns project options,
 the wizard, template rendering and safe file creation. Help/version stay in the
 dispatcher; no command registry or extra CLI framework is required.
 
@@ -168,18 +165,21 @@ the CLI uses the project's copy.
 tessar graph list
 tessar graph run <graphId> (--input <json> | --input-file <path>)
 tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]
-tessar graph runs <graphId> [--status <status>]
+tessar graph recover <graphId> <runId>
+tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]
 tessar graph draw <graphId> [-o <file>]
 ```
 
-`run` and `resume` print step and node events live. A suspended run prints its
+`run`, `resume` and `recover` print step and node events live. `recover` continues a
+run whose process crashed, once its lease expired. A suspended run prints its
 `runId`, each interrupt's id and payload, and the `resume` command. `--answer`
-applies to the single pending interrupt; `--interrupt <id>` names it explicitly.
+applies to the single pending interrupt; `--interrupt <id>` names it explicitly and
+is refused when several interrupts are pending.
 A resume answers every pending interrupt, so with several, pass one JSON object
 keyed by interrupt id. `draw` prints Mermaid, or
 writes it to the `-o` file.
 
-Agent nodes spend real tokens. `resume` and `runs` run in a new process, so they
+Agent nodes spend real tokens. `resume`, `recover` and `runs` run in a new process, so they
 need a persistent graph store; runs in `MemoryGraphStore` end with the process.
-A failed run or an error exits with status 1. The command exits when it is done,
+A failed or cancelled run, or an error, exits with status 1. The command exits when it is done,
 even if the project keeps database connections open.

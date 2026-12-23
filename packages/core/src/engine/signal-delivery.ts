@@ -7,12 +7,13 @@ import type {
   ExecutionFrame,
   ExecutionRequest,
 } from "./frame.js";
+import { LEASE_TTL_MS } from "../state/threads.js";
 import type { ExecutionRuntime } from "./runtime.js";
 import { CommitCoordinator } from "../state/commit.js";
 import type { Scope } from "../state/schema.js";
+import type { StreamStatus } from "../trace/records.js";
 import { normalizeScope } from "../state/scope.js";
 import { InputCapacity } from "../helpers/input-capacity.js";
-import { LEASE_TTL_MS } from "../state/lease.js";
 
 const ALREADY_TERMINAL = "AlreadyTerminal";
 
@@ -43,10 +44,10 @@ interface Mailbox {
   detaching?: Promise<void>;
   failure?: unknown;
 }
-const mailboxes = new WeakMap<Agent, Map<string, Mailbox>>();
+const mailboxes = new WeakMap<Agent<any, any, any>, Map<string, Mailbox>>();
 
 export function reserveSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   request: ExecutionRequest,
   runtime: ExecutionRuntime,
 ): void {
@@ -57,7 +58,7 @@ export function reserveSignals(
 }
 
 function reserveTarget(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
   threadId: string,
   runtime: ExecutionRuntime,
@@ -88,7 +89,7 @@ function reserveTarget(
 }
 
 export function retainedSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
   threadId: string,
   runtime: ExecutionRuntime,
@@ -123,30 +124,32 @@ export function bindSignals(
   if (frame.admitted) box.resolve();
 }
 
+/** Settles an abort waiting for this admission before the failed run's stream.error hooks, which a handler may await it from. */
+export function failAdmission(agent: Agent<any, any, any>, id: string): void {
+  const box = mailboxes.get(agent)?.get(id);
+  if (box && !box.admitted) box.reject(endedBeforeSignals());
+}
+
+const endedBeforeSignals = () => new TessarError("InvalidTransition", "Execution ended before accepting signal input");
+
 export function releaseSignals(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   id: string,
-  outcome?: { status: string },
+  outcome?: { status: StreamStatus },
   error?: unknown,
 ): void {
   const box = mailboxes.get(agent)?.get(id);
   if (!box) return;
   box.frame = undefined;
-  if (outcome?.status === "suspended" || outcome?.status === "interrupted")
+  if (outcome?.status === "suspended")
     return;
   box.accepting = false;
-  box.reject(
-    error ??
-    new TessarError(
-      "InvalidTransition",
-      "Execution ended before accepting signal input",
-    ),
-  );
+  box.reject(error ?? endedBeforeSignals());
   mailboxes.get(agent)!.delete(id);
 }
 
 export function findSignalTarget(
-  agent: Agent,
+  agent: Agent<any, any, any>,
   target: { streamId?: string; threadId?: string },
 ): Mailbox | undefined {
   const entries = mailboxes.get(agent);
@@ -212,10 +215,6 @@ export async function detachSignals(
 ): Promise<void> {
   const box = frame.signals;
   if (!box) return release();
-  if (!frame.admitted)
-    box.reject(
-      new TessarError("InvalidTransition", "Original input was not admitted"),
-    );
   let finish!: () => void;
   const pending = [...box.operations];
   box.detaching = new Promise<void>((done) => {
@@ -416,7 +415,7 @@ export async function closeSignals(
   return true;
 }
 
-export async function clearSignals(agent: Agent): Promise<void> {
+export async function clearSignals(agent: Agent<any, any, any>): Promise<void> {
   const entries = [...(mailboxes.get(agent)?.values() ?? [])];
   for (const box of entries) box.accepting = false;
   await Promise.allSettled(entries.map(settled));

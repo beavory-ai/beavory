@@ -27,7 +27,8 @@ await pool.end();
 
 `createPostgresqlBackend({ pool, schema })` creates the same backend directly.
 Your application owns the pool and must call `pool.end()` after all users finish.
-Backend `close()`, plugin disposal, and initialization failure leave it open.
+Backend `close()`, plugin disposal, and initialization failure leave it open;
+after `close()`, later backend calls reject `Disposed`.
 Transactions release their borrowed clients on success and failure. Configure
 connection strings, TLS, and other native driver settings when creating the pool.
 `pg` and its TypeScript declarations are optional peers installed by your application.
@@ -68,18 +69,19 @@ State and vector stores reuse connection/transaction helpers. `ownership.ts` man
 leases, `versions.ts` stores history, `queries.ts` implements paging, and `backend.ts`
 wires the storage contract.
 
-Use `backend.records.append/get/list` for independent JSON entries, or
-`tessar.storage.records` in a plugin after Controller initialization. One
+Use the typed `createRecords(backend.records)` facade for independent JSON entries
+described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
+Controller initialization. One
 `tessar_records` table in the configured schema stores these entries separately
 from checkpoints. Initialization adds the table/indexes to existing stores.
 See [independent records](../../../examples/guide/integrations/storage.md)
 for parameters, scope filtering, duplicate identity behavior and pagination.
-Record data has the same native JSONB limits as other stored state; PostgreSQL
-rejects U+0000 and invalid Unicode surrogate strings, preserving its driver error.
+Core rejects U+0000 and lone Unicode surrogates in record data, as in all other
+stored state, with `InvalidData` before PostgreSQL sees them.
 
 ## Graph runs
 
-`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/postgresql/graph` exports `createPostgresqlGraphStore({ pool, schema? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` in the configured schema the first time it opens. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 
@@ -130,7 +132,8 @@ async function saveAndSearch(chunks: Chunk[], embedding: EmbeddingModel) {
 The constructor validates configuration synchronously. The first asynchronous
 operation lazily initializes metadata, tables and indexes; connection or database
 initialization errors reject that operation. `close()` only closes the store
-facade. The borrowed pool stays open, including after initialization failure;
+facade: it is idempotent, and every other method then rejects with `Disposed`.
+The borrowed pool stays open, including after initialization failure;
 borrowed clients are released on success and failure.
 
 `insert` accepts Content/Chunk arrays, calls `embedDocuments` outside the database
@@ -142,14 +145,33 @@ dimensions remain null until its first successful insert and survive deletion.
 Dimensions are inferred from actual model output, with no probe calls, automatic
 re-embedding or conversion to another embedding model.
 
-`get(id)` returns a record or null. `list({ limit, offset, filter })` uses insertion
-order, with limit default 100/max 1000 and offset default 0. `delete({ ids })` or
+`metadataSchema`, an optional zod schema whose output is a JSON object, types the
+store's metadata and parses every content's metadata on insert, before the model
+call. A failure writes nothing and throws `InvalidData` with
+`details: { target: "metadata", index, issues }`. The store saves and returns the
+schema output.
+
+`get(id)` returns a record or null. `list({ filter, limit, cursor })` returns a page
+`{ items, nextCursor }` in insertion order, with `limit` default 50 and maximum 200;
+pass `nextCursor` back as `cursor` for the next page (null on the last). The cursor
+is opaque and marks the collection and the last listed sequence, so inserts and
+deletes between pages never make a page skip or repeat a record. A cursor that does
+not decode or comes from another collection fails with `InvalidData`; malformed
+list, search and delete options, including a `limit` outside 1-200, fail with
+`InvalidConfiguration`. `delete({ ids })` or
 `delete({ filter })` returns a deletion count. Filters support exact source URI/page
 and top-level scalar metadata equality, combined with AND; text filters are not
 supported. Filter deletion requires a nonempty filter.
 
+Text, metadata keys and values, source values and queries holding U+0000 or a
+lone surrogate reject with `InvalidData` before the model call, with
+`details: { target, issues }` naming no value (plus the content's `index` on insert); PostgreSQL could not store
+them. A source value or top-level scalar metadata value whose filter token,
+`canonicalJson([scope, key, value])`, exceeds 32766 UTF-8 bytes rejects the same
+way: every Tessar vector store keeps MongoDB Search's term limit.
+
 `search(query, options?)` requires nonblank question text. Options are `topK`
-(default 5), `score_threshold` (inclusive cosine minimum from -1 to 1) and `filter`.
+(default 5, at most 1000), `scoreThreshold` (inclusive cosine minimum from -1 to 1) and `filter`.
 Results contain `id`, `createdAt`, complete `content` and descending cosine `score`,
 without vectors. Empty collections return [] without an embedding call. Reads,
 listing, deletion and info do not call the model. Insert/search validate output
@@ -158,12 +180,16 @@ dimensions; incompatible output rejects without automatic re-embedding.
 Search uses native pgvector float32 vectors and a per-collection HNSW cosine index
 created with the first successful insert, in the same transaction as dimensions
 and records. Native HNSW `vector` indexes support at most 2000 dimensions; larger
-outputs reject rather than selecting halfvec or reducing dimensions. Original
-vectors are retained separately for readback. Unfiltered search is approximate;
-topK is a maximum, not a guarantee of that many results. HNSW's server candidate
-budget (`hnsw.ef_search`, default 40) and dead tuples can reduce result counts.
-The developer owns server tuning; Tessar does not change global settings or
-automatically tune the index. See
+outputs reject with `InvalidData` before anything is written, rather than selecting
+halfvec or reducing dimensions. Original
+vectors are retained separately for readback. Unfiltered search is approximate:
+the index may change which records come back, not how many. HNSW returns at most
+`hnsw.ef_search` rows (default 40), so Tessar raises `hnsw.ef_search` to `topK`
+(never below 40, nor below a higher value your server or session already sets)
+for that query's transaction only, with
+`set_config(..., true)`; no session or global setting changes. Dead tuples can
+still lower the count until vacuum removes them. Other server and index tuning
+stays with the developer. See
 [pgvector's result-count guidance](https://github.com/pgvector/pgvector#why-are-there-less-results-for-a-query-after-adding-an-hnsw-index).
 Filtered search ranks the matching subset exactly before topK and may cost more
 for broad filters. Scores are similarities, not relevance percentages.
@@ -173,13 +199,13 @@ is claimed. Vector storage adds no agent context injection or document lifecycle
 
 ### Keyword search
 
-`searchBM25(query, { topK?, filter? }?)` searches saved content using the
+`searchText(query, { topK?, filter? }?)` searches saved content using the
 `pg_search` extension's BM25 ranking. An administrator must separately install
 the extension on the PostgreSQL server and enable it in the target database
 with `CREATE EXTENSION pg_search;`, following that extension's server setup
 requirements. Tessar never installs extensions or changes server configuration.
 This requirement is separate from pgvector: missing `pg_search` rejects only
-`searchBM25`; CRUD, vector search and native keyword search remain available.
+`searchText`; CRUD, vector search and native keyword search remain available.
 
 The first BM25 call creates its native index and backfills existing records.
 Subsequent inserts/deletes are maintained by the native index. Initial indexing
@@ -192,7 +218,7 @@ extension. A GIN index supports native text lookup. It does not provide BM25
 ranking, stemming or automatic language inference.
 
 ```ts
-const bm25 = await store.searchBM25("configuration Tessar", {
+const bm25 = await store.searchText("configuration Tessar", {
   topK: 5,
   filter: { metadata: { project: "handbook" } },
 });
@@ -201,9 +227,9 @@ const native = await store.searchNative("configuration Tessar", { topK: 5 });
 
 Both methods require nonblank plain query text and treat literal terms as OR
 alternatives, without exposing search operators. Options are optional: `topK`
-defaults to 5 and source/metadata filters use the same AND rules as vector
+defaults to 5, at most 1000, and source/metadata filters use the same AND rules as vector
 search, applied before topK. No matches return []. Results contain `id`,
 `createdAt`, complete `content` and descending `score`, without vectors. BM25
 scores and native `ts_rank` scores are different ranking scales; neither is a
 cosine similarity or a relevance percentage. Neither method accepts
-`score_threshold`. Combining keyword and vector results remains application code.
+`scoreThreshold`. Combining keyword and vector results remains application code.

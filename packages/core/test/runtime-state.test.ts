@@ -6,12 +6,12 @@ import {
   AssistantMessage,
   HumanMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   stream,
 } from "../src/index.js";
 import { StateView, type RuntimeState } from "../src/runtime-state.js";
 import { EventEnvelope } from "../src/events/definition.js";
-import { ScriptedProvider } from "../src/testing/scripted-provider.js";
+import { MockModel } from "../src/testing/mock-model.js";
 import { fixture } from "./test-fixture.js";
 import { z } from "zod";
 
@@ -23,7 +23,7 @@ const text = (state: RuntimeState) =>
   );
 
 it("publishes immutable incremental snapshots from a standalone stream", async () => {
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     {
       chunks: [
         start("answer", "reason", "reasoning"),
@@ -141,8 +141,8 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
     await expect.poll(() => provider.calls.length).toBe(1);
     expect(session.isIdle()).toBe(false);
     await session.followUp("second");
-    expect(session.followUp.count()).toBe(1);
-    expect(session.followUp.isEmpty()).toBe(false);
+    expect(session.queue.count()).toBe(1);
+    expect(session.queue.isEmpty()).toBe(false);
     expect(session.state.get().queuedInputs).toBe(1);
     release();
     await done;
@@ -153,7 +153,7 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
       "second",
       "two",
     ]);
-    expect(session.followUp.isEmpty()).toBe(true);
+    expect(session.queue.isEmpty()).toBe(true);
     const stored = await controller.getSession(session.id);
     expect(text(stored!.state.get())).toEqual([
       "first",
@@ -175,16 +175,17 @@ it("creates and selects a scoped Thread and keeps a Session snapshot across queu
 });
 
 it("projects tool progress and committed output without requiring a Session", async () => {
-  const tool = createTool({
+  const tool = defineTool({
+    progressSchema: z.json(),
     name: "search",
     description: "Search",
     inputSchema: z.object({}),
     execute: async (_input, context) => {
-      context.emit({ found: 1 });
+      context.progress({ found: 1 });
       return "result";
     },
   });
-  const model = new ScriptedProvider([
+  const model = new MockModel([
     {
       response: {
         message: MessageCodec.encode(
@@ -192,7 +193,7 @@ it("projects tool progress and committed output without requiring a Session", as
             {
               type: "tool-call",
               toolCallId: "call",
-              name: "search",
+              toolName: "search",
               arguments: {},
             },
           ]),
@@ -222,14 +223,28 @@ it("projects tool progress and committed output without requiring a Session", as
   ).toBe(true);
   expect(states.at(-1)!.tools[0]).toMatchObject({
     toolCallId: "call",
-    name: "search",
+    toolName: "search",
     status: "succeeded",
   });
   expect(text(states.at(-1)!)).toEqual(["search", "result", "done"]);
 });
 
+it("commits an assistant tool-call part with the same toolName field as the streaming part", async () => {
+  const tool = defineTool({ name: "search", description: "Search", inputSchema: z.object({}), execute: async () => "result" });
+  const model = new MockModel([
+    { response: { message: { schemaVersion: 1, id: "call-message", role: "assistant", content: [{ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} }] } as never } },
+    { text: "done" },
+  ]);
+  const agent = new Agent({ id: crypto.randomUUID(), model, tools: { search: tool } });
+  let last: RuntimeState | undefined;
+  for await (const event of agent.stream(new HumanMessage("search")))
+    if (event.type === "state.changed") last = event.payload.state;
+  const call = last!.messages.find((message) => message.role === "assistant")!.content[0];
+  expect(call).toEqual({ type: "tool-call", toolCallId: "call", toolName: "search", arguments: {} });
+});
+
 it("isolates simultaneous streams and replaces state when selecting another Thread", async () => {
-  const model = new ScriptedProvider([{ text: "A" }, { text: "B" }]);
+  const model = new MockModel([{ text: "A" }, { text: "B" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const executions = [agent.stream("one"), agent.stream("two")];
   const results = await Promise.all(
@@ -265,7 +280,8 @@ it("isolates simultaneous streams and replaces state when selecting another Thre
 });
 
 it("restores suspended tools and resumes the same conversation without duplicate messages", async () => {
-  const ask = createTool({
+  const ask = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "ask",
     description: "Ask",
     inputSchema: z.object({}),
@@ -280,7 +296,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
               {
                 type: "tool-call",
                 toolCallId: "question",
-                name: "ask",
+                toolName: "ask",
                 arguments: {},
               },
             ]),
@@ -325,7 +341,7 @@ it("restores suspended tools and resumes the same conversation without duplicate
       finish = resolve;
     });
     restored!.subscribe(stream.end, () => finish());
-    await restored!.resume({ interruptId: state.interrupt!.id, value: "yes" });
+    await restored!.resume({ interrupt: { id: state.interrupt!.id }, value: "yes" });
     await done;
     expect(text(restored!.state.get())).toEqual(["ask", "yes", "answered"]);
     expect(restored!.state.get().tools[0]!.status).toBe("succeeded");
@@ -422,8 +438,10 @@ it("projects prepared input and removes failed drafts before a retry", async () 
     await done;
     expect(text(session.state.get())).toEqual(["prepared", "recovered"]);
     expect(session.state.get().error).toBeNull();
-    expect(session.state.get()).not.toHaveProperty("threadId");
-    expect(session.state.get()).not.toHaveProperty("streamId");
+    expect(session.state.get()).toMatchObject({
+      threadId: "retry-thread",
+      streamId: expect.any(String),
+    });
   } finally {
     await controller.dispose();
   }
@@ -477,4 +495,56 @@ it("shares one frozen draft between currentMessage and messages without re-cloni
   expect(text(next)).toEqual(["Hello"]);
   const session = new StateView();
   expect(session.update({ ...next, queuedInputs: 1 }).currentMessage).toBe(next.currentMessage);
+});
+
+it("names state tools from tool.start", () => {
+  const view = new StateView();
+  view.consume(new EventEnvelope("tool.start", {
+    toolExecutionId: "te-1", toolCallId: "call-1", toolName: "lookup", turnId: "t-1",
+    arguments: {}, startedAt: "2026-01-01T00:00:00.000Z",
+  }, {}) as never);
+  expect(view.get().tools[0]).toMatchObject({ id: "te-1", toolCallId: "call-1", toolName: "lookup" });
+});
+
+it("parses partial output from text deltas only when the stream has structured output", () => {
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  for (const structuredOutput of ["object", null] as const) {
+    const view = new StateView();
+    const consume = (chunk: ReturnType<typeof start>) => {
+      const { type, ...payload } = chunk;
+      return view.consume(new EventEnvelope(type, { ...payload, ...part }, {}) as never);
+    };
+    view.consume(new EventEnvelope("stream.started", {
+      model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput,
+    }, {}) as never);
+    consume(start("answer"));
+    const first = consume(partDelta("answer", '{"a":"x'))!;
+    const next = consume(partDelta("answer", 'y"}'))!;
+    expect(first.output).toEqual(structuredOutput !== null ? { a: "x" } : null);
+    expect(next.output).toEqual(structuredOutput !== null ? { a: "xy" } : null);
+  }
+});
+
+it("drops partial output when an execution ends with stream.error, and between executions", () => {
+  const part = { attemptId: "a", purpose: "primary" as const, parentToolExecutionId: null };
+  const view = new StateView();
+  const send = (type: string, payload: object) => view.consume(new EventEnvelope(type, payload, {}) as never);
+  const stream = (structuredOutput: "object" | null, messageId: string) => {
+    send("stream.started", { model: { providerId: "p", modelId: "m" }, checkpointId: "c", startedAt: "t", structuredOutput });
+    for (const chunk of [start(messageId), partDelta(messageId, '{"a":"x')]) {
+      const { type, ...payload } = chunk;
+      send(type, { ...payload, ...part });
+    }
+    return view.get();
+  };
+  const error = { source: "tessar", name: "TessarError", code: "StorageUnavailable", message: "down", retryable: true };
+  const failure = { error, lastKnownCheckpointId: null, persistedStatus: "running", startedAt: null, endedAt: null };
+
+  expect(stream("object", "one").output).toEqual({ a: "x" });
+  // A consumer error detaches a reader without ending the execution, so the partial stays.
+  expect(send("stream.error", { ...failure, target: "consumer" })!.output).toEqual({ a: "x" });
+  expect(send("stream.error", failure)!.output).toBeNull();
+
+  expect(stream("object", "two").output).toEqual({ a: "x" });
+  expect(stream(null, "three").output).toBeNull();
 });

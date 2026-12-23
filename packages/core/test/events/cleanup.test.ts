@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { thread, session, stream, message } from "../../src/events/type.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 it("removes redundant event maps and handle barriers", () => {
   const values = JSON.stringify([thread, session, stream, message]);
@@ -21,7 +21,7 @@ it("removes redundant event maps and handle barriers", () => {
 });
 
 it("validates context-prepared tools against the actual registry", async () => {
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     modelScripts: [{ text: "answer" }],
     plugins: [
       {
@@ -51,7 +51,7 @@ it("validates context-prepared tools against the actual registry", async () => {
 
 it("publishes one Thread mutation event with already-updated Session state", async () => {
   const seen: string[] = [];
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     plugins: [
       {
         id: "observe",

@@ -1,4 +1,5 @@
-import type { JsonObject, JsonValue, RecordStore, Scope } from "@tessar/core";
+import type { JsonObject, JsonValue, Records, Scope } from "@tessar/core";
+import type { z } from "zod";
 
 export type TypeSafeState = string | JsonObject | readonly JsonValue[];
 export type QuestionContent = TypeSafeState | null;
@@ -41,21 +42,27 @@ export interface TypeSafeRequest<Q extends Questions = Questions> {
   readonly questions: Q;
   readonly assets?: Readonly<Record<string, ImageAsset>>;
 }
-export interface TypeSafeOptions {
+/** `Metadata` is the schema output (`undefined` stores no metadata); `MetadataInput` is what `generate()` takes. */
+export interface TypeSafeOptions<
+  Metadata extends JsonObject | undefined = JsonObject,
+  MetadataInput extends JsonObject | undefined = Metadata | undefined,
+> {
   apiKey?: string;
   baseURL?: string;
   model?: string;
   timeout?: number;
   maxRetries?: number;
-  records?: RecordStore;
+  records?: Records;
   headers?: Readonly<Record<string, string>>;
+  /** Parses every call's `metadata`, even when it is left out, before the request; the record stores the schema's output. */
+  metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
-export interface TypeSafeGenerateOptions {
+/** `metadata` is required unless the metadataSchema input accepts `undefined`. */
+export type TypeSafeGenerateOptions<MetadataInput extends JsonObject | undefined = JsonObject | undefined> = {
   id?: string;
   scope?: Scope;
-  metadata?: JsonObject;
   signal?: AbortSignal;
-}
+} & (undefined extends MetadataInput ? { metadata?: MetadataInput } : { metadata: MetadataInput });
 export interface NoulAnswer {
   readonly type: "noul";
   readonly noul: number;
@@ -86,10 +93,10 @@ export interface BoxAnswer {
 export type AnswerFor<Q extends Question> = Q extends NoulQuestion
   ? NoulAnswer
   : Q extends ChoiceQuestion
-    ? ChoiceAnswer<Extract<keyof Q["criteria"], string>>
-    : Q extends ScoreQuestion
-      ? ScoreAnswer
-      : BoxAnswer;
+  ? ChoiceAnswer<Extract<keyof Q["criteria"], string>>
+  : Q extends ScoreQuestion
+  ? ScoreAnswer
+  : BoxAnswer;
 export interface TypeSafeResponse<Q extends Questions = Questions> {
   readonly model: string;
   readonly answers: { readonly [K in keyof Q]: AnswerFor<Q[K]> };

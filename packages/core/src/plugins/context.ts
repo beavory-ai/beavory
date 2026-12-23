@@ -1,3 +1,4 @@
+import type { z } from "zod";
 import type {
   AnyEvent,
   EventEnvelope,
@@ -11,18 +12,30 @@ import type { EffectDefinition } from "../engine/tracked-effects.js";
 import type { Tool } from "../tools/tool.js";
 import type { ModelProviderRegistration } from "../models/contract.js";
 import type { StorageBackend } from "../state/storage-ports.js";
-import type { RecordStore } from "../state/records.js";
+import type { RecordDefinition, Records } from "../state/records.js";
 import type { PluginStateDefinition } from "../state/plugin-state.js";
 import type { PluginStateContext } from "../state/plugin-state.js";
-import type { JsonValue } from "../helpers/json.js";
+import type { JsonObject } from "../helpers/json.js";
 import type { Session } from "../session.js";
 import type { Thread } from "../thread.js";
 import type { Agent } from "../agent.js";
 export type Disposer = () => void | Promise<void>;
+/**
+ * Plugin packages declare the capability kinds they register here, so `registry.get` and `list` return the
+ * declared type: `declare module "@tessar/core" { interface CapabilityMap { search: SearchIndex } }`.
+ */
+export interface CapabilityMap {
+  tool: Tool;
+  state: PluginStateDefinition<any>;
+  agent: Agent;
+  record: RecordDefinition<any>;
+}
+/** The capability type of a kind: its `CapabilityMap` entry, or `unknown` when no package declares one. */
+export type CapabilityOf<K extends string> = K extends keyof CapabilityMap ? CapabilityMap[K] : unknown;
 /** Read access to capabilities captured for the current hook execution. */
 export interface CapabilityRegistry {
-  get<T = unknown>(kind: string, id: string): T | undefined;
-  list<T = unknown>(kind: string): readonly T[];
+  get<K extends string>(kind: K, id: string): CapabilityOf<K> | undefined;
+  list<K extends string>(kind: K): readonly CapabilityOf<K>[];
 }
 /** Controls that do not wait for completion of the active execution. */
 export type SessionHookHandle = Pick<
@@ -52,6 +65,8 @@ export interface HookContext {
   readonly signal?: AbortSignal;
   readonly session?: SessionHookHandle;
   readonly thread?: ThreadHookHandle;
+  /** The execution's parsed context on execution hooks, `null` when it has none; plugins parse it with their own schema. */
+  readonly context?: JsonObject | null;
   readonly [key: string]: unknown;
 }
 export interface SessionHookContext extends HookContext {
@@ -76,14 +91,14 @@ export interface PluginContext {
     register(definition: InterruptionDefinition): void;
   };
   readonly state: {
-    define<T extends JsonValue>(
-      definition: Omit<PluginStateDefinition<T>, "pluginId">,
-    ): PluginStateDefinition<T>;
+    define<S extends z.ZodType>(
+      definition: Omit<PluginStateDefinition<S>, "pluginId">,
+    ): PluginStateDefinition<S>;
   };
   readonly storage: {
     register(backend: StorageBackend): void;
-    /** Independent records on the selected backend; available after initialization. */
-    readonly records: RecordStore;
+    /** Typed independent records on the selected backend: `define` during setup, read and write after initialization. */
+    readonly records: Records;
   };
   readonly tools: { register(tool: Tool): void };
   readonly models: {
@@ -100,7 +115,7 @@ export interface PluginContext {
   ): Promise<ResultOf<D>>;
   defer(disposer: Disposer): void;
   readonly registry: {
-    register(kind: string, id: string, value: unknown, version?: number): void;
+    register<K extends string>(kind: K, id: string, value: CapabilityOf<K>, version?: number): void;
   };
 }
 /** Instance contract implemented by built-in and user-defined plugin classes. */

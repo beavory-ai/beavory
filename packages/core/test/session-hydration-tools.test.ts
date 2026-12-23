@@ -4,10 +4,10 @@ import { CommitCoordinator } from "../src/state/commit.js";
 import type { RecordEntry } from "../src/state/schema.js";
 import type { ToolExecutionRecord } from "../src/trace/records.js";
 import { aggregateUsage } from "../src/trace/usage.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 
 async function toolHistory() {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   const session = await h.controller.createSession();
   const thread = await session.thread.create();
   const previous = await h.checkpoint(thread.id);
@@ -15,18 +15,18 @@ async function toolHistory() {
     ...previous, id: "suspended-tools", parentCheckpointId: previous.id, revision: previous.revision + 1,
     execution: {
       streamId: "active", turnId: "active-turn", phase: ExecutionPhase.Suspended,
-      modelRef: h.provider.ref, baseInstructions: h.agent.getInstruction(),
+      model: h.provider.ref, baseInstructions: h.agent.getInstructions(),
       pendingToolExecutionIds: ["active-204"], pendingInterruptId: "question", handlerCursor: null,
-      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, limits: { ...h.agent.limits(), maxToolCalls: 1000 } },
-      registryManifest: [],
+      budgets: { turns: 1, modelAttempts: 1, toolCalls: 205, outputRetries: 0, limits: { ...h.agent.getLimits(), maxToolCalls: 1000 } },
+      registryManifest: [], context: null, output: null,
     },
   };
   const records: RecordEntry[] = [{
     kind: "streams", id: "active", threadId: thread.id,
     data: {
       id: "active", threadId: thread.id, scope: {}, status: "suspended", triggerMessageId: null,
-      startedAt: previous.createdAt, endedAt: null, durationMs: null, stopReason: null, error: null,
-      outputMessageIds: [], directUsage: aggregateUsage([]),
+      startedAt: previous.createdAt, endedAt: null, durationMs: null, reason: null, error: null,
+      outputMessageIds: [], directUsage: aggregateUsage([]), output: null,
     },
   }];
   for (const [streamId, count] of [["old", 210], ["active", 205]] as const) {
@@ -37,16 +37,16 @@ async function toolHistory() {
         parentToolExecutionId: null, toolName: "ask", arguments: { payload: "x".repeat(100) },
         policyDecision: { decision: "allowed" }, status: id === "active-204" ? "suspended" : "succeeded",
         startedAt: previous.createdAt, endedAt: null, durationMs: null, resultMessageId: null,
-        result: null, error: null, idempotencyKey: null,
+        result: null, output: null, error: null, idempotencyKey: null,
       };
       records.push({ kind: "tool_executions", id, threadId: thread.id, data: tool });
     }
   }
   records.push({
     kind: "interrupts", id: "question", threadId: thread.id, data: {
-      id: "question", threadId: thread.id, streamId: "active", checkpointId: checkpoint.id,
+      kind: "tool-result", id: "question", threadId: thread.id, streamId: "active", checkpointId: checkpoint.id,
       definitionId: "ask", definitionVersion: 1, pluginId: "tools", payload: { question: "Which?" },
-      responseSchema: { type: "string" }, actionRef: null, status: "pending", response: null,
+      responseJsonSchema: { type: "string" }, actionRef: null, status: "pending", response: null,
       resolvedDecision: null, resolvedAt: null, createdAt: previous.createdAt, revision: 1,
     }
   });

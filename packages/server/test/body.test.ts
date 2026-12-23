@@ -1,21 +1,23 @@
 import { expect, test } from "vitest";
 import { body, describeHttpError, limitBody } from "../src/http/protocol.js";
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { RuntimeContext } from "../src/runtime/context.js";
 import { ServerApplication } from "../src/http/application.js";
 import { start, startServer } from "./helpers.js";
 
 function application() {
-  return { async request(path: string, init: RequestInit) {
-    try {
-      const request = limitBody(new Request("http://test" + path, init));
-      return Response.json(await body({ readJson: () => request.json() }, ["input"]));
-    } catch (error) {
-      const { status, payload } = describeHttpError(error);
-      return Response.json(payload, { status });
+  return {
+    async request(path: string, init: RequestInit) {
+      try {
+        const request = limitBody(new Request("http://test" + path, init));
+        return Response.json(await body({ readJson: () => request.json() }, ["input"]));
+      } catch (error) {
+        const { status, payload } = describeHttpError(error);
+        return Response.json(payload, { status });
+      }
     }
-  } };
+  };
 }
 
 test("rejects an oversized declared body before reading it", async () => {
@@ -58,7 +60,7 @@ test("counts UTF-8 bytes and preserves ordinary JSON and malformed-body errors",
 });
 
 test("supports a body already cached by a developer middleware", async () => {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "cached" }]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "cached" }]) });
   const path = `/api/agents/${agent.id}/generate`;
   const host = await start({ agents: [agent] }, tessar => startServer(tessar, app => {
     app.use(path, async (c, next) => {
@@ -72,7 +74,7 @@ test("supports a body already cached by a developer middleware", async () => {
 
 test("bounds request clones inspected by authentication before the route handler", async () => {
   let reads = 0, authCalls = 0;
-  const model = new ScriptedProvider([{ text: "unused" }]);
+  const model = new MockModel([{ text: "unused" }]);
   const agent = new Agent({ id: crypto.randomUUID(), model });
   const runtime = new RuntimeContext({ agents: [agent] });
   await runtime.ready();

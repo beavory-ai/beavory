@@ -5,7 +5,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { END, Graph, defineNodeInterruption, last, resumeGraph, runGraph, type GraphRun } from "@tessar/graph";
+import { END, Graph, defineNodeInterruption, last, type GraphRun } from "@tessar/graph";
 import { graphStoreConformance } from "@tessar/graph/testing";
 import { createLibsqlGraphStore } from "../src/graph.js";
 
@@ -38,21 +38,19 @@ const approval = defineNodeInterruption({
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
-const graph = new Graph({ id: "approval", state: { approved: last<boolean>() } })
-  .node("ask", (_state, ctx) => ctx.suspend(approval, {})).edge("ask", END).interruption(approval).start("ask");
+const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
+  .node("ask", (_state, ctx) => ctx.suspend(approval)).edge("ask", END).interruption(approval).start("ask");
 
 it("persists runs across reopen", async () => {
   const directory = await mkdtemp(join(tmpdir(), "tessar-graph-"));
   onTestFinished(() => rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const filename = join(directory, "graph.db");
-  let runId = "";
   const first = createTestDatabase(filename);
-  for await (const event of runGraph(await createLibsqlGraphStore({ database: first }), graph, {}))
-    if (event.type === "run.start") runId = event.runId;
+  const { runId } = await graph.run({}, { store: await createLibsqlGraphStore({ database: first }) });
   first.close();
   const reopened = await createLibsqlGraphStore({ database: createTestDatabase(filename) });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "suspended" });
-  for await (const _event of resumeGraph(reopened, graph, runId, { "0:ask": { ok: true } }));
+  await graph.run({ resume: { runId, answers: [{ interrupt: { id: "0:ask", definitionId: "approve" }, value: { ok: true } }] } }, { store: reopened });
   expect(await reopened.get("approval", runId)).toMatchObject({ status: "completed", state: { approved: true } });
 });
 

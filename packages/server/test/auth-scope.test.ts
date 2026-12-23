@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, createMemoryBackend, TessarError, type Plugin } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { Agent, Controller, createMemoryBackend, defineRecord, TessarError, type Plugin } from "@tessar/core";
+import { z } from "zod";
+import { MockModel } from "@tessar/core/testing";
 import { start } from "./helpers.js";
 
 let host: Awaited<ReturnType<typeof start>> | undefined;
@@ -14,8 +15,9 @@ async function request(user: string, path: string, method = "GET", body?: unknow
   return { status: response.status, data: response.status === 204 ? undefined : await response.json() };
 }
 async function setup(plugins: readonly Plugin[] = []) {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "one" }, { text: "two" }]) });
-  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "one" }, { text: "two" }]) });
+  const notes = defineRecord({ namespace: "notes", schema: z.object({ secret: z.boolean().optional() }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent, plugins, records: [notes] });
   host = await start({ controllers: [controller], server: { auth } });
   return { path: `/api/agents/${agent.id}`, controller, agent };
 }
@@ -36,7 +38,7 @@ test("mandatory scope controls Session creation, filtered paging, cached and col
     await response.body?.cancel();
   }
   expect((await request("alice", sessionPath)).status).toBe(200);
-  await request("alice", sessionPath + "/close", "POST", {});
+  await request("alice", sessionPath + "/dispose", "POST", {});
   expect((await request("bob", sessionPath)).status).toBe(404);
   expect((await request("alice", sessionPath)).status).toBe(200);
   expect((await request("alice", path + "/sessions", "POST", { scope: { userId: "bob" } })).status).toBe(403);

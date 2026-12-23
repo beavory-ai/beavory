@@ -13,7 +13,7 @@ import {
   storageConformance,
   initialBatch,
 } from "@tessar/core/testing/storage-conformance";
-import { AgentHarness } from "@tessar/core/testing";
+import { MockRuntime } from "../../../../packages/core/src/testing/mock-runtime.js";
 import { CommitCoordinator } from "../../../../packages/core/src/state/commit.js";
 import { createLibsqlBackend } from "../src/backend.js";
 storageConformance("sqlite", async () =>
@@ -98,7 +98,7 @@ it("reopens committed state and fences independently connected owners", async ()
 
 it("persists Session CAS, validates scope/Agent identity, and clears all deleted selections", async () => {
   const backend = await createLibsqlBackend({ database: createTestDatabase(":memory:") });
-  const h = await AgentHarness.create({ backend });
+  const h = await MockRuntime.create({ backend });
   try {
     const a = await h.controller.createSession({ scope: { user: "a" } }),
       b = await h.controller.createSession({ scope: { user: "a" } });
@@ -139,6 +139,21 @@ it("persists Session CAS, validates scope/Agent identity, and clears all deleted
     expect((await backend.sessions.get(b.id))?.selectedThreadId).toBeNull();
   } finally {
     await h.dispose();
+  }
+});
+
+it("rejects calls after Controller disposal closes the backend and reopens over the same database", async () => {
+  const database = createTestDatabase(":memory:");
+  const backend = await createLibsqlBackend({ database });
+  const h = await MockRuntime.create({ backend });
+  const thread = await h.createThread();
+  await h.dispose();
+  await expect(backend.threads.get(thread.id)).rejects.toMatchObject({ code: "Disposed" });
+  const reopened = await createLibsqlBackend({ database });
+  try {
+    expect(await reopened.threads.get(thread.id)).toMatchObject({ id: thread.id });
+  } finally {
+    await reopened.close();
   }
 });
 

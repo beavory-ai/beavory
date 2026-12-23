@@ -16,7 +16,7 @@ export class PartLifecycle {
   private readonly parts = new Map<string, OpenPart>();
   private messageId?: string;
   private responded = false;
-  constructor(private readonly now = systemClock.now) {}
+  constructor(private readonly now = systemClock.now) { }
   accept(chunk: ModelChunk): void {
     const invalid = (): never =>
       fail(
@@ -65,10 +65,10 @@ export class PartLifecycle {
       if (
         start.type === "tool.call.start" &&
         ("arguments" in start ||
-          (start.name !== undefined &&
-            (typeof start.name !== "string" || !start.name)) ||
-          (start.toolCallId !== undefined &&
-            (typeof start.toolCallId !== "string" || !start.toolCallId)))
+          typeof start.toolName !== "string" ||
+          !start.toolName ||
+          typeof start.toolCallId !== "string" ||
+          !start.toolCallId)
       )
         invalid();
       this.parts.set(chunk.partId, { start, kind, text: "", ended: false });
@@ -103,17 +103,12 @@ export class PartLifecycle {
           { type: "tool.call.start" }
         >;
         if (
-          (start.name !== undefined && start.name !== chunk.name) ||
-          (start.toolCallId !== undefined &&
-            start.toolCallId !== chunk.toolCallId)
+          start.toolName !== chunk.toolName ||
+          start.toolCallId !== chunk.toolCallId
         )
           invalid();
         if (chunk.status === "completed") {
           if (
-            typeof chunk.name !== "string" ||
-            !chunk.name ||
-            typeof chunk.toolCallId !== "string" ||
-            !chunk.toolCallId ||
             !chunk.arguments ||
             typeof chunk.arguments !== "object" ||
             Array.isArray(chunk.arguments)
@@ -141,10 +136,10 @@ export class PartLifecycle {
             type === "tool.call.start"
               ? { ...common, type: "tool.call.end" }
               : {
-                  ...common,
-                  type: type === "text.start" ? "text.end" : "reasoning.end",
-                  text: part.text,
-                },
+                ...common,
+                type: type === "text.start" ? "text.end" : "reasoning.end",
+                text: part.text,
+              },
           ) as ModelPartChunk,
         );
         part.ended = true;

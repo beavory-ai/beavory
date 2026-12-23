@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import * as sdk from "../src/index.js";
-import { TessarError } from "@tessar/core";
+import { errorInfo, TessarError } from "@tessar/core";
 
 it("passes the calling execution's signal to rerank fetch", async () => {
   const { reranker, fetch } = fixture();
@@ -32,7 +32,7 @@ it("sends only text and attaches ranked scores to the original candidates", asyn
 
 it("accepts strings and contents, sorts and applies score threshold", async () => {
   const { reranker } = fixture([{ index: 0, relevance_score: -2 }, { index: 1, relevance_score: 3 }]);
-  expect(await reranker.rerank("q", ["one", { text: "two" }], { topK: 2, score_threshold: 0 })).toEqual([
+  expect(await reranker.rerank("q", ["one", { text: "two" }], { topK: 2, scoreThreshold: 0 })).toEqual([
     { document: { text: "two" }, score: 3 },
   ]);
 });
@@ -77,8 +77,8 @@ it.each([
 
 it("validates inputs before calling the provider", async () => {
   const { reranker, fetch } = fixture();
-  await expect(reranker.rerank("q", ["one"], { topK: 0 })).rejects.toMatchObject({ code: "InvalidData" });
-  await expect(reranker.rerank("q", ["one"], { score_threshold: NaN })).rejects.toMatchObject({ code: "InvalidData" });
+  await expect(reranker.rerank("q", ["one"], { topK: 0 })).rejects.toMatchObject({ code: "InvalidConfiguration" });
+  await expect(reranker.rerank("q", ["one"], { scoreThreshold: NaN })).rejects.toMatchObject({ code: "InvalidConfiguration" });
   await expect(reranker.rerank("q", [{} as { text: string }])).rejects.toMatchObject({ code: "InvalidData" });
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -95,9 +95,11 @@ it("attributes malformed JSON to the provider while preserving body read errors"
   await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response("<html>oops</html>") }).rerank("q", ["one"]))
     .rejects.toMatchObject({ name: "TessarError", code: "InvalidData", source: "provider" });
   const error = new Error("connection lost");
-  await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response(new ReadableStream({
-    start(controller) { controller.error(error); },
-  })) }).rerank("q", ["one"])).rejects.toBe(error);
+  await expect(new sdk.OpenAIReranker({
+    ...options, fetch: async () => new Response(new ReadableStream({
+      start(controller) { controller.error(error); },
+    }))
+  }).rerank("q", ["one"])).rejects.toBe(error);
 });
 
 it("cancels unread HTTP error bodies without masking the status error", async () => {
@@ -110,4 +112,43 @@ it("cancels unread HTTP error bodies without masking the status error", async ()
   });
   await expect(reranker.rerank("q", ["one"])).rejects.toMatchObject({ code: "RerankFailed", details: { status: 429 } });
   expect(cancelled).toBe(1);
+});
+
+it("rejects with an aborted signal's reason, before or during the request", async () => {
+  const reason = new Error("user cancelled");
+  const { reranker, fetch } = fixture();
+  await expect(reranker.rerank("q", ["one"], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  await expect(reranker.rerank("q", [], { signal: AbortSignal.abort(reason) })).rejects.toBe(reason);
+  expect(fetch).not.toHaveBeenCalled();
+  const controller = new AbortController();
+  const pending = new sdk.OpenAIReranker({
+    endpoint: "https://rerank.test", apiKey: "test", model: "fixture",
+    fetch: async (_url, init) => new Promise((_resolve, reject) => {
+      init!.signal!.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }),
+  }).rerank("q", ["one"], { signal: controller.signal });
+  controller.abort(reason);
+  await expect(pending).rejects.toBe(reason);
+});
+
+it("rejects malformed call options with InvalidConfiguration before calling the provider", async () => {
+  const { reranker, fetch } = fixture();
+  for (const options of [null, "options", [], { signal: "stop" }, { signal: {} }])
+    await expect(reranker.rerank("q", ["one"], options as never)).rejects.toMatchObject({ name: "TessarError", code: "InvalidConfiguration" });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("rejects a network failure with fetch's own error, which errorInfo reports as retryable (C7)", async () => {
+  const failure = new TypeError("fetch failed", { cause: Object.assign(new Error("refused"), { code: "ECONNREFUSED" }) });
+  const reranker = new sdk.OpenAIReranker({ endpoint: "https://rerank.test", apiKey: "test", model: "fixture", fetch: async () => { throw failure; } });
+  const error = await reranker.rerank("q", ["one"]).catch((thrown: unknown) => thrown);
+  expect(error).toBe(failure);
+  expect(errorInfo(error).retryable).toBe(true);
+});
+
+it("reports a rerank HTTP failure as retryable for 408, 429 and 5xx only", async () => {
+  const options = { endpoint: "https://rerank.test", apiKey: "test", model: "fixture" };
+  for (const [status, retryable] of [[503, true], [429, true], [400, false]] as const)
+    await expect(new sdk.OpenAIReranker({ ...options, fetch: async () => new Response("failed", { status }) }).rerank("q", ["one"]))
+      .rejects.toMatchObject({ code: "RerankFailed", details: { status }, retryable });
 });

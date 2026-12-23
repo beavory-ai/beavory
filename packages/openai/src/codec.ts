@@ -14,6 +14,11 @@ import {
   responseError,
 } from "./response-error.js";
 import { mediaUrl, REMOTE_FILE_URL } from "./parts.js";
+import {
+  CONTINUITY_VERSION,
+  replayable,
+  type Continuity,
+} from "./continuity.js";
 import type {
   ResponseInput,
   ResponseOutputItem,
@@ -22,27 +27,9 @@ import type {
 const UNSUPPORTED_CONTEXT = "UnsupportedContext";
 const INVALID_MESSAGE = "InvalidMessage";
 const CODEC_ID = "openai.responses";
-interface Continuity {
+interface ResponsesContinuity extends Continuity {
   codec: typeof CODEC_ID;
-  version: 1;
-  providerId: string;
-  modelId: string;
-  connectionId?: string;
   items: JsonValue[];
-  connection?: ModelConnectionDescriptor;
-}
-function continuity(value: unknown): Continuity | null {
-  if (
-    !value ||
-    typeof value !== "object" ||
-    !("codec" in value) ||
-    value.codec !== CODEC_ID
-  )
-    return null;
-  const data = value as Continuity;
-  if (data.version !== 1 || !Array.isArray(data.items))
-    fail(UNSUPPORTED_CONTEXT, "Unknown OpenAI continuity version");
-  return data;
 }
 export function encodeInput(
   request: ModelRequest,
@@ -50,28 +37,17 @@ export function encodeInput(
 ): ResponseInput {
   const input: ResponseInput = [];
   for (const message of request.messages) {
-    const state = continuity(message.providerState);
+    const state = replayable<ResponsesContinuity>(
+      message,
+      CODEC_ID,
+      request,
+      connection,
+      (data) => decodeOutput(data.items, request.model, message.id).content,
+    );
     if (state) {
-      if (
-        state.providerId !== request.model.providerId ||
-        state.modelId !== request.model.modelId ||
-        state.connectionId !== request.model.connectionId ||
-        (state.connection !== undefined &&
-          (state.connection.endpoint !== connection?.endpoint ||
-            state.connection.protocol !== connection?.protocol))
-      )
-        fail(
-          UNSUPPORTED_CONTEXT,
-          "Opaque OpenAI context requires its original model",
-        );
       input.push(...(state.items as unknown as ResponseInput));
       continue;
     }
-    if (
-      message.providerState !== undefined ||
-      message.content.some((p) => p.type === "reasoning")
-    )
-      fail(UNSUPPORTED_CONTEXT, "Unsupported provider continuity");
     if (message.role === "tool") {
       if (message.content.some((p) => p.type !== "text" && p.type !== "data"))
         fail(
@@ -105,6 +81,9 @@ export function encodeInput(
     };
     for (const part of message.content) {
       switch (part.type) {
+        // Provider reasoning replays only through its own provider state.
+        case "reasoning":
+          break;
         case "text":
           content.push(
             message.role === "assistant"
@@ -119,7 +98,7 @@ export function encodeInput(
           input.push({
             type: "function_call",
             call_id: part.toolCallId,
-            name: part.name,
+            name: part.toolName,
             arguments: JSON.stringify(part.arguments),
           });
           break;
@@ -183,7 +162,8 @@ export function decodeOutput(
         const args = functionArguments(item.arguments, ref);
         parts.push({
           type: "tool-call",
-          ...identity,
+          toolCallId: identity.toolCallId,
+          toolName: identity.toolName,
           arguments: args,
         });
         break;
@@ -196,7 +176,7 @@ export function decodeOutput(
     id: responseId,
     providerState: {
       codec: CODEC_ID,
-      version: 1,
+      version: CONTINUITY_VERSION,
       ...ref,
       ...(connection ? { connection: { ...connection } } : {}),
       items: items as JsonValue[],

@@ -21,7 +21,7 @@ const agent = new Agent({
 });
 
 const result = await agent.generate("Hello");
-console.log(result.output);
+console.log(result.messages);
 
 const stream = agent.stream("Explain briefly", {
   modelOptions: { reasoning: { effort: "low" }, max_output_tokens: 2048 },
@@ -61,6 +61,10 @@ SDK protocol. `providerId` remains optional and defaults to `"openai"`, includin
 when using a compatible endpoint. It identifies a Controller registration, not
 the HTTP protocol.
 
+`@tessar/openai` declares `ModelOptionsMap` entry `openai` as `OpenAIModelOptions`, so a call or
+`session.model.switch()` with `model: "openai/<model>"` types `modelOptions` as Responses options.
+A provider registered under another `providerId` has no entry, so its string selections take `JsonObject`.
+
 `withModel()` and model-ID overrides preserve the selected API and connection.
 To change API, endpoint, credentials or headers, pass a different provider instance
 as the execution's `model`. `api` never enters the request body and cannot be
@@ -74,7 +78,10 @@ for silently restarting a stream that has already emitted output.
 Unconfigured settings stay absent: Tessar does not inject temperature, reasoning,
 output limits, store/include, or SDK retry/timeout defaults. The SDK applies its
 own defaults. Configure `maxRetries` and `timeout` in the provider constructor
-when needed. `generate()` preserves native provider exceptions on failure.
+when needed. A provider failure ends the execution as `failed`: `generate()` resolves
+with `status: "failed"` and an `ErrorInfo` in `result.error` (`source: "provider"`,
+native `status`/`requestID` copied into `details`). A connection failure or an SDK
+timeout (`APIConnectionError`, `APIConnectionTimeoutError`) reports `retryable: true`.
 
 Ordered instruction sections are joined with `\n\n`: Responses receives one
 `instructions` string; Chat Completions receives one leading system message.
@@ -124,6 +131,57 @@ connections supplied to Session selection in its current runtime, including when
 reopening a Session handle. After restart, recreate/register the original binding
 with a stable `connectionId`; stored references do not contain executable clients
 or credentials. Changing the endpoint or protocol under that ID is rejected.
+
+## Structured output
+
+A call with an `outputSchema` sends its JSON Schema as the protocol's native
+field: `text.format` (`{ type: "json_schema", name, schema, strict }`) for
+Responses and `response_format` (`{ type: "json_schema", json_schema: { name,
+schema, strict } }`) for Chat Completions. Tessar still parses and checks the
+final answer with the schema.
+
+```ts
+import { z } from "zod";
+
+const agent = new Agent({ id: "triage", model });
+const { output } = await agent.generate("The export button does nothing", {
+  outputSchema: z.object({
+    category: z.enum(["bug", "question"]),
+    assignee: z.string().nullable(),
+  }),
+});
+```
+
+Strict mode is on by default (`strictOutput: true` in the constructor or
+plugin options), so the provider constrains the answer to the schema. For
+strict mode the adapter sends a copy of the schema with every object outside
+`not` and `allOf` closed (`additionalProperties: false`, harmless since a Zod
+object drops unknown keys), `oneOf` sent as `anyOf` (the same for the
+non-overlapping branches of `z.discriminatedUnion()`)
+and without the root `$schema`, so a plain `z.object()` works. Strict mode also
+needs every field required: a field made optional with `.optional()` or
+`.default()` rejects the call with `UnsupportedOption` before a Thread is
+created. Use `.nullable()` instead, or set `strictOutput: false`. Other schemas
+strict mode does not support are rejected by the provider on the first request,
+and the execution fails with the provider's error. `strictOutput: false` sends
+the schema as is with `strict: false`; the provider then gives no schema
+guarantee and only Tessar's check remains.
+
+With an `outputSchema`, the execution fails with an error naming the reason,
+source `"provider"`, when the model gives no complete answer:
+
+| Response | Error code |
+| --- | --- |
+| A refusal (a Responses `refusal` content part, Chat `message.refusal`) | `ProviderRefusal`, the refusal text in the message |
+| Responses `status: "incomplete"` (`max_output_tokens`, `content_filter`) | `ProviderIncomplete` |
+| Chat `finish_reason` `length` or `content_filter` | `ProviderIncomplete` |
+
+Without an `outputSchema`, a refusal is ordinary text and a Chat answer cut at
+`length` completes as before. With an `outputSchema`, `text.format`
+(Responses) and `response_format` (Chat) in `modelOptions` or the constructor
+are rejected with `UnsupportedOption`; other `text` settings, such as
+`verbosity`, are kept beside the format. Without one they pass through
+unchanged.
 
 This is an early 0.x release. See the
 [repository](https://github.com/tessar-ai/tessar) for complete contracts.
@@ -186,11 +244,6 @@ the incompatible connection. Separate instances using the same endpoint share an
 identity, and rotating an API key does not change it. The ref cannot detect
 changed weights or routing behind an unchanged endpoint/model name.
 
-Existing collections using the default OpenAI endpoint keep their identity.
-Older collections made with a custom endpoint lack its connection identity and
-are rejected rather than adopted automatically. Keep their data and use a new
-collection for new ingestion. Tessar does not migrate or re-embed stored data.
-
 | Constructor option | Behavior |
 | --- | --- |
 | `model` | Required model ID; choose an embedding model supported by the endpoint |
@@ -199,9 +252,10 @@ collection for new ingestion. Tessar does not migrate or re-embed stored data.
 | `user` | Optional native request user identifier |
 | `encoding_format` | Optional `float` or `base64`; both return numeric arrays from Tessar |
 
-`embedDocuments(input: readonly (string | { text: string })[])` returns `Promise<number[][]>` in input
-order, using response indices. `embedQuery(input: string)` returns
-`Promise<number[]>`. Pass raw strings, Content[] or Chunk[] directly; objects
+`embedDocuments(input: readonly (string | { text: string })[], options?)` returns `Promise<number[][]>` in input
+order, using response indices; items without an index are taken in response order. `embedQuery(input: string, options?)` returns
+`Promise<number[]>`. Pass `{ signal }` to cancel: it goes to every request, an
+aborted signal starts no further batch, and the call rejects with the signal's reason. Pass raw strings, Content[] or Chunk[] directly; objects
 contribute only their text. Metadata, source, page numbers and position are not
 sent to the model. Text/newlines are preserved and extracted text is snapshotted
 when the call starts. Each input item remains one embedding unit, with no
@@ -262,7 +316,7 @@ inside these objects. Endpoints using other wire protocols need their own
 implementation of the embedding contract.
 
 OpenAI SDK errors propagate unchanged, including native status/requestID fields
-and timeout errors. Retry behavior is owned by the SDK. Invalid runtime input
+and timeout errors; a connection failure or SDK timeout gets `retryable: true`. Retry behavior is owned by the SDK. Invalid runtime input
 uses TessarError; malformed vectors or response indices rejected by the adapter
 use TessarError with source `provider`. No state is persisted and no Agent,
 Controller, Session, initialization or extra plugin registration is required.
@@ -280,21 +334,23 @@ const model = new OpenAIChat({
 ```
 
 Recreate that binding after restart. Stored continuity includes provider,
-connection, protocol and effective endpoint; reusing the ID with a different
-endpoint/protocol is rejected. API keys and transport headers are not included
-in the descriptor. Unspecified connection IDs remain random and isolated.
+connection, protocol and effective endpoint. API keys and transport headers are
+not included in the descriptor. Unspecified connection IDs remain random and
+isolated.
+
+Native state of an answer (encrypted reasoning, item IDs, `reasoning_content`)
+is replayed only to the model, connection, endpoint and protocol that produced
+it, and only while the message content is unchanged. Otherwise the message is
+rebuilt from its stored text, tool calls and tool results, and reasoning parts
+are dropped. A Thread can therefore switch models, providers (for example an
+OpenAI-compatible gateway under another `providerId`), connections and between
+Responses and Chat Completions in either direction; switching back replays the
+original native state again. A `context.prepare` hook that edits or redacts an
+earlier answer sends the edited content.
 
 Endpoints containing URL userinfo, a query or a fragment are stored as a SHA-256
 fingerprint in connection descriptors and Responses continuity. HTTP still uses
-the original SDK URL; ordinary endpoints retain their existing representation.
-Existing checkpoints containing a raw URL with userinfo, a query or a fragment
-are not rewritten and no longer match the new fingerprint. Handle that saved
-binding explicitly when restoring it, and rotate any credentials previously
-stored there; Tessar does not migrate or erase it.
-
-Legacy native state has only its old connection ID. An application may explicitly
-reuse that saved ID after verifying the original endpoint/protocol itself; Tessar
-cannot infer or attest that binding during SQLite migration. Neither the
+the original SDK URL; ordinary endpoints are stored as they are. Neither the
 connection ID nor its descriptor is forwarded as a native request parameter.
 
 ## Rerank candidates
@@ -314,14 +370,21 @@ Candidates can be strings, Content/Chunk objects or search results containing
 `content.text`. Only text is sent. Results are `{ document: originalCandidate,
 score: providerRerankScore }[]`, sorted descending; original retrieval scores
 remain inside the candidate. `topK` defaults to 5, capped at candidate count;
-optional `score_threshold` uses the provider's native scale. Empty input skips
+optional `scoreThreshold` uses the provider's native scale. Empty input skips
 HTTP. Pass `signal` in the method options to cancel the request and response
-read, for example `{ signal: context.signal }` inside a Tessar tool.
+read, for example `{ signal: context.signal }` inside a Tessar tool; an aborted
+signal rejects with its reason. `OpenAIReranker` implements the `Reranker`
+interface from `@tessar/rag`.
 Constructor requires a complete endpoint, API key and model; optional
 `fetch` supplies the transport. The endpoint must accept
 `{ model, query, documents: string[], top_n }` and return
 `{ results: [{ index, relevance_score }] }`, as native Cohere and OpenRouter do.
 No protocol inference, retries, hybrid fusion or context injection is performed.
 Validation uses TessarError, as in the embedding adapter.
-Native transport errors propagate; HTTP errors use `RerankFailed` with
-status details; malformed results use `InvalidData`/source `provider`.
+Native transport errors propagate (core `errorInfo` reports a network
+failure, such as `ECONNRESET`, as `retryable`); HTTP errors use `RerankFailed` with
+status details (`retryable` for 408, 429 and 5xx); malformed results use `InvalidData`/source `provider`.
+Malformed call options (not an object, or a `signal` that is not an
+`AbortSignal`) reject with `InvalidConfiguration` on both `rerank` and the
+embedding methods, and so do a `topK` that is not a positive integer and a
+`scoreThreshold` that is not finite on `rerank`.

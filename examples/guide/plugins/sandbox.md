@@ -57,7 +57,7 @@ Use a sandbox whenever the model decides which commands run. Skip it only when y
 | You run on | Use | What separates commands from your machine |
 | --- | --- | --- |
 | Linux | `LocalSandbox` | bubblewrap: a read-only view of the host, a private network namespace, hidden credential paths. Install `bubblewrap` if `bwrap` is missing. |
-| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI. |
+| macOS | `LocalSandbox` | `sandbox-exec` with a profile that denies writes outside the project and all network. Not tested in CI, and not a boundary against hostile commands (see below). |
 | Any OS with Docker, including Windows | `DockerSandbox` | One container per sandbox. Only the project directory is mounted; the rest of the host is out of reach. |
 | Another engine, a remote runner, an in-house service | Your own class implementing `Sandbox` | Whatever you build, checked with the conformance suite. |
 | A machine where you trust the model with your user account | No sandbox: `new WorkspacePlugin({ root })`, `new CodeModePlugin({ tools })` | Nothing. Commands run with your operating-system permissions. |
@@ -76,9 +76,9 @@ On Linux, each command runs under bubblewrap with:
 - **No host sockets.** `/run`, `/var/run` and `/mnt/wsl` are replaced by empty directories, so ssh-agent, D-Bus, container engine sockets and WSL interop are out of reach, including sockets created while the command runs. A few files that `/etc/resolv.conf` may point to are put back read-only.
 - **A private temporary directory.** Commands see it as `/tmp` and at the host's temporary directory path, so `TMPDIR` keeps working. Other sandboxes' files there stay out of sight. Files in it last between commands until `close()`.
 
-On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it.
+On macOS, each command runs under `/usr/bin/sandbox-exec` with a profile that allows reads, denies writes outside the project and the temporary directory, denies reads of the hidden paths, and denies all network except the proxy port. macOS cannot remap `/tmp`, so `/tmp` stays the host's (read-only) and `TMPDIR` points at the private directory. This profile is not tested in CI: check it on a Mac before you rely on it. The profile also starts from `(allow default)`: beyond file writes, hidden paths and network, everything stays allowed, including launchd and Mach services and DNS through mDNSResponder. A command can ask other processes to act for it outside the sandbox (`open`, `osascript` or `launchctl` start programs that run unsandboxed) and can leak data through name lookups. On macOS, `LocalSandbox` contains mistakes, not a hostile command; use `DockerSandbox` when commands may be hostile.
 
-Commands get only a few variables from your environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR`. Your API keys and tokens stay with your process. Anything you pass in `spawn(file, { env })` is added on top.
+Commands get only a few variables from your environment: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TERM` and `TMPDIR`. Your API keys and tokens stay with your process. Anything you pass in `spawn(file, { env })` is added on top. Both built-in sandboxes start the program through `/bin/sh -c 'exec "$@"'`, so a missing program exits 127 as in a shell. The shell adds `PWD` (bash also `SHLVL`), and dash drops `env` names that are not shell identifiers, such as `A-B`. A program name that starts with `-` would read as an option to `exec`, so `spawn()` rejects it with `InvalidConfiguration`.
 
 Two details protect the launcher itself. On Linux, `LocalSandbox` looks for `bwrap` in `/usr/bin`, `/bin` and `/usr/local/bin` before your `PATH`, and skips any directory a command could write (such as `<root>/node_modules/.bin`), so a command cannot plant a fake `bwrap` for the next one. Environment values are passed to bubblewrap through a file descriptor, so they never appear in the host's process list.
 
@@ -121,8 +121,8 @@ Starting a container takes longer than a `LocalSandbox` command, but it happens 
 
 Some behavior to plan for:
 
-- If Docker stops the container (Docker Desktop restarted, say), the next `spawn()` starts it again once and retries. If that fails, `spawn()` rejects with `SandboxEngineFailed`: close the sandbox and create a new one. With `allowedDomains`, the proxy container is not restarted, so restart the sandbox after Docker restarts.
-- `kill()` ends the command's process group and every process that inherited its marker variable. A process that leaves the group and also scrubs its environment survives until `close()`.
+- If Docker stops the container (Docker Desktop restarted, say), the next `spawn()` starts it again once and retries. If that fails, `spawn()` rejects with `SandboxEngineFailed`: close the sandbox and create a new one. With `allowedDomains`, the proxy container is not restarted, so restart the sandbox after Docker restarts. With dockerd's `live-restore`, processes survive a daemon restart but their connections do not: running commands then report an exit (`exitCode: null`) and `kill()` resolves while they may still run, so restart the sandbox after a daemon restart too.
+- `kill()` ends the command's process group and every process that inherited its marker variable, and resolves once its kill script found nothing left and Docker reports the command gone, or the container itself is gone. It tries 3 times, waiting up to 4 seconds each and pausing 500 ms between attempts so a short engine hiccup does not use them all; if it still cannot confirm that, it rejects with `SandboxEngineFailed`. A process that leaves the group and also scrubs its environment survives until `close()`.
 - Docker stops relaying an exec's output about two seconds after its main process exits, so output that background children write after that may be cut off.
 
 ## Start, use and close a sandbox
@@ -137,14 +137,14 @@ A sandbox moves through three steps:
 
 ```ts
 import { Agent, Controller } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { defineTool } from "@tessar/core/tool";
+import { MockModel } from "@tessar/core/testing";
 import { CodeModePlugin } from "@tessar/code-mode";
 import { DockerSandbox } from "@tessar/sandbox";
 import { WorkspacePlugin } from "@tessar/workspace";
 import { z } from "zod";
 
-const listEvents = createTool({
+const listEvents = defineTool({
   name: "listEvents",
   description: "List calendar events on one day.",
   inputSchema: z.object({ date: z.string().describe("YYYY-MM-DD") }),
@@ -152,7 +152,7 @@ const listEvents = createTool({
 });
 
 const sandbox = new DockerSandbox({ root: process.cwd() });
-const agent = new Agent({ id: "assistant", model: new ScriptedProvider([{ text: "Ready." }]) });
+const agent = new Agent({ id: "assistant", model: new MockModel([{ text: "Ready." }]) });
 const controller = new Controller({
   id: "my-app",
   agent,
@@ -195,7 +195,7 @@ const sandbox = new LocalSandbox({
 });
 ```
 
-Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both.
+Traffic goes through an HTTP proxy that only forwards to the listed hosts. The sandbox sets `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy` and `https_proxy` for every command, so `npm`, `pip`, `curl` and `git` over HTTPS find it without configuration. Names match without case. `*.github.com` matches every subdomain of `github.com` but not `github.com` itself; list both if you need both. Each entry is a host name or an IP address. Names are dot-separated labels of letters, digits, `-` and `_` that do not start or end with `-`, at most 253 characters, optionally after `*.`. An IPv4 address must be a dotted quad (`127.0.0.1`). Entries are normalised the way the proxy sees a request's host: names are lowercased, a Unicode name becomes its punycode form (`bücher.de` matches as `xn--bcher-kva.de`), and IPv6 is bracketed (`::1` is `[::1]`). Anything else makes the constructor throw `InvalidConfiguration` naming the entry's index (`sandbox.allowedDomains[2]`), not its value: `*`, `*.`, a URL, a port, `*.` before an IP address, and entries the proxy would read as another host. A name must read back as written, as given or as its Unicode form (compared in Unicode NFC, so an accent written decomposed, such as `u` plus a combining diaeresis, counts as the composed `ü`): `%` (`ex%61mple.com`), whitespace, characters the parser drops, such as a soft hyphen, and characters it maps to others, such as fullwidth letters (`ｅxample.com`), ideographic dots (`example。com`) or ligatures (`ﬁle.com`), are rejected, while valid internationalised names, including ones with a zero-width joiner or non-joiner, are kept. IPv4 shorthand (`0`, `127.1`, `0x7f.0.0.1`, `010.0.0.1`) is rejected too, and IPv6 must be a valid address.
 
 - The proxy forwards plain HTTP requests and HTTPS `CONNECT` tunnels. For HTTPS it sees only the host name, not the URL, so allowing a host allows every path on it.
 - A tool that ignores the proxy variables gets no network at all: there is no route out except the proxy. This includes raw TCP, SSH (`git@github.com:...`) and DNS lookups. The proxy resolves names for the command.
@@ -223,17 +223,31 @@ Things that are easy to miss:
 - **`DockerSandbox` hides paths when it creates the container.** Mounts cannot change afterwards. If a denied path appears later, or a hidden file is replaced, every later `spawn()` rejects with `SandboxRestartRequired`. The model can cause this itself: `cp .env.example .env`, or `edit_file` rewriting `.env.example`. Because plugins hold the sandbox and `close()` is final, recovering means a new sandbox, new plugins and a new Controller. Create the `.env*` files your project needs before you start, or use `LocalSandbox`.
 - **`DockerSandbox` mounts only the project**, so `denyRead` entries outside it have nothing to hide and are ignored.
 
+## Keep git metadata out of reach
+
+The project's git metadata names programs your own git runs later, outside the sandbox: hooks in `.git/hooks`, and `core.fsmonitor`, `core.hooksPath` or filters in `.git/config`. If a command could write them, your next `git status` would run its code on the host. So every sandbox keeps them as they are:
+
+- When `<root>/.git` is a directory, `.git/hooks`, `.git/config` and `.git/info` are read-only, and `.git` itself is mounted in place so a command cannot rename or remove it and put its own in its place. The rest of `.git` stays writable, so `git add` and `git commit` work inside the sandbox. A command that tries `git config` or `git remote add` fails.
+- When `<root>/.git` is a file (a git worktree or submodule), that file is read-only, so a command cannot point it at a git directory of its own.
+
+Its limits:
+
+- **What exists when protection is set up.** `LocalSandbox` checks before every command; `DockerSandbox` only when it creates the container. A repository a command creates (`git init`) is unprotected until the next command for `LocalSandbox`, and for the life of a `DockerSandbox`.
+- **Only the top-level `.git`.** Nested repositories and submodule metadata in `.git/modules` are not covered.
+- **Links.** If `hooks`, `config` or `info` is a link, its target is protected, but a command can replace the link itself.
+- **A git directory outside the project** (a worktree's) is covered only by the usual rules: read-only for `LocalSandbox`, not mounted at all for `DockerSandbox`.
+
 ## Handle sandbox failures
 
 Sandbox errors are `TessarSandboxError`, a `TessarError` with a `code`:
 
-- `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback.
+- `InvalidConfiguration`: bad options, or a platform the sandbox cannot run on, such as `LocalSandbox` on Windows or Linux without working bubblewrap. Thrown by the constructor. Fix the setup; there is no weaker fallback. `spawn()` also rejects with it, before starting the command, when `cwd` is not a string, leads outside the root (also through a link, resolved the way commands see it) or is not an existing directory that commands can enter, and when the program name is empty or starts with `-`. `LocalSandbox` checks all of this before starting anything. `DockerSandbox` rejects a `cwd` that is not a string or that leaves the root as written, such as `..`, before contacting Docker; it resolves links and checks the directory inside the container, so it may start the container and runs one short check first.
 - `SandboxUnavailable`: `start()` failed. Docker is not running or not ready, the image could not be pulled, or the proxy container did not start. Through a plugin this fails `controller.initialize()`.
-- `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started. Close the sandbox and create a new one.
+- `SandboxEngineFailed`: a Docker Engine call failed after the sandbox started, or `kill()` could not end the command. Close the sandbox and create a new one.
 - `SandboxRestartRequired`: `DockerSandbox` only, see above.
 - `SandboxClosed`: `start()` or `spawn()` after `close()`.
 
-When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
+When the failing call is a tool call, such as `exec_command`, the model receives the error message as the tool result and the run continues. A failed command is not an error: it returns its exit code. A program that is not on the sandbox's `PATH` exits with 127, as in a shell. A command killed by a signal reports exit code 128 plus the signal number (137 for `SIGKILL`) and `signal: null`, as shells do.
 
 ## Write your own sandbox
 
@@ -248,7 +262,7 @@ export class MySandbox implements Sandbox {
   readonly root: string;     // the project directory as commands see it
   readonly hostRoot: string; // the same directory on the host
 
-  constructor(options: { root: string; denyRead?: readonly string[] }) {
+  constructor(options: { root: string; denyRead?: readonly string[]; allowedDomains?: readonly string[] }) {
     this.root = options.root;
     this.hostRoot = options.root;
   }
@@ -258,14 +272,19 @@ export class MySandbox implements Sandbox {
   }
 
   async spawn(file: string, options: SandboxSpawnOptions = {}): Promise<SandboxProcess> {
-    // Start `file` with options.args, in options.cwd (default: root), with the sandbox's
-    // base environment plus options.env. Return its stdin, stdout, stderr, an
-    // `exited` promise and kill(), which must stop the whole process tree.
+    // After close(), reject with SandboxClosed before any other check. Start `file` with
+    // options.args, in options.cwd (default: root; relative to root or absolute inside it,
+    // inside it also once links are followed, and a directory commands can enter, else
+    // reject with InvalidConfiguration, as for a `file` starting with -), with the sandbox's
+    // base environment plus options.env. A missing program exits 127. Return its stdin,
+    // stdout, stderr, an `exited` promise and kill(), which must stop the whole process
+    // tree and reject when it cannot confirm that.
     throw new Error(`Not implemented: ${file} ${options.args?.join(" ") ?? ""}`);
   }
 
   async close(): Promise<void> {
-    // Kill running commands and release everything the sandbox holds.
+    // Kill running commands and release everything the sandbox holds. A second call
+    // resolves too; start() and spawn() afterwards reject with SandboxClosed.
   }
 }
 ```
@@ -278,10 +297,12 @@ Then run the same conformance suite the built-in sandboxes pass. Save this as `m
 import { sandboxConformance } from "@tessar/sandbox/testing";
 import { MySandbox } from "./my-sandbox.js";
 
-sandboxConformance("MySandbox", ({ root, denyRead }) => new MySandbox({ root, denyRead }));
+sandboxConformance("MySandbox", ({ root, denyRead, allowedDomains }) => new MySandbox({ root, denyRead, allowedDomains }));
 ```
 
-The suite gives your factory a fresh project directory and the paths to deny, then checks that commands start in the root and report output and exit codes, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number. It also checks that concurrent `start()` calls share one start. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested. Each case allows 120 seconds, so your `start()` can pull an image.
+The suite gives your factory a fresh project directory, the paths to deny and the hosts to allow (an empty list except in the `allowedDomains` case), then checks that commands start in the root and report output and exit codes, run in a `cwd` inside the root (also through a link to a directory inside it) while one outside, missing or reached through a link leading out of the root is rejected with `InvalidConfiguration`, exit with 127 for a missing program while a name starting with `-` is rejected with `InvalidConfiguration`, add `env` to a base environment that keeps `PATH`, have two-way stdin, keep files in the temporary directory between commands, write nothing outside the root, have no network, reach a host listed in `allowedDomains` through the proxy but not another host, cannot read `.env` or denied paths (including a `.env.local` created after start, where rejecting with `SandboxRestartRequired` also passes), die with their whole tree on `kill()`, and report signals as 128 plus the signal number, and cannot write `.git/hooks`, `.git/config` or `.git/info` or rename `.git` while the rest of `.git` stays writable. It also checks that concurrent `start()` calls share one start, and that `close()` kills a running command within 5 seconds, can be called twice and makes `start()`, `spawn()` (even with a bad `cwd` or program name) and, for a remote sandbox, `files` reject with `SandboxClosed`. Every probe needs `sh`, and the `cwd` check also `mkdir` and `ln`. A check that needs a tool the sandbox lacks, such as `curl` or `node` for the network probes, fails instead of passing untested.
+
+A third argument adjusts the suite. Pass `{ allowedDomains: false }` for a sandbox without allow-listing, which skips that case. The suite serves the allowed host from your machine, so pass `hostName` when commands inside the sandbox name your machine by something other than `localhost`: `DockerSandbox` passes `{ hostName: "host.docker.internal" }`. Each case allows 120 seconds, so your `start()` can pull an image.
 
 ## Choosing a sandbox
 

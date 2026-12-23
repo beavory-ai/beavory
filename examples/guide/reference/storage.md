@@ -40,7 +40,7 @@ storageConformance("memory", async () => createMemoryBackend());
 createMemoryBackend(options?: { clock?: Clock }): StorageBackend
 ```
 
-A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; later calls throw `Disposed`.
+A backend that keeps everything in process memory. Its `id` is `"memory"` and its capabilities are `{ durable: false, atomicPublish: true, coordination: "single-process" }`. `clock` sets the time used for records and leases (default: system time). `close()` drops all data; like every backend, later calls reject `Disposed`.
 
 A Controller creates one when no plugin registers a backend, and closes it on `dispose()`.
 
@@ -57,8 +57,8 @@ A Controller creates one when no plugin registers a backend, and closes it on `d
 | `ownership` | [`OwnershipPort`](#ownershipport) | Leases that give one process the right to write a Thread. |
 | `sessions` | [sessions](#sessions) | Session records. |
 | `ownedState` | [ownedState](#ownedstate) | Plugin state owned by an Agent or Session. |
-| `records` | `RecordStore` | Independent plugin records. See [`storage.records`](plugin.md#storagerecords). |
-| `close()` | `Promise<void>` | Releases resources. Called when the registering plugin, or the Controller for the default backend, is disposed. |
+| `records` | `RecordStore` | Independent records, untyped: `append({ id?, namespace, scope?, data })`, `get(namespace, id, query?)`, `list({ namespace, ... })` with JSON `data`. Plugins and applications use the typed facade on top of it, [`storage.records`](plugin.md#storagerecords) or `createRecords(backend.records)`, which validates with a `defineRecord` schema. |
+| `close()` | `Promise<void>` | Releases resources and is idempotent; later calls on every port reject `Disposed`. Calls already running are neither interrupted nor awaited, so end your connection only after they settle. Database backends leave your connection open. Called when the registering plugin, or the Controller for the default backend, is disposed, so give each Controller its own backend over the same connection. |
 
 The Controller wraps every port so a thrown error is marked with `source: "storage"`. Throw `TessarError` with the codes below so callers can tell conflicts from outages; any other error is treated as a storage failure.
 
@@ -73,7 +73,7 @@ list(query?: StateQuery): Promise<readonly ThreadInfo[]>
 purge(id: string, query?: StateQuery): Promise<void>
 ```
 
-`get`, `page` and `list` skip soft-deleted Threads unless `includeDeleted` is set. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
+Only `get` takes `includeDeleted`; `page` and `list` always skip soft-deleted Threads. `page` and `list` return Threads in `query.scope` ordered by `createdAt`, then `id`, both by code point. `purge` deletes a Thread and its checkpoints and records for good. It throws `ThreadNotFound` outside `query.scope`, `ThreadNotDeleted` if the Thread is not soft-deleted first, `ThreadBusy` while it has an active execution or a live lease, and `ThreadReferenced` while a fork still points at it.
 
 `ThreadInfo` has `id`, `scope`, `metadata`, `revision`, `currentCheckpointId`, `activeStreamId`, `createdAt`, `updatedAt`, `parentThreadId`, `sourceCheckpointId` and `deleted`.
 
@@ -88,7 +88,7 @@ history(threadId: string, options: HistoryOptions, query?: StateQuery): Promise<
 
 `page` returns summaries with `forkable` and `unsafeReason` from `checkpointSafety()`. `history` returns stored messages of the current checkpoint, or of `options.atCheckpointId`, newest page first; it throws `ThreadNotFound` for a deleted Thread or one outside `query.scope`, and `CheckpointNotFound` for an unknown checkpoint. `HistoryDataPage` adds `checkpointId` and `revision` to `Page<MessageData>`.
 
-A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue. Backends store it as JSON and never interpret it.
+A [`Checkpoint`](thread.md#getcheckpoint) holds `state` (`ThreadState`: `instructions`, `scope`, `metadata`, `messages`, `pluginStates`), `execution` (an `ExecutionPosition`, or `null` when idle) and `cause` (`CheckpointCause`). `ExecutionPosition` records where a running execution is: its `ExecutionPhase`, budgets (`StreamBudgetState`: the `turns`, `modelAttempts`, `toolCalls` and `outputRetries` used so far and the `limits`, a `StreamLimits` with `maxTurns`, `maxModelAttempts`, `maxToolCalls` and `outputRetries`), pending tools and interrupt, the decision `HandlerCursor` and the `RegistrationRequirement`s it needs to continue, plus `context` (the admitted context, or `null`) and `output` (`ExecutionOutput`: the JSON Schema sent for the `outputSchema` (`jsonSchema`), `wrapped` (whether a non-object root was sent as `{ value }`) and their `fingerprint`, or `null` without one; a Zod schema cannot be stored). Backends store it as JSON and never interpret it.
 
 ### ExecutionStore
 
@@ -98,7 +98,7 @@ page<K extends RecordKind>(kind: K, threadId: string, query: RecordQuery): Promi
 listRecords<K extends RecordKind>(kind: K, threadId: string, options?: { atCheckpointId?: string }): Promise<readonly RecordTypes[K][]>
 ```
 
-Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `RecordQuery` filters by `streamId`, `turnId` and `status`, and adds `atCheckpointId` and paging.
+Records are versioned with checkpoints: reads see them as of the current checkpoint or `atCheckpointId`. `RecordKind` is `"streams"`, `"turns"`, `"model_attempts"`, `"tool_executions"` or `"interrupts"`; `RecordTypes` maps each to its record type ([`StreamRecord`](thread.md#getstream), `TurnRecord`, `ModelAttemptRecord`, `ToolExecutionRecord`, `InterruptRecord`). `StreamRecord.output` is the parsed structured output of a stream that completed with an `outputSchema`, and `null` otherwise. `RecordQuery` filters by `streamId`, `turnId` and `status` (a plain string; `Thread.list*()` narrows it to the record kind's status union), and adds `atCheckpointId` and paging.
 
 ### CommitPort
 
@@ -115,7 +115,7 @@ Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where re
 | `commitId` | Idempotency key. Staging the same ID again with the same content does nothing; different content throws `CommitConflict`. |
 | `threadId`, `expectedRevision` | The Thread and the revision it must have. `0` creates the Thread. |
 | `checkpoint` | The new checkpoint, with `revision` = `expectedRevision + 1` and `parentCheckpointId` = the current head. |
-| `records` | Execution records to add or replace. |
+| `records` | Execution records to add or replace. Two entries with the same `kind` and `id` throw `InvalidData` (`details.target` `"record"`, one `records.<index>.id` issue per later duplicate) before anything is staged. |
 | `lineage` | For a fork: `parentThreadId` and `sourceCheckpointId`. |
 | `deleteThread` | `true` soft-deletes the Thread. |
 
@@ -129,6 +129,8 @@ Tessar writes a checkpoint in two steps. `stage` stores a `CommitBatch` where re
 
 `validateBatch()` and `buildThreadInfo()` implement the shared parts; see [helpers](#helpers-for-backend-authors).
 
+Stored text may not hold U+0000 or a lone UTF-16 surrogate: not every database can store them unchanged (PostgreSQL rejects both, and UTF-8 drivers replace lone surrogates). Core rejects them before a backend sees them, for every kind of stored data, so every backend behaves the same: in a message `validateBatch()` throws `InvalidMessage`; anywhere else in a commit, in an independent record (`prepareStoredRecord()`), in a Session (`validateSession()`) or in owned plugin state, the error is `InvalidData`. A valid surrogate pair, such as an emoji, is stored as is. Text that a tool returns or a model writes is the exception: Tessar replaces its lone surrogates with U+FFFD before recording it, and a tool result that still holds unstorable data fails that tool with `InvalidToolResult`.
+
 ### OwnershipPort
 
 ```ts
@@ -137,7 +139,7 @@ renew(lease: Lease, ttlMs: number): Promise<Lease>
 release(lease: Lease): Promise<void>
 ```
 
-A `Lease` is `{ threadId, ownerToken, fencingToken, expiresAt }`. `acquire` throws `OwnerActive` while another lease is live; otherwise it returns a lease with a fencing token higher than any before it, even after a purge. `renew` throws `OwnershipLost` for an expired or replaced lease. `release` ignores a lease that is no longer current. A `ttlMs` that is not a positive number throws `InvalidConfiguration`.
+A `Lease` is `{ threadId, ownerToken, fencingToken, expiresAt }`. `acquire` throws `OwnerActive` while another lease is live; otherwise it returns a lease with a fencing token higher than any before it, even after a purge. `renew` throws `OwnershipLost` for an expired or replaced lease, and must use exactly that code: a running execution stops at once only on `OwnershipLost`. It treats any other `renew` error as transient, keeps running and retries every 2 seconds, and stops with `OwnershipLost` only when no renew succeeded by 5 seconds before the lease expires. A backend that reports a lost lease with another code keeps a dead execution running until then. `release` ignores a lease that is no longer current. A `ttlMs` that is not a positive number throws `InvalidConfiguration`.
 
 ### sessions
 
@@ -156,7 +158,7 @@ get(key: { ownerType; ownerId; pluginId; namespace }): Promise<PluginStateSnapsh
 compareAndSet(state: PluginStateSnapshot, expectedRevision: number): Promise<void>
 ```
 
-Stores plugin state owned by an `"agent"` or `"session"`. Other owner types throw `InvalidConfiguration`: their state lives in checkpoints. A revision mismatch throws `CommitConflict`. A `PluginStateSnapshot` has `pluginId`, `namespace`, `ownerType`, `ownerId`, `schemaVersion`, `revision` and `data`.
+Stores plugin state owned by an `"agent"` or `"session"`. Other owner types throw `InvalidConfiguration`: their state lives in checkpoints. A revision mismatch throws `CommitConflict`. A `PluginStateSnapshot` has `pluginId`, `namespace`, `ownerType`, `ownerId`, `version`, `revision` and `data`.
 
 ## storageConformance()
 
@@ -167,7 +169,7 @@ storageConformance(name: string, factory: () => Promise<StorageBackend>): void
 initialBatch(threadId?: string): CommitBatch
 ```
 
-Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, record paging and isolation, independent records, interrupt records, commit idempotency, fencing and lease takeover, U+0000 rejection, racing commits and purge rules. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
+Registers a Vitest `describe(name)` block that checks the behavior above: Session selection checks, owned state compare-and-set and key isolation, Thread paging and listing by scope in creation order, record paging and isolation, independent records (including rows read the same through the typed `createRecords` facade and the raw port), interrupt records, commit idempotency, `RegistrationConflict` for a duplicate or racing Thread ID, `InvalidData` for duplicate records in one batch, fencing and lease takeover, rejection of U+0000 and lone surrogates in every kind of stored data, racing commits, forks at safe points and their lineage, purge rules, and an idempotent `close()` after which every port method rejects `Disposed`. `factory` must return a new, empty backend for each test; each test closes it. Requires `vitest` as a dev dependency.
 
 `initialBatch(threadId = "t1")` returns a valid first `CommitBatch` for a Thread with scope `{ userId: "u" }`, for your own backend tests.
 
@@ -177,12 +179,12 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 
 | Helper | Description |
 | --- | --- |
-| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON, revisions, checkpoint schema and messages. |
+| `validateBatch(batch)` | Checks a `CommitBatch` before staging: JSON without U+0000 or lone surrogates, revisions, checkpoint schema and messages. |
 | `buildThreadInfo(batch, head, stream)` | The `ThreadInfo` a published batch produces. |
 | `commitFingerprint(batch)` | SHA-256 of the canonical batch, to detect a reused `commitId`. |
-| `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make. |
+| `validateSession(value, previous, expectedRevision, thread)` | The checks `sessions.compareAndSet` must make, including no U+0000 or lone surrogates (`InvalidData`). |
 | `checkpointSafety(checkpoint)` | `{ forkable, unsafeReason }` for `CheckpointInfo`. |
-| `prepareStoredRecord(options, createdAt?)` | Validates `AppendRecordOptions` and builds the `StoredRecord` to save. |
+| `prepareStoredRecord(options, createdAt?)` | Validates `AppendRecordOptions` (no U+0000 or lone surrogates, `InvalidData`) and builds the `StoredRecord` to save. |
 | `pageRows(rows, options, binding)` | Sorts rows by `createdAt` (or `startedAt`) and `id`, and pages them with a cursor bound to `binding`. |
 | `pageAfter(options, binding)`, `encodeCursor(value)`, `decodeCursor(cursor)` | Cursor parts used by `pageRows`. A malformed cursor throws `InvalidCursor`. |
 | `limitOf(limit?)` | Checks a page limit: default 50, 1 to 200, otherwise `InvalidConfiguration`. |
@@ -191,8 +193,9 @@ Exported from `@tessar/core` so backends and packages share one implementation. 
 | `canonicalJson(value)` | JSON with sorted keys, for equality checks and fingerprints. |
 | `normalizeScope(scope?)`, `matchesScope(state, filter?)` | Validate a scope (scalar values only) and test whether a row matches a filter. |
 | `assertJson(value)`, `immutable(value)`, `deepFreeze(value)` | Check plain JSON data (`InvalidData` otherwise); clone and freeze it; freeze without cloning. |
+| `parseData(schema, value, target, details?)`, `parseDataAsync(schema, value, target, details?)`, `parsePayload(schema, payload, details)`, `requireSchema(schema, name)` | Parse developer data with a zod schema (`parseDataAsync` also runs async refinements and transforms) and require JSON output, throwing `InvalidData` with `details: { target, issues, ...details }` (`target` from `DATA_TARGET`; issues name paths, never values); parse a suspend payload (without a schema only `undefined` or `null`, stored as `null`); throw `InvalidConfiguration` unless `schema` is a zod schema or `undefined`. |
 | `randomIds`, `systemClock` | Default `IdGenerator` (`next(kind)`) and `Clock` (`now()` as an ISO string). |
-| `requireId(id, name?)`, `fail(code, message)` | Throw `InvalidConfiguration` for an empty ID; throw a `TessarError`. |
+| `requireId(id, name?, code?)`, `fail(code, message)` | Throw `InvalidConfiguration`, or the given `code`, for an empty ID; throw a `TessarError`. |
 
 ## Related
 

@@ -13,11 +13,11 @@ it.each([[1e-100, 0], [1e100, 1], [1e-30, 0], [1e20, 0], [1e10, 0], [1e-15, 0], 
   const store = createTestStore({ filename: ":memory:" });
   try {
     await expect(insert(store, { contents: [content], vectors: [vector] })).rejects.toMatchObject({ code: "InvalidData" });
-    expect(await store.list()).toEqual([]);
+    expect((await store.list()).items).toEqual([]);
     expect((await store.info()).dimensions).toBeNull();
     await insert(store, { contents: [content], vectors: [[1, 0]] });
     await expect(search(store, vector)).rejects.toMatchObject({ code: "InvalidData" });
-    expect(await store.list()).toHaveLength(1);
+    expect((await store.list()).items).toHaveLength(1);
   } finally { await store.close(); }
 });
 
@@ -27,11 +27,11 @@ it("bounds ordinary cosine rounding before applying the threshold", async () => 
     await insert(store, { contents: [{ ...content, metadata: { tag: "match" } }], vectors: [[1e-9, 0]] });
     for (const options of [{}, { filter: { metadata: { tag: "match" } } }]) {
       expect((await search(store, [1e-9, 0], options))[0]!.score).toBe(1);
-      const opposite = await search(store, [-1e-9, 0], { ...options, score_threshold: -1 });
+      const opposite = await search(store, [-1e-9, 0], { ...options, scoreThreshold: -1 });
       expect(opposite).toHaveLength(1);
       expect(opposite[0]!.score).toBe(-1);
     }
-    expect((await store.list())[0]!.vector).toEqual([1e-9, 0]);
+    expect((await store.list()).items[0]!.vector).toEqual([1e-9, 0]);
   } finally { await store.close(); }
 });
 

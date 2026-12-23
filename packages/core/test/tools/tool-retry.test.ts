@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { createTool, type ToolExecutionContext } from "../../src/tools/tool.js";
+import { defineTool, type ToolExecutionContext } from "../../src/tools/tool.js";
 import { executeTool } from "../../src/engine/tool-executor.js";
 import { TessarError } from "../../src/errors.js";
 
@@ -14,7 +14,7 @@ it("defaults to 250 ms between attempts and returns the last error at the limit"
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const failure = timeout();
   const execute = vi.fn().mockRejectedValueOnce(timeout()).mockRejectedValueOnce(failure);
-  const tool = createTool({ ...definition, retry: { maxRetries: 1 }, execute });
+  const tool = defineTool({ ...definition, retry: { maxRetries: 1 }, execute });
   const result = executeTool(tool, {}, context()).catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(249);
   expect(execute).toHaveBeenCalledTimes(1);
@@ -27,7 +27,7 @@ it("cancels the retry timer and stops further attempts on abort", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const controller = new AbortController();
   const execute = vi.fn().mockRejectedValue(timeout());
-  const tool = createTool({ ...definition, retry: { maxRetries: 3, delayMs: 500 }, execute });
+  const tool = defineTool({ ...definition, retry: { maxRetries: 3, delayMs: 500 }, execute });
   const result = executeTool(tool, {}, context(controller.signal)).catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(10);
   expect(vi.getTimerCount()).toBe(1);
@@ -45,7 +45,7 @@ it.each([
   new TessarError("StorageUnavailable", "Backend failed", { cause: timeout() }),
 ])("preserves unclassified and non-tool failures (%s)", async (failure) => {
   const execute = vi.fn().mockRejectedValue(failure);
-  const tool = createTool({ ...definition, retry: { maxRetries: 2, delayMs: 0 }, execute });
+  const tool = defineTool({ ...definition, retry: { maxRetries: 2, delayMs: 0 }, execute });
   await expect(executeTool(tool, {}, context())).rejects.toBe(failure);
   expect(execute).toHaveBeenCalledTimes(1);
 });
@@ -53,7 +53,7 @@ it.each([
 it("attempts a tool without a retry policy once", async () => {
   const failure = timeout();
   const execute = vi.fn().mockRejectedValue(failure);
-  await expect(executeTool(createTool({ ...definition, execute }), {}, context()))
+  await expect(executeTool(defineTool({ ...definition, execute }), {}, context()))
     .rejects.toBe(failure);
   expect(execute).toHaveBeenCalledTimes(1);
 });
@@ -64,6 +64,6 @@ it.each([
   { maxRetries: 1, delayMs: Infinity },
   { maxRetries: 1, delayMs: -1 },
 ])("rejects invalid retry options (%j)", (retry) => {
-  expect(() => createTool({ ...definition, retry, execute: () => "done" }))
+  expect(() => defineTool({ ...definition, retry, execute: () => "done" }))
     .toThrow(TessarError);
 });

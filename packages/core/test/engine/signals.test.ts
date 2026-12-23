@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
   Agent,
   Controller,
@@ -10,9 +11,10 @@ import {
   stream as streamEvents,
   type Plugin,
 } from "../../src/index.js";
-import { ScriptedProvider } from "../../src/testing/scripted-provider.js";
+import { MockModel } from "../../src/testing/mock-model.js";
 import type { Stream } from "../../src/agent.js";
 import { createMemoryBackend } from "../../src/state/memory-backend.js";
+import { Suspension } from "../../src/engine/interrupt.js";
 
 async function collect(stream: Stream) {
   const events = [];
@@ -29,7 +31,7 @@ function gate() {
 
 it("checks scoped stream signals in core before accepting input", async () => {
   const release = gate();
-  const model = new ScriptedProvider([{ gate: release.promise, text: "done" }]);
+  const model = new MockModel([{ gate: release.promise, text: "done" }]);
   const agent = new Agent({ id: "scoped-signal", model });
   const stream = agent.stream("start", { scope: { userId: "alice" } });
   const done = collect(stream);
@@ -46,7 +48,7 @@ it.each([thread.prepare, thread.started, input.prepare].flatMap(hook => [false, 
     const release = gate();
     let receipt: "pending" | "accepted" | "rejected" = "pending";
     let sent = false;
-    const provider = new ScriptedProvider([{ text: "done" }]);
+    const provider = new MockModel([{ text: "done" }]);
     const agent = new Agent({ id: "signal-admit-" + hook, model: provider });
     const controller = new Controller({
       id: "signal-admit-" + hook,
@@ -105,7 +107,7 @@ it.each([false, true])("accepts cross-stream signals from admission hooks withou
     release = gate();
   let count = 0,
     accepted = 0;
-  const provider = new ScriptedProvider([{ text: "one" }, { text: "two" }]);
+  const provider = new MockModel([{ text: "one" }, { text: "two" }]);
   const agent = new Agent({ id: "signal-cross", model: provider });
   const controller = new Controller({
     id: "signal-cross",
@@ -156,7 +158,7 @@ it.each([false, true])("accepts cross-stream signals from admission hooks withou
 
 it("accepts immediate durable signals, acknowledges during I/O and continues the same stream", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "first", gate: barrier.promise },
     { text: "second" },
   ]);
@@ -209,7 +211,7 @@ it("accepts immediate durable signals, acknowledges during I/O and continues the
 
 it("keeps transient input in context but never in checkpoints", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "one", gate: barrier.promise },
     { text: "two" },
   ]);
@@ -242,7 +244,7 @@ it("keeps transient input in context but never in checkpoints", async () => {
 
 it("delivers concurrent signals without overwriting and rejects unknown targets", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { gate: barrier.promise, text: "one" },
     { text: "done" },
   ]);
@@ -272,7 +274,7 @@ it("delivers concurrent signals without overwriting and rejects unknown targets"
 
 it("preserves acceptance order when durable and transient messages are interleaved", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { gate: barrier.promise, text: "first" },
     { text: "done" },
   ]);
@@ -306,7 +308,7 @@ it("preserves acceptance order when durable and transient messages are interleav
 
 it("reports a failed signal write through execution events after acknowledging receipt", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { gate: barrier.promise, text: "first" },
     { text: "done" },
   ]);
@@ -342,7 +344,7 @@ it("reports a failed signal write through execution events after acknowledging r
 });
 
 it("allows an admitted checkpoint hook to await signal acceptance without deadlock", async () => {
-  const provider = new ScriptedProvider([{ text: "done" }]);
+  const provider = new MockModel([{ text: "done" }]);
   const agent = new Agent({ id: "signal-hook", model: provider });
   let sent = false,
     armed = false;
@@ -381,7 +383,7 @@ it("acknowledges messages without waiting for serialized commit callbacks", asyn
   const modelGate = gate(),
     callbackGate = gate(),
     entered = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "first", gate: modelGate.promise },
     { text: "done" },
   ]);
@@ -443,7 +445,7 @@ it("acknowledges messages without waiting for serialized commit callbacks", asyn
 
 it("keeps a published signal pending when a postcommit hook fails", async () => {
   const modelGate = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { text: "first", gate: modelGate.promise },
   ]);
   const agent = new Agent({ id: "signal-postcommit", model: provider });
@@ -504,7 +506,7 @@ it("keeps a published signal pending when a postcommit hook fails", async () => 
 it("reports failed admission after accepting a buffered signal", async () => {
   const agent = new Agent({
     id: "signal-admission-fail",
-    model: new ScriptedProvider([]),
+    model: new MockModel([]),
   });
   const controller = new Controller({
     id: "signal-admission-fail",
@@ -539,7 +541,7 @@ it("reports failed admission after accepting a buffered signal", async () => {
 it("rejects signals at the closed completion boundary instead of acknowledging lost input", async () => {
   const agent = new Agent({
     id: "signal-terminal",
-    model: new ScriptedProvider([{ text: "done" }]),
+    model: new MockModel([{ text: "done" }]),
   });
   let rejection: unknown;
   const controller = new Controller({
@@ -574,7 +576,7 @@ it("rejects signals at the closed completion boundary instead of acknowledging l
 
 it("preserves concurrently committed plugin state and arrivals during message preparation", async () => {
   const barrier = gate();
-  const provider = new ScriptedProvider([
+  const provider = new MockModel([
     { gate: barrier.promise, text: "first" },
     { text: "second" },
     { text: "done" },
@@ -590,7 +592,8 @@ it("preserves concurrently committed plugin state and arrivals during message pr
         setup(tessar) {
           const state = tessar.state.define({
             namespace: "counter",
-            schemaVersion: 1,
+            version: 1,
+            schema: z.object({ value: z.number() }),
             initial: { value: 0 },
           });
           tessar.hook(message.prepare, async (event, context) => {
@@ -639,6 +642,37 @@ it("preserves concurrently committed plugin state and arrivals during message pr
     ).toHaveLength(1);
   } finally {
     barrier.resolve();
+    await controller.dispose();
+  }
+});
+
+it("a suspension before admission fails the admission, so a signal waiting for it settles", async () => {
+  // Only engine code throws Suspension; a hook stands in for a pre-admission path that would, to pin the handling.
+  const provider = new MockModel([{ text: "unused" }]);
+  const agent = new Agent({ id: "pre-admission-suspension", model: provider });
+  const controller = new Controller({
+    id: "pre-admission-suspension",
+    agent,
+    plugins: [{
+      id: "suspend-before-admission",
+      setup(tessar) {
+        tessar.hook(input.prepare, async () => {
+          await agent.sendSignal({ streamId: "target", content: "waiting for admission" });
+          throw new Suspension();
+        });
+      },
+    }],
+  });
+  await controller.initialize();
+  try {
+    const events = await Promise.race([
+      collect(agent.stream("start", { id: "target" })),
+      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 1000)),
+    ]);
+    expect(events === "hung" ? events : events.map((event) => event.type)).toContain(streamEvents.error);
+    await vi.waitFor(() => expect(controller.diagnostics.map((entry) => entry.message)).toContain("Execution ended before accepting signal input"));
+    expect(provider.calls).toHaveLength(0);
+  } finally {
     await controller.dispose();
   }
 });

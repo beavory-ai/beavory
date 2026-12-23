@@ -18,11 +18,11 @@ This agent answers questions about orders by calling a tool you wrote:
 ```ts
 // agent.ts
 import { Agent } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { OpenAIChat } from "@tessar/openai";
 import { z } from "zod";
 
-const getOrder = createTool({
+const getOrder = defineTool({
   name: "get_order",
   description: "Look up an order by its number.",
   inputSchema: z.object({ orderId: z.string() }),
@@ -40,8 +40,8 @@ const support = new Agent({
 });
 
 const result = await support.generate("Where is order 42?");
-console.log(result.status); // "completed"
-for (const message of result.output) {
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text); // "Order 42 has shipped and should arrive on Friday."
   }
@@ -56,18 +56,18 @@ Here is what happens when `generate()` runs:
 2. The model answers with a tool call: `get_order` with `{ "orderId": "42" }`. Tessar checks the arguments against `inputSchema`, runs `execute` and sends its return value back to the model as a tool message.
 3. The model now has what it needs and answers in text. Because it asked for no more tools, the run ends with status `"completed"`.
 
-Each model request, together with the tools it asked for, is a **turn**. The whole run, from the question to the final answer, is an **execution**. `result.output` holds every message the execution produced, in order:
+Each model request, together with the tools it asked for, is a **turn**. The whole run, from the question to the final answer, is an **execution**. `result.messages` holds every message the execution produced, in order:
 
 ```ts
-// result.output →
+// result.messages →
 // [
-//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", name: "get_order", arguments: { orderId: "42" } }] },
+//   { role: "assistant", content: [{ type: "tool-call", toolCallId: "...", toolName: "get_order", arguments: { orderId: "42" } }] },
 //   { role: "tool", content: [{ type: "data", data: { orderId: "42", status: "shipped", eta: "Friday" } }] },
 //   { role: "assistant", content: [{ type: "text", text: "Order 42 has shipped and should arrive on Friday." }] },
 // ]
 ```
 
-There is no single answer string on the result: read the text parts, as the loop above does. The input question is not part of `output`.
+There is no single answer string on the result: read the text parts, as the loop above does. The input question is not part of `messages`.
 
 ## When to use Tessar
 
@@ -109,7 +109,7 @@ The model is any object that implements `ModelAdapter`. `@tessar/openai` provide
 
 ### Tools
 
-A tool is a function the model can ask to call. `createTool()` from `@tessar/core/tool` takes a `name`, a `description` the model reads to decide when to call it, a zod `inputSchema` and an `execute` function. Optional fields add an `outputSchema`, and a `resumeSchema` with `resume` for tools that wait for a person.
+A tool is a function the model can ask to call. `defineTool()` from `@tessar/core/tool` takes a `name`, a `description` the model reads to decide when to call it, a zod `inputSchema` and an `execute` function. Optional fields add an `outputSchema`, and a `responseSchema` with `resume` for tools that wait for a person.
 
 When the model's arguments do not match `inputSchema`, `execute` does not run. The model gets the validation error as the tool result and can try again. When `execute` throws, the model gets `Tool failed: <message>` and the run continues, so a failing tool does not fail the execution. [Tools](tools.md) covers results, errors and approvals.
 
@@ -178,7 +178,7 @@ export class ToolLogPlugin implements Plugin {
 
   setup(tessar: PluginContext): void {
     tessar.hook(tool.start, event => {
-      console.log(`calling ${event.payload.name}`, event.payload.arguments);
+      console.log(`calling ${event.payload.toolName}`, event.payload.arguments);
     });
   }
 }
@@ -192,8 +192,9 @@ An Agent decides its own steps. When you want to fix the order yourself, use `@t
 
 ```ts
 import { END, Graph, last } from "@tessar/graph";
+import { z } from "zod";
 
-export const report = new Graph({ id: "report", state: { topic: last<string>(), summary: last<string>() } })
+export const report = new Graph({ id: "report", state: { topic: last(z.string()), summary: last(z.string().optional()) } })
   .node("research", state => ({ summary: `Notes about ${state.topic}` }))
   .edge("research", END)
   .start("research");
@@ -251,8 +252,11 @@ An execution ends with one of these statuses on `stream.end` and on the `generat
 | `completed` | The model gave a final answer. |
 | `stopped` | A limit or a hook ended the run early. `reason` says why, for example `MaxTurns`. |
 | `suspended` | A tool or hook is waiting for an answer, such as a person's approval. Resume it with that answer. |
-| `failed` | Something broke, such as the model request. `error` has the details. `generate()` throws when the model request fails. |
-| `cancelled` | The run was aborted, for example through the `signal` option. `generate()` throws the abort error instead of returning. |
+| `failed` | Something broke, such as the model request. `error` has the details. |
+| `cancelled` | The run was aborted, for example through the `signal` option. |
+| `interrupted` | A tool was running when the execution stopped, so its outcome is unknown. Recover or abort it. |
+
+`generate()` resolves with every one of these; it throws only when nothing ran or the outcome couldn't be recorded, so check `result.status`.
 
 ## Who owns what
 

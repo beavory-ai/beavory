@@ -13,6 +13,7 @@ description: The TypeScript API of @tessar/server — the Tessar runtime, the st
 import { Agent, Controller } from "@tessar/core";
 import { OpenAIChat } from "@tessar/openai";
 import { END, Graph, last, MemoryGraphStore } from "@tessar/graph";
+import { z } from "zod";
 import { Tessar } from "@tessar/server";
 
 const model = new OpenAIChat({
@@ -21,7 +22,7 @@ const model = new OpenAIChat({
 });
 const assistant = new Agent({ id: "assistant", model });
 const support = new Controller({ id: "support", agent: new Agent({ id: "support-agent", model }) });
-const review = new Graph({ id: "review", state: { text: last<string>() } })
+const review = new Graph({ id: "review", state: { text: last(z.string()) } })
   .node("check", () => ({}))
   .edge("check", END)
   .start("check");
@@ -60,8 +61,10 @@ The runtime registry. It owns the registered Controllers and independent Agents 
 ### Constructor
 
 ```ts
-new Tessar<User = unknown>(options: TessarOptions<User>)
+new Tessar(options: TessarOptions)
 ```
+
+`Tessar` infers its registrations from `options`, so `getAgent()` and `getGraph()` are typed by registered ID, and it infers `User` from `server.auth.provider` (`any` without `auth`). Write no type arguments. A parameter typed as plain `Tessar` takes every instance.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -93,16 +96,25 @@ The constructor starts initializing every registered Controller in the backgroun
 | Name | Type | Description |
 | --- | --- | --- |
 | `server` | `Readonly<ServerOptions<User>>` | The frozen `server` options. Hosts and adapters read them from here. |
+| `"~types"` | `TessarTypes` | Type-only, absent at runtime: each registered Agent's context input and output, interrupts, resume `answer` (the interrupt and the responseSchema's input) and tools (`input`, `output`, `progress`), and each graph's `input`, `state`, `context`, `interrupt` and `answer`, by ID. `@tessar/client` reads it through its `Register`. |
 
 ### Methods
 
 #### getAgent()
 
 ```ts
-getAgent(id: string): Agent
+getAgent(id): Agent
 ```
 
-Returns a registered Agent, whether it came from `agents` or from a Controller. Throws `AgentNotFound` if no Agent has this ID.
+Returns a registered Agent, whether it came from `agents` or from a Controller, typed as that Agent: `tessar.getAgent("support").generate()` takes its context and returns its outcome. A literal `id` must be a registered ID; an unknown literal ID is a compile error. An `id` typed as `string`, such as a request parameter, compiles and returns the union of the registered Agents. At runtime an unknown ID throws `AgentNotFound`.
+
+#### listAgents()
+
+```ts
+listAgents(): readonly Agent[]
+```
+
+Returns every registered Agent once: the Controllers' Agents, then those from `agents`, each in registration order.
 
 #### getController()
 
@@ -115,10 +127,10 @@ Returns a registered Controller by its Controller ID. Throws `ControllerNotFound
 #### getGraph()
 
 ```ts
-getGraph(id: string): GraphRegistration
+getGraph(id): GraphRegistration
 ```
 
-Returns the `{ graph, store }` registration for a graph ID. Throws `GraphNotFound` if none matches.
+Returns the `{ graph, store }` registration for a graph ID, with the graph's type kept, so `getGraph("triage").graph.run()` takes that graph's input. An unknown literal ID is a compile error, and an `id` typed as `string` returns any registered registration; at runtime an unknown ID throws `GraphNotFound`.
 
 #### listGraphs()
 
@@ -257,7 +269,7 @@ class CookieAuth implements AuthProvider<User> {
   }
 }
 
-export default new Tessar<User>({
+export default new Tessar({
   agents: [assistant],
   server: {
     auth: {
@@ -282,12 +294,12 @@ A `provider` without an `authenticate` function, a non-function callback or an u
 ### AuthProvider
 
 ```ts
-interface AuthProvider<User = unknown> {
+interface AuthProvider<User extends object = object> {
   authenticate(request: Request): User | null | Promise<User | null>;
 }
 ```
 
-Return the user as an object, or `null` when credentials are missing or invalid. The request is a clone, so reading its body does not consume the route's body.
+Return the user as an object, or `null` when credentials are missing or invalid. `User` must be an object type, so `AuthProvider<string>` does not compile. `Tessar` infers `User` from the provider, and `authorize` and `scope` receive it typed. `JwtAuth`, `GoogleAuth` and `ClerkAuth` type it as the output of their optional `claimsSchema`, or as their claims type without one; see [Validate and type the claims](../docs/server/auth.md#validate-and-type-the-claims). The request is a clone, so reading its body does not consume the route's body.
 
 ### AuthorizationContext
 
@@ -333,6 +345,7 @@ try {
 | `InvalidConfiguration` | `Tessar`, adapter constructors and `listen()` with invalid options | 400 |
 | `AgentNotFound`, `ControllerNotFound`, `GraphNotFound` | `getAgent()`, `getController()`, `getGraph()` | 404 |
 | `SessionsNotSupported` | Session, thread and record routes for an Agent without a Controller | 404 |
+| `GraphRunConflict` | The graph run abort route, for a run this server is not executing | 409 |
 | `AlreadyListening` | A second `listen()` | — |
 | `Disposed` | `listen()`, `init()` and requests after shutdown | 503 |
 | `Unauthorized`, `Forbidden`, `InvalidAuthResult` | Authentication, as above | 401, 403, 500 |
@@ -352,9 +365,10 @@ interface GraphRegistration {
 
 | Type | Shape |
 | --- | --- |
-| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription }`. The constructor also requires the runner methods of a `@tessar/graph` `Graph` (`parseInput`, `streamParsed`, `resumeParsed`, `parseAnswers`), or it throws `InvalidConfiguration`. |
-| `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputSchema: Record<string, unknown> \| null; interruptions: { id; version; responseSchema }[] }`. Served by `GET /api/graphs`. |
-| `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
+| `ServerGraph` | `{ readonly id: string; describe(): ServerGraphDescription; stream(input: unknown, options: ServerGraphCallOptions): AsyncIterable<{ type: string }> }`, which a `@tessar/graph` `Graph` satisfies. Routes call `stream(input, { store, scope, runId, maxSteps, context, signal })` for a run, `stream({ resume: { runId, answers } }, { store, scope, maxSteps, context, signal })` for a resume, and `stream({ recover: { runId } }, { store, scope, maxSteps, context, signal })` for a recover. The constructor throws `InvalidConfiguration` when `describe` or `stream` is missing. |
+| `ServerGraphCallOptions` | `{ store?: ServerGraphStore; scope?: Scope; runId?: string; maxSteps?: number; context: never; signal?: AbortSignal }`: what the routes pass to `stream`. `context` is the request's JSON context, or `undefined`; it is typed `never` so that every `Graph` satisfies `ServerGraph`, whatever context its `contextSchema` takes or requires. |
+| `ServerGraphDescription` | `{ id: string; nodes: string[]; mermaid: string; inputJsonSchema: Record<string, unknown>; contextJsonSchema: Record<string, unknown> \| null; interruptions: { id; version; payloadJsonSchema; responseJsonSchema }[] }`. Served by `GET /api/graphs`. |
+| `ServerGraphStore` | The `GraphStore` methods `create`, `claim`, `renew`, `step`, `finish`, `get`, `list`, `steps`, `delete` and `close`. Tessar never calls `close()`: the store is yours. |
 
 Graph IDs must be non-empty and unique among graphs. See [Serve graphs over HTTP](../docs/graph.md#serve-graphs-over-http) and the [graph routes](http-api.md#graphs).
 

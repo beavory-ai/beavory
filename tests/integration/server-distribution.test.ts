@@ -58,14 +58,14 @@ test("server tarball installs independently and public declarations compile", as
     expect(await readFile(join(project, "node_modules/@tessar/server/LICENSE"), "utf8")).toContain("Apache");
     await writeFile(join(project, "usage.ts"), `
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { ApiKeyAuth } from "@tessar/auth-api-key";
 import { Tessar, TessarServerAdapter } from "@tessar/server";
 import Fastify from "fastify";
 import { TessarServer as FastifyServer } from "@tessar/server/fastify";
 import type { TessarRequestHandler } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new ScriptedProvider([])})], server:{
-  auth: { provider: new ApiKeyAuth({ key: "packed-key", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
+const tessar = new Tessar({ agents: [new Agent({id:"packed",model:new MockModel([])})], server:{
+  auth: { provider: new ApiKeyAuth({ key: "packed-key-of-at-least-thirty-two-bytes", identity: { id: "packed-user" } }), scope: user => ({ userId: user.id }) } } });
 class Adapter extends TessarServerAdapter<{ handler?: TessarRequestHandler }> {
   protected registerHandler(handler: TessarRequestHandler) { this.app.handler = handler; }
 }
@@ -73,12 +73,12 @@ const app: { handler?: TessarRequestHandler } = {};
 const host = new Adapter({ app, tessar });
 await host.init();
 if ((await app.handler!(new Request("http://test/api/agents"))).status !== 401) throw new Error("Auth bypass");
-if ((await app.handler!(new Request("http://test/api/agents", { headers: { authorization: "Bearer packed-key" } }))).status !== 200) throw new Error("Auth failed");
+if ((await app.handler!(new Request("http://test/api/agents", { headers: { authorization: "Bearer packed-key-of-at-least-thirty-two-bytes" } }))).status !== 200) throw new Error("Auth failed");
 await host.shutdown();
 const fastify = Fastify();
 const integrated = new FastifyServer({ app: fastify, tessar, prefix: "/tessar" });
 await integrated.init();
-const result = await fastify.inject({ url: "/tessar/api/agents", headers: { authorization: "Bearer packed-key" } });
+const result = await fastify.inject({ url: "/tessar/api/agents", headers: { authorization: "Bearer packed-key-of-at-least-thirty-two-bytes" } });
 if (result.statusCode !== 200 || result.json()[0].id !== "packed") throw new Error("Fastify adapter failed");
 await fastify.close();
 await tessar.shutdown();
@@ -88,9 +88,9 @@ await tessar.shutdown();
     // A developer starts the standalone host from their own code.
     await writeFile(join(project, "serve.mjs"), `
 import { Agent } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "@tessar/server";
-const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new ScriptedProvider([]) })],
+const tessar = new Tessar({ agents: [new Agent({ id: "packed", model: new MockModel([]) })],
   server: { configure(app) {
     app.register(async plugin => { plugin.get("/health", async () => ({ status: "fastify" })); });
   } },

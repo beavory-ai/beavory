@@ -9,7 +9,7 @@ import {
   type PluginContext,
 } from "@tessar/core";
 import type { TraceRuntime } from "./trace.js";
-import type { ThreadTraceState } from "./types.js";
+import { THREAD_TRACE_SCHEMA, type ThreadTraceState } from "./types.js";
 
 /** Persists Thread Turn counters and observes each execution segment. */
 export function registerLifecycleHooks(
@@ -18,9 +18,10 @@ export function registerLifecycleHooks(
 ): void {
   const { executions, links, update, begin, current, parentTurn, end, finish } =
     tracing;
-  const savedTrace = tessar.state.define<ThreadTraceState>({
+  const savedTrace = tessar.state.define({
     namespace: "trace",
-    schemaVersion: 1,
+    version: 1,
+    schema: THREAD_TRACE_SCHEMA,
     initial: {
       turnCount: 0,
       turnId: "",
@@ -35,7 +36,7 @@ export function registerLifecycleHooks(
       turnId: saved.turnId,
     });
   });
-  tessar.hook(turn.start, async (event, context) => {
+  tessar.hook(turn.start, (event, context) => {
     if (!event.sessionId || !event.payload.turnId) return;
     const link = links.get(event.streamId!);
     if (!link) return;
@@ -45,9 +46,9 @@ export function registerLifecycleHooks(
       turnId: event.payload.turnId,
       turnCount: saved.turnCount + (fresh ? 1 : 0),
     };
+    // Rides the engine's next checkpoint: a commit of its own could fail the Agent.
     context.state.update(savedTrace, value);
     Object.assign(link, value);
-    await context.state.commit();
   });
   tessar.defer(async () => {
     for (const streamId of [...executions.keys()])
@@ -103,24 +104,25 @@ export function registerLifecycleHooks(
       for (const part of message.content)
         if (part.type === "tool-call")
           state.calls.set(part.toolCallId, {
-            name: part.name,
+            name: part.toolName,
             arguments: part.arguments,
           });
     return state;
   };
+  // Tracing never fails the Agent: an unreadable checkpoint only costs trace detail.
+  const readCheckpoint = (
+    context: { thread?: { getCheckpoint(id: string): Promise<Checkpoint | null> } },
+    id: string,
+  ) => context.thread?.getCheckpoint(id).catch(() => null);
   tessar.hook(checkpointHooks.committed, async (event, context) => {
     // Recovery can publish saved tool results before stream.resumed. Open its
     // segment first; normal input.prepare has already installed its counter.
     if (!event.streamId || current(event) || links.has(event.streamId)) return;
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     if (checkpoint?.execution) restore(event, checkpoint.id, checkpoint);
   });
   tessar.hook(stream.resumed, async (event, context) => {
-    const checkpoint = await context.thread?.getCheckpoint(
-      event.payload.checkpointId,
-    );
+    const checkpoint = await readCheckpoint(context, event.payload.checkpointId);
     const state = restore(event, event.payload.checkpointId, checkpoint);
     if (state)
       update(state.root, "agent", {
@@ -137,7 +139,7 @@ export function registerLifecycleHooks(
     const state = current(event);
     if (!state) return;
     state.currentTurn = event.payload.turnId;
-    state.turnStartedAt = event.payload.startedAt ?? event.timestamp;
+    state.turnStartedAt = event.payload.startedAt;
     // Thread numbering is updated at turn.start before a model is selected.
     if (!state.link)
       parentTurn(state, event, event.payload.turnId, event.payload.index);
@@ -174,7 +176,7 @@ export function registerLifecycleHooks(
       event,
       event.payload.status,
       event.payload.error,
-      event.payload.output,
+      event.payload.messages,
       event.payload.endedAt,
     );
   });

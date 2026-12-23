@@ -37,7 +37,8 @@ if (!apiKey || !model) throw new Error("Set OPENAI_API_KEY and OPENAI_MODEL in .
 
 const agent = new Agent({ id: "assistant", model: new OpenAIChat({ apiKey, model }) });
 const result = await agent.generate("Say hello in five words.");
-for (const message of result.output) {
+if (result.status !== "completed") throw new Error(result.error?.message ?? result.status);
+for (const message of result.messages) {
   for (const part of message.content) {
     if (part.type === "text") console.log(part.text);
   }
@@ -50,7 +51,7 @@ Run it:
 node --env-file=.env hello.ts
 ```
 
-It prints the model's greeting, such as `Hello! Nice to meet you.` If it does, Node can run TypeScript, the packages resolve, and your credentials reach the provider. Every example that runs an agent makes real model requests, which can cost money.
+It prints the model's greeting, such as `Hello! Nice to meet you.` If it does, Node can run TypeScript, the packages resolve, and your credentials reach the provider. A failed model request, for example with a wrong key, does not throw from `generate()`: it returns `status: "failed"` with the provider's `error`, so the script throws that error itself. Every example that runs an agent makes real model requests, which can cost money.
 
 What each step did:
 
@@ -191,7 +192,7 @@ OPENAI_MODEL=your-model-id
 
 - **Keep it out of version control.** Add `.env` to `.gitignore`. Commit a `.env.example` with the same names and empty values instead, so others know what to set. Projects made by `tessar new` do both.
 - **Load it when Node starts.** `node --env-file=.env main.ts` loads the file before your code runs. If the file does not exist, Node exits with `.env: not found`. Use `--env-file-if-exists=.env` when the variables may come from the environment instead, as in a container. In code, `process.loadEnvFile(".env")` does the same.
-- **Check the values.** `process.env.OPENAI_MODEL!` only silences TypeScript. If the variable is missing, `new Agent()` throws `model id must be a nonempty string`, which does not name the variable. Check required variables at startup, as `hello.ts` does, so a missing one fails with a message that says what to set.
+- **Check the values.** `process.env.OPENAI_MODEL!` only silences TypeScript. If the variable is missing, `new OpenAIChat()` throws `model id must be a nonempty string`, which does not name the variable. Check required variables at startup, as `hello.ts` does, so a missing one fails with a message that says what to set.
 - **Choose the model in the environment.** `OPENAI_MODEL` is any model ID your account can call. Keeping it out of code lets you change it per environment.
 
 ## Choose a model provider

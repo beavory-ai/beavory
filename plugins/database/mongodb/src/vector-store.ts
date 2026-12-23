@@ -1,17 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
-import { MongoServerError, type Db, type Collection, type Document, type ClientSession } from "mongodb";
-import { canonicalJson, immutable, TessarError, type ModelRef } from "@tessar/core";
+import { type Db, type Collection, type Document, type ClientSession } from "mongodb";
+import { canonicalJson, immutable, requireSchema, TessarError, type JsonObject, type ModelRef, type Page } from "@tessar/core";
 import {
   TessarRagError, type EmbeddingModel, type Content, type Chunk, type VectorStore,
   type VectorCollectionInfo, type VectorRecord, type VectorListOptions, type VectorDelete,
-  type VectorSearchOptions, type VectorSearchResult, type TextSearchOptions, type TextSearchResult,
+  type VectorSearchOptions, type TextSearchOptions, type SearchResult,
 } from "@tessar/rag";
 import { openDatabase, type Database } from "./database.js";
 import { transaction } from "./transaction.js";
-import { MONGO_ERROR_CODE } from "./error-codes.js";
-import { contentsInput, vectorsInput, invalid, keys, nonempty, object, predicate, filterTokens, top, textTerms } from "./vector-validation.js";
+import { createNativeTextIndex, createSearchIndex, initializeVectorSchema } from "./schema.js";
+import type { z } from "zod";
+import {
+  callOptions, contentsInput, cursorSequence, encodeCursor, listLimit, parseMetadata, vectorsInput,
+  INVALID_CONFIGURATION, invalid, keys, nonempty, object, predicate, filterTokens, queryText, top, textTerms,
+} from "./vector-validation.js";
+import { DISPOSED } from "./closed.js";
 
-const INVALID_CONFIGURATION = "InvalidConfiguration";
 const VECTOR_INDEX = "tessar_vector";
 const BM25_INDEX = "tessar_bm25";
 /** MongoDB's `$vectorSearch` accepts at most 10000 ANN candidates. */
@@ -23,22 +27,16 @@ const BM25_TEXT_MAPPING = {
   indexOptions: "offsets", store: true, norms: "include",
 } as const;
 
-export interface MongoDBVectorStoreOptions {
+export interface MongoDBVectorStoreOptions<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata> {
   database: Db;
   embedding: EmbeddingModel;
   namespace?: string;
   collection?: string;
+  /** Parses each content's metadata on insert; the store saves and returns the schema's output. */
+  metadataSchema?: z.ZodType<Metadata, MetadataInput>;
 }
 
-export interface NativeSearchResult {
-  id: string;
-  createdAt: string;
-  content: Content | Chunk;
-  /** MongoDB textScore relevance; larger is better, not BM25 or cosine similarity. */
-  score: number;
-}
-
-interface Metadata {
+interface CollectionInfo {
   _id: string;
   model: string;
   dimensions: number | null;
@@ -63,21 +61,24 @@ interface SearchIndex {
   statusDetail?: { status?: string; queryable?: boolean; mainIndex?: { status?: string; queryable?: boolean; definitionVersion?: { version?: number } } }[];
 }
 
-export class MongoDBVectorStore implements VectorStore {
+export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, MetadataInput extends JsonObject = Metadata>
+  implements VectorStore<Metadata, MetadataInput> {
   readonly #database: Database;
   readonly #embedding: EmbeddingModel;
   readonly #model: Readonly<ModelRef>;
   readonly #collection: string;
   readonly #data: Collection<Row>;
-  readonly #metadata: Collection<Metadata>;
+  readonly #metadata: Collection<CollectionInfo>;
+  readonly #metadataSchema?: z.ZodType<Metadata, MetadataInput>;
   #initializing?: Promise<void>;
   #nativeInitializing?: Promise<unknown>;
   #closed = false;
 
-  constructor(options: MongoDBVectorStoreOptions) {
+  constructor(options: MongoDBVectorStoreOptions<Metadata, MetadataInput>) {
     try {
       object(options, "vector store options");
-      keys(options, ["database", "embedding", "namespace", "collection"]);
+      keys(options, ["database", "embedding", "namespace", "collection", "metadataSchema"]);
+      requireSchema(options.metadataSchema, "metadataSchema");
       nonempty(options.collection === undefined ? "default" : options.collection, "collection");
       this.#database = openDatabase(options);
       if (!options.embedding || typeof options.embedding.embedDocuments !== "function" || typeof options.embedding.embedQuery !== "function")
@@ -93,21 +94,23 @@ export class MongoDBVectorStore implements VectorStore {
       throw error;
     }
     this.#embedding = options.embedding;
+    this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
     const prefix = this.#database.prefix;
-    this.#metadata = options.database.collection<Metadata>(prefix + "tessar_vector_collections");
+    this.#metadata = options.database.collection<CollectionInfo>(prefix + "tessar_vector_collections");
     this.#data = options.database.collection<Row>(prefix + "tessar_v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40));
   }
 
   async info(): Promise<VectorCollectionInfo> {
+    this.#assertOpen();
     await this.#init();
     const metadata = await this.#saved();
     return { collection: this.#collection, model: this.#model, dimensions: metadata.dimensions };
   }
 
-  async insert(input: readonly (Content | Chunk)[]): Promise<string[]> {
+  async insert(input: readonly (Content<MetadataInput> | Chunk<MetadataInput>)[]): Promise<string[]> {
     this.#assertOpen();
-    const contents = contentsInput(input);
+    const contents = await parseMetadata(contentsInput(input), this.#metadataSchema);
     const tokens = contents.map(filterTokens);
     if (!contents.length) return [];
     this.#assertModel();
@@ -132,43 +135,50 @@ export class MongoDBVectorStore implements VectorStore {
     return rows.map(row => row._id);
   }
 
-  async get(id: string): Promise<VectorRecord | null> {
+  async get(id: string): Promise<VectorRecord<Metadata> | null> {
     this.#assertOpen(); nonempty(id, "record id");
     await this.#init();
     const row = await this.#data.findOne({ _id: id });
-    return row ? record(row) : null;
+    return row ? record<Metadata>(row) : null;
   }
 
-  async list(options: VectorListOptions = {}): Promise<VectorRecord[]> {
-    this.#assertOpen(); object(options, "list options"); keys(options, ["filter", "limit", "offset"]);
-    const limit = options.limit === undefined ? 100 : options.limit, offset = options.offset === undefined ? 0 : options.offset;
-    if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 1000
-      || typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0)
-      invalid("Require integer limit 1..1000 and nonnegative safe integer offset");
-    const filter = options.filter === undefined ? {} : { filterTokens: { $all: predicate(options.filter) } };
+  async list(options: VectorListOptions<Metadata> = {}): Promise<Page<VectorRecord<Metadata>>> {
+    this.#assertOpen();
+    const { limit, filter } = callOptions(() => {
+      object(options, "list options"); keys(options, ["filter", "limit", "cursor"]);
+      if (options.cursor !== undefined && typeof options.cursor !== "string") invalid("cursor must be a string");
+      return { limit: listLimit(options.limit), filter: options.filter === undefined ? {} : { filterTokens: { $all: predicate(options.filter) } } };
+    });
+    const after = options.cursor === undefined ? 0 : cursorSequence(options.cursor, this.#collection);
     await this.#init();
-    return (await this.#data.find(filter).sort({ sequence: 1 }).skip(offset).limit(limit).toArray()).map(record);
+    // One extra row tells whether another page exists.
+    const rows = await this.#data.find({ ...filter, sequence: { $gt: after } }).sort({ sequence: 1 }).limit(limit + 1).toArray();
+    return page(rows, limit, this.#collection);
   }
 
-  async delete(selector: VectorDelete): Promise<number> {
-    this.#assertOpen(); object(selector, "delete selector"); keys(selector, ["ids", "filter"]);
-    if (Object.hasOwn(selector, "ids") === Object.hasOwn(selector, "filter")) invalid("Delete requires exactly one of ids or filter");
-    let filter;
-    if (Object.hasOwn(selector, "ids")) {
+  async delete(selector: VectorDelete<Metadata>): Promise<number> {
+    this.#assertOpen();
+    const filter = callOptions(() => {
+      object(selector, "delete selector"); keys(selector, ["ids", "filter"]);
+      if (Object.hasOwn(selector, "ids") === Object.hasOwn(selector, "filter")) invalid("Delete requires exactly one of ids or filter");
+      if (!Object.hasOwn(selector, "ids")) return { filterTokens: { $all: predicate(selector.filter) } };
       if (!Array.isArray(selector.ids) || !selector.ids.length) invalid("Delete IDs must be a nonempty array");
       const ids = Array.from(selector.ids); for (const id of ids) nonempty(id, "record id");
-      filter = { _id: { $in: ids } };
-    } else filter = { filterTokens: { $all: predicate(selector.filter) } };
+      return { _id: { $in: ids } };
+    });
     await this.#init();
     return (await this.#data.deleteMany(filter)).deletedCount;
   }
 
-  async search(query: string, options: VectorSearchOptions = {}): Promise<VectorSearchResult[]> {
-    this.#assertOpen(); nonempty(query, "search query"); object(options, "search options"); keys(options, ["topK", "score_threshold", "filter"]);
-    const topK = top(options.topK), threshold = options.score_threshold;
-    if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
-      invalid("score_threshold must be a finite number between -1 and 1");
-    const tokens = options.filter === undefined ? [] : predicate(options.filter);
+  async search(query: string, options: VectorSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
+    this.#assertOpen(); queryText(query, "search query");
+    const { topK, threshold, tokens } = callOptions(() => {
+      object(options, "search options"); keys(options, ["topK", "scoreThreshold", "filter"]);
+      const topK = top(options.topK), threshold = options.scoreThreshold;
+      if (threshold !== undefined && (typeof threshold !== "number" || !Number.isFinite(threshold) || threshold < -1 || threshold > 1))
+        invalid("scoreThreshold must be a finite number between -1 and 1");
+      return { topK, threshold, tokens: options.filter === undefined ? [] : predicate(options.filter) };
+    });
     await this.#init();
     const { dimensions } = await this.#saved();
     if (dimensions === null || !await this.#data.findOne({})) return [];
@@ -183,7 +193,7 @@ export class MongoDBVectorStore implements VectorStore {
     this.#assertOpen(); this.#assertModel();
     if (vector!.length !== dimensions) invalid("Query embedding has different dimensions from the collection");
     // Filtered search ranks the matching subset exactly, like the SQL backends; ANN prefilters can miss matches.
-    const approximate = !tokens.length && topK <= MAX_VECTOR_CANDIDATES;
+    const approximate = !tokens.length;
     const results = await this.#scored([
       {
         $vectorSearch: {
@@ -200,7 +210,7 @@ export class MongoDBVectorStore implements VectorStore {
       .filter(row => threshold === undefined || row.score >= threshold);
   }
 
-  async searchBM25(query: string, options: TextSearchOptions = {}): Promise<TextSearchResult[]> {
+  async searchText(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
     await this.#searchIndex(BM25_INDEX, "search", {
@@ -224,10 +234,10 @@ export class MongoDBVectorStore implements VectorStore {
     ]);
   }
 
-  async searchNative(query: string, options: TextSearchOptions = {}): Promise<NativeSearchResult[]> {
+  async searchNative(query: string, options: TextSearchOptions<Metadata> = {}): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen(); const { terms, topK, tokens } = textOptions(query, options);
     await this.#init();
-    if (!this.#nativeInitializing) this.#nativeInitializing = this.#data.createIndex({ text: "text" }, { name: "tessar_native", default_language: "none" })
+    if (!this.#nativeInitializing) this.#nativeInitializing = createNativeTextIndex(this.#data)
       .catch(error => { this.#nativeInitializing = undefined; throw error; });
     await this.#nativeInitializing;
     if (!terms.length) return [];
@@ -240,13 +250,13 @@ export class MongoDBVectorStore implements VectorStore {
 
   async close(): Promise<void> { this.#closed = true; }
 
-  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", "InvalidState"); }
+  #assertOpen(): void { if (this.#closed) invalid("Vector store is closed", DISPOSED); }
   #assertModel(): void {
     if (canonicalJson(identity(this.#embedding.ref)) !== canonicalJson(this.#model))
       invalid("Embedding model identity changed after opening the collection", INVALID_CONFIGURATION);
   }
 
-  async #saved(session?: ClientSession): Promise<Metadata> {
+  async #saved(session?: ClientSession): Promise<CollectionInfo> {
     const metadata = await this.#metadata.findOne({ _id: this.#collection }, { session });
     if (!metadata || metadata.model !== canonicalJson(this.#model)) invalid("Existing collection has a different embedding model", INVALID_CONFIGURATION);
     return metadata;
@@ -255,11 +265,7 @@ export class MongoDBVectorStore implements VectorStore {
   async #init(): Promise<void> {
     this.#assertOpen();
     if (!this.#initializing) this.#initializing = (async () => {
-      for (const collection of [this.#metadata, this.#data]) {
-        try { await this.#database.database.createCollection(collection.collectionName); }
-        catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
-      }
-      await this.#data.createIndex({ sequence: 1 }, { name: "tessar_sequence", unique: true });
+      await initializeVectorSchema(this.#database, { metadata: this.#metadata, data: this.#data });
       await this.#metadata.updateOne({ _id: this.#collection }, {
         $setOnInsert: {
           model: canonicalJson(this.#model), dimensions: null, sequence: 0,
@@ -283,8 +289,7 @@ export class MongoDBVectorStore implements VectorStore {
     const list = async () => (await this.#data.listSearchIndexes(name).toArray() as SearchIndex[]).find(index => index.name === name);
     let existing = await list();
     if (!existing) {
-      try { await this.#data.createSearchIndex({ name, type, definition }); }
-      catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.INDEX_ALREADY_EXISTS)) throw error; }
+      await createSearchIndex(this.#data, name, type, definition);
       existing = await list();
     }
     const actualType = existing?.type ?? (Array.isArray(existing?.latestDefinition?.fields) ? "vectorSearch" : "search");
@@ -296,7 +301,7 @@ export class MongoDBVectorStore implements VectorStore {
       invalid("MongoDB Search index is not yet ready; retry explicitly after it finishes building", "InvalidState");
   }
 
-  async #scored(pipeline: Document[]): Promise<NativeSearchResult[]> {
+  async #scored(pipeline: Document[]): Promise<SearchResult<Metadata>[]> {
     this.#assertOpen();
     const hits = await this.#data.aggregate<{ _id: string; score: number }>(pipeline).toArray();
     if (!hits.length) return [];
@@ -306,7 +311,7 @@ export class MongoDBVectorStore implements VectorStore {
     return hits.flatMap(hit => {
       const row = current.get(hit._id); if (!row) return [];
       if (typeof hit.score !== "number" || !Number.isFinite(hit.score)) invalid("Search returned a nonfinite score");
-      return [{ id: row._id, createdAt: row.createdAt, content: JSON.parse(row.content) as Content | Chunk, score: hit.score }];
+      return [{ id: row._id, createdAt: row.createdAt, content: JSON.parse(row.content) as Content<Metadata> | Chunk<Metadata>, score: hit.score }];
     });
   }
 }
@@ -314,10 +319,19 @@ export class MongoDBVectorStore implements VectorStore {
 function identity(ref: Readonly<ModelRef>): ModelRef {
   return { providerId: ref.providerId, modelId: ref.modelId, ...(ref.connectionId === undefined ? {} : { connectionId: ref.connectionId }) };
 }
-function record(row: Row): VectorRecord {
-  return { id: row._id, createdAt: row.createdAt, content: JSON.parse(row.content) as Content | Chunk, vector: row.vector };
+/** A page from up to `limit + 1` rows in sequence order; the extra row only shows that another page exists. */
+function page<Metadata extends JsonObject>(rows: readonly Row[], limit: number, collection: string): Page<VectorRecord<Metadata>> {
+  const items = rows.slice(0, limit);
+  return { items: items.map(row => record<Metadata>(row)), nextCursor: rows.length > limit ? encodeCursor(collection, items.at(-1)!.sequence) : null };
 }
-function textOptions(query: string, options: TextSearchOptions) {
-  const terms = textTerms(query); object(options, "text search options"); keys(options, ["topK", "filter"]);
-  return { terms, topK: top(options.topK), tokens: options.filter === undefined ? [] : predicate(options.filter) };
+
+function record<Metadata extends JsonObject>(row: Row): VectorRecord<Metadata> {
+  return { id: row._id, createdAt: row.createdAt, content: JSON.parse(row.content) as Content<Metadata> | Chunk<Metadata>, vector: row.vector };
+}
+function textOptions(query: string, options: unknown) {
+  const terms = textTerms(query);
+  return callOptions(() => {
+    object(options, "text search options"); keys(options, ["topK", "filter"]);
+    return { terms, topK: top(options.topK), tokens: options.filter === undefined ? [] : predicate(options.filter) };
+  });
 }

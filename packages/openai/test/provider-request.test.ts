@@ -16,30 +16,30 @@ type Protocol = "responses" | "chat-completions";
 function completion(api: Protocol) {
   return api === "responses"
     ? new Response(
-        `event: response.completed\ndata: ${JSON.stringify({
-          type: "response.completed",
-          sequence_number: 1,
-          response: {
-            id: "r1",
-            status: "completed",
-            output: [
-              {
-                type: "message",
-                id: "m1",
-                role: "assistant",
-                content: [
-                  { type: "output_text", text: "answer", annotations: [] },
-                ],
-              },
-            ],
-          },
-        })}\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      )
+      `event: response.completed\ndata: ${JSON.stringify({
+        type: "response.completed",
+        sequence_number: 1,
+        response: {
+          id: "r1",
+          status: "completed",
+          output: [
+            {
+              type: "message",
+              id: "m1",
+              role: "assistant",
+              content: [
+                { type: "output_text", text: "answer", annotations: [] },
+              ],
+            },
+          ],
+        },
+      })}\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    )
     : new Response(
-        `data: ${JSON.stringify({ id: "c1", choices: [{ index: 0, delta: { role: "assistant", content: "answer" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
-        { headers: { "Content-Type": "text/event-stream" } },
-      );
+      `data: ${JSON.stringify({ id: "c1", choices: [{ index: 0, delta: { role: "assistant", content: "answer" }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`,
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
 }
 
 function fixture(api: Protocol, fetcher?: (body: any) => Response) {
@@ -170,15 +170,15 @@ for (const api of ["responses", "chat-completions"] as const) {
     ["connection fields", { baseURL: "https://other.test" }],
     ...(api === "responses"
       ? ([
-          ["background", { background: true }],
-          ["conversation", { conversation: "other" }],
-          ["previous response", { previous_response_id: "r0" }],
-          ["managed compaction", { context_management: [] }],
-        ] as [string, JsonObject][])
+        ["background", { background: true }],
+        ["conversation", { conversation: "other" }],
+        ["previous response", { previous_response_id: "r0" }],
+        ["managed compaction", { context_management: [] }],
+      ] as [string, JsonObject][])
       : ([
-          ["multiple choices", { n: 2 }],
-          ["legacy function call", { function_call: "auto" }],
-        ] as [string, JsonObject][])),
+        ["multiple choices", { n: 2 }],
+        ["legacy function call", { function_call: "auto" }],
+      ] as [string, JsonObject][])),
   ];
   it.each(changes)(
     `${api} rejects %s introduced after normalized validation`,
@@ -206,12 +206,12 @@ for (const api of ["responses", "chat-completions"] as const) {
         sent.push(JSON.parse(init!.body as string));
         return sent.length === 1
           ? new Response('{"error":{"message":"busy"}}', {
-              status: 429,
-              headers: {
-                "Content-Type": "application/json",
-                "retry-after-ms": "1",
-              },
-            })
+            status: 429,
+            headers: {
+              "Content-Type": "application/json",
+              "retry-after-ms": "1",
+            },
+          })
           : completion(api);
       },
     });

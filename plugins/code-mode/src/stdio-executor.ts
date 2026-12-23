@@ -28,10 +28,11 @@ const LINE_END = "\n";
 // Tests run child.ts from source; builds run child.js.
 const CHILD_ENTRY = new URL(`./child${extname(fileURLToPath(import.meta.url))}`, import.meta.url);
 // Message types, duplicated in child.ts because the child cannot import package files.
-const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", done: "done" } as const;
+const MESSAGE = { hello: "hello", ready: "ready", start: "start", call: "call", result: "result", log: "log", done: "done" } as const;
 
 type ChildMessage =
   | { type: typeof MESSAGE.ready }
+  | { type: typeof MESSAGE.log; text: string }
   | { type: typeof MESSAGE.call; id: number; name: string; input: JsonValue }
   | ({ type: typeof MESSAGE.done } & ExecuteResult);
 
@@ -51,6 +52,7 @@ function isChildMessage(message: unknown): message is ChildMessage {
   const m = message as Record<string, unknown>;
   if (m.type === MESSAGE.ready) return true;
   if (m.type === MESSAGE.call) return Number.isInteger(m.id) && typeof m.name === "string" && "input" in m;
+  if (m.type === MESSAGE.log) return typeof m.text === "string";
   if (m.type !== MESSAGE.done || !Array.isArray(m.logs) || !m.logs.every((log) => typeof log === "string")) return false;
   if ("result" in m) return !("error" in m);
   const error = m.error as Record<string, unknown> | null | undefined;
@@ -104,14 +106,14 @@ export class StdioExecutor implements CodeExecutor {
     this.#maxLineLength = maxLineLength;
   }
 
-  async execute(code: string, fns: CodeFunctions, signal: AbortSignal): Promise<ExecuteResult> {
+  async execute(code: string, fns: CodeFunctions, signal: AbortSignal, log?: (text: string) => void): Promise<ExecuteResult> {
     signal.throwIfAborted();
     const launched = this.#launch([...NODE_FLAGS, childSource()]);
     // An abort does not wait for a slow start (an image pull, say); a process that arrives later is killed.
     const child = await new Promise<SandboxProcess>((resolve, reject) => {
       const onAbort = () => {
         reject(signal.reason);
-        launched.then((late) => late.kill(), () => {}).catch(() => {});
+        launched.then((late) => late.kill(), () => { }).catch(() => { });
       };
       signal.addEventListener("abort", onAbort, { once: true });
       launched.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
@@ -135,17 +137,17 @@ export class StdioExecutor implements CodeExecutor {
         finished = true;
         clearTimeout(startup);
         signal.removeEventListener("abort", onAbort);
-        reader.cancel().catch(() => {});
-        writer.abort().catch(() => {});
+        reader.cancel().catch(() => { });
+        writer.abort().catch(() => { });
         drain.abort();
-        child.kill().catch(() => {});
+        child.kill().catch(() => { });
         settle();
       };
       const onAbort = () => finish(() => reject(signal.reason));
       // Stringifies now, so a value JSON cannot encode (BigInt, circular) throws to the caller; one write at a time.
       const send = (message: object) => {
         const bytes = encoder.encode(`${JSON.stringify(message)}${LINE_END}`);
-        writing = writing.then(() => finished ? undefined : writer.write(bytes)).catch(() => {});
+        writing = writing.then(() => finished ? undefined : writer.write(bytes)).catch(() => { });
       };
       const call = async (id: number, name: string, input: JsonValue) => {
         try {
@@ -167,6 +169,10 @@ export class StdioExecutor implements CodeExecutor {
           ready = true;
           clearTimeout(startup);
           send({ type: MESSAGE.start, code, names: Object.keys(fns) });
+          return;
+        }
+        if (message.type === MESSAGE.log) {
+          log?.(message.text);
           return;
         }
         if (message.type === MESSAGE.call) {
@@ -203,7 +209,7 @@ export class StdioExecutor implements CodeExecutor {
       signal.addEventListener("abort", onAbort, { once: true });
       if (signal.aborted) onAbort();
       // The child writes only warnings to stderr; it is read so a full pipe cannot block the child.
-      child.stderr.pipeTo(new WritableStream(), { signal: drain.signal }).catch(() => {});
+      child.stderr.pipeTo(new WritableStream(), { signal: drain.signal }).catch(() => { });
       read().catch((error: unknown) => finish(() => reject(error)));
       child.exited.then(
         ({ exitCode, signal: exitSignal }) => finish(() => reject(exitedError(exitCode, exitSignal))),

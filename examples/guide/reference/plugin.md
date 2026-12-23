@@ -14,7 +14,7 @@ import {
   defineEffect, defineInterruption, tool, ToolDecision,
   type Plugin, type PluginContext,
 } from "@tessar/core";
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
 // Ask a person before the deploy tool runs.
@@ -29,7 +29,7 @@ const Approval = defineInterruption({
       : ToolDecision.deny(`Deploy of ${payload.service} was declined.`),
 });
 
-// External work that must run once per key, even across restarts.
+// External work that must run once per key within a Thread, even across restarts.
 const Deploy = defineEffect({
   id: "deploy.run",
   version: 1,
@@ -51,15 +51,16 @@ export class DeployPlugin implements Plugin {
   readonly version = 1;
 
   setup(tessar: PluginContext): void {
-    const deploys = tessar.state.define<{ count: number }>({
+    const deploys = tessar.state.define({
       namespace: "deploys",
-      schemaVersion: 1,
+      version: 1,
+      schema: z.object({ count: z.number().int() }),
       initial: { count: 0 },
     });
     tessar.interruptions.register(Approval);
     tessar.effects.register(Deploy);
 
-    tessar.tools.register(createTool({
+    tessar.tools.register(defineTool({
       name: "deploy",
       description: "Deploy one service.",
       inputSchema: z.object({ service: z.string() }),
@@ -107,10 +108,10 @@ The `tessar` argument of `setup()`.
 
 | Member | Description |
 | --- | --- |
-| `tools.register(tool)` | Adds a [tool](create-tool.md) under `tool.name`. |
+| `tools.register(tool)` | Adds a [tool](define-tool.md) under `tool.name`. |
 | `models.register(provider)` | Adds a model provider. See [model providers](model-provider.md). |
 | `storage.register(backend)` | Selects the storage backend. See [Storage](storage.md). |
-| `storage.records` | A `RecordStore` on the selected backend. See [records](#storagerecords). |
+| `storage.records` | Typed independent records (`Records`) on the selected backend. See [records](#storagerecords). |
 | `agent.register(agent)` | Registers another Agent this plugin owns. |
 | `state.define(definition)` | Defines checkpointed plugin state. See [plugin state](#plugin-state). |
 | `effects.register(definition)` | Registers a tracked effect. See [effects](#effects). |
@@ -118,7 +119,7 @@ The `tessar` argument of `setup()`.
 | `hook(name, handler, options?)` | Registers a hook. See [hook()](#hook). |
 | `emit(name, payload)` | Dispatches an event. See [emit()](#emit). |
 | `defer(disposer)` | Runs `disposer` when the plugin is disposed. |
-| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. |
+| `registry.register(kind, id, value, version?)` | Registers any other capability that hooks can read with `context.registry`. The value is typed by the kind's `CapabilityMap` entry ([Type plugin tools and interruptions](../plugins/plugins-and-hooks.md#type-plugin-tools-and-interruptions)); a kind without an entry takes `unknown`. |
 
 Every registration is keyed by kind and ID. Registering a key that already exists, from this plugin or another, throws `RegistrationConflict`. The Controller's own Agent and its tools count as registrations too.
 
@@ -133,18 +134,34 @@ A Controller has one backend. Register it during `initialize()`; after that it t
 ### storage.records
 
 ```ts
-storage.records: RecordStore
+storage.records: Records
 ```
 
-Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Use them after `initialize()`; before that every call throws `ControllerNotReady`.
+Independent JSON records on the selected backend, outside conversation history and checkpoints. They do not rewind or fork with a Thread. Each namespace is typed by a definition from `defineRecord`, registered with `define()` here or with the Controller's [`records`](controller.md#constructor) option. Define in `setup()`; `append`, `get` and `list` need an initialized Controller and throw `ControllerNotReady` before.
+
+```ts
+const audit = defineRecord({ namespace: "audit", schema: z.object({ action: z.string() }) });
+tessar.storage.records.define(audit);
+// after ready:
+const row = await tessar.storage.records.append(audit, { data: { action: "login" } }); // row.data: { action: string }
+```
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `append({ id?, namespace, scope?, data })` | `Promise<StoredRecord>` | Stores one record. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. `data` must be JSON. |
-| `get(namespace, id, { scope? })` | `Promise<StoredRecord \| null>` | One record, or `null` when it is missing or outside `scope`. |
-| `list(query: RecordsQuery)` | `Promise<Page<StoredRecord>>` | Records of one namespace, oldest first. |
+| `define(definition)` | `RecordDefinition<S>` | Registers a namespace for this plugin. Defining a namespace that another owner registered with the same schema adds this plugin's own claim; another schema throws `RegistrationConflict`. |
+| `definition(namespace)` | `RecordDefinition \| undefined` | The registered definition of a namespace. |
+| `append(definition, { id?, scope?, data })` | `Promise<StoredRecord<z.output<S>>>` | Parses `data` (`z.input<S>`) with the schema and stores the output, which must be JSON. `id` defaults to a random ID; an ID already used in the namespace throws `RegistrationConflict`. |
+| `get(definition, id, { scope? })` | `Promise<StoredRecord<z.output<S>> \| null>` | One record, or `null` when it is missing or outside `scope`. |
+| `list(definition, { scope?, limit?, cursor? })` | `Promise<Page<StoredRecord<z.output<S>>>>` | Records of one namespace, oldest first. |
 
-`RecordsQuery` is `{ namespace, scope?, limit?, cursor? }`; `append()` takes `AppendRecordOptions`. A `StoredRecord` has `id`, `namespace`, `scope`, `data` and `createdAt`.
+- A definition that is not registered throws `RegistrationConflict`.
+- Data that does not match the schema throws `InvalidData` with `details.target: "record"` and `details.namespace`; nothing is stored.
+- Reads parse every stored row again. A row that no longer matches (written by an older schema or through the backend's untyped port) fails `get` and `list` with `InvalidData`, `details.namespace` and `details.id`, and stays unchanged.
+- Because rows are parsed again, the schema must accept its own output: no transforms that change the type. Otherwise `append` throws `InvalidConfiguration`.
+
+Definitions are registered as capabilities of kind `"record"`, one per owner: the Controller's under the namespace, each plugin's under `pluginId:namespace`, so a namespace stays registered while any owner that defined it is attached. Find a definition with `records.definition(namespace)` or hooks' `registry.list("record")`, not `registry.get("record", namespace)`.
+
+A `StoredRecord<T>` has `id`, `namespace`, `scope`, `data: T` and `createdAt`. Outside a Controller, `createRecords(backend.records)` gives the same methods over a backend; see [Storage](storage.md).
 
 ### agent.register()
 
@@ -212,39 +229,41 @@ The second argument of a hook handler. Which one an event gets is part of its co
 
 | Member | Type | Description |
 | --- | --- | --- |
-| `registry.get(kind, id)` | `T \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
-| `registry.list(kind)` | `readonly T[]` | All captured capabilities of one kind. |
+| `registry.get(kind, id)` | `CapabilityOf<K> \| undefined` | `CapabilityRegistry`: a capability captured for this execution, such as `("agent", "researcher")` or `("tool", "deploy")`. |
+| `registry.list(kind)` | `readonly CapabilityOf<K>[]` | All captured capabilities of one kind. `CapabilityOf<K>` is the kind's `CapabilityMap` entry (core declares `tool`, `state`, `agent` and `record`), or `unknown` without one. |
 | `session` | `SessionHookHandle` | `id`, `scope`, `model`, `thread`, `followUp`, `state`, `isIdle` and `isDisposed` of the Session. Present when the work started through a Session. |
 | `thread` | `ThreadHookHandle` | `id`, `scope`, `snapshot`, `getHistory`, `getCheckpoint`, `listCheckpoints` and `listInterrupts` of the Thread. |
 | `state` | `PluginStateContext` | Plugin state. See [plugin state](#plugin-state). |
-| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. |
-| `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key. See [effects](#effects). |
+| `models.stream(request)` | `AsyncIterable<ModelChunk>` | Calls a model; usage is recorded as an auxiliary model attempt. The adapter's default options apply under `request.options`, which are validated like run options; a stream that ends without an assistant `response` fails with `ProviderError`. |
+| `effects.execute(definition, input, { key })` | `Promise<z.output<O>>` | Runs a registered effect once per key within a Thread. See [effects](#effects). |
 | `events.emit(name, payload)` | `Promise<void>` | Emits a notification event inside the execution. Other kinds throw `InvalidEvent`. |
-| `suspend(definition, payload)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. |
+| `suspend(definition, payload?)` | `SuspendDecision` | Builds a suspend decision for a registered interruption. Return it from the handler. Pass a payload only when the definition has a `payloadSchema`. |
 
 The `session` and `thread` handles are typed capabilities for trusted plugins, not a sandbox. They are never written into events or checkpoints.
 
 ## Plugin state
 
 ```ts
-state.define<T extends JsonValue>(definition: {
+state.define<S extends z.ZodType>(definition: {
   namespace: string;
-  schemaVersion: number;
-  initial: T;
-  migrate?: (value: JsonValue, fromVersion: number) => T;
-  fork?: "copy" | "reset" | ((value: T, context: { sourceThreadId: string; targetThreadId: string }) => T);
-}): PluginStateDefinition<T>
+  version: number;
+  schema: S;
+  initial: z.input<S>;
+  migrate?: (value: unknown, fromVersion: number) => z.input<S>;
+  fork?: "copy" | "reset" | ((value: z.output<S>, context: { sourceThreadId: string; targetThreadId: string }) => z.input<S>);
+}): PluginStateDefinition<S>
 ```
 
-Defines a versioned state namespace owned by this plugin and returns its definition. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
+Defines a versioned state namespace owned by this plugin and returns its definition. The value's type comes from `schema`: you write `z.input<S>` and read `z.output<S>`. Thread state is saved in checkpoints, so it rewinds and forks with the conversation. The [state guide](../docs/state-and-checkpoints.md#plugin-state) shows a full plugin.
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
 | `namespace` (required) | `string` | | Unique within the plugin. |
-| `schemaVersion` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
-| `initial` (required) | `T` | | JSON value used before the first update. |
-| `migrate` | `(value, fromVersion) => T` | | Upgrades data saved with an older `schemaVersion`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
-| `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. |
+| `version` (required) | `number` | | Positive integer. Otherwise `InvalidConfiguration`. |
+| `schema` (required) | `z.ZodType` | | Parses every value written and read. Its output is what is stored, and it must be JSON. Because stored values are parsed again, the schema must accept its own output: no transforms that change the type. Otherwise `InvalidConfiguration` at define. |
+| `initial` (required) | `z.input<S>` | | Value used before the first update. Parsed when the state is defined; a mismatch throws `InvalidData`. |
+| `migrate` | `(value, fromVersion) => z.input<S>` | | Upgrades data saved with an older `version`; the result is parsed with `schema`. Without it, older data throws `PluginStateIncompatible`; so does newer data. |
+| `fork` | `"copy" \| "reset" \| function` | `"copy"` | What a forked Thread gets. A function's result is parsed with `schema`. |
 
 `definePluginState({ pluginId, ...definition })` builds the same definition outside `setup()`. Register it from the plugin whose ID it names: hooks can only use definitions that their plugin registered.
 
@@ -254,13 +273,15 @@ Defines a versioned state namespace owned by this plugin and returns its definit
 
 | Method | Returns | Description |
 | --- | --- | --- |
-| `get(definition)` | `T` | Current value for the current owner (the Thread by default). |
-| `update(definition, value)` | `void` | Sets a new value, or `(previous) => next`. Saved with the next checkpoint. |
+| `get(definition)` | `z.output<S>` | Current value for the current owner (the Thread by default). |
+| `update(definition, value)` | `void` | Sets a new value (`z.input<S>`), or `(previous) => next`. Saved with the next checkpoint. |
 | `commit()` | `Promise<string>` | Writes a checkpoint now and returns its ID. Throws `UnsupportedBoundary` where the execution cannot commit. |
 | `withOwner({ type, id })` | `PluginStateContext` | State owned by one `"thread"`, `"stream"` or `"turn"`. Stream and turn state is dropped when its Stream ends. |
 | `owned({ type, id })` | `{ read, update }` | State owned by an `"agent"` or `"session"`, outside checkpoints. |
 
-`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, schemaVersion }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
+`owned()` uses explicit compare-and-set. `read(definition)` returns `{ value, revision, version }`; `update(definition, expectedRevision, value)` returns `{ value, revision }` and fails with `CommitConflict` if the revision changed. It is not atomic with a Thread checkpoint, and a fork does not rewind it.
+
+Every value written is parsed with the definition's `schema` and the parsed value is stored; every stored value is parsed again when read. A mismatch throws `InvalidData` with `details: { target: "state", namespace, issues }`, where `issues` lists paths and expectations, never values. A write that fails leaves the stored value unchanged. A stored value in a shape the schema no longer accepts, because the schema changed without a new `version`, fails the read the same way.
 
 Using a definition the plugin did not register throws `RegistrationConflict`.
 
@@ -270,7 +291,7 @@ Using a definition the plugin did not register throws `RegistrationConflict`.
 defineEffect<I extends z.ZodType, O extends z.ZodType>(definition: EffectDefinition<I, O>): EffectDefinition<I, O>
 ```
 
-An effect is external work, such as a payment or a deploy, that must happen at most once per key even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
+An effect is external work, such as a payment or a deploy, that must happen at most once per key within a Thread, across its streams and even if the process stops halfway. Define it once, register it with `tessar.effects.register()`, then run it with `context.effects.execute()` from a tool or an execution hook.
 
 | `EffectDefinition` field | Type | Description |
 | --- | --- | --- |
@@ -289,10 +310,13 @@ context.effects.execute(definition, input, { key }): Promise<z.output<O>>
 
 1. Tessar saves that the effect was dispatched, then calls `execute`.
 2. It saves the parsed output and returns it. Calling again with the same key returns the saved output without running `execute`, and without parsing it again.
-3. If `execute` throws, the error is saved and thrown again for that key.
-4. If the outcome is unknown (the process stopped, the execution was cancelled, or storage failed), the next call runs `reconcile`. `completed` saves its output, `safeToRetry` runs `execute` again, and `unknown` or a missing `reconcile` throws `RecoveryRequired`.
+3. If `execute` throws, the error is saved and thrown again for that key. Run from a tool's `execute`, that error is the tool's failure: if the tool does not catch it, the model gets `Tool failed: <message>` and the run continues. Run from a hook, it is the plugin's error and fails the execution.
+4. If `execute` returns but `outputSchema` rejects the output, or the parsed output is not JSON, the error is thrown and nothing is saved as failed: the work already happened, so the key stays dispatched. The next call runs `reconcile` as in step 5; without a `reconcile`, it throws the same validation error again, as the caller's failure like step 3, and does not run `execute`.
+5. If the outcome is unknown (the process stopped, the execution was cancelled, or storage failed), the next call runs `reconcile`. `completed` saves its output, `safeToRetry` runs `execute` again, and `unknown` or a missing `reconcile` throws `RecoveryRequired`.
 
-The same key with different input throws `CommitConflict`. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
+The same key with different input throws `EffectKeyConflict`; like step 3, run from a tool it is that tool's failure. An effect that is not registered, or registered with another version, throws `ResumeIncompatible`.
+
+Effect records are saved in the Thread's checkpoints, so a later `followUp` or stream on the same Thread that runs the same key with the same input gets the saved output. A fork starts with the records saved at its fork point. Tessar does not deduplicate across Threads: for that, send `key` or `operationId` to the external service as its own idempotency key.
 
 ## Interruptions
 
@@ -309,18 +333,18 @@ An interruption lets a decision hook pause an execution until someone answers. D
 | `id` (required) | `string` | Interruption ID, unique per Controller. |
 | `version` (required) | `number` | Positive integer. Otherwise `InvalidConfiguration`. |
 | `responseSchema` (required) | `z.ZodType` | Parses the answer. Its input side is saved on the interrupt as JSON Schema, so it must be representable; otherwise `defineInterruption()` throws `InvalidConfiguration`. |
-| `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()`. Without it, any JSON is accepted. |
+| `payloadSchema` | `z.ZodType<JsonValue>` | Parses the payload passed to `suspend()` (`InvalidData`, `details.target` `"payload"`, on a mismatch). Without it, `suspend(definition)` takes no payload, the stored payload is `null`, and passing one throws `InvalidData`. |
 | `resolve` (required) | `(response, payload) => D` | Turns the parsed answer into the decision the hook would have returned, such as `ToolDecision.allow()`. Must be deterministic. |
 
-The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseSchema`.
+The returned definition also has `responseJsonSchema`, the JSON Schema of the answer. Clients read it from the pending interrupt's `responseJsonSchema`.
 
 - `suspend()` throws `ResumeIncompatible` if the interruption is not registered with the same version.
-- The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or `agent.resume()`.
-- An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidResumeResponse`. The interrupt stays pending.
+- The execution emits `stream.suspended` with the interrupt. Answer with [`session.resume()`](session.md#resume) or [`agent.generate({ resume: { interrupt, value } })`](agent.md#generate).
+- An answer that fails `responseSchema`, or a `resolve` that throws or returns `suspend`, rejects with `InvalidData`. The interrupt stays pending.
 - Resuming an interrupt twice throws `AlreadyResumed`. If the interruption was removed or its version changed, resuming throws `ResumeIncompatible`.
 - After the answer, the decision chain continues with the next handler. The suspending handler does not run again.
 
-Tools ask for input differently, with `context.suspend(payload)` and `resumeSchema`; see [createTool](create-tool.md#suspend-and-resume).
+Tools ask for input differently, with `context.suspend(payload)`, `payloadSchema` and `responseSchema`; see [defineTool](define-tool.md#suspend-and-resume).
 
 ## Custom events
 
@@ -349,7 +373,7 @@ await context.events.emit("deploy.finished", { service: "api", deploymentId: "d-
 | `AnyEvent` | Union of all event names. |
 | `PayloadOf<N>`, `ResultOf<N>`, `ContextOf<N>` | Payload, result and context type of event `N`. |
 | `EventKind` | `"notification" \| "transformation" \| "decision" \| "barrier"`. |
-| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). |
+| `EventEnvelope<P, N>` | The event object: `type`, `payload`, `timestamp` and identity fields from `EventContext` (`controllerId`, `agentId`, `sessionId`, `scope`, `threadId`, `streamId`, `handleId`, `sequence`, `checkpointRevision`). `sequence` never goes down within one handle (`handleId`), but it is not a count or a unique ID: it can skip numbers, because hook-only events use them too, and it can repeat, because `state.changed` shares the number of the event that caused it. The first event you receive need not be 1, and a resume or recover runs on a new handle whose numbers start again. To order events, use `handleId` and `sequence` together with arrival order. Events of a Session itself, such as `session.*`, have no `handleId` and a separate counter per Session. |
 | `StreamEvent` | Union of the envelopes of all events. `session.subscribe()` receives it. |
 
 ## PluginManager

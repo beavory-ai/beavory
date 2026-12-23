@@ -1,22 +1,22 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
-import { createTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
+import { defineTool, Tool, ToolSuspension } from "../../src/tools/tool.js";
 import { AssistantMessage, ToolMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 
 const context = { suspend: (payload: unknown) => new ToolSuspension(payload as never) } as never;
-const PREFIX = "Tool t returned a result that does not match its outputSchema:";
+const PREFIX = "toolOutput does not match its schema:";
 
 it("returns the parsed value", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number().default(1) }),
     execute: async () => ({}),
   });
-  const message = (await tool.execute({}, context)) as ToolMessage;
+  const { message } = (await tool.execute({}, context)) as { message: ToolMessage };
   expect(message.content).toEqual([{ type: "data", data: { n: 1 } }]);
   expect(tool.outputJsonSchema).toMatchObject({
     type: "object",
@@ -27,20 +27,20 @@ it("returns the parsed value", async () => {
 });
 
 it("parses a transform from its input type", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
     execute: async () => ({ n: "2" }),
   });
-  const message = (await tool.execute({}, context)) as ToolMessage;
+  const { message } = (await tool.execute({}, context)) as { message: ToolMessage };
   expect(message.content).toEqual([{ type: "data", data: { n: 2 } }]);
   expect(tool.outputJsonSchema).toMatchObject({ properties: { n: {} }, required: ["n"] });
 });
 
 it("rejects a result that does not match", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -48,7 +48,7 @@ it("rejects a result that does not match", async () => {
     execute: async () => ({ n: "x" }) as never,
   });
   const error = await tool.execute({}, context).catch((error: unknown) => error);
-  expect(error).toMatchObject({ code: "InvalidToolResult" });
+  expect(error).toMatchObject({ code: "InvalidData", details: { target: "toolOutput", tool: "t" } });
   const message = (error as Error).message;
   expect(message.startsWith(PREFIX)).toBe(true);
   expect(message).toContain("n");
@@ -56,7 +56,7 @@ it("rejects a result that does not match", async () => {
 });
 
 const mismatch = async (outputSchema: z.ZodType, result: unknown) => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -64,7 +64,7 @@ const mismatch = async (outputSchema: z.ZodType, result: unknown) => {
     execute: async () => result as never,
   });
   const error = await tool.execute({}, context).catch((error: unknown) => error);
-  expect(error).toMatchObject({ code: "InvalidToolResult" });
+  expect(error).toMatchObject({ code: "InvalidData", details: { target: "toolOutput", tool: "t" } });
   return (error as Error).message.slice(PREFIX.length + 1);
 };
 
@@ -86,7 +86,7 @@ it("names schema fields in an issue path but hides keys that come from the data"
 });
 
 it("rejects a ToolMessage", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -94,13 +94,14 @@ it("rejects a ToolMessage", async () => {
     execute: async () => new ToolMessage("hi") as never,
   });
   await expect(tool.execute({}, context)).rejects.toMatchObject({
-    code: "InvalidToolResult",
-    message: expect.stringMatching(/^Tool t returned a result that does not match its outputSchema:/),
+    code: "InvalidData", details: { target: "toolOutput", tool: "t" },
+    message: expect.stringContaining("expected a value, not a ToolMessage"),
   });
 });
 
 it("does not validate a suspension", async () => {
-  const tool = createTool({
+  const tool = defineTool({
+    payloadSchema: z.json(), responseSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -111,35 +112,37 @@ it("does not validate a suspension", async () => {
 });
 
 it("validates resume results", async () => {
-  const tool = createTool({
+  const tool = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend({}),
     resume: () => ({ n: "x" }) as never,
   });
   await expect(
     Promise.resolve().then(() => tool.resume!("yes", {}, context)),
-  ).rejects.toMatchObject({ code: "InvalidToolResult" });
+  ).rejects.toMatchObject({ code: "InvalidData", details: { target: "toolOutput", tool: "t" } });
 });
 
 it("validates a resume response that is the result", async () => {
-  const tool = createTool({
+  const tool = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.unknown(),
+    responseSchema: z.unknown(),
     execute: (_input, context) => context.suspend({}),
   });
-  await expect(tool.resume!({ n: "x" }, {}, context)).rejects.toMatchObject({ code: "InvalidToolResult" });
-  expect(await tool.resume!({ n: 1 }, {}, context)).toEqual({ n: 1 });
+  await expect(tool.resume!({ n: "x" }, {}, context)).rejects.toMatchObject({ code: "InvalidData", details: { target: "toolOutput", tool: "t" } });
+  expect(await tool.resume!({ n: 1 }, {}, context)).toMatchObject({ output: { n: 1 } });
 });
 
 it("adds no resume to a tool with only an outputSchema", () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -150,19 +153,19 @@ it("adds no resume to a tool with only an outputSchema", () => {
 });
 
 it("no output schema keeps today's behavior", async () => {
-  const tool = createTool({
+  const tool = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     execute: async () => new ToolMessage("hi"),
   });
-  expect(await tool.execute({}, context)).toBeInstanceOf(ToolMessage);
+  expect(await tool.execute({}, context)).toMatchObject({ message: expect.any(ToolMessage), output: null });
   expect(tool.outputJsonSchema).toBeUndefined();
 });
 
 it("reports an invalid result to the model as a tool failure without retrying", async () => {
   let calls = 0;
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -173,12 +176,16 @@ it("reports an invalid result to the model as a tool failure without retrying", 
       return { n: "x" } as never;
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { t },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
+          ]))
+        }
+      },
       { text: "done" },
     ],
   });
@@ -190,35 +197,39 @@ it("reports an invalid result to the model as a tool failure without retrying", 
     const text = (sent.content as { type: string; text: string }[])[0]!.text;
     expect(text.startsWith("Tool failed: " + PREFIX)).toBe(true);
     const records = await harness.records(result.streamId);
-    expect(records.tools[0]).toMatchObject({ status: "failed", error: { code: "InvalidToolResult" } });
+    expect(records.tools[0]).toMatchObject({ status: "failed", error: { code: "InvalidData", details: { target: "toolOutput", tool: "t" } } });
   } finally {
     await harness.dispose();
   }
 });
 
-it("checks a resumed value of a tool without resume or resumeSchema", async () => {
+it("checks a resumed value of a tool without resume", async () => {
   const resumed = async (value: unknown) => {
-    const t = createTool({
+    const t = defineTool({
+      payloadSchema: z.json(), responseSchema: z.json(),
       name: "t",
       description: "d",
       inputSchema: z.object({}),
       outputSchema: z.object({ n: z.number().default(1) }),
       execute: (_input, context) => context.suspend({}),
     });
-    expect(t.resume).toBeUndefined();
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       tools: { t },
       modelScripts: [
-        { response: { message: MessageCodec.encode(new AssistantMessage([
-          { type: "tool-call", name: "t", toolCallId: "call", arguments: {} },
-        ])) } },
+        {
+          response: {
+            message: MessageCodec.encode(new AssistantMessage([
+              { type: "tool-call", toolName: "t", toolCallId: "call", arguments: {} },
+            ]))
+          }
+        },
         { text: "done" },
       ],
     });
     try {
       const first = await harness.agent.generate("use t");
       expect(first.status).toBe("suspended");
-      await harness.collect(harness.agent.resume({ threadId: first.threadId, interruptId: first.interrupt!.id, value: value as never }));
+      await harness.collect(harness.agent.stream({ resume: { interrupt: first.interrupt!, value: value as never } }));
       return harness.provider.calls[1]!.messages.find((message) => message.role === "tool")!.content;
     } finally {
       await harness.dispose();
@@ -233,19 +244,23 @@ it("checks a resumed value of a tool without resume or resumeSchema", async () =
 const aliased = async (tool: Tool) => new Tool({ ...tool, name: "alias" });
 
 it("runs an aliased tool with an outputSchema and returns the parsed value", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
     execute: async () => ({ n: "2" }),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { alias: t },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", name: "alias", toolCallId: "call", arguments: {} },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolName: "alias", toolCallId: "call", arguments: {} },
+          ]))
+        }
+      },
       { text: "done" },
     ],
   });
@@ -260,34 +275,36 @@ it("runs an aliased tool with an outputSchema and returns the parsed value", asy
 });
 
 it("parses the resume result of an aliased tool once", async () => {
-  const alias = await aliased(createTool({
+  const alias = await aliased(defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
-    resumeSchema: z.string(),
+    responseSchema: z.string(),
     execute: (_input, context) => context.suspend({}),
     resume: () => ({ n: "2" }),
   }));
-  expect(await alias.resume!("yes", {}, context)).toEqual({ n: 2 });
+  expect(await alias.resume!("yes", {}, context)).toMatchObject({ output: { n: 2 } });
 });
 
-it("keeps the configurationId of an aliased tool with only a resumeSchema", async () => {
-  const t = createTool({
+it("keeps the configurationId of an aliased tool with only a responseSchema", async () => {
+  const t = defineTool({
+    payloadSchema: z.json(),
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.number() }),
-    resumeSchema: z.unknown(),
+    responseSchema: z.unknown(),
     execute: (_input, context) => context.suspend({}),
   });
   const alias = await aliased(t);
   expect(alias.configurationId).toBe(t.configurationId);
-  expect(await alias.resume!({ n: 1 }, {}, context)).toEqual({ n: 1 });
+  expect(await alias.resume!({ n: 1 }, {}, context)).toMatchObject({ output: { n: 1 } });
 });
 
 it("aliases a tool without an outputSchema as before", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
@@ -296,18 +313,18 @@ it("aliases a tool without an outputSchema as before", async () => {
   const alias = await aliased(t);
   expect(alias.name).toBe("alias");
   expect(alias.configurationId).toBe(t.configurationId);
-  expect(await alias.execute({}, context)).toBeInstanceOf(ToolMessage);
+  expect(await alias.execute({}, context)).toMatchObject({ message: expect.any(ToolMessage), output: null });
 });
 
 it("runs a tool built from a spread of another tool", async () => {
-  const t = createTool({
+  const t = defineTool({
     name: "t",
     description: "d",
     inputSchema: z.object({}),
     outputSchema: z.object({ n: z.string().transform(Number) }),
     execute: async () => ({ n: "2" }),
   });
-  const copy = createTool({ ...t, name: "copy" });
-  const message = (await copy.execute({}, context)) as ToolMessage;
+  const copy = defineTool({ ...t, name: "copy" });
+  const { message } = (await copy.execute({}, context)) as { message: ToolMessage };
   expect(message.content).toEqual([{ type: "data", data: { n: 2 } }]);
 });

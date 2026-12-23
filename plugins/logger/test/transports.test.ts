@@ -2,8 +2,8 @@ import { mkdtemp, open, readFile, readdir, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
-import { AgentHarness } from "@tessar/core/testing";
-import { AssistantMessage, MessageCodec, createTool } from "@tessar/core";
+import { MockRuntime } from "../../../packages/core/src/testing/mock-runtime.js";
+import { AssistantMessage, MessageCodec, defineTool, type EventContext } from "@tessar/core";
 import { z } from "zod";
 import {
   ConsoleTransport,
@@ -25,13 +25,14 @@ async function directory(): Promise<string> {
   return path;
 }
 
-const entry = (identity: Partial<LogEntry> = {}): LogEntry => ({
+// Transports never read the payload, so the fixture payloads need not match their event type.
+const entry = (identity: EventContext & { payload?: object } = {}): LogEntry => ({
   type: "stream.started",
   level: "info",
   timestamp: "2026-10-22T00:00:00.000Z",
   payload: { text: "one\ntwo" },
   ...identity,
-});
+}) as LogEntry;
 
 it.each(["log", "jsonl"])(
   "routes each group and preserves the .%s extension",
@@ -227,7 +228,7 @@ it.each(["debug", "info", "warn", "error"] as const)(
   "filters before fan-out at level %s",
   async (level) => {
     const entries: LogEntry[] = [];
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       modelScripts: [{ text: "ok" }, { error: Error("provider unavailable") }],
       plugins: [
         new LoggerPlugin({
@@ -249,7 +250,7 @@ it.each(["debug", "info", "warn", "error"] as const)(
       expect(result.status).toBe("completed");
       await expect(
         harness.agent.generate("fail", { model: harness.provider.ref }),
-      ).rejects.toThrow("provider unavailable");
+      ).resolves.toMatchObject({ status: "failed", error: { message: "provider unavailable" } });
       expect(
         entries.some(
           (value) => value.type === "model.error" && value.level === "error",
@@ -302,7 +303,7 @@ it("fans out despite transport failures, reports diagnostics, and closes every t
       },
     },
   ];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "ok" }],
     plugins: [new LoggerPlugin({ transports })],
   });
@@ -332,7 +333,7 @@ it("waits for outstanding Session notifications before Controller disposal close
   let written = false,
     closed = false,
     disposed = false;
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       new LoggerPlugin({
         transports: [
@@ -372,13 +373,14 @@ it.each(["warn", "error"] as const)(
   "filters suspended execution warnings at level %s",
   async (level) => {
     const entries: LogEntry[] = [];
-    const ask = createTool({
+    const ask = defineTool({
+      payloadSchema: z.json(), responseSchema: z.json(),
       name: "ask",
       description: "Wait for input",
       inputSchema: z.object({}),
       execute: (_input, context) => context.suspend({ question: "Continue?" }),
     });
-    const harness = await AgentHarness.create({
+    const harness = await MockRuntime.create({
       tools: { ask },
       modelScripts: [
         {
@@ -388,7 +390,7 @@ it.each(["warn", "error"] as const)(
                 {
                   type: "tool-call",
                   toolCallId: "ask-call",
-                  name: "ask",
+                  toolName: "ask",
                   arguments: {},
                 },
               ]),
@@ -428,7 +430,7 @@ it.each(["warn", "error"] as const)(
 
 it("groups events from multiple Session Threads and retains Session lifecycle in the root file", async () => {
   const root = await directory();
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "one" }, { text: "two" }],
     plugins: [
       new LoggerPlugin({

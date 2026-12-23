@@ -5,7 +5,9 @@ export type SandboxLocation = "local" | "remote";
 
 export interface SandboxSpawnOptions {
   args?: readonly string[];
+  /** Where the command starts: relative to root, or absolute inside it. Default root. Outside root, or not an existing directory, spawn() rejects InvalidConfiguration. */
   cwd?: string;
+  /** Added to the sandbox's base environment, overriding names it shares. */
   env?: Readonly<Record<string, string>>;
 }
 
@@ -20,7 +22,7 @@ export interface SandboxProcess {
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
   readonly exited: Promise<SandboxExit>;
-  /** Stops the process and every process it started; resolves once they are gone. */
+  /** Stops the process and every process it started; resolves once they are gone, and rejects (DockerSandbox: SandboxEngineFailed) when it cannot tell. */
   kill(): Promise<void>;
 }
 
@@ -40,7 +42,12 @@ export interface Sandbox {
   readonly files?: SandboxFiles;
   /** Idempotent; concurrent calls share one start. */
   start(): Promise<void>;
-  /** Resolves `file` through the sandbox's PATH; `cwd` defaults to root; `env` adds to the sandbox's base environment. Calls start() if needed. */
+  /**
+   * Starts `file`, found through the sandbox's PATH, in `cwd` with the base environment plus `env`. Calls start() if needed.
+   * A program that is not found exits 127; a `file` that is empty or starts with `-`, or a bad `cwd`, rejects
+   * InvalidConfiguration before anything starts. After close() it rejects SandboxClosed, before any other check.
+   */
   spawn(file: string, options?: SandboxSpawnOptions): Promise<SandboxProcess>;
+  /** Kills running commands and releases what the sandbox holds. Idempotent; afterwards start(), spawn() and `files` reject SandboxClosed. */
   close(): Promise<void>;
 }

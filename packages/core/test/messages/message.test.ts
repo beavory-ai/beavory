@@ -46,7 +46,7 @@ describe("message primitives", () => {
         {
           type: "tool-call",
           toolCallId: "c1",
-          name: "lookup",
+          toolName: "lookup",
           arguments: { id: 1 },
         },
       ],
@@ -65,7 +65,7 @@ describe("message primitives", () => {
       {
         type: "tool-call",
         toolCallId: "c1",
-        name: "lookup",
+        toolName: "lookup",
         arguments: { id: 1 },
       },
     ]);
@@ -111,6 +111,23 @@ describe("message primitives", () => {
     expect(() =>
       MessageCodec.decode({ schemaVersion: 1, role: "user", content: [] }),
     ).toThrow();
+  });
+  it("rejects every malformed message with InvalidMessage", () => {
+    const invalid = { code: "InvalidMessage" };
+    const tool = { schemaVersion: 1, id: "t", role: "tool", content: [] };
+    for (const data of [
+      { schemaVersion: 1, role: "user", content: [] },
+      { schemaVersion: 1, id: " ", role: "user", content: [] },
+      tool,
+      { ...tool, toolCallId: "" },
+      { schemaVersion: 1, id: "a", role: "assistant", content: [{ type: "tool-call", toolCallId: "", toolName: "x", arguments: {} }] },
+      { schemaVersion: 1, id: "a", role: "assistant", content: [{ type: "tool-call", toolCallId: "c", toolName: "", arguments: {} }] },
+      { schemaVersion: 1, id: "u", role: "user", content: [{ type: "image", mediaType: "", data: "x" }] },
+      { schemaVersion: 1, id: "u", role: "alien", content: [] },
+    ])
+      expect(() => MessageCodec.decode(data)).toThrow(expect.objectContaining(invalid));
+    expect(() => new ToolMessage("x", { toolCallId: "" })).toThrow(expect.objectContaining(invalid));
+    expect(() => new HumanMessage("x", { id: "" })).toThrow(expect.objectContaining(invalid));
   });
   it("copies caller-owned data instead of freezing it in place", () => {
     const state = { signature: "before" };

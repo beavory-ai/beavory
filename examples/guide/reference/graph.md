@@ -1,21 +1,22 @@
 ---
 title: Graph
-description: Every export of @tessar/graph and @tessar/graph/testing, including Graph, reducers, node context, interruptions, events, runners, stores and error codes.
+description: Every export of @tessar/graph and @tessar/graph/testing, including Graph, schema reducers, run and stream with their outcome, call options, run context, node context, interruptions, events, stores and error codes.
 ---
 
 # Graph
 
-`@tessar/graph` runs a workflow as a graph of nodes over typed state. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; `run()` and `stream()` execute it in steps, and a node can suspend the run until a person answers. [`runGraph`](#rungraph) and [`resumeGraph`](#resumegraph) store each run in a [`GraphStore`](#graphstore). `@tessar/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph.md) walks through a full example.
+`@tessar/graph` runs a workflow as a graph of nodes over state built from zod schemas. A [`Graph`](#graph-class) holds the state reducers, nodes and edges; [`run()`](#run) and [`stream()`](#stream) execute it in steps and end with one [outcome](#graphoutcome), and a node can suspend the run until a person answers. Pass a [`GraphStore`](#graphstore) as the `store` option to keep each run. `@tessar/graph/testing` holds the store conformance suite. The [graphs guide](../docs/graph.md) walks through a full example.
 
 ## Usage example
 
 ```ts
-import { append, END, Graph, last, reduce, defineNodeInterruption, GRAPH_ERROR_CODE, TessarGraphError } from "@tessar/graph";
+import { append, defineNodeInterruption, END, Graph, last, MemoryGraphStore, reduce } from "@tessar/graph";
 import { z } from "zod";
 
 const review = defineNodeInterruption({
   id: "order:review",
   version: 1,
+  payloadSchema: z.object({ amount: z.number() }),
   responseSchema: z.object({ ok: z.boolean() }),
   resolve: (answer) => ({ approved: answer.ok }),
 });
@@ -23,30 +24,30 @@ const review = defineNodeInterruption({
 const order = new Graph({
   id: "order",
   state: {
-    amount: last<number>(),
-    log: append<string>(),
-    total: reduce((a: number, b: number) => a + b, 0),
-    approved: last<boolean>(),
+    amount: last(z.number().positive()),
+    log: append(z.string()),
+    total: reduce(z.number(), (a, b) => a + b, 0),
+    approved: last(z.boolean().optional()),
   },
-  inputSchema: z.object({ amount: z.number().positive() }),
+  contextSchema: z.object({ tenantId: z.string() }),
 })
-  .node("price", (s) => ({ total: s.amount!, log: "priced" }))
+  .node("price", (s) => ({ total: s.amount, log: "priced" }))
   .node("review", (s, ctx) => ctx.suspend(review, { amount: s.total }))
-  .node("ship", () => ({ log: "shipped" }))
+  .node("ship", (_s, ctx) => ({ log: `shipped for ${ctx.context.tenantId}` }))
   .interruption(review)
   .start("price")
   .edge("price", (s) => (s.total > 100 ? "review" : "ship"), ["review", "ship"])
   .edge("review", (s) => (s.approved ? "ship" : END), ["ship", END])
   .edge("ship", END);
 
-try {
-  const result = await order.run({ amount: 250 });
-  if (result.status === "suspended") {
-    const done = await order.resume(result.checkpoint, { [result.interrupts[0]!.id]: { ok: true } });
-    console.log(done.state.log); // [ "priced", "shipped" ]
-  }
-} catch (error) {
-  if (TessarGraphError.isInstance(error) && error.code === GRAPH_ERROR_CODE.NODE_FAILED) console.error(error.cause);
+const store = new MemoryGraphStore();
+const context = { tenantId: "acme" };
+
+const paused = await order.run({ amount: 250 }, { store, context });
+if (paused.status === "suspended") {
+  const answers = [{ interrupt: paused.interrupts[0]!, value: { ok: true } }];
+  const done = await order.run({ resume: { runId: paused.runId, answers } }, { store });
+  console.log(done.status, done.state.log); // "completed" [ "priced", "shipped for acme" ]
 }
 ```
 
@@ -60,44 +61,45 @@ try {
 ## Graph class
 
 ```ts
-new Graph<R extends StateShape>(options: GraphOptions<R>)
+new Graph(options: GraphOptions)
 ```
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `id` (required) | `string` | | Non-empty graph ID. Checkpoints and stored runs carry it. Throws `InvalidConfiguration` if empty. |
-| `state` (required) | `StateShape` | | One [reducer](#reducers) per state field. |
-| `inputSchema` | `z.ZodType<Partial<StateOf<R>>>` | none | Parses run input before the run starts. Its input side, as JSON Schema, is returned by `describe()`. A schema JSON Schema cannot represent, such as `z.date()`, throws `InvalidConfiguration`. |
+| `id` (required) | `string` | | Non-empty graph ID. Checkpoints and stored runs carry it. Throws `InvalidConfiguration` if empty. Its literal type is kept, so `Tessar.getGraph()` looks the graph up by it. |
+| `state` (required) | `StateShape` | | One [reducer](#reducers) per state field. Their schemas compose the run-input schema. A field named `resume` throws `GraphInvalid`, because `{ resume }` as run input continues a run. |
+| `contextSchema` | `z.ZodType` | none | Parses each call's `context` option; nodes read the output as `ctx.context`, and checkpoints and stored runs keep it. Its output must be a JSON object. See [Run context](#run-context). |
 
-The second type parameter `N` collects node names as you call `.node()`, so edges and `start()` accept only names already added.
+The field schemas and `contextSchema` must be representable as JSON Schema, or the constructor throws `InvalidConfiguration`; a non-zod `contextSchema` throws it too.
+
+You never write the class's type arguments. They are inferred and grow as you build: node names from `.node()`, so edges and `start()` accept only names already added; interruptions from `.interruption()`, which type answers and interrupt payloads; each node's `progressSchema`; and the `contextSchema`. Read them back with the [type aliases](#types-from-a-graph).
 
 ### Properties
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `id` | `string` | The graph ID. |
+| `"~types"` | `{ input; state; context; interrupt; answer }` | Type-only, absent at runtime: the run input, state, context input, interrupt view and answer (`{ interrupt, value }` with the responseSchema's input). `@tessar/server` reads it to type the graph over HTTP. |
 
 ## Methods
 
 ### node()
 
 ```ts
-node<K extends string>(name: K, fn: NodeFn<StateOf<R>, UpdateOf<R>>): Graph<R, N | K>
+node(name: string, fn: NodeFn, options?: NodeOptions): Graph
 ```
 
-Adds a node and returns the graph with `name` added to its node names. Throws `InvalidConfiguration` for an empty name, and `GraphInvalid` for `START`, `END` or a name already added. See [node functions](#node-functions).
+Adds a node and returns the graph with `name` added to its node names. `options.progressSchema` is a zod schema that parses each `ctx.progress()` value of this node; `node.progress` events carry its output. Throws `InvalidConfiguration` for an empty name or a non-zod `progressSchema`, and `GraphInvalid` for `START`, `END` or a name already added. See [node functions](#node-functions).
 
 ### edge()
 
 ```ts
 edge(from: N, to: N | End | readonly N[]): this
 edge(from: readonly N[], to: N): this
-edge<T extends N | End>(
-  from: N,
-  route: (state: Readonly<StateOf<R>>) => T | readonly T[],
-  targets: readonly T[],
-): this
+edge(from: N, route: (state: Readonly<State>) => T | readonly T[], targets: readonly T[]): this
 ```
+
+`N` is a node name already added, and `T` is one of `targets`.
 
 - **Fixed edge.** `edge(a, b)` runs `b` after `a`. `edge(a, [b, c])` fans out; `edge(a, END)` ends that branch.
 - **Fan-in.** `edge([a, b], c)` runs `c` once every source has finished, however many steps each branch takes. Throws `GraphInvalid` with fewer than two sources.
@@ -116,10 +118,10 @@ Sets the nodes of the first step. An array runs them in parallel. Calling it aga
 ### interruption()
 
 ```ts
-interruption(definition: NodeInterruption<any, any, UpdateOf<R>>): this
+interruption(definition: NodeInterruption): Graph
 ```
 
-Registers an [interruption](#definenodeinterruption) that nodes may suspend with and that `resume()` can answer. Its `resolve` must return an update of this graph's state. Throws `GraphInvalid` if the same `id` and `version` is already registered.
+Registers an [interruption](#definenodeinterruption) that nodes may suspend with and that a resume can answer, and adds it to the graph's type. Its `resolve` must return an update of this graph's state. Throws `GraphInvalid` if the same `id` and `version` is already registered.
 
 ### nodes()
 
@@ -142,60 +144,34 @@ What a client needs to show, start and answer the graph:
 | `id` | `string` | Graph ID. |
 | `nodes` | `string[]` | Node names, in order. |
 | `mermaid` | `string` | The output of `toMermaid()`. |
-| `inputSchema` | `JsonObject \| null` | `inputSchema`'s input side as JSON Schema, or `null`. |
-| `interruptions` | `{ id, version, responseSchema }[]` | Each registered interruption; `responseSchema` is JSON Schema. |
-
-### parseInput()
-
-```ts
-parseInput(input: unknown): Partial<StateOf<R>>
-```
-
-Parses `input` with `inputSchema`, then checks it against the state: it must be an object of known fields with JSON values, and an `append()` field must be an array. Returns the parsed input. Throws `GraphInvalidInput`, with the zod error as `cause` when the schema rejected it. `run()` and `stream()` call it for you.
+| `inputJsonSchema` | `JsonObject` | The composed state schema's input side as JSON Schema: the run input. |
+| `contextJsonSchema` | `JsonObject \| null` | `contextSchema`'s input side as JSON Schema, or `null` without one. |
+| `interruptions` | `{ id, version, payloadJsonSchema, responseJsonSchema }[]` | Each registered interruption; `payloadJsonSchema` is `null` without a `payloadSchema`. |
 
 ### run()
 
 ```ts
-run(input: Partial<StateOf<R>>, options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>>
+run(input: GraphInput | { resume: GraphResumeTarget }, options?: GraphCallOptions): Promise<GraphOutcome>
 ```
 
-Runs the graph until it completes or suspends, and resolves with the [result](#results). Rejects with the errors of `stream()`.
+Starts a run, or continues a suspended one with `{ resume }`, and resolves with its [outcome](#graphoutcome) once it completes, suspends, fails or is cancelled. On a new run, `options` with its `context` is required by the type when the graph's `contextSchema` input has a required key, as on an Agent; a resume may leave both out. `stream()` takes the same arguments. It reads [`stream()`](#stream) to the end, so it checks and rejects exactly as `stream()` does.
+
+- **Resolves** for every run that started, including a node failure, an invalid update, a step limit and an abort after the start: `status` is `"failed"` or `"cancelled"` and `error` says why.
+- **Rejects** only when nothing ran or the run could not be stored: see [What rejects](#what-rejects).
 
 ### stream()
 
 ```ts
-stream(input: Partial<StateOf<R>>, options?: RunOptions): AsyncGenerator<GraphEvent<StateOf<R>, UpdateOf<R>>, void>
+stream(input: GraphInput | { resume: GraphResumeTarget }, options?: GraphCallOptions): AsyncGenerator<GraphEvent, void>
 ```
 
-Runs the graph and yields its [events](#events). Input fields are set directly, without reducers; the other fields start from their reducer's initial value.
+Runs the graph and yields its [events](#events): `graph.started` first, then the events of each step, then one `graph.suspended` or `graph.end` whose `outcome` is what `run()` resolves with.
 
-- **Thrown when called.** `GraphInvalidInput` for bad input; `GraphInvalid` for a missing start, an edge to an unknown node, a node with no outgoing edge or a `maxSteps` that is not a positive integer. Nothing runs.
-- **Thrown while iterating.** Any [run error](#error-codes), with `{ step, state, steps }` in `details`. A cancelled `signal` throws its reason.
-- **Stopping early.** Breaking out of the loop aborts the running nodes.
+- **Thrown when called.** The wiring (a start, edges to known nodes, an outgoing edge for every node), the options, the `signal`, the input and the context are checked before `stream()` returns, and so are a checkpoint resume's checkpoint and answers. Nothing runs.
+- **Thrown while iterating.** A resume by `runId` reads the stored run when iteration starts, then checks it and its answers before it claims the run. A store failure is thrown, before `graph.started` when the store cannot create or claim the run, and after it when a step write fails or the store refuses the outcome even as `failed`.
+- **Stopping early.** Breaking out of the loop aborts the running nodes, starts no further node and, with a store, leaves the run stored as `cancelled`.
 
-### parseAnswers()
-
-```ts
-parseAnswers(checkpoint: GraphCheckpoint, answers: Record<string, unknown>): Map<string, unknown>
-```
-
-Checks a checkpoint against this graph and parses every answer with its interruption's `responseSchema`. Changes nothing. Returns the parsed answers by interrupt ID. Throws `GraphInvalidResume` when the checkpoint has another version or graph ID, names an unknown node, has no pending interrupts or uses an interruption that is not registered; when `answers` is not an object; or when an answer is missing, names no pending interrupt or fails its schema (with the zod error as `cause`).
-
-### resume()
-
-```ts
-resume(checkpoint: GraphCheckpoint, answers: Record<string, unknown>, options?: RunOptions): Promise<GraphResult<StateOf<R>, UpdateOf<R>>>
-```
-
-Continues a suspended run. `answers` holds one answer per pending interrupt, keyed by interrupt ID. Suspended nodes do not run again: each answer goes through `resolve`, which returns that node's update. Updates of nodes that finished in the same step come from the checkpoint. Throws the errors of `parseAnswers()`, and `GraphStepLimit` when the checkpoint's step is not below `maxSteps`. A `resolve` that throws fails the run with `GraphNodeFailed`; one that returns a non-object fails with `GraphInvalidUpdate`.
-
-### resumeStream()
-
-```ts
-resumeStream(checkpoint: GraphCheckpoint, answers: Record<string, unknown>, options?: RunOptions): AsyncGenerator<GraphEvent<StateOf<R>, UpdateOf<R>>, void>
-```
-
-`resume()` as events. The paused step has no new `step.start`: each answered node yields `node.end`, then the step yields `step.end`, and later steps follow as usual.
+Each input field is set to its schema's output; the other fields start from their reducer's initial value.
 
 ### toMermaid()
 
@@ -205,7 +181,128 @@ toMermaid(): string
 
 Mermaid flowchart text with `start` and `end` nodes. Fixed edges are solid arrows, conditional targets are dashed arrows, and a fan-in is drawn through a small junction node. Names that are not safe Mermaid IDs, and the name `end`, get generated IDs and keep their name as the label.
 
-`validate()`, `streamParsed()` and `resumeParsed()` are public for `runGraph` and the server but marked internal; do not call them.
+## Run input and resume
+
+The first argument of `run()` and `stream()` is the run input, `{ resume }` or `{ recover }`:
+
+| Argument | Meaning |
+| --- | --- |
+| `GraphInput` | A new run. Parsed by the composed state schema: strict, so a field the state does not have is rejected. Rejected input is `InvalidData` with `details.target` `"input"`. |
+| `{ resume: { runId, answers } }` | Continues a stored suspended run. Needs the `store` option. |
+| `{ resume: { checkpoint, answers } }` | Continues a run from the checkpoint of its suspended outcome. Not stored: a `store` option rejects with `InvalidConfiguration`. |
+| `{ recover: { runId } }` | Continues a stored `running` run whose writer stopped; see [Recover a crashed run](#recover-a-crashed-run). Needs the `store` option. |
+
+```ts
+type GraphResumeTarget = ({ runId: string } | { checkpoint: GraphCheckpoint }) & { answers: readonly GraphAnswer[] };
+```
+
+A target with both or neither of `runId` and `checkpoint` rejects with `InvalidConfiguration`, and so does the `runId` option on a resume: a resume names its run in `resume.runId`.
+
+### Recover a crashed run
+
+A stored run stays `running` when its process dies mid-run. While a run is `running`, its writer holds a lease (`GraphRun.leaseExpiresAt`) of 5 minutes, renewed by every step and by a heartbeat every 100 seconds, so a node that runs longer keeps it. Once the lease expires, `{ recover: { runId } }` continues the run:
+
+```ts
+const run = await store.get("order", runId);
+if (run?.status === "running" && run.leaseExpiresAt && Date.parse(run.leaseExpiresAt) <= Date.now()) {
+  const outcome = await order.run({ recover: { runId } }, { store });
+}
+```
+
+| Behavior | Detail |
+| --- | --- |
+| Where it continues | It replays the stored steps' routes to the step after the last stored one and runs that step again. Nodes of stored steps do not run again. The replay calls conditional routes again, so they must be pure, as the engine expects: a route that reads the time or outside state can rebuild a different next step, and one that throws makes every recover fail. The input is the stored one, which the state schema already parsed, so it is not parsed again. |
+| A crashed resume | A run that crashed inside a resumed step runs that whole step again: its node suspends again at the same interrupt, so the answer must be given again, and its other nodes run again. The context passed to the crashed resume is not kept; pass it to the recover or to the next resume. |
+| Context | The stored context, unless the `context` option gives a new one, as on a resume. |
+| What rejects | A run that is not `running`, or whose lease has not expired, rejects with `GraphRunConflict`; a run that does not exist in `scope` with `GraphRunNotFound`. Of two concurrent recovers, one rejects with `GraphRunConflict`. A rejected recover changes nothing. |
+| The old writer | A recover claims the run, so the old writer's next renew or step write conflicts. It aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict`. |
+| Renewals that keep failing | A renew that fails without a conflict, for example while the database is down, is retried every 5 seconds. A writer that still holds no renewed lease 10 seconds before its lease expires stops itself the same way: it aborts its nodes' `signal`, writes nothing more and rejects with `GraphRunConflict` ("lost its lease"), with the last renew error as `cause`. The run stays `running` until a recover after the lease expires. |
+| A write whose answer was lost | A renew, step or finish write that fails without a conflict may still have committed. The writer reads the run back with `get`: if it holds the version that write would have produced and the writer's lease is still more than 10 seconds from expiring, the writer takes it as written and goes on (a recover's claim produces that version too, but only after the lease expired); if it still holds the old version, the write failed as reported; if another writer changed it, this writer stops with `GraphRunConflict`. When the read fails too, a step or finish write fails as reported and a renew is retried as above. |
+| Input | `{ recover: { runId } }` with any other key, beside it or inside it, rejects with `InvalidConfiguration`, and so do the `runId` option and a missing `store`. No state field can be named `recover`. |
+| A dropped stream | A `stream()` you stop reading without finishing the loop or calling `return()` never ends, so its heartbeat keeps the lease until the process exits. Leave a `for await` loop with `break`, or call `return()`. |
+
+A recover compares the stored lease, written from the old writer's clock, with its own clock, so the two machines' clocks must agree within 10 seconds (the margin by which a writer that cannot renew stops early), or the two writers can overlap. A process paused for longer than the lease can be recovered while its node still runs: the node is aborted and fenced at its next write, but what it did until then can happen twice. Make such nodes idempotent.
+
+### Answers
+
+```ts
+type GraphAnswer = { interrupt: { id: string; definitionId: string }; value: unknown };
+```
+
+One answer per pending interrupt. `interrupt` is the interrupt it answers; an interrupt from the outcome can be passed as is. A stored run's interrupts are untyped (`definitionId: string`), so on a graph with registered interruptions name the interruption's `definitionId` yourself, as in `{ interrupt: { id: run.interrupts[0]!.id, definitionId: approval.id }, value }`. On a graph with registered interruptions, `GraphAnswer<typeof graph>` is a union with one member per interruption: `definitionId` selects it, and `value` is that interruption's `responseSchema` input. On an untyped graph, `interrupt` needs only `id` and `value` is any JSON value. At run time an answer is matched by `interrupt.id` alone; `definitionId` is not checked, as in core.
+
+Every check runs before anything runs, and with a store before the run is claimed, so a rejected resume changes nothing:
+
+| Problem | Error |
+| --- | --- |
+| `answers` is not an array, or an answer has no `interrupt.id` | `InvalidConfiguration` |
+| An answer names no pending interrupt | `InterruptNotFound` |
+| A pending interrupt has no answer, or two | `InvalidConfiguration` |
+| A `value` fails its interruption's `responseSchema` | `InvalidData`, `details.target` `"response"`, `details.interruptId` |
+| The checkpoint is of another graph or `CHECKPOINT_VERSION`, names a node the graph no longer has, needs an interruption version that is not registered, or has no pending interrupts | `ResumeIncompatible` |
+| The checkpoint has a context but the graph has no `contextSchema`, or the graph has one but the checkpoint has no context and the call passes no `context` | `ResumeIncompatible` |
+| The pending step is already at `maxSteps` | `GraphStepLimit` |
+| A stored run does not exist in `scope` | `GraphRunNotFound` |
+| A stored run is not `suspended`, or another resume claimed it first | `GraphRunConflict` |
+
+A step that suspends still checks the updates of the nodes that finished in it, as a merge would: an invalid update or two writes to one `last()` field fail the run instead of suspending it, so no answer is spent on a run that cannot continue. Suspended nodes do not run again: each parsed answer goes through its interruption's `resolve`, whose return is that node's update and is checked like any other update. Updates of nodes that finished in the same step come from the checkpoint. A `resolve` that throws fails the run with `GraphNodeFailed`.
+
+## GraphCallOptions
+
+The second argument of `run()` and `stream()`, for a run and a resume alike:
+
+| Name | Type | Default | Description |
+| --- | --- | --- | --- |
+| `store` | `GraphStore` | none | Stores the run, its steps and its outcome. A resume by `runId` reads the run from it. See [GraphStore](#graphstore). |
+| `runId` | `string` | generated | The new stored run's ID, so a retried call cannot create it twice: the store rejects a duplicate with `GraphRunConflict`. Needs `store`. A resume rejects it with `InvalidConfiguration`. |
+| `scope` | `Scope` | `{}` | The stored run's scope, and the scope a resume finds its run in. Needs `store`. |
+| `context` | the `contextSchema` input | none | Parsed by the graph's `contextSchema`. Required by the type of a new run's options when the `contextSchema` input has a required key, as on an Agent; optional on a resume, which keeps the checkpoint's. See [Run context](#run-context). |
+| `signal` | `AbortSignal` | none | Aborting it after the run started ends it `cancelled`; already aborted, it rejects with core's `Cancelled` before anything is created or claimed. Running nodes see it through `ctx.signal`. |
+| `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer, or `GraphInvalid`. A run that would start step `maxSteps` fails with `GraphStepLimit`. |
+
+`runId` or `scope` without a `store` rejects with `InvalidConfiguration`. Without a store, each run, and each checkpoint resume, gets a generated UUID as its `runId`.
+
+### Run context
+
+| Graph | `context` option | Result |
+| --- | --- | --- |
+| With `contextSchema` | given | Parsed; a mismatch is `InvalidData` with `details.target` `"context"`. The output must be a JSON object. |
+| With `contextSchema` | left out | A type error on a new run when the schema's input has a required key. Otherwise parsed as `undefined`, so it works only if the schema turns that into an object, as `.default({})` does. On a resume, the checkpoint's context is used instead. |
+| Without `contextSchema` | given | `InvalidConfiguration`. An Agent without a `contextSchema` accepts any JSON object; a graph does not. |
+| Without `contextSchema` | left out | `ctx.context` is `null`. |
+
+The checkpoint and the stored run keep the parsed context (`null` without a `contextSchema`). A resume runs with its new context or the checkpoint's, and stores it as the run's `context`.
+
+## GraphOutcome
+
+What `run()` resolves with, and the `outcome` of the last event of `stream()`:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `graphId`, `runId` | `string` | The run's graph and ID. A stored run's ID, or a generated UUID. |
+| `status` | `GraphOutcomeStatus` | `"completed"`, `"suspended"`, `"failed"` or `"cancelled"`. |
+| `state` | the graph's state | The last merged state. For a suspended, failed or cancelled run, the state before the step that paused or did not finish. |
+| `interrupts` | `readonly GraphInterruptOf<typeof graph>[]` | The pending interrupts of a suspended run; `[]` otherwise. |
+| `checkpoint` | `GraphCheckpoint \| null` | Set only for a suspended run; continue it with `{ resume: { checkpoint, answers } }`. In process only: the server never sends it. |
+| `error` | `ErrorInfo \| null` | Why a failed or cancelled run ended; `null` otherwise. It keeps the thrown error as `details.cause` and the `step` it happened in. A cancelled run's error has core's code `Cancelled`, whatever the abort reason: its message is the reason's (a string reason, or an `Error` reason's message), and an `Error` reason is kept as `details.cause`. A consumer that stops reading a stored run gets `Cancelled` with the message `Run stopped by its consumer`. |
+| `startedAt` | `string` | ISO time. A stored run's `createdAt`. |
+| `endedAt` | `string \| null` | ISO time; `null` while suspended. |
+
+`GRAPH_OUTCOME_STATUS` holds the statuses (`COMPLETED`, `SUSPENDED`, `FAILED`, `CANCELLED`), typed `GraphOutcomeStatus`.
+
+### What rejects
+
+`run()` rejects, and `stream()` throws, only when nothing ran or the run could not be stored:
+
+| Cause | Error |
+| --- | --- |
+| Invalid wiring, or `maxSteps` that is not a positive integer | `GraphInvalid` |
+| Input the state schema rejects | `InvalidData`, `details.target` `"input"` |
+| A context the `contextSchema` rejects | `InvalidData`, `details.target` `"context"` |
+| Invalid options: `runId` or `scope` without `store`, `context` without `contextSchema`, a malformed resume target, `runId` on a resume, a checkpoint resume with `store`, a resume by `runId` without `store` | `InvalidConfiguration` |
+| A rejected resume | See [Answers](#answers) |
+| A `signal` already aborted | core's `Cancelled`; nothing is created or claimed |
+| The store fails | The store's error. Before `graph.started` when it cannot create or claim the run; after it when a step write fails, or the store refuses the outcome even as `failed` |
 
 ## START and END
 
@@ -219,39 +316,43 @@ type End = typeof END;
 
 ## Reducers
 
-Each state field has a reducer that sets its initial value and merges updates:
+Each state field has a reducer: its zod schema, its run input, its start value and its merge:
 
-| Function | Field type | Update type | Initial | Merge |
-| --- | --- | --- | --- | --- |
-| `last<T>()` | `T \| undefined` | `T \| undefined` | `undefined` | Replaces the value. Two nodes writing it in one step fail with `GraphStateConflict`. |
-| `append<T>()` | `T[]` | `T \| readonly T[]` | `[]` | Adds one item or an array of items. |
-| `reduce<T>(fn, initial)` | `T` | `T` | a copy of `initial` | `fn(current, update)`. |
+| Function | Field type | Run input | Update type | Initial | Merge |
+| --- | --- | --- | --- | --- | --- |
+| `last(schema)` | schema output | schema input; required unless the schema accepts `undefined` | schema input | the input value, or `undefined` | Replaces the value. Two nodes writing it in one step fail with `GraphStateConflict`. |
+| `append(item)` | item output `[]` | an optional array of item inputs | one item input or an array of them | the input array, or `[]` | Adds the items. |
+| `reduce(schema, fn, initial)` | schema output | optional, schema input | schema input | the input value, or `initial` parsed by the schema | `fn(current, update)`, both parsed. |
 
-A field set to `undefined` in an update is not a write. A reducer that throws fails the run with `GraphInvalidUpdate`, with its error as `cause`.
+- `reduce()` throws `InvalidConfiguration` when `initial` does not match the schema. Each reducer throws `InvalidConfiguration` for a non-zod schema.
+- An update is parsed field by field when its step merges, and a field set to `undefined` is not a write. A rejected update fails the run with `InvalidData`, `details.target` `"update"` and `details.node`.
+- A `reduce()` result must be JSON, or the run fails with `InvalidData` (`details.target` `"update"`, `details.node`). A `fn` that throws fails it with `GraphNodeFailed`, `details.phase: "merge"` and the error as `cause`.
+- A field named `resume` makes `new Graph()` throw `GraphInvalid`.
 
 | Type | Description |
 | --- | --- |
-| `Reducer<T, U = T>` | `{ kind: "last" \| "append" \| "reduce"; initial(): T; merge(current: T, update: U): T }`. |
-| `StateShape` | `Record<string, Reducer<any, any>>`, the type of `state`. |
-| `StateOf<R>` | The state type a node reads. |
-| `UpdateOf<R>` | The update type a node returns: every field optional, in its update type. |
+| `Reducer` | `{ kind: "last" \| "append" \| "reduce"; input; update; initial(); merge(current, update) }`: the field's run-input schema, its update schema, its start value and its merge. |
+| `StateShape` | `Record<string, Reducer>`, the type of `state`. |
+| `StateOf<typeof state>` | The state a node reads: each field's schema output. |
+| `UpdateOf<typeof state>` | The update a node returns: every field optional, in its update type. |
+| `InputOf<typeof state>` | The run input: the composed schema's input. |
 
 Two helpers run the reducers outside a graph:
 
 ```ts
-initialState<R extends StateShape>(reducers: R, input: Partial<StateOf<R>>): StateOf<R>
-mergeStep<R extends StateShape>(reducers: R, state: StateOf<R>, updates: readonly (readonly [node: string, update: object])[]): StateOf<R>
+initialState(reducers: StateShape, input: unknown): StateOf<typeof reducers>
+mergeStep(reducers: StateShape, state: StateOf<typeof reducers>, updates: readonly (readonly [node: string, update: object])[]): StateOf<typeof reducers>
 ```
 
-`initialState` builds a starting state and throws `GraphInvalidInput` like `parseInput()`. `mergeStep` merges one step's updates in the given order. It checks every update first, so it throws before applying anything: `GraphInvalidUpdate` for an unknown field and `GraphStateConflict` for two writes to one `last()` field.
+`initialState` parses the input with the composed schema, like a run, and throws `InvalidData` (`details.target` `"input"`). `mergeStep` merges one step's updates in the given order. It parses every update first, so it throws before applying anything: `InvalidData` (`details.target` `"update"`) for a rejected update and `GraphStateConflict` for two writes to one `last()` field.
 
 ## Node functions
 
 ```ts
-type NodeFn<S, U> = (state: Readonly<S>, ctx: NodeContext) => U | void | Suspend | Promise<U | void | Suspend>;
+type NodeFn = (state: Readonly<State>, ctx: NodeContext) => Update | void | Suspend | Promise<Update | void | Suspend>;
 ```
 
-A node reads a frozen snapshot of the state and returns the fields it changes, nothing, or `ctx.suspend(...)`. All nodes of a step get the same snapshot. Returning a non-object fails the run with `GraphInvalidUpdate`; throwing fails it with `GraphNodeFailed`, the error as `cause` and `details.node`. The first failure aborts the other nodes of the step.
+A node reads a frozen snapshot of the state and returns the fields it changes, nothing, or `ctx.suspend(...)`. All nodes of a step get the same snapshot. Throwing fails the run with `GraphNodeFailed`, the error as `cause` and `details.node`. The first failure aborts the other nodes of the step.
 
 ### NodeContext
 
@@ -259,32 +360,37 @@ A node reads a frozen snapshot of the state and returns the fields it changes, n
 | --- | --- | --- |
 | `signal` | `AbortSignal` | Aborts when the run's `signal` aborts, a sibling node fails or the consumer stops reading. Pass it to Agent calls. |
 | `step` | `number` | The step index, from 0. |
-| `emit(data)` | `(data: unknown) => void` | Yields a `node.event` with `data` right away. Calls after the node settles are ignored. |
-| `suspend(definition, payload)` | `(definition: NodeInterruption, payload: JsonValue) => Suspend` | Returns the value that suspends the run. `definition` must be registered with `.interruption()`, or the run fails with `GraphInvalid`. `payload` must be JSON. |
+| `context` | the `contextSchema` output, or `null` | The run's parsed context; `null` without a `contextSchema`. |
+| `progress(value)` | `(value) => void` | Yields a `node.progress` right away with `value` parsed by the node's `progressSchema`, or any JSON value without one. Calls after the node settles are ignored. |
+| `suspend(definition, payload?)` | `(definition, ...payload) => Suspend` | Returns the value that suspends the run. `definition` must be registered with `.interruption()`, or the run fails with `GraphInvalid`. The payload is parsed by the definition's `payloadSchema`; without one, `suspend` takes no payload and the interrupt's `payload` is `null`. |
 
-`Suspend` is the class of that value, with `definition` and `payload`. Create it only through `ctx.suspend`.
+`progress` and `suspend` throw `InvalidData` into the node when the value fails its schema or is not JSON: `details.target` is `"progress"` or `"payload"`, with `details.node`. A node that catches the error keeps running; one that lets it escape fails the run with it.
+
+`Suspend` is the class of the value `suspend` returns, with `definition` and `payload`. A `Suspend` a node builds itself is parsed by the definition's `payloadSchema` too.
 
 ## defineNodeInterruption()
 
 ```ts
-defineNodeInterruption<R extends z.ZodType, P extends JsonValue, U>(definition: {
+defineNodeInterruption(definition: {
   id: string;
   version: number;
-  responseSchema: R;
-  resolve: (response: z.output<R>, payload: P) => U;
-}): NodeInterruption<R, P, U>
+  payloadSchema?: z.ZodType;
+  responseSchema: z.ZodType;
+  resolve: (response: z.output<typeof responseSchema>, payload: z.output<typeof payloadSchema> | null) => Update;
+}): NodeInterruption
 ```
 
-Defines what a person answers and how the answer becomes the node's update.
+Defines what a person sees, what they answer and how the answer becomes the node's update.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `id` (required) | `string` | Non-empty ID. |
-| `version` (required) | `number` | Integer of 1 or more. A checkpoint names the `id` and `version` it waits for, so bump `version` when the answer changes shape. |
+| `id` (required) | `string` | Non-empty ID. Typed graph answers and interrupts are narrowed by it. |
+| `version` (required) | `number` | Integer of 1 or more. A checkpoint names the `id` and `version` it waits for, so bump `version` when the answer or payload changes shape. |
+| `payloadSchema` | `z.ZodType` | Parses the `ctx.suspend()` payload; its output must be JSON. Without it, `suspend` takes no payload and the payload is `null`. |
 | `responseSchema` (required) | `z.ZodType` | Parses the answer. |
-| `resolve` (required) | `(response, payload) => update` | Turns the parsed answer and the suspend payload into the node's update. Must be synchronous. |
+| `resolve` (required) | `(response, payload) => update` | Turns the parsed answer and the parsed payload into the node's update. Must be synchronous. |
 
-Returns a frozen `NodeInterruption`, which adds `responseJsonSchema`: `responseSchema`'s input side as JSON Schema. Throws `InvalidConfiguration` for an empty ID, an invalid version or a schema JSON Schema cannot represent.
+Returns a frozen `NodeInterruption`, which adds `responseJsonSchema` and `payloadJsonSchema`: each schema's input side as JSON Schema (`payloadJsonSchema` is `null` without a `payloadSchema`). Throws `InvalidConfiguration` for an empty ID, an invalid version or a schema JSON Schema cannot represent.
 
 ## Events
 
@@ -292,98 +398,73 @@ Returns a frozen `NodeInterruption`, which adds `responseJsonSchema`: `responseS
 
 | Constant | `type` | Payload | When |
 | --- | --- | --- | --- |
-| `STEP_START` | `step.start` | `step`, `nodes` | A step begins with these nodes. |
-| `NODE_EVENT` | `node.event` | `step`, `node`, `data` | A node called `ctx.emit(data)`. |
+| `STARTED` | `graph.started` | `graphId`, `runId`, `startedAt` | First event, once the run is created or claimed; with a store, `startedAt` is the stored run's `createdAt`. |
+| `STEP_START` | `step.start` | `step`, `nodes` | A step begins with these nodes. A resumed step has none. |
+| `NODE_PROGRESS` | `node.progress` | `step`, `node`, `progress` | A node called `ctx.progress(value)`; `progress` is the `progressSchema` output. |
 | `NODE_END` | `node.end` | `step`, `node`, `update` | A node finished with this update, in finishing order. On resume, an answered node's update from `resolve`. |
 | `STEP_END` | `step.end` | `step`, `state` | The step's updates merged into `state`. |
-| `SUSPENDED` | `graph.suspended` | `result: SuspendedResult` | The last event of a run that paused. The paused step has no `step.end`. |
-| `COMPLETED` | `graph.completed` | `result: CompletedResult` | The last event of a run that finished. |
+| `SUSPENDED` | `graph.suspended` | `outcome` | The last event of a run that paused. The paused step has no `step.end`. |
+| `END` | `graph.end` | `outcome` | The last event of a run that completed, failed or was cancelled. |
 
-`GraphEvent<S, U>` is the union of these events.
+`GraphEvent<typeof graph>` is the union of these events for that graph: typed `state`, `update` and `outcome`, and `node.progress` narrowed by `node`.
 
-### Results
+## Types from a graph
 
-`GraphResult<S, U>` is `CompletedResult<S, U> | SuspendedResult<S, U>`:
+Each alias takes `typeof graph`, so no type argument is written by hand:
+
+| Type | Description |
+| --- | --- |
+| `GraphInput<typeof graph>` | The run input: each field's schema input. |
+| `GraphState<typeof graph>` | The state nodes read: each field's schema output. |
+| `GraphOutcome<typeof graph>` | The [outcome](#graphoutcome) with typed `state` and `interrupts`. Without a type argument, any graph's outcome: `state` is `Readonly<Record<string, unknown>>`, because an unset field is `undefined`. |
+| `GraphEvent<typeof graph>` | A `stream()` event. Without a type argument, any graph's event, with `state` and `update` typed like the untyped outcome's `state`. |
+| `GraphInterruptOf<typeof graph>` | One `GraphInterruptView` per registered interruption, narrowed by `definitionId`; `GraphInterrupt` on an untyped graph. |
+| `GraphInterruptView<Id, Payload>` | A `GraphInterrupt` whose `definitionId` and `payload` are typed. |
+| `GraphAnswer<typeof graph>` | One [answer](#answers) to that graph's interrupts. |
+| `GraphDescription` | The return of [`describe()`](#describe). |
+
+### GraphInterrupt
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `status` | `"completed" \| "suspended"` | |
-| `state` | `S` | The state at the end. A suspended run's state does not include the paused step's updates. |
-| `steps` | `StepEntry<S, U>[]` | The steps run in this call, not earlier calls. |
-| `interrupts` | `GraphInterrupt[]` | Suspended only. What the run waits for. |
-| `checkpoint` | `GraphCheckpoint` | Suspended only. Pass it to `resume()`. |
+| `id` | `string` | `"<step>:<node>"`. |
+| `node` | `string` | The suspended node. |
+| `definitionId`, `definitionVersion` | `string`, `number` | The interruption it waits for. |
+| `payload` | `JsonValue` | The `payloadSchema` output; `null` without a `payloadSchema`. |
+| `responseJsonSchema` | `JsonObject` | The JSON Schema the answer must match: the `responseSchema` input side. |
 
-| Type | Fields |
-| --- | --- |
-| `StepEntry<S, U>` | `index`, `nodes`, `updates` (by node), `state` after the step. |
-| `GraphInterrupt` | `id` (`"<step>:<node>"`), `node`, `interruption: { id, version }`, `payload`. |
-| `GraphCheckpoint` | `version` (`CHECKPOINT_VERSION`), `graphId`, `step`, `state`, `joins`, `pending: { nodes, updates, suspended }`. Plain JSON that holds the whole state; keep it on the server and never accept one from a client. |
+### GraphCheckpoint
 
-### RunOptions
+| Field | Type | Description |
+| --- | --- | --- |
+| `version` | `number` | `CHECKPOINT_VERSION`. |
+| `graphId` | `string` | |
+| `step` | `number` | The paused step. |
+| `state` | `JsonObject` | The state before the paused step. |
+| `context` | `JsonObject \| null` | The run's parsed context; `null` without a `contextSchema`. |
+| `joins` | `string[][]` | The sources each fan-in has received. |
+| `pending` | `{ nodes, updates, suspended }` | The paused step's nodes, the updates of those that finished, and the `GraphInterrupt`s of those that suspended. |
 
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `signal` | `AbortSignal` | | Cancels the run. Running nodes see it through `ctx.signal`. |
-| `maxSteps` | `number` | `DEFAULT_MAX_STEPS` (25) | Steps allowed from the beginning of the run, counting steps before a resume. Must be a positive integer. A run that would start step `maxSteps` fails with `GraphStepLimit`. |
+A checkpoint is plain JSON that holds the whole state and context. Keep it in the process or in a store, and never accept one from a client: the server strips it from every response.
+
+`StepEntry` is a step as `GraphStore.step` receives it: `index`, `nodes`, `updates` (by node, as each node returned it) and `state` after the step.
 
 ### Constants
 
 | Name | Value | Description |
 | --- | --- | --- |
 | `DEFAULT_MAX_STEPS` | `25` | Default `maxSteps`. |
-| `CHECKPOINT_VERSION` | `1` | The checkpoint format version. `resume()` rejects other versions. |
-
-## runGraph()
-
-```ts
-runGraph<R extends StateShape>(store: GraphStore, graph: Graph<R, any>, input: unknown, options?: RunGraphOptions): AsyncGenerator<GraphRunnerEvent<StateOf<R>, UpdateOf<R>>, void>
-```
-
-Runs a graph and stores it: it creates a run, saves each step and finishes the run as `suspended`, `completed`, `failed` or `cancelled`. Input, wiring and `maxSteps` are checked before the run is created, and their errors are thrown.
-
-| Name | Type | Default | Description |
-| --- | --- | --- | --- |
-| `scope` | `Scope` | `{}` | Stored with the run. |
-| `runId` | `string` | generated | Run ID. The store throws `GraphRunConflict` if the graph already has it. |
-| `signal` | `AbortSignal` | | Cancels the run. The run is stored as `cancelled`, then the abort reason is thrown. |
-| `maxSteps` | `number` | `25` | See [RunOptions](#runoptions). |
-
-- **A failed run** is stored as `failed` with its error, and the stream ends with `graph.failed` instead of throwing. The stored error keeps its `cause` but drops `state` and `steps`, which the step records hold.
-- **Stopping early.** A consumer that stops reading leaves the run stored as `cancelled`.
-- **A refused outcome.** If the store refuses the final state or checkpoint, the run is stored as `failed` with the store's error and the stream ends with `graph.failed`. If the store refuses that too, its error is thrown and the run stays `running`.
-- **Non-JSON state.** State and updates must be JSON to be stored; otherwise the run fails with `GraphInvalidUpdate`.
-
-## resumeGraph()
-
-```ts
-resumeGraph<R extends StateShape>(store: GraphStore, graph: Graph<R, any>, runId: string, answers: Record<string, unknown>, options?: ResumeGraphOptions): AsyncGenerator<GraphRunnerEvent<StateOf<R>, UpdateOf<R>>, void>
-```
-
-Resumes a stored suspended run with its stored checkpoint. Options are `scope`, `signal` and `maxSteps`. Everything is checked before the run is claimed, so a rejected resume changes nothing and the run stays `suspended`:
-
-- `GraphRunNotFound` if the run does not exist in `scope`;
-- `GraphRunConflict` if it is not `suspended`, or another resume claimed it first;
-- `GraphInvalidResume` for bad answers, and `GraphStepLimit` outside the step budget, as in [`resume()`](#resume).
-
-After the claim it behaves like `runGraph`.
-
-### Runner events
-
-`GraphRunnerEvent<S, U>` adds two events to the [graph events](#events). `GRAPH_RUNNER_EVENT` holds their names:
-
-| Constant | `type` | Payload | When |
-| --- | --- | --- | --- |
-| `RUN_START` | `run.start` | `graphId`, `runId` | First event, once the run is created or claimed. |
-| `FAILED` | `graph.failed` | `error: ErrorInfo` | Last event of a failed run, after it is stored. |
+| `CHECKPOINT_VERSION` | `2` | The checkpoint format version. A resume rejects other versions with `ResumeIncompatible`. |
 
 ## GraphStore
 
-Persistence for graph runs. A store keeps one record per run and one per finished step. `claim`, `step` and `finish` compare and set on the run's `version` and status; `version` starts at a random value and goes up by one on each change.
+Persistence for graph runs, used through the `store` [call option](#graphcalloptions). A store keeps one record per run and one per finished step. `claim`, `step` and `finish` compare and set on the run's `version` and status; `version` starts at a random value and goes up by one on each change.
 
 ```ts
 interface GraphStore {
   create(run: CreateGraphRun): Promise<GraphRun>;
   claim(graphId: string, runId: string, version: number, query?: StateQuery): Promise<GraphRun>;
+  renew(graphId: string, runId: string, version: number): Promise<GraphRun>;
   step(graphId: string, runId: string, version: number, step: StepEntry<JsonObject>): Promise<GraphRun>;
   finish(graphId: string, runId: string, version: number, outcome: GraphRunOutcome): Promise<GraphRun>;
   get(graphId: string, runId: string, query?: StateQuery): Promise<GraphRun | null>;
@@ -396,17 +477,30 @@ interface GraphStore {
 
 | Method | Behavior |
 | --- | --- |
-| `create` | Stores a new `running` run. `CreateGraphRun` is `{ graphId, runId?, scope?, input }`. Throws `GraphRunConflict` if the graph already has `runId`. |
-| `claim` | Moves a `suspended` run at `version` to `running`. |
+| `create` | Stores a new `running` run. `CreateGraphRun` is `{ graphId, runId?, scope?, input, context? }`. Throws `GraphRunConflict` if the graph already has `runId`. |
+| `claim` | Moves a `suspended` run at `version`, or a `running` run whose lease expired, to `running` with a new lease. |
+| `renew` | Extends the lease of a `running` run at `version` and bumps its version. Like `step` and `finish`, it takes no `scope`: only the run's writer calls it. |
 | `step` | Stores a step of a `running` run at `version` and sets the run's `state`. Throws `GraphRunConflict` if that step index is stored. |
-| `finish` | Stores the outcome of a `running` run at `version`. |
+| `finish` | Stores the outcome of a `running` run at `version`. An outcome with `context` replaces the run's `context`. |
 | `get` | The run, or `null` if it does not exist or does not match `scope`. |
-| `list` | The graph's runs, newest first, filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
+| `list` | The graph's runs, newest created first (descending `createdAt`, then `runId`), filtered by `status` and `scope`. `GraphRunsQuery` is `{ graphId, status?, scope?, limit?, cursor? }`. |
 | `steps` | A run's steps in index order; an empty page if the run does not match `scope`. |
 | `delete` | Deletes a run and its steps. Returns `false` if it does not exist in `scope`. |
-| `close` | Releases the store. Database stores leave your connection open. |
+| `close` | Releases the store and is idempotent; later calls reject `Disposed`. Database stores leave your connection open. |
 
-`claim`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value.
+`claim`, `renew`, `step` and `finish` throw `GraphRunNotFound` for an unknown run and `GraphRunConflict` when the version or status does not match. Pages hold up to `limit` items (default 50, 1 to 200, else `InvalidConfiguration`) and a `nextCursor`; a cursor from another query throws `InvalidCursor`. A scope matches when the run has every key of the query scope with the same value. `create`, `step` and `finish` throw `InvalidData` for data that is not JSON or holds U+0000 or a lone surrogate, and change nothing. `details.target` names the field (`input`, `context`, `state`, `update` with `details.node`, or `payload` with `details.interruptId`) and `details.issues` holds a fixed issue; see [Errors](errors.md).
+
+How a stored run behaves:
+
+| Behavior | Detail |
+| --- | --- |
+| Saving | After every step, and the outcome at the end. |
+| A failure | Stored as `failed`; the outcome is `failed`. The error keeps its `cause`. |
+| A caller abort | Stored as `cancelled`; the outcome is `cancelled`. |
+| A consumer that leaves `stream()` early | Stored as `cancelled`; no further node starts. |
+| An outcome the store refuses | Stored and reported as `failed` with the store's error when the store accepts that; otherwise the store's error rejects. |
+| A step write that fails | The run is stored as `failed` if the store still accepts that, then the store's error rejects. |
+| A rejected start or resume | Nothing is created or claimed. |
 
 ### GraphRun
 
@@ -416,24 +510,26 @@ interface GraphStore {
 | `scope` | `Scope` | |
 | `status` | `GraphRunStatus` | See below. |
 | `version` | `number` | Compare-and-set version. |
-| `input` | `JsonValue` | The run input. |
+| `input` | `JsonValue` | The run input as the state schema's output. |
+| `context` | `JsonObject \| null` | The parsed context the run last ran with; `null` without a `contextSchema`. |
 | `state` | `JsonObject \| null` | State after the last stored step or outcome; `null` before the first step. |
 | `interrupts` | `GraphInterrupt[]` | Pending interrupts while `suspended`, otherwise `[]`. |
 | `checkpoint` | `GraphCheckpoint \| null` | Set while `suspended`. |
 | `error` | `ErrorInfo \| null` | Set when `failed` or `cancelled`. |
 | `createdAt`, `updatedAt` | `string` | ISO times. |
+| `leaseExpiresAt` | `string \| null` | While `running`: until when its writer holds the run, 5 minutes after its last write. `null` otherwise. |
 
 `GRAPH_RUN_STATUS` holds the statuses, typed `GraphRunStatus`:
 
 | Constant | Value | Meaning |
 | --- | --- | --- |
-| `RUNNING` | `running` | Created, claimed or between steps. |
+| `RUNNING` | `running` | Created, claimed or between steps; a recover may claim it once its lease expires. |
 | `SUSPENDED` | `suspended` | Waiting for answers. |
 | `COMPLETED` | `completed` | Finished. |
 | `FAILED` | `failed` | Failed with `error`. |
 | `CANCELLED` | `cancelled` | Aborted, or its consumer stopped reading. |
 
-`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }` or `{ status: "failed" | "cancelled", error }`.
+`GraphStepRecord` has `graphId`, `runId`, `index`, `nodes`, `updates`, `state` and `createdAt`. `GraphRunOutcome` is `{ status: "suspended", state, interrupts, checkpoint }`, `{ status: "completed", state }` or `{ status: "failed" | "cancelled", error }`, each with an optional `context`: when set, it replaces the run's stored context. A resume sets it to the context it ran with.
 
 ### MemoryGraphStore
 
@@ -457,12 +553,15 @@ Each returns `Promise<GraphStore>` and creates its `tessar_graph_runs` and `tess
 
 To write your own `GraphStore`, read the current run, call one of these and write the result atomically. Each check throws before anything changes.
 
+Every write bumps `version`, and `claim`, `renew`, `step` and `finish` must write only if the stored version is still the one the helper checked: a lock, a transaction or a conditional update on `version`. This is what keeps a recover and the old writer's renew from both winning. The lease travels inside the run, so a store that keeps the run as one document or JSON value needs no new column; a store with a column per field adds one for `leaseExpiresAt`. Leases are stamped with the writing process's clock, so processes that share a store must agree on the time to within 10 seconds. The engine retries a renew that fails without a conflict every 5 seconds and stops the writer before its lease expires; a conflict stops it at once.
+
 | Function | Description |
 | --- | --- |
-| `prepareGraphRun(run: CreateGraphRun): GraphRun` | Builds a new `running` run with a generated `runId` if none is given and a random starting version. |
-| `claimGraphRun(run, version): GraphRun` | The claimed run. Throws `GraphRunConflict` unless it is `suspended` at `version`. |
+| `prepareGraphRun(run: CreateGraphRun): GraphRun` | Builds a new `running` run with a generated `runId` if none is given, `context` (or `null`), a lease and a random starting version. |
+| `claimGraphRun(run, version): GraphRun` | The claimed run, with a new lease. Throws `GraphRunConflict` unless it is at `version` and `suspended`, or `running` with an expired or missing lease. |
+| `renewGraphRun(run, version): GraphRun` | The run with a new lease and the next version. Throws `GraphRunConflict` unless it is `running` at `version`. |
 | `stepGraphRun(run, version, step): { run, step }` | The changed run and the `GraphStepRecord` to store. Throws `GraphRunConflict` unless it is `running` at `version`. |
-| `finishGraphRun(run, version, outcome): GraphRun` | The finished run. Throws `GraphRunConflict` unless it is `running` at `version`. |
+| `finishGraphRun(run, version, outcome): GraphRun` | The finished run, with the outcome's `context` when it has one. Throws `GraphRunConflict` unless it is `running` at `version`. |
 | `graphRunNotFound(runId): never` | Throws `GraphRunNotFound`. |
 | `graphRunAlreadyExists(runId): never` | Throws `GraphRunConflict` for a duplicate `runId`. |
 | `graphStepAlreadyExists(runId, index): never` | Throws `GraphRunConflict` for a step index already stored. |
@@ -480,7 +579,7 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance(name: string, factory: () => Promise<GraphStore>): void
 ```
 
-Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs, duplicate IDs, steps, compare-and-set conflicts, a single winning claim, outcomes, scope filters, paging and cursors, deletion and immutable results. Each test calls `factory` for a fresh store and closes it afterwards.
+Registers a Vitest `describe(name)` block with the behavior every `GraphStore` must pass: creating runs with their context, duplicate IDs, `InvalidData` for unstorable or non-JSON data with nothing changed, runs of different graphs that share a `runId` kept apart, steps, compare-and-set conflicts, a single winning claim, leases (granted by `create`, `claim`, `step` and `renew`, cleared by `finish`), the claim of a `running` run whose lease expired, a claim and a renew that never both win, the old writer's conflicts after such a claim, outcomes and the context they replace, scope filters, paging and cursors for runs and steps (scope, limit and cursor checks), deletion, immutable results, and an idempotent `close` after which every call rejects `Disposed`. Each test calls `factory` for a fresh store and closes it afterwards.
 
 ```ts
 import { MemoryGraphStore } from "@tessar/graph";
@@ -489,48 +588,68 @@ import { graphStoreConformance } from "@tessar/graph/testing";
 graphStoreConformance("memory store", async () => new MemoryGraphStore());
 ```
 
+## Over HTTP
+
+[`@tessar/server`](server.md#graph-registration-types) runs a registered graph through `stream()` with its registered `store`. [`POST /api/graphs/:graphId/run` and `/stream`](http-api.md#graphs) take what `run()` and `stream()` take:
+
+- The body is `{ input, options }`, `{ resume: { runId, answers }, options }` or `{ recover: { runId }, options }`; `options` holds `runId` (a new run only), `maxSteps`, `scope` and `context`. Each answer is `{ interrupt: { id }, value }`.
+- `run` answers the `GraphOutcome` without its `checkpoint`, with HTTP 200 for every status, `cancelled` included: an abort through `/runs/:runId/abort` or `tessar.shutdown()` during the call. Errors before the run starts keep their status (400, 404, 409).
+- `stream` sends the `tessar-run-id` header, then the events of `stream()`; no event or answer contains a checkpoint, and an outcome's `error` is a safe error, without its message.
+- An `input` with a `resume` key is refused with 400: over HTTP a resume is the body's `resume`.
+
 ## CLI
 
-`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run and resume goes through [`runGraph`](#rungraph) and [`resumeGraph`](#resumegraph) with the graph's registered store.
+`tessar graph` in `@tessar/cli` runs the graphs registered on the default `Tessar` export of `src/index.ts`. It loads `.env`, then runs them in its own process, so Agent nodes make real model requests. Each run, resume and recover calls the graph's `stream()` with its registered store, without a `context`.
 
 | Command | Description |
 | --- | --- |
 | `tessar graph list` | Prints each registered graph ID and its node names. |
 | `tessar graph run <graphId> (--input <json> \| --input-file <path>)` | Runs the graph. Pass exactly one of `--input` and `--input-file`. |
 | `tessar graph resume <graphId> <runId> --answer <json> [--interrupt <id>]` | Resumes a suspended run. |
-| `tessar graph runs <graphId> [--status <status>]` | Prints the first page of runs, newest first, as `runId status updatedAt`. `--status` is one of the [run statuses](#graphrun). |
+| `tessar graph recover <graphId> <runId>` | Continues a crashed `running` run once its lease expired, and prints like `run`; see [Recover a crashed run](#recover-a-crashed-run). |
+| `tessar graph runs <graphId> [--status <status>] [--limit <1-200>] [--cursor <cursor>]` | Prints one page of runs, newest created first, as `runId status createdAt`, then `Next cursor: <cursor>` when more remain; pass it as `--cursor` with the same graph and `--status`. `--status` is one of the [run statuses](#graphrun). |
 | `tessar graph draw <graphId> [-o <file>]` | Prints the `toMermaid()` text, or writes it to `<file>`. |
 
-- **Output.** `run` and `resume` print the `runId`, each step with its nodes, each `ctx.emit()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it.
+- **Output.** `run`, `resume` and `recover` print the `runId`, each step with its nodes, each `ctx.progress()` value and each node as it finishes. A completed run prints its final state. A suspended run prints each interrupt's ID and payload, and the `resume` command to answer it. A failed or cancelled run prints `failed:` or `cancelled:` with the error's code and message.
 - **Answers.** `--answer` answers the single pending interrupt, or the one named by `--interrupt`. A resume must answer every pending interrupt, so with several, pass one JSON object keyed by interrupt ID.
-- **Stores.** `resume` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
-- **Exit code.** A failed run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
+- **Stores.** `resume`, `recover` and `runs` run in a new process, so they need a persistent `GraphStore`. With `MemoryGraphStore` they find no runs, and the CLI says so.
+- **Exit code.** A failed or cancelled run, a usage error or any other error exits with 1. Usage errors are reported before the project loads.
 - **Cleanup.** After the command, the CLI calls `tessar.shutdown()` and exits, even if a store connection is still open.
 
 ## Errors
 
-Errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes carry `{ step, state, steps }` in `details`, with `node` when a node caused them. Empty IDs and schemas JSON Schema cannot represent use core's `InvalidConfiguration`.
+Graph errors are `TessarGraphError`, a `TessarError` with a `code` from `GRAPH_ERROR_CODE` (type `GraphErrorCode`). Check them with `TessarGraphError.isInstance(error)`. Errors raised while a run executes become the outcome's `error`, with `details.step` and, when a node caused them, `details.node`.
 
 ### Error codes
 
-| Constant | Code | Thrown when |
+| Constant | Code | When |
 | --- | --- | --- |
-| `INVALID` | `GraphInvalid` | The definition is wrong: a reserved or duplicate node name, an edge from an unknown node, a fan-in with fewer than two sources, a conditional edge without targets, a duplicate interruption. At run start: no start, an edge to an unknown node, a node with no outgoing edge, or `maxSteps` that is not a positive integer. During a run: a node suspends with an unregistered interruption. |
-| `INVALID_INPUT` | `GraphInvalidInput` | `inputSchema` rejects the input, or the input is not an object, has an unknown field, a non-array `append()` field or a non-JSON value. |
+| `INVALID` | `GraphInvalid` | The definition is wrong: a reserved or duplicate node name, a state field named `resume` or `recover`, an edge from an unknown node, a fan-in with fewer than two sources, a conditional edge without targets, a duplicate interruption. When a call starts: no start, an edge to an unknown node, a node with no outgoing edge, or `maxSteps` that is not a positive integer. During a run: a node suspends with an unregistered interruption. |
 | `UNKNOWN_NODE` | `GraphUnknownNode` | A route returns a target outside its `targets`. |
-| `INVALID_UPDATE` | `GraphInvalidUpdate` | A node or `resolve` returns a non-object, an update writes an unknown field, a reducer throws, a suspended state, update or payload is not JSON, or `runGraph` cannot store non-JSON state. |
 | `STATE_CONFLICT` | `GraphStateConflict` | Two nodes write the same `last()` field in one step. `details` has `field` and `nodes`. |
 | `JOIN_INCOMPLETE` | `GraphJoinIncomplete` | The run ends while a fan-in still waits for some of its sources. |
 | `STEP_LIMIT` | `GraphStepLimit` | The run reaches `maxSteps`, or a resume's pending step is outside it. |
-| `NODE_FAILED` | `GraphNodeFailed` | A node, a route (`details.phase: "route"`) or a `resolve` throws. The original error is `cause`. |
-| `INVALID_RESUME` | `GraphInvalidResume` | A checkpoint or answers are rejected; see [`parseAnswers()`](#parseanswers). |
-| `RUN_NOT_FOUND` | `GraphRunNotFound` | `resumeGraph` or a store method names a run that does not exist in scope. |
-| `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status, or a second concurrent resume. |
+| `NODE_FAILED` | `GraphNodeFailed` | A node, a route (`details.phase: "route"`), a `reduce()` function (`details.phase: "merge"`) or a `resolve` throws. The original error is `cause`. |
+| `RUN_NOT_FOUND` | `GraphRunNotFound` | A resume, a recover or a store method names a run that does not exist in scope. |
+| `RUN_CONFLICT` | `GraphRunConflict` | A duplicate `runId` or step, a stale `version`, a run in the wrong status, a live lease on recover, a second concurrent resume or recover, or a writer whose run another writer recovered. |
+
+### Core errors
+
+Graph data failures use core's codes, so they read the same as an Agent's:
+
+| Code | When |
+| --- | --- |
+| `InvalidData` | Data fails its schema or is not JSON. `details.target` is `"input"` (run input), `"context"` (run context), `"update"` (a node's update or a `reduce()` result, with `details.node`), `"progress"` or `"payload"` (with `details.node`) or `"response"` (an answer, with `details.interruptId`). `details.issues` lists paths and expectations, never the values. |
+| `InvalidConfiguration` | Empty IDs, a non-zod schema, a schema JSON Schema cannot represent, a `reduce()` initial value its schema rejects, invalid call options, and a missing or duplicate answer. |
+| `InterruptNotFound` | An answer names no pending interrupt. |
+| `ResumeIncompatible` | A checkpoint the graph can no longer continue. See [Answers](#answers). |
+| `Cancelled` | The `signal` was already aborted when the call started. |
 
 ## Related
 
 - [Graphs guide](../docs/graph.md)
 - [HTTP API: graphs](http-api.md#graphs)
-- [Persist conversations](../integrations/storage.md)
+- [Server: graph registration types](server.md#graph-registration-types)
+- [Storage](../integrations/storage.md)
 - [Errors](errors.md)
 - [Agent](agent.md)

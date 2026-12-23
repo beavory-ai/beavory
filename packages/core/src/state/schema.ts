@@ -17,7 +17,7 @@ export interface PluginStateSnapshot {
   namespace: string;
   ownerType: "thread" | "stream" | "turn" | "agent" | "session";
   ownerId: string;
-  schemaVersion: number;
+  version: number;
   revision: number;
   data: JsonValue;
 }
@@ -43,11 +43,14 @@ export interface StreamLimits {
   maxTurns: number;
   maxModelAttempts: number;
   maxToolCalls: number;
+  /** Repair turns after a final answer fails the output schema; 0 turns repair off. */
+  outputRetries: number;
 }
 export interface StreamBudgetState {
   turns: number;
   modelAttempts: number;
   toolCalls: number;
+  outputRetries: number;
   limits: StreamLimits;
 }
 export interface RegistrationRequirement {
@@ -76,7 +79,7 @@ export interface ExecutionPosition {
   streamId: string;
   turnId: string | null;
   phase: ExecutionPhase;
-  modelRef: ModelRef;
+  model: ModelRef;
   modelConnection?: ModelConnectionDescriptor;
   modelOptions?: JsonObject;
   baseInstructions: Instruction;
@@ -85,7 +88,31 @@ export interface ExecutionPosition {
   handlerCursor: HandlerCursor | null;
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
+  /** The admitted context; kept while the execution lives, not a secret store. */
+  context: JsonObject | null;
+  /** The structured output requested at admission; null without an outputSchema. */
+  output: ExecutionOutput | null;
 }
+/** The property that carries the answer when the outputSchema's root is not an object, which providers cannot take as a root. */
+export const OUTPUT_WRAPPER_KEY = "value";
+/** Message metadata key (value `true`) on the user message core adds to ask the model again after its answer failed the outputSchema, so a UI can hide it. */
+export const OUTPUT_REPAIR_METADATA_KEY = "tessarOutputRepair";
+/** How `stream.started`/`stream.resumed` describe the structured output: the model writes the schema itself, or `{ value: <schema> }` for a root that is not an object. */
+export const STRUCTURED_OUTPUT = { OBJECT: "object", WRAPPED: "wrapped" } as const;
+export type StructuredOutputMode = (typeof STRUCTURED_OUTPUT)[keyof typeof STRUCTURED_OUTPUT];
+/** A Zod schema cannot be stored, so an execution keeps its JSON Schema and that schema's fingerprint. */
+export interface ExecutionOutput {
+  jsonSchema: JsonObject;
+  /** True when the root was not an object, so jsonSchema is `{ value: <schema> }` and the answer is unwrapped. */
+  wrapped: boolean;
+  fingerprint: string;
+}
+export const INTERRUPT_STATUS = {
+  PENDING: "pending",
+  RESOLVED: "resolved",
+  CANCELLED: "cancelled",
+} as const;
+export type InterruptStatus = (typeof INTERRUPT_STATUS)[keyof typeof INTERRUPT_STATUS];
 export type CheckpointCause =
   | "ThreadCreated"
   | "InputCommitted"
@@ -121,7 +148,7 @@ export interface ThreadInfo {
   deleted: boolean;
 }
 export interface InterruptRecord {
-  kind?: "decision" | "tool-result";
+  kind: "decision" | "tool-result";
   id: string;
   threadId: string;
   streamId: string;
@@ -130,9 +157,9 @@ export interface InterruptRecord {
   definitionVersion: number;
   pluginId: string;
   payload: JsonValue;
-  responseSchema: JsonObject;
+  responseJsonSchema: JsonObject;
   actionRef: JsonObject | null;
-  status: "pending" | "resolved" | "cancelled";
+  status: InterruptStatus;
   response: JsonValue | null;
   resolvedDecision: JsonValue | null;
   createdAt: string;
@@ -179,7 +206,7 @@ export interface CheckpointInfo {
   threadId: string;
   revision: number;
   createdAt: string;
-  cause: string;
+  cause: CheckpointCause;
   forkable: boolean;
   unsafeReason: string | null;
 }

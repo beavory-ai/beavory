@@ -7,13 +7,13 @@ import {
   HumanMessage,
   AssistantMessage,
   MessageCodec,
-  createTool,
+  defineTool,
   defineInterruption,
   ToolDecision,
   type Plugin,
   type PluginContext,
 } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { z } from "zod";
 import { LibsqlStoragePlugin } from "@tessar/libsql";
 import { OpenAIPlugin } from "@tessar/openai";
@@ -76,7 +76,7 @@ try {
       resolve: (approved) =>
         approved ? ToolDecision.allow() : ToolDecision.deny("Declined"),
     });
-    const scripted = new ScriptedProvider(
+    const scripted = new MockModel(
       approval && !interruptId
         ? [
           {
@@ -86,7 +86,7 @@ try {
                   {
                     type: "tool-call",
                     toolCallId: "demo-call",
-                    name: "echo",
+                    toolName: "echo",
                     arguments: {},
                   },
                 ]),
@@ -101,7 +101,7 @@ try {
       readonly id = "demo.tools";
       setup(tessar: PluginContext): void {
         tessar.tools.register(
-          createTool({
+          defineTool({
             name: "echo",
             description: "Return a demonstration result",
             inputSchema: z.strictObject({}),
@@ -111,7 +111,7 @@ try {
         tessar.interruptions.register(question);
         if (approval)
           tessar.hook(toolHooks.before, (_event, context) =>
-            context.suspend(question, {}),
+            context.suspend(question),
           );
       }
     }
@@ -130,7 +130,7 @@ try {
         readonly id = "demo.model";
         setup(tessar: PluginContext): void {
           tessar.models.register({
-            id: "scripted",
+            id: "mock",
             create: () => scripted,
           });
         }
@@ -141,7 +141,7 @@ try {
       id: "cli",
       model: live
         ? { providerId: "openai", modelId: process.env.OPENAI_MODEL! }
-        : { providerId: "scripted", modelId: "test" },
+        : { providerId: "mock", modelId: "test" },
     });
     controller = new Controller({
       id: "cli-runtime",
@@ -154,7 +154,7 @@ try {
     });
     const cancel = () => {
       void session
-        .abort("SIGINT")
+        .abort({ reason: "SIGINT" })
         .catch((error) => console.error(error.message));
     };
     process.on("SIGINT", cancel);
@@ -170,7 +170,7 @@ try {
           if (event.type === streamHooks.suspended)
             resolve({
               streamId: event.streamId!,
-              interruptId: event.payload.interrupt.id,
+              interruptId: event.payload.interrupt!.id,
             });
           if (event.type === streamHooks.end)
             resolve({ streamId: event.streamId!, interruptId: null });
@@ -178,7 +178,7 @@ try {
             reject(Error(event.payload.error.message));
         }),
       );
-      if (interruptId) await session.resume({ interruptId, value: true });
+      if (interruptId) await session.resume({ interrupt: { id: interruptId }, value: true });
       else
         await session.followUp(
           new HumanMessage(

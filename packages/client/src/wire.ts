@@ -1,6 +1,6 @@
 // Client-owned JSON wire shapes. Compatibility is checked against core in tests only.
 
-export type AgentInput = string | MessageData | readonly MessageData[];
+export type StartInput = string | MessageData | readonly MessageData[];
 
 export interface MessageData {
   readonly schemaVersion: 1;
@@ -24,7 +24,7 @@ export type ContentPart = ({
 } | {
   readonly type: "tool-call";
   readonly toolCallId: string;
-  readonly name: string;
+  readonly toolName: string;
   readonly arguments: JsonObject;
 } | {
   readonly type: "image" | "audio" | "file";
@@ -54,18 +54,32 @@ export interface ModelRef {
 
 export type Scope = Readonly<Record<string, string | number | boolean>>;
 
-export interface RuntimeState {
+/** `Output`, `Tool` and `Interrupt` take a registered Agent's types, as in core. */
+export interface RuntimeState<Output = JsonValue, Tool = StateTool, Interrupt = InterruptRecord> {
   readonly status: StreamStatus | "idle" | "closed";
+  readonly threadId: string | null;
+  readonly streamId: string | null;
   /** Committed messages and the current draft, in conversation order. */
   readonly messages: readonly RuntimeMessage[];
   readonly currentMessage: RuntimeDraft | null;
-  readonly tools: readonly StateTool[];
-  readonly interrupt: InterruptRecord | null;
+  readonly tools: readonly Tool[];
+  readonly interrupt: Interrupt | null;
+  /** The structured output, set when the execution completes with an outputSchema. */
+  readonly output: Output | null;
+  /** Cumulative for the current execution, updated after each model call. */
+  readonly usage: UsageSummary;
+  /** Set when the execution ends or suspends. */
+  readonly reason: string | null;
   readonly queuedInputs: number;
   readonly error: ErrorInfo | null;
 }
 
 export type StreamStatus = "pending" | "running" | "suspended" | "interrupted" | "completed" | "stopped" | "failed" | "cancelled";
+export type StreamOutcomeStatus = "completed" | "stopped" | "failed" | "cancelled" | "suspended" | "interrupted";
+export type TurnStatus = "running" | "completed" | "stopped" | "failed" | "cancelled";
+export type ModelAttemptStatus = "running" | "succeeded" | "failed" | "cancelled" | "interrupted";
+export type ToolExecutionStatus = "pending" | "suspended" | "resuming" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "interrupted";
+export type InterruptStatus = "pending" | "resolved" | "cancelled";
 
 export type RuntimeMessage = Omit<MessageData, "content"> & {
   readonly content: readonly (ContentPart | RuntimePart)[];
@@ -82,8 +96,8 @@ export type RuntimePart = {
   };
 }["text" | "reasoning"] | {
   readonly type: "tool-call";
-  readonly toolCallId?: string;
-  readonly name?: string;
+  readonly toolCallId: string;
+  readonly toolName: string;
   readonly arguments?: JsonObject;
 });
 
@@ -91,13 +105,14 @@ export type RuntimeDraft = Omit<MessageData, "content"> & {
   readonly content: readonly RuntimePart[];
 };
 
-export interface StateTool {
+export interface StateTool<Name = string, Progress = JsonValue, Output = JsonValue> {
   readonly id: string;
   readonly toolCallId: string;
-  readonly name: string;
-  readonly status: string;
-  readonly progress: JsonValue | null;
+  readonly toolName: Name;
+  readonly status: ToolExecutionStatus;
+  readonly progress: Progress | null;
   readonly result: MessageData | null;
+  readonly output: Output | null;
   readonly error: ErrorInfo | null;
 }
 
@@ -120,7 +135,7 @@ export interface ErrorOrigin {
 }
 
 export interface InterruptRecord {
-  kind?: "decision" | "tool-result";
+  kind: "decision" | "tool-result";
   id: string;
   threadId: string;
   streamId: string;
@@ -129,9 +144,9 @@ export interface InterruptRecord {
   definitionVersion: number;
   pluginId: string;
   payload: JsonValue;
-  responseSchema: JsonObject;
+  responseJsonSchema: JsonObject;
   actionRef: JsonObject | null;
-  status: "pending" | "resolved" | "cancelled";
+  status: InterruptStatus;
   response: JsonValue | null;
   resolvedDecision: JsonValue | null;
   createdAt: string;
@@ -152,13 +167,17 @@ export interface EventContext {
   checkpointRevision?: number;
 }
 
-export interface GenerateOutcome {
+export interface StreamOutcome<Output = JsonValue, Interrupt = InterruptRecord> {
   threadId: string;
   streamId: string;
-  status: StreamRecord["status"];
-  output: readonly MessageData[];
+  status: StreamOutcomeStatus;
+  reason: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  messages: readonly MessageData[];
+  output: Output | null;
   usage: UsageSummary;
-  interrupt: InterruptRecord | null;
+  interrupt: Interrupt | null;
   error: ErrorInfo | null;
 }
 
@@ -166,15 +185,16 @@ export interface StreamRecord {
   outputMessageIds: readonly string[];
   id: string;
   threadId: string;
-  scope: JsonObject;
+  scope: Scope;
   triggerMessageId: string | null;
   status: StreamStatus;
-  stopReason: string | null;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
   error: ErrorInfo | null;
   directUsage: UsageSummary;
+  output: JsonValue | null;
 }
 
 export interface UsageSummary {
@@ -279,6 +299,7 @@ export interface StreamLimits {
   maxTurns: number;
   maxModelAttempts: number;
   maxToolCalls: number;
+  outputRetries: number;
 }
 
 export interface Instruction {
@@ -317,7 +338,7 @@ export interface PluginStateSnapshot {
   namespace: string;
   ownerType: "thread" | "stream" | "turn" | "agent" | "session";
   ownerId: string;
-  schemaVersion: number;
+  version: number;
   revision: number;
   data: JsonValue;
 }
@@ -332,7 +353,7 @@ export interface ExecutionPosition {
   streamId: string;
   turnId: string | null;
   phase: ExecutionPhase;
-  modelRef: ModelRef;
+  model: ModelRef;
   modelConnection?: ModelConnectionDescriptor;
   modelOptions?: JsonObject;
   baseInstructions: Instruction;
@@ -341,6 +362,14 @@ export interface ExecutionPosition {
   handlerCursor: HandlerCursor | null;
   budgets: StreamBudgetState;
   registryManifest: readonly RegistrationRequirement[];
+  context: JsonObject | null;
+  output: ExecutionOutput | null;
+}
+
+export interface ExecutionOutput {
+  jsonSchema: JsonObject;
+  wrapped: boolean;
+  fingerprint: string;
 }
 
 export type ExecutionPhase = "BeforeTurn" | "BeforeModel" | "ModelPending" | "BeforeTool" | "ToolPending" | "TurnBoundary" | "Suspended";
@@ -357,6 +386,7 @@ export interface StreamBudgetState {
   turns: number;
   modelAttempts: number;
   toolCalls: number;
+  outputRetries: number;
   limits: StreamLimits;
 }
 
@@ -377,7 +407,7 @@ export interface CheckpointInfo {
   threadId: string;
   revision: number;
   createdAt: string;
-  cause: string;
+  cause: CheckpointCause;
   forkable: boolean;
   unsafeReason: string | null;
 }
@@ -395,12 +425,12 @@ export interface Page<T> {
 export interface TurnRecord {
   id: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   index: number;
   contextRevision: number;
   assistantMessageId: string | null;
-  status: string;
-  stopReason: string | null;
+  status: TurnStatus;
+  reason: string | null;
   startedAt: string;
   endedAt: string | null;
   durationMs: number | null;
@@ -412,7 +442,7 @@ export interface ModelAttemptRecord {
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   callId: string;
   attemptIndex: number;
   purpose: "primary" | "auxiliary";
@@ -427,7 +457,7 @@ export interface ModelAttemptRecord {
   endedAt: string | null;
   durationMs: number | null;
   timeToFirstOutputMs: number | null;
-  status: string;
+  status: ModelAttemptStatus;
   finishReason: string | null;
   error: ErrorInfo | null;
   usage: ModelUsage;
@@ -443,14 +473,14 @@ export type TokenCounts = Record<TokenMetric, number | null>;
 export type UsageSource = "provider" | "derived" | "estimated" | "unavailable";
 
 export interface ToolExecutionRecord {
-  resume?: {
+  response?: {
     interruptId: string;
     value: JsonValue;
   };
   id: string;
   turnId: string;
   streamId: string;
-  scope: JsonObject;
+  scope: Scope;
   toolCallId: string;
   parentToolExecutionId: string | null;
   toolName: string;
@@ -459,12 +489,13 @@ export interface ToolExecutionRecord {
     decision: "allowed" | "denied";
     reason?: string;
   } | null;
-  status: "pending" | "suspended" | "resuming" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "interrupted";
+  status: ToolExecutionStatus;
   startedAt: string | null;
   endedAt: string | null;
   durationMs: number | null;
   resultMessageId: string | null;
   result: MessageData | null;
+  output: JsonValue | null;
   error: ErrorInfo | null;
   idempotencyKey: string | null;
 }
@@ -475,11 +506,6 @@ export interface StoredRecord {
   readonly scope: Scope;
   readonly data: JsonValue;
   readonly createdAt: string;
-}
-
-export interface QueuedInputReceipt {
-  id: string;
-  threadId: string;
 }
 
 export interface ExecutionReceipt {
@@ -509,8 +535,10 @@ export type GraphRunStatus = "running" | "suspended" | "completed" | "failed" | 
 export interface GraphInterrupt {
   id: string;
   node: string;
-  interruption: { id: string; version: number };
+  definitionId: string;
+  definitionVersion: number;
   payload: JsonValue;
+  responseJsonSchema: JsonObject;
 }
 
 export interface GraphRun {
@@ -520,11 +548,27 @@ export interface GraphRun {
   status: GraphRunStatus;
   version: number;
   input: JsonValue;
+  context: JsonObject | null;
   state: JsonObject | null;
   interrupts: GraphInterrupt[];
   error: ErrorInfo | null;
   createdAt: string;
   updatedAt: string;
+  /** While `running`: until when its writer holds the run. Null otherwise. */
+  leaseExpiresAt: string | null;
+}
+
+export type GraphOutcomeStatus = "completed" | "suspended" | "failed" | "cancelled";
+/** What a graph stream's `graph.suspended` or `graph.end` carries; the server never sends its checkpoint. */
+export interface GraphOutcome<State = JsonObject, Interrupt = GraphInterrupt> {
+  graphId: string;
+  runId: string;
+  status: GraphOutcomeStatus;
+  state: State;
+  interrupts: readonly Interrupt[];
+  error: ErrorInfo | null;
+  startedAt: string;
+  endedAt: string | null;
 }
 
 export interface GraphStepRecord {

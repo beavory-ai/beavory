@@ -1,4 +1,4 @@
-import { createTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { invalidConfiguration, invalidPath } from "./errors.js";
 import { editFile, findEditTarget } from "./files/edit.js";
@@ -31,7 +31,7 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
     invalidConfiguration("reconcileEdit must be a function");
   const workspace = new FileRoot(location);
   const writes = new FileWriteQueue(workspace);
-  return createTool({
+  return defineTool({
     name: EDIT_FILE,
     exclusive: true,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
@@ -39,6 +39,7 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
       path: z.string().min(1).describe("Workspace-relative file path"),
       edits: z.array(replacementSchema).min(1).describe("Replacements evaluated against the original file"),
     }),
+    outputSchema: z.string(),
     async execute({ path, edits }, { signal }) {
       signal.throwIfAborted();
       if (!path.isWellFormed()) invalidPath(`Expected a valid path: ${path}`);
@@ -46,14 +47,14 @@ export function createEditFile({ reconcileEdit, ...location }: EditFileOptions) 
       return editResult(edited!);
     },
     recovery: {
-      idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+      idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit || !path.isWellFormed()) return { status: RECOVERY.UNKNOWN };
         const paths = await writes.run(undefined, (root) => findEditTarget(root, workspace.toHost(path))).catch(() => []);
         const [existing] = paths;
         if (!existing) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: existing, edits });
-        if (status === RECOVERY.COMPLETED) return { status, result: editResult(existing) };
+        if (status === RECOVERY.COMPLETED) return { status, output: editResult(existing) };
         return { status: status === RECOVERY.SAFE_TO_RETRY ? status : RECOVERY.UNKNOWN };
       },
     },

@@ -6,7 +6,7 @@ import { authenticate } from "./access.js";
 import { endpoints, handleEndpoint } from "./endpoints.js";
 import { openapiDocument } from "./openapi.js";
 import { DEFAULT_OPENAPI_PATH } from "./paths.js";
-import { bad, describeHttpError, limitBody, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
+import { describeHttpError, limitBody, requireJsonContent, routeParam, CONTENT_TYPE_HEADER, HTTP_STATUS, HTTP_ERROR_CODE, HTTP_ERROR_MESSAGE } from "./protocol.js";
 import { SSE_HEADERS, SseTransport } from "./sse.js";
 
 const METHOD = { GET: "GET", HEAD: "HEAD" } as const;
@@ -35,17 +35,14 @@ export class ServerApplication {
         if (endpoint.method !== method) continue;
         const match = pattern.exec({ pathname: url.pathname });
         if (!match) continue;
+        requireJsonContent(method, request.headers.get(CONTENT_TYPE_HEADER));
         const input = limitBody(request);
         return await this.runtime.sessions.request(async () => {
           const scope = this.config.auth ? await authenticate(input, this.config.auth) : undefined;
           const result = await handleEndpoint(this.runtime, endpoint, {
             scope,
             prefix: this.config.prefix ?? "",
-            param: name => {
-              const value = match.pathname.groups[name];
-              if (value === undefined) return;
-              try { return decodeURIComponent(value); } catch { return bad("Invalid route parameter"); }
-            },
+            param: name => routeParam(match.pathname.groups[name]),
             queries: () => {
               const values: Record<string, string[]> = Object.create(null);
               for (const [key, value] of url.searchParams) (values[key] ??= []).push(value);
@@ -54,9 +51,9 @@ export class ServerApplication {
             readJson: () => input.json(),
           });
           if ("subscribe" in result)
-            return new Response(head ? null : this.transport.open(result.subscribe), { headers: SSE_HEADERS });
+            return new Response(head ? null : this.transport.open(result.subscribe), { headers: { ...SSE_HEADERS, ...result.headers } });
           if ("events" in result)
-            return new Response(head ? null : this.transport.openEvents(result.events), { headers: SSE_HEADERS });
+            return new Response(head ? null : this.transport.openEvents(result.events), { headers: { ...SSE_HEADERS, ...result.headers } });
           const { status, payload } = result;
           return head || status === HTTP_STATUS.NO_CONTENT ? new Response(null, { status }) : Response.json(payload, { status });
         });

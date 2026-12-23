@@ -10,6 +10,7 @@ import {
   ToolDecision,
 } from "../src/index.js";
 import { fixture, fixtureRef } from "./test-fixture.js";
+import { MockModel } from "../src/testing/index.js";
 it("delegates stream and generate to canonical execution and preserves default selection", async () => {
   const { agent, controller, provider } = await fixture([
     { text: "first", usage: { inputTokens: 5, outputTokens: 3 } },
@@ -21,7 +22,7 @@ it("delegates stream and generate to canonical execution and preserves default s
       scope: { user: "u" },
     });
     expect(outcome.status).toBe("completed");
-    expect(outcome.output[0]!.content[0]).toMatchObject({ text: "first" });
+    expect(outcome.messages[0]!.content[0]).toMatchObject({ text: "first" });
     expect(outcome.usage.metrics.outputTokens.knownTotal).toBe(3);
     const stream = agent.stream(new HumanMessage("next"));
     const events = [];
@@ -53,7 +54,7 @@ it("returns suspended generate with durable interrupt and does not wait for a re
         setup(tessar) {
           tessar.interruptions.register(approval);
           tessar.hook(streamHooks.before, (_e, context) =>
-            context.suspend(approval, {}),
+            context.suspend(approval),
           );
         },
       },
@@ -84,4 +85,23 @@ it("keeps legacy model references dependent on an explicitly registered provider
     expect.objectContaining({ code: "MissingProvider" }),
   );
   await controller.dispose();
+});
+
+it("describes its contextSchema input as contextJsonSchema, null without one", () => {
+  const model = new MockModel([]);
+  const withContext = new Agent({ id: crypto.randomUUID(), model, contextSchema: z.object({ tenant: z.string(), plan: z.string().default("free") }) });
+  expect(withContext.contextJsonSchema).toMatchObject({ type: "object", properties: { tenant: { type: "string" }, plan: { type: "string" } }, required: ["tenant"] });
+  expect(Object.isFrozen(withContext.contextJsonSchema)).toBe(true);
+  expect(new Agent({ id: crypto.randomUUID(), model }).contextJsonSchema).toBeNull();
+  // Like a tool's or a graph's schemas: an input JSON Schema cannot describe fails when the Agent is built.
+  expect(() => new Agent({ id: crypto.randomUUID(), model, contextSchema: z.object({ at: z.date() }) }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
+});
+
+it("ignores undefined limits on the Agent and on a call, and still rejects invalid ones", async () => {
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "done" }]), limits: { maxTurns: undefined } });
+  expect(agent.getLimits().maxTurns).toBe(32);
+  expect(await agent.generate("hi", { limits: { maxTurns: undefined } })).toMatchObject({ status: "completed" });
+  expect(() => new Agent({ id: crypto.randomUUID(), model: new MockModel([]), limits: { maxTurns: 0 } }))
+    .toThrow(expect.objectContaining({ code: "InvalidConfiguration" }));
 });

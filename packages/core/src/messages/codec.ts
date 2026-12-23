@@ -18,12 +18,14 @@ export function inputMessages(
   input: MessageData | readonly MessageData[],
 ): readonly MessageData[] {
   const values = Array.isArray(input) ? input : [input];
-  return values.map((value) =>
-    freezeSnapshot(messageData(MessageCodec.decode(MessageCodec.encode(value))), true),
-  );
+  return values.map((value) => {
+    // encode() reads fields before decode() validates, so reject non-objects first.
+    if (!value || typeof value !== "object") fail(INVALID_MESSAGE, "Expected message object");
+    return freezeSnapshot(messageData(MessageCodec.decode(MessageCodec.encode(value))), true);
+  });
 }
 function messageData(message: Message): MessageData {
-  if (message.role === ROLE.TOOL) requireId(message.toolCallId!, "toolCallId");
+  if (message.role === ROLE.TOOL) requireId(message.toolCallId!, "toolCallId", INVALID_MESSAGE);
   const {
     schemaVersion,
     id,
@@ -50,7 +52,7 @@ function readMessageData(data: unknown): MessageData {
   const value = data as unknown as MessageData;
   if (value.schemaVersion !== 1)
     fail(SCHEMA_INCOMPATIBLE, "Unsupported message schema");
-  requireId(value.id, "message id");
+  requireId(value.id, "message id", INVALID_MESSAGE);
   return value;
 }
 /** @internal Untrusted graphs keep constructor normalization and clone errors. */
@@ -58,7 +60,7 @@ export function validateMessage(data: unknown): MessageData {
   if (!data || typeof data !== "object" || !jsonSnapshots.has(data))
     return MessageCodec.decode(data);
   const value = readMessageData(data);
-  if (value.role === ROLE.TOOL) requireId(value.toolCallId!, "toolCallId");
+  if (value.role === ROLE.TOOL) requireId(value.toolCallId!, "toolCallId", INVALID_MESSAGE);
   else if (value.role !== ROLE.USER && value.role !== ROLE.SYSTEM && value.role !== ROLE.ASSISTANT)
     fail(INVALID_MESSAGE, "Unknown message role");
   return { ...value, content: validateContent(value.content) };
@@ -82,7 +84,7 @@ export const MessageCodec = {
       case ROLE.ASSISTANT:
         return new AssistantMessage(value.content, options);
       case ROLE.TOOL:
-        requireId(value.toolCallId!, "toolCallId");
+        requireId(value.toolCallId!, "toolCallId", INVALID_MESSAGE);
         return new ToolMessage(value.content, {
           ...options,
           toolCallId: value.toolCallId,

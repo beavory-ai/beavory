@@ -5,7 +5,13 @@ export const CLIENT_ERROR_CODE = {
   HTTP_ERROR: "HttpError",
   INVALID_RESPONSE: "InvalidResponse",
   CONSUMER_ALREADY_ATTACHED: "ConsumerAlreadyAttached",
+  INVALID_STATE: "InvalidState",
 } as const;
+// HTTP statuses a later attempt may pass, as Tessar servers report them: timeout, rate limit and server errors.
+const RETRYABLE_STATUS = [408, 429];
+const SERVER_ERROR_STATUS = 500;
+const retryableStatus = (status?: number) =>
+  status !== undefined && (RETRYABLE_STATUS.includes(status) || status >= SERVER_ERROR_STATUS);
 
 export class TessarClientError extends Error {
   readonly source = "tessar" as const;
@@ -22,6 +28,6 @@ export class TessarClientError extends Error {
     this.remote = options.remote;
   }
   toJSON(): ErrorInfo {
-    return { source: this.source, name: this.name, code: this.code, message: this.message, retryable: false };
+    return { source: this.source, name: this.name, code: this.code, message: this.message, retryable: this.remote?.retryable ?? retryableStatus(this.status) };
   }
 }

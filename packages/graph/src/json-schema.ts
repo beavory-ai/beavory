@@ -1,8 +1,6 @@
 import { z } from "zod";
 import { fail, immutable, type JsonObject } from "@tessar/core";
-
-/** Core's code for a bad definition. */
-const INVALID_CONFIGURATION = "InvalidConfiguration";
+import { INVALID_CONFIGURATION } from "./errors.js";
 
 /** A Zod schema's input side as frozen plain JSON Schema; one JSON Schema cannot represent fails as InvalidConfiguration. */
 export function jsonSchema(schema: z.ZodType): JsonObject {

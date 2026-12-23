@@ -7,9 +7,9 @@ import {
   turn as turnHooks,
 } from "../events/type.js";
 import { fail, type ErrorInfo } from "../errors.js";
-import { immutable } from "../helpers/json.js";
+import { immutable, type JsonValue } from "../helpers/json.js";
+import { DATA_TARGET, invalid } from "../helpers/schema-data.js";
 import { freezeSnapshot, jsonSnapshots } from "../helpers/json-snapshot.js";
-import { type StreamOutcome } from "../events/type.js";
 import { MessageCodec } from "../messages/codec.js";
 import { ToolMessage, type MessageData } from "../messages/message.js";
 import { CommitCoordinator, validateMessageHistory } from "../state/commit.js";
@@ -30,6 +30,8 @@ import {
   type ExecutionFrame,
 } from "./frame.js";
 import { closeSignals } from "./signal-delivery.js";
+import { streamOutcome } from "./outcome.js";
+import { finalText, outputRepairMessage, parseFinalOutput } from "./output.js";
 
 export function put(
   frame: ExecutionFrame,
@@ -184,10 +186,29 @@ export async function finish(
   reason: string | null,
   error: ErrorInfo | null = null,
 ): Promise<void> {
+  const schema = status === "completed" ? frame.request.outputSchema : undefined;
+  let output: JsonValue = null;
+  let issues: string[] | undefined;
+  let invalidSchema: unknown;
+  if (schema) {
+    try {
+      const parsed = parseFinalOutput(schema, finalText(frame.cp.state.messages.filter((message) =>
+        frame.stream.outputMessageIds.includes(message.id))), frame.cp.execution!.output!.wrapped);
+      if ("issues" in parsed) issues = parsed.issues;
+      else output = parsed.output;
+    } catch (failure) {
+      invalidSchema = failure;
+    }
+  }
+  // Checked before signals close: a repair turn continues the execution, and a pending signal rides along with it.
+  if (issues && (await repairOutput(execution, frame, issues))) return;
   if (!(await closeSignals(frame, status === "completed"))) {
     frame.cp.execution!.phase = ExecutionPhase.BeforeTurn;
     return;
   }
+  // Thrown before anything changes: it reaches the execution's catch, which ends it failed with the messages kept.
+  if (invalidSchema !== undefined) throw invalidSchema;
+  if (issues) invalid(DATA_TARGET.OUTPUT, issues);
   const pending = new Set<string>();
   for (const message of frame.cp.state.messages) {
     for (const part of message.content)
@@ -236,30 +257,21 @@ export async function finish(
     }
   }
   frame.stream.status = status;
-  frame.stream.stopReason = reason;
+  frame.stream.reason = reason;
   frame.stream.error = error;
-  frame.stream.endedAt = execution.clock.now();
+  frame.stream.output = output;
+  const endedAt = execution.clock.now();
+  frame.stream.endedAt = endedAt;
   await execution.updateUsage(frame);
-  const outcome: StreamOutcome = {
-    startedAt: frame.stream.startedAt,
-    endedAt: frame.stream.endedAt,
-    status,
-    reason,
-    output: frame.cp.state.messages.filter((m) =>
-      frame.stream.outputMessageIds.includes(m.id),
-    ),
-    usage: frame.stream.directUsage,
-    error,
-    interrupt: null,
-  };
+  const outcome = streamOutcome(frame, null);
   const activeTurns = execution
     .rows<TurnRecord>(frame, "turns")
     .filter((turn) => turn.status === "running");
   for (const turn of activeTurns) {
     turn.status = status;
-    turn.stopReason = reason;
+    turn.reason = reason;
     turn.error = error;
-    turn.endedAt = execution.clock.now();
+    turn.endedAt = endedAt;
     turn.durationMs =
       frame.turnStartedAt === undefined
         ? null
@@ -280,6 +292,7 @@ export async function finish(
       (entry.ownerType === "stream" && entry.ownerId === frame.stream.id) ||
       (entry.ownerType === "turn" && turnIds.has(entry.ownerId)),
   );
+  frame.endedContext = frame.cp.execution?.context ?? null;
   frame.cp.execution = null;
   await execution.commit(frame, "Terminal");
   for (const tool of cancelledTools) {
@@ -290,7 +303,9 @@ export async function finish(
     await execution.hook(frame, toolHooks.end, {
       toolExecutionId: tool.id,
       toolCallId: tool.toolCallId,
+      toolName: tool.toolName,
       result: tool.result!,
+      output: tool.output,
       status: tool.status,
       error: tool.error,
       startedAt: tool.startedAt,
@@ -302,7 +317,31 @@ export async function finish(
       turnId: turn.id,
       usage: turn.usage,
       startedAt: turn.startedAt,
-      endedAt: turn.endedAt,
+      endedAt,
     });
-  await execution.hook(frame, streamHooks.end, immutable(outcome));
+  await execution.hook(frame, streamHooks.end, outcome);
+}
+
+/** Asks the model again when its answer fails the outputSchema and the budgets allow another turn. The message commits with the used retry and the next turn's phase, so a crash after it recovers into that turn. */
+async function repairOutput(
+  execution: ExecutionContext,
+  frame: ExecutionFrame,
+  issues: readonly string[],
+): Promise<boolean> {
+  const position = frame.cp.execution!;
+  const { budgets } = position;
+  if (
+    // No turn ran when a plugin handled the input (input.handled): the model never wrote that answer.
+    position.turnId === null ||
+    budgets.outputRetries >= budgets.limits.outputRetries ||
+    budgets.turns >= budgets.limits.maxTurns ||
+    budgets.modelAttempts >= budgets.limits.maxModelAttempts
+  )
+    return false;
+  const message = await execution.prepareMessage(frame, outputRepairMessage(issues));
+  await execution.appendMessage(frame, message, () => {
+    budgets.outputRetries++;
+    position.phase = ExecutionPhase.BeforeTurn;
+  });
+  return true;
 }

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import type { ReadableSpan, SpanExporter } from "@opentelemetry/sdk-trace-base";
-import { AssistantMessage, MessageCodec, createTool } from "@tessar/core";
-import { AgentHarness } from "@tessar/core/testing";
+import { AssistantMessage, MessageCodec, defineTool } from "@tessar/core";
+import { MockRuntime } from "../../core/src/testing/mock-runtime.js";
 import {
   OpenTelemetryPlugin,
   OTLPAdapter,
@@ -27,7 +27,7 @@ it("maps sequential tool calls, structured results and definitions without movin
             spans.push(...batch.map((span) => this.mapSpan(span)));
             done({ code: 0 });
           },
-          async shutdown() {},
+          async shutdown() { },
         };
       }
     })();
@@ -39,13 +39,13 @@ it("maps sequential tool calls, structured results and definitions without movin
   class Laminar extends LaminarAdapter {
     constructor() { super({ apiKey: "key" }); }
   }
-  const time = createTool({
+  const time = defineTool({
     name: "get_current_time",
     description: "Get the current date",
     inputSchema: z.object({}),
     execute: () => ({ date: "2026-10-23" }),
   });
-  const weather = createTool({
+  const weather = defineTool({
     name: "get_weather",
     description: "Get weather for a date",
     inputSchema: z.object({ date: z.string() }),
@@ -55,11 +55,11 @@ it("maps sequential tool calls, structured results and definitions without movin
     response: {
       message: MessageCodec.encode(new AssistantMessage([
         { type: "reasoning", text: "Use the next tool." },
-        { type: "tool-call", name, toolCallId, arguments: args },
+        { type: "tool-call", toolName: name, toolCallId, arguments: args },
       ])),
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     tools: { get_current_time: time, get_weather: weather },
     modelScripts: [
       response("get_current_time", "time-call", {}),
@@ -120,23 +120,27 @@ it("exports no prompt, response or tool content when content is false", async ()
     override createExporter(): SpanExporter {
       return {
         export: (batch, done) => { spans.push(...batch); done({ code: 0 }); },
-        async shutdown() {},
+        async shutdown() { },
       };
     }
   }
-  const lookup = createTool({
+  const lookup = defineTool({
     name: "lookup",
     description: "Look up a record",
     inputSchema: z.object({ id: z.string() }),
     execute: () => ({ record: "SECRET-RESULT" }),
   });
-  const h = await AgentHarness.create({
+  const h = await MockRuntime.create({
     instructions: "SECRET-INSTRUCTIONS",
     tools: { lookup },
     modelScripts: [
-      { response: { message: MessageCodec.encode(new AssistantMessage([
-        { type: "tool-call", toolCallId: "c1", name: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
-      ])) } },
+      {
+        response: {
+          message: MessageCodec.encode(new AssistantMessage([
+            { type: "tool-call", toolCallId: "c1", toolName: "lookup", arguments: { id: "SECRET-ARGUMENT" } },
+          ]))
+        }
+      },
       { text: "SECRET-ANSWER" },
     ],
     plugins: [new OpenTelemetryPlugin({ realtime: true, content: false, adapters: [new Raw()] })],

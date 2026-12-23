@@ -1,14 +1,20 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { runInNewContext } from "node:vm";
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { errorFromInfo, errorInfo, TessarError } from "../src/errors.js";
-import { AgentHarness } from "../src/testing/harness.js";
+import { MockRuntime } from "../src/testing/mock-runtime.js";
 import { createMemoryBackend } from "../src/state/memory-backend.js";
 import { guardStorage } from "../src/state/storage-errors.js";
 import { providerCall } from "../src/models/stream.js";
 import { PluginHost } from "../src/plugins/host.js";
 import { executeTool } from "../src/engine/tool-executor.js";
-import { createTool, type ToolExecutionContext } from "../src/tools/tool.js";
+import { defineTool, type ToolExecutionContext } from "../src/tools/tool.js";
 import type { ErrorInfo } from "../src/errors.js";
+import { stream as streamHooks } from "../src/events/type.js";
+import { MessageCodec } from "../src/messages/codec.js";
+import { AssistantMessage, HumanMessage } from "../src/messages/message.js";
 
 class PluginFailure extends TessarError {
   readonly name = "PluginFailure";
@@ -18,7 +24,7 @@ class PluginFailure extends TessarError {
     });
   }
 }
-class OtherFailure extends TessarError {}
+class OtherFailure extends TessarError { }
 
 it("inherits a class-specific instance guard without using names or constructing errors", () => {
   const error: unknown = new PluginFailure("read");
@@ -26,7 +32,7 @@ it("inherits a class-specific instance guard without using names or constructing
   expect(PluginFailure.isInstance(error)).toBe(true);
   expect(OtherFailure.isInstance(error)).toBe(false);
   expect(PluginFailure.isInstance(new TessarError("test", "base"))).toBe(false);
-  const SameName = class PluginFailure extends TessarError {};
+  const SameName = class PluginFailure extends TessarError { };
   expect(PluginFailure.isInstance(new SameName("other", "same name"))).toBe(false);
   class Descendant extends PluginFailure { readonly additional = true; }
   expect(PluginFailure.isInstance(new Descendant("write"))).toBe(true);
@@ -77,7 +83,7 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   } finally { await backend.close(); }
 
   const toolError = new BoundaryFailure();
-  const tool = createTool({
+  const tool = defineTool({
     name: "read", description: "Read", inputSchema: z.object({}),
     execute() { throw toolError; },
   });
@@ -89,9 +95,11 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   const diagnostics: ErrorInfo[] = [];
   const host = new PluginHost({ diagnostics: (info) => { diagnostics.push(info); } });
   try {
-    await host.attach({ id: "provider-hook", setup(tessar) {
-      tessar.hook("ready", () => { throw new BoundaryFailure(); });
-    } });
+    await host.attach({
+      id: "provider-hook", setup(tessar) {
+        tessar.hook("ready", () => { throw new BoundaryFailure(); });
+      }
+    });
     // A reserved framework code from a provider must remain a notification failure.
     await expect(host.dispatch("ready", { agentId: "agent" })).resolves.toBeUndefined();
     expect(diagnostics[0]).toMatchObject({ source, pluginId: "provider-hook", eventId: "ready" });
@@ -101,13 +109,30 @@ it.each(["tessar", "provider"] as const)("attributes %s errors without changing 
   } finally { await host.dispose(); }
 });
 
+it("reports a notification hook's unreadable failure instead of throwing while reading it", async () => {
+  const diagnostics: ErrorInfo[] = [];
+  const host = new PluginHost({ diagnostics: (info) => { diagnostics.push(info); } });
+  const boom = () => { throw new Error("getter boom"); };
+  try {
+    await host.attach({
+      id: "hostile", setup(tessar) {
+        tessar.hook("ready", () => { throw new Proxy(new TessarError("StorageUnavailable", "m"), { get: boom }); });
+      }
+    });
+    await expect(host.dispatch("ready", { agentId: "agent" })).resolves.toBeUndefined();
+    expect(diagnostics[0]).toMatchObject({ source: "plugin", pluginId: "hostile", eventId: "ready" });
+  } finally { await host.dispose(); }
+});
+
 it.each(["StorageUnavailable", "CommitConflict", "OwnershipLost"])("propagates framework %s from notification hooks", async (code) => {
   const error = new TessarError(code, "Recovery required");
   const host = new PluginHost();
   try {
-    await host.attach({ id: "recovery", setup(tessar) {
-      tessar.hook("ready", () => { throw error; });
-    } });
+    await host.attach({
+      id: "recovery", setup(tessar) {
+        tessar.hook("ready", () => { throw error; });
+      }
+    });
     await expect(host.dispatch("ready", { agentId: "agent" })).rejects.toBe(error);
   } finally { await host.dispose(); }
 });
@@ -121,7 +146,7 @@ it("supports frozen custom storage ports", async () => {
 });
 
 it("keeps storage provenance when a registered backend fails during plugin cleanup", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   const original = h.backend.close;
   const error = Error("Storage close failed");
   h.backend.close = async () => { throw error; };
@@ -132,7 +157,7 @@ it("keeps storage provenance when a registered backend fails during plugin clean
 });
 
 it("marks failures from every registered storage port without replacing the exception", async () => {
-  const h = await AgentHarness.create();
+  const h = await MockRuntime.create();
   try {
     const operations = [
       ["records", "append"], ["records", "get"], ["records", "list"],
@@ -186,4 +211,134 @@ it("identifies framework errors and plain core exceptions without an unknown sou
     name: "TypeError",
     code: "TypeError",
   });
+});
+
+it("reads any thrown value without throwing, as if an unreadable property were missing", () => {
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const boom = () => { throw new Error("getter boom"); };
+  const throwing = (key: string) => Object.defineProperty(new Error("m"), key, { get: boom });
+  expect(errorInfo(revoked)).toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(new Proxy(new Error("m"), { get: boom })))
+    .toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(throwing("name"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("status"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("message"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "", retryable: false });
+  expect(errorInfo(throwing("code"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
+  expect(errorInfo(throwing("retryable")).retryable).toBe(false);
+  expect(errorInfo(Object.defineProperty(new Error("m"), "constructor", { get: boom })).name).toBe("Error");
+  // A readable message that is not a string keeps its text; an object message has none.
+  expect(errorInfo(Object.assign(new Error(), { message: 42 })).message).toBe("42");
+  expect(errorInfo(Object.assign(new Error(), { message: false })).message).toBe("false");
+  expect(errorInfo(Object.assign(new Error(), { message: { text: "m" } })).message).toBe("");
+  // A declared but unset message field (useDefineForClassFields) has no text either.
+  expect(errorInfo(Object.assign(new Error("m"), { message: undefined })).message).toBe("");
+  expect(errorInfo(Object.assign(new Error("m"), { message: null })).message).toBe("");
+  // Neither an Error nor convertible to text.
+  expect(errorInfo(Object.create(null)).message).toBe("");
+  // A persisted origin survives: the reads that throw do not stop errorInfo from recording it.
+  const tagged = throwing("name");
+  errorInfo(tagged, { source: "tool", toolName: "read" });
+  expect(errorInfo(tagged)).toMatchObject({ source: "tool", toolName: "read" });
+});
+
+it("fails a tool call or a model call that throws an unreadable value like any other failure", async () => {
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const read = defineTool({ name: "read", description: "Read", inputSchema: z.object({}), execute() { throw revoked; } });
+  const harness = await MockRuntime.create({
+    tools: { read },
+    modelScripts: [
+      { response: { message: MessageCodec.encode(new AssistantMessage([{ type: "tool-call", toolName: "read", toolCallId: "call", arguments: {} }])) } },
+      { text: "done" },
+    ],
+  });
+  try {
+    const run = async () => {
+      const thread = await harness.createThread();
+      const events = await harness.collect(harness.admit({
+        kind: "input", threadId: thread.id, input: [MessageCodec.encode(new HumanMessage("go"))], model: harness.provider.ref,
+      }));
+      return events.find((event) => event.type === streamHooks.end)!.payload;
+    };
+    expect(await run()).toMatchObject({ status: "completed" });
+    // The model reads the tool's failure from errorInfo, not a TypeError raised while reading it.
+    expect(JSON.stringify(harness.provider.calls[1]!.messages)).not.toContain("revoked");
+    harness.provider.stream = () => { throw revoked; };
+    expect(await run()).toMatchObject({ status: "failed", error: { name: "Error", code: "Error", message: "" } });
+  } finally { await harness.dispose(); }
+});
+
+it("reports a network failure as retryable, unless the error says otherwise (C7)", async () => {
+  const network = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error("socket"), { code }) });
+  const codes = [
+    "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_SOCKET", "UND_ERR_CONNECT_TIMEOUT",
+    "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ENETUNREACH", "EHOSTUNREACH", "ECONNABORTED",
+  ];
+  for (const code of codes) {
+    expect(errorInfo(network(code)).retryable, code).toBe(true);
+    expect(errorInfo(Object.assign(new Error("socket"), { code })).retryable, code).toBe(true);
+    // An SDK that wraps fetch's error again, as the OpenAI SDK's APIConnectionError does.
+    expect(errorInfo(Object.assign(new Error("Connection error."), { cause: network(code) })).retryable, code).toBe(true);
+  }
+  // Not only Error instances: a plain object, a plain-object cause and an error from another realm.
+  expect(errorInfo({ code: "ECONNRESET" }).retryable).toBe(true);
+  expect(errorInfo(new Error("m", { cause: { code: "ECONNRESET" } })).retryable).toBe(true);
+  expect(errorInfo(runInNewContext(`Object.assign(new Error("socket"), { code: "ECONNRESET" })`)).retryable).toBe(true);
+  expect(errorInfo(new Error("m", { cause: { name: "AbortError", cause: { code: "ECONNRESET" } } })).retryable).toBe(false);
+  // A cause chain that loops ends without a match.
+  const looped: { code: string; cause?: unknown } = { code: "ENOENT" };
+  looped.cause = looped;
+  expect(errorInfo(looped).retryable).toBe(false);
+  // A cause that throws on read, or makes a new cause on every read, is not a network failure, and never throws.
+  const throwing = new Proxy({}, { get() { throw new Error("getter boom"); } });
+  const { proxy: revoked, revoke } = Proxy.revocable({}, {});
+  revoke();
+  class Endless { get cause() { return new Endless(); } }
+  for (const cause of [throwing, revoked, new Endless()]) {
+    const started = Date.now();
+    expect(errorInfo(new Error("m", { cause })).retryable).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  }
+  // A network code below the depth limit is still found.
+  expect(errorInfo(Array.from({ length: 10 }).reduce<unknown>((cause) => new Error("wrap", { cause }), { code: "ECONNRESET" })).retryable)
+    .toBe(true);
+  // A timeout signal's TimeoutError, as fetch rejects with when AbortSignal.timeout fires.
+  expect(errorInfo(new DOMException("The operation was aborted due to timeout", "TimeoutError")).retryable).toBe(true);
+  // A real fetch to a port nothing listens on.
+  const server = createServer();
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((done) => server.close(done));
+  const refused = await fetch(`http://127.0.0.1:${port}`).catch((error: unknown) => error);
+  expect(errorInfo(refused)).toMatchObject({ name: "TypeError", retryable: true });
+  for (const error of [
+    new TypeError("Invalid URL"), network("ERR_INVALID_URL"), Object.assign(new Error("m"), { code: "ENOENT" }),
+    // A caller's abort is not a network failure.
+    new DOMException("This operation was aborted", "AbortError"), new Error("m", { cause: new DOMException("aborted", "AbortError") }),
+    // An explicit value wins.
+    Object.assign(network("ECONNRESET"), { retryable: false }), new TessarError("X", "m", { cause: network("ECONNRESET") }),
+  ])
+    expect(errorInfo(error).retryable).toBe(false);
+});
+
+it("reports retryable from the error itself or its HTTP status (C7)", () => {
+  const retryable = [
+    new TessarError("X", "m", { retryable: true }),
+    Object.assign(new Error("m"), { retryable: true }),
+    { status: 408 }, { status: 429 }, { status: 500 }, { status: 503 },
+  ];
+  for (const error of retryable) expect(errorInfo(error).retryable).toBe(true);
+  const final = [
+    { status: 404 }, { status: "503" }, { status: NaN }, new Error("m"), new TessarError("X", "m"),
+    // An error's own value wins over its status.
+    Object.assign(new Error("m"), { retryable: false, status: 503 }),
+    new TessarError("X", "m", { details: { status: 503 } }),
+  ];
+  for (const error of final) expect(errorInfo(error).retryable).toBe(false);
+  expect(new TessarError("X", "m", { retryable: true }).retryable).toBe(true);
+  expect(new TessarError("X", "m").retryable).toBe(false);
+  // A persisted ErrorInfo rebuilt into an error keeps its value.
+  for (const info of [errorInfo(new TessarError("X", "m", { retryable: true })), errorInfo(Object.assign(new Error("m"), { retryable: true }), { source: "provider" })])
+    expect(errorInfo(errorFromInfo({ ...info })).retryable).toBe(true);
 });

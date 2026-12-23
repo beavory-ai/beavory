@@ -1,4 +1,4 @@
-import { createTool, type ReconcileResult } from "@tessar/core/tool";
+import { defineTool, type ReconcileResult } from "@tessar/core/tool";
 import { z } from "zod";
 import { TessarFsError, invalidConfiguration } from "./errors.js";
 import { UTF8_BOM, readTextFile } from "./text.js";
@@ -87,7 +87,7 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
   if (reconcileEdit !== undefined && typeof reconcileEdit !== "function")
     invalidConfiguration("reconcileEdit must be a function");
   const workspace = new Workspace(root);
-  return createTool({
+  return defineTool({
     name: EDIT_FILE,
     description: "Edit an existing workspace file. Each oldText must match a unique, non-overlapping span of the original file.",
     inputSchema: z.object({
@@ -106,13 +106,13 @@ export function createEditFile({ root, reconcileEdit }: EditFileOptions) {
       });
     },
     recovery: {
-      idempotencyKey: (_input, { toolExecutionId }) => toolExecutionId,
+      idempotencyKey: (_input, { id }) => id,
       async reconcile({ id, input: { path, edits } }) {
         if (!reconcileEdit) return { status: RECOVERY.UNKNOWN };
         const file = await workspace.run(undefined, (root) => resolveTarget(root, path)).catch(() => undefined);
         if (!file?.current?.isFile()) return { status: RECOVERY.UNKNOWN };
         const status = await reconcileEdit({ toolExecutionId: id, path: file.path, edits });
-        if (status === RECOVERY.COMPLETED) return { status, result: editResult(file.path) };
+        if (status === RECOVERY.COMPLETED) return { status, output: editResult(file.path) };
         return { status: status === RECOVERY.SAFE_TO_RETRY ? status : RECOVERY.UNKNOWN };
       },
     },

@@ -6,6 +6,7 @@ import {
   type ModelUsage,
   type PluginContext,
 } from "@tessar/core";
+import { TRACE_ATTRIBUTE } from "./attributes.js";
 import { time, type TraceRuntime } from "./trace.js";
 
 /** Records model requests, retries, usage and time to first output. */
@@ -26,7 +27,7 @@ export function registerModelHooks(
       // replacing the invocation input or letting later Turns overwrite it.
       if (content && !capturedInstructions.has(state.root)) {
         state.root.setAttribute(
-          "tessar.instructions",
+          TRACE_ATTRIBUTE.INSTRUCTIONS,
           JSON.stringify(request.instructions),
         );
         capturedInstructions.add(state.root);
@@ -53,9 +54,9 @@ export function registerModelHooks(
         ...(content && { options: request?.options }),
       },
       parent ??
-        (purpose === "auxiliary" && state.currentTurn !== turnId
-          ? state.root
-          : parentTurn(state, event, turnId)),
+      (purpose === "auxiliary" && state.currentTurn !== turnId
+        ? state.root
+        : parentTurn(state, event, turnId)),
       {
         model: event.payload.model.modelId,
         input: request,
@@ -109,7 +110,7 @@ export function registerModelHooks(
       for (const part of response.message.content)
         if (part.type === "tool-call")
           state!.calls.set(part.toolCallId, {
-            name: part.name,
+            name: part.toolName,
             arguments: part.arguments,
           });
     end(span, event, event.payload.endedAt);

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createTool } from "@tessar/core";
+import { defineTool } from "@tessar/core";
 import type { ToolExecutionContext } from "@tessar/core/tool";
 import { DockerSandbox } from "@tessar/sandbox";
 import { describe, expect, it, vi } from "vitest";
@@ -24,12 +24,12 @@ const REACHABLE = await new Promise<boolean>((done) => {
   }).on("error", () => done(false)).end();
 });
 
-const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", emit: () => {} } as unknown as ToolExecutionContext;
+const context = { signal: AbortSignal.any([]), toolExecutionId: "exec", progress: () => { } } as unknown as ToolExecutionContext;
 function data(result: object): unknown {
-  return ((result as { content: unknown[] }).content[0] as { data: unknown }).data;
+  return ((result as { message: { content: unknown[] } }).message.content[0] as { data: unknown }).data;
 }
 
-const double = createTool({ name: "double", description: "Double", inputSchema: z.object({ n: z.number() }), execute: ({ n }) => n * 2 });
+const double = defineTool({ name: "double", description: "Double", inputSchema: z.object({ n: z.number() }), execute: ({ n }) => n * 2 });
 
 describe.runIf(REACHABLE)("Code Mode in DockerSandbox", () => {
   it("runs scripts in the container and recovers from a child that exhausts its heap", async () => {

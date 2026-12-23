@@ -1,9 +1,9 @@
-import { Session, stateChanged, stream, thread, type Plugin, type PluginContext, type RecordStore } from "@tessar/core";
+import { Session, stateChanged, stream, thread, type Plugin, type PluginContext, type Records } from "@tessar/core";
 import type { ThreadStateHub } from "./thread-state-hub.js";
 
 export class ObserverPlugin implements Plugin {
   readonly id = "tessar.server.observer";
-  constructor(private readonly records: (store: RecordStore) => void,
+  constructor(private readonly records: (store: Records) => void,
     private readonly hub: ThreadStateHub) { }
   setup(context: PluginContext): void {
     this.records(context.storage.records);

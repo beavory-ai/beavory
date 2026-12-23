@@ -4,13 +4,13 @@ import {
 } from "../../src/events/type.js";
 import { z } from "zod";
 import { expect, it } from "vitest";
-import { AgentHarness } from "../../src/testing/harness.js";
+import { MockRuntime } from "../../src/testing/mock-runtime.js";
 import { ToolDecision, TurnDecision } from "../../src/events/type.js";
 import { defineInterruption } from "../../src/engine/interrupt.js";
 import { HumanMessage } from "../../src/messages/message.js";
 import { MessageCodec } from "../../src/messages/codec.js";
 import { AssistantMessage } from "../../src/messages/message.js";
-import { createTool } from "../../src/tools/tool.js";
+import { defineTool } from "../../src/tools/tool.js";
 it("rejects changed input schemas for ordinary plugin tools when resuming", async () => {
   const approval = defineInterruption({
     id: "approval", version: 1,
@@ -18,26 +18,32 @@ it("rejects changed input schemas for ordinary plugin tools when resuming", asyn
   });
   const plugin = (changed: boolean) => ({
     id: "work", setup(tessar: import("../../src/plugins/context.js").PluginContext) {
-      tessar.tools.register(createTool({ name: "work", description: "Work",
-        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok" }));
+      tessar.tools.register(defineTool({
+        name: "work", description: "Work",
+        inputSchema: changed ? z.object({ extra: z.string().optional() }) : z.object({}), execute: () => "ok"
+      }));
     },
   });
-  const harness = await AgentHarness.create({
-    plugins: [plugin(false), { id: "policy", setup(tessar) {
-      tessar.interruptions.register(approval);
-      tessar.hook("tool.before", (_event, context) => context.suspend(approval, {}));
-    } }],
-    modelScripts: [{ response: { message: MessageCodec.encode(new AssistantMessage([
-      { type: "tool-call", toolCallId: "work", name: "work", arguments: {} },
-    ])) } }, { text: "done" }],
+  const harness = await MockRuntime.create({
+    plugins: [plugin(false), {
+      id: "policy", setup(tessar) {
+        tessar.interruptions.register(approval);
+        tessar.hook("tool.before", (_event, context) => context.suspend(approval));
+      }
+    }],
+    modelScripts: [{
+      response: {
+        message: MessageCodec.encode(new AssistantMessage([
+          { type: "tool-call", toolCallId: "work", toolName: "work", arguments: {} },
+        ]))
+      }
+    }, { text: "done" }],
   });
   try {
     const pending = await harness.agent.generate("work");
     await harness.controller.plugins.detach("work");
     await harness.controller.plugins.attach(plugin(true));
-    await expect(harness.collect(harness.agent.resume({
-      threadId: pending.threadId, interruptId: pending.interrupt!.id, value: {},
-    }))).rejects.toMatchObject({ code: "ResumeIncompatible" });
+    await expect(harness.collect(harness.agent.stream({ resume: { interrupt: pending.interrupt!, value: {} } }))).rejects.toMatchObject({ code: "ResumeIncompatible" });
   } finally { await harness.dispose(); }
 });
 
@@ -50,7 +56,7 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
   const old = { name: "old" },
     replacement = { name: "new" },
     seen: string[] = [];
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "one" }, { text: "two" }],
     plugins: [
       {
@@ -69,12 +75,12 @@ it("keeps custom capabilities for the entire stream and cleans up after the fina
             started();
             await gate;
             seen.push(
-              context.registry.get<typeof old>("memory", "project")!.name,
+              (context.registry.get("memory", "project") as typeof old).name,
             );
           });
           tessar.hook(streamHooks.end, (_event, context) => {
             seen.push(
-              context.registry.get<typeof old>("memory", "project")!.name,
+              (context.registry.get("memory", "project") as typeof old).name,
             );
           });
         },
@@ -110,14 +116,14 @@ it("keeps suspended state when its required policy plugin is removed", async () 
     responseSchema: z.unknown(),
     resolve: () => ToolDecision.allow(),
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     plugins: [
       {
         id: "policy",
         setup(tessar) {
           tessar.interruptions.register(Question);
           tessar.hook(streamHooks.before, (_event, context) =>
-            context.suspend(Question, {}),
+            context.suspend(Question),
           );
         },
       },
@@ -129,11 +135,11 @@ it("keeps suspended state when its required policy plugin is removed", async () 
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.registry.detach("policy");
     const errorCode = await harness
       .collect(
@@ -165,7 +171,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
     policyCalls = 0;
   const gate = new Promise<void>((resolve) => (release = resolve)),
     entered = new Promise<void>((resolve) => (started = resolve));
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [
       {
         gate,
@@ -175,7 +181,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
               {
                 type: "tool-call",
                 toolCallId: "c",
-                name: "work",
+                toolName: "work",
                 arguments: {},
               },
             ]),
@@ -189,7 +195,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         id: "work",
         setup(tessar) {
           tessar.tools.register(
-            createTool({
+            defineTool({
               name: "work",
               description: "work",
               inputSchema: z.object({}),
@@ -218,7 +224,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const completion = harness.collect(stream);
     await entered;
@@ -243,7 +249,7 @@ it("keeps captured executors alive and applies newly attached policy only to new
         kind: "input",
         threadId: other.id,
         input: [MessageCodec.encode(new HumanMessage("blocked"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     await harness.collect(blocked);
     expect(policyCalls).toBe(1);
@@ -266,11 +272,11 @@ it("rejects changed plugin configuration before consuming a pending response", a
     setup(tessar: import("../../src/plugins/context.js").PluginContext) {
       tessar.interruptions.register(Question);
       tessar.hook(streamHooks.before, (_event, context) =>
-        context.suspend(Question, {}),
+        context.suspend(Question),
       );
     },
   });
-  const harness = await AgentHarness.create({
+  const harness = await MockRuntime.create({
     modelScripts: [{ text: "done" }],
     plugins: [plugin("original")],
   });
@@ -280,11 +286,11 @@ it("rejects changed plugin configuration before consuming a pending response", a
         kind: "input",
         threadId: thread.id,
         input: [MessageCodec.encode(new HumanMessage("ask"))],
-        model: { providerId: "scripted", modelId: "test" },
+        model: { providerId: "mock", modelId: "test" },
       });
     const events = await harness.collect(stream),
       interrupt = events.find((e) => e.type === streamHooks.suspended)!.payload
-        .interrupt;
+        .interrupt!;
     await harness.registry.detach("configured");
     await harness.registry.attach(plugin("changed"));
     await expect(

@@ -23,10 +23,12 @@ it("borrows and releases a client on commit and leaves the pool open after repea
   await backend.close();
   await backend.close();
   expect(f.end).not.toHaveBeenCalled();
+  await expect(backend.checkpoints.get("missing")).rejects.toMatchObject({ code: "Disposed" });
+  const reopened = await createPostgresqlBackend({ pool: f.pool });
   f.query.mockResolvedValue({ rows: [] });
-  await backend.checkpoints.get("missing");
-  expect(f.connect).toHaveBeenCalledTimes(2);
-  expect(f.release).toHaveBeenCalledTimes(2);
+  await reopened.checkpoints.get("missing");
+  expect(f.connect).toHaveBeenCalledTimes(3);
+  expect(f.release).toHaveBeenCalledTimes(3);
 });
 
 it("runs single-statement reads on the pool without borrowing a transaction client", async () => {
@@ -140,7 +142,7 @@ it("maps duplicate state writes through backend callers and releases the client"
     return { rows: [] };
   });
   await expect(backend.ownedState.compareAndSet({
-    ownerType: "agent", ownerId: "agent", pluginId: "plugin", namespace: "test", revision: 1, schemaVersion: 1, data: {},
+    ownerType: "agent", ownerId: "agent", pluginId: "plugin", namespace: "test", revision: 1, version: 1, data: {},
   }, 0)).rejects.toMatchObject({ code: "CommitConflict" });
   expect(f.query).toHaveBeenLastCalledWith("ROLLBACK");
   expect(f.release).toHaveBeenCalledTimes(2);

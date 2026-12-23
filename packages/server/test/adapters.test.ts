@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import { Hono } from "hono";
 import { Agent, Controller } from "@tessar/core";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import { TessarServer } from "../src/framework/hono.js";
 import express from "express";
@@ -14,11 +14,12 @@ const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 
 test("Hono integration exposes prefixed APIs and OpenAPI alongside application routes", async () => {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "hello" }]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "hello" }]) });
   const tessar = new Tessar({ agents: [agent] });
   cleanup.push(() => tessar.shutdown());
   expect(tessar.getAgent(agent.id)).toBe(agent);
   expect(() => tessar.getController(agent.id)).toThrow(expect.objectContaining({ code: "ControllerNotFound" }));
+  // @ts-expect-error no Agent is registered as "missing"; at runtime it throws AgentNotFound
   expect(() => tessar.getAgent("missing")).toThrow();
   const app = new Hono(); app.get("/business", c => c.text("business"));
   const server = new TessarServer({ app, tessar, prefix: "/tessar" });
@@ -39,7 +40,7 @@ test("Hono integration exposes prefixed APIs and OpenAPI alongside application r
 
 test("Express handles parsed JSON, unparsed JSON and streaming without owning the application", async () => {
   for (const parsed of [true, false]) {
-    const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "express answer" }, { text: "stream answer" }]) });
+    const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "express answer" }, { text: "stream answer" }]) });
     const tessar = new Tessar({ agents: [agent] }); cleanup.push(() => tessar.shutdown());
     const app = express(); if (parsed) app.use(express.json());
     const seen: string[] = [];
@@ -68,7 +69,7 @@ test("Express handles parsed JSON, unparsed JSON and streaming without owning th
     if (!parsed) {
       const status = await new Promise((resolve, reject) => {
         const request = httpRequest(`${url}/tessar/api/agents/${agent.id}/generate`, {
-          method: "POST", headers: { "content-length": 17 * 1024 * 1024 },
+          method: "POST", headers: { "content-type": "application/json", "content-length": 17 * 1024 * 1024 },
         }, response => { response.resume(); resolve(response.statusCode); });
         request.once("error", reject);
         request.end();
@@ -85,7 +86,7 @@ test("custom adapters register once, keep shared runtime ownership, and preserve
   class Custom extends TessarServerAdapter<{ calls: number; handler?: TessarRequestHandler }> {
     protected registerHandler(handler: TessarRequestHandler) { this.app.calls++; this.app.handler = handler; }
   }
-  const tessar = new Tessar({ agents: [new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) })] });
+  const tessar = new Tessar({ agents: [new Agent({ id: crypto.randomUUID(), model: new MockModel([]) })] });
   cleanup.push(() => tessar.shutdown());
   const a = { calls: 0, handler: undefined as TessarRequestHandler | undefined }, b = { ...a };
   const first = new Custom({ app: a, tessar }), second = new Custom({ app: b, tessar });
@@ -107,7 +108,7 @@ test("adapter shutdown during runtime initialization never registers a handler o
   const gate = Promise.withResolvers<void>();
   const controller = new Controller({
     id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "gate", setup: async () => { await gate.promise; } }],
   });
   const tessar = new Tessar({ controllers: [controller] }); cleanup.push(() => tessar.shutdown());
@@ -128,7 +129,7 @@ test("adapter initialization preserves the original plugin failure and releases 
   const failure = new Error("setup failure");
   const controller = new Controller({
     id: crypto.randomUUID(),
-    agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }),
+    agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }),
     plugins: [{ id: "failure", setup() { throw failure; } }],
   });
   const tessar = new Tessar({ controllers: [controller] }); cleanup.push(() => tessar.shutdown());
@@ -139,7 +140,7 @@ test("adapter initialization preserves the original plugin failure and releases 
 });
 
 async function expressHost(configure: (app: ReturnType<typeof express>) => void = () => { }) {
-  const agent = new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([{ text: "express answer" }]) });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ text: "express answer" }]) });
   const tessar = new Tessar({ agents: [agent] }); cleanup.push(() => tessar.shutdown());
   const app = express(); configure(app);
   const adapter = new ExpressServer({ app, tessar, prefix: "/tessar" });
@@ -166,10 +167,10 @@ test("Express passes non-Tessar routes through and answers 400 to Tessar routes 
 });
 
 test("Express streams the request when middleware left a placeholder body without reading it", async () => {
-  // body-parser 1.x (Express 4) sets req.body to {} for a content type it does not parse and leaves the stream unread.
+  // body-parser 1.x (Express 4) sets req.body to {} when no parser read the body and leaves the stream unread.
   const { agent, url } = await expressHost(app => app.use((request, _, next) => { request.body ??= {}; next(); }));
   const response = await fetch(`${url}/tessar/api/agents/${agent.id}/generate`, {
-    method: "POST", headers: { "content-type": "text/plain" }, body: JSON.stringify({ input: "hello" }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input: "hello" }),
   });
   const text = await response.text();
   expect(response.status, text).toBe(200);

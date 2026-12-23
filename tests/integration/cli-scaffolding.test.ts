@@ -11,22 +11,62 @@ const execute = promisify(execFile);
 const cli = resolve("packages/cli/dist/bin.js");
 const COMMAND_TIMEOUT_MS = 60000;
 const INSTALLED_CLI_TIMEOUT_MS = 180000;
+/** Wizard answers (Controller?, Session?, backend number, confirm) that together render every composition template. */
+const COMPOSITIONS = [
+  ["memory-generate", "y\nn\n1\ny\n"],
+  ["libsql-session", "y\ny\n2\ny\n"],
+  ["postgresql-generate", "y\nn\n3\ny\n"],
+  ["mongodb-session", "y\ny\n4\ny\n"],
+] as const;
+/** Fails to compile when a generated factory erases the Agent's id, context or tools types. */
+const TYPED_FACTORIES_PROBE = `
+import { Agent } from "@tessar/core";
+import { MockModel } from "@tessar/core/testing";
+import { z } from "zod";
+import { createSampleAgent } from "./agents/sample.js";
+import { createSampleController } from "./controllers/sample.js";
+import { createSampleSession } from "./sessions/sample.js";
+import { sampleTool } from "./tools/sample.js";
+
+export async function probe() {
+  const id: "sample" = createSampleAgent(new MockModel([])).id;
+  const agent = new Agent({
+    id: "typed", model: new MockModel([]), tools: { sample: sampleTool },
+    contextSchema: z.object({ userId: z.string() }),
+  });
+  const session = await createSampleSession(createSampleController({ agent }));
+  await session.followUp("hello", { context: { userId: "demo" } });
+  // @ts-expect-error the Agent's contextSchema requires context
+  await session.followUp("hello");
+  return id;
+}
+`;
 
 async function run(bin: string, args: string[], cwd: string, answers?: string) {
   const result = execute(process.execPath, [bin, ...args], { cwd, windowsHide: true, timeout: 30000 });
   result.child.stdin?.end(answers ?? (args[0] === "new" ? "n\ny\n" : undefined));
-  return result;
+  return result.catch((error: { message: string; stdout?: string; stderr?: string }) => {
+    throw Error(`${error.message}\n${error.stdout ?? ""}\n${error.stderr ?? ""}`);
+  });
 }
 
-async function linkSdk(project: string) {
+/** Links the built workspace packages and drivers into `directory`; projects below it resolve them by walking up. */
+async function linkSdk(directory: string) {
   for (const [name, source] of [
     ["@tessar/core", "packages/core"],
     ["@tessar/openai", "packages/openai"],
     ["@tessar/graph", "packages/graph"],
+    ["@tessar/libsql", "plugins/database/libsql"],
+    ["@tessar/postgresql", "plugins/database/postgresql"],
+    ["@tessar/mongodb", "plugins/database/mongodb"],
     ["zod", "node_modules/zod"],
     ["@types/node", "node_modules/@types/node"],
+    ["libsql", "node_modules/libsql"],
+    ["pg", "node_modules/pg"],
+    ["@types/pg", "node_modules/@types/pg"],
+    ["mongodb", "node_modules/mongodb"],
   ] as const) {
-    const target = join(project, "node_modules", name);
+    const target = join(directory, "node_modules", name);
     await mkdir(dirname(target), { recursive: true });
     await symlink(realpathSync(resolve(source)), target, process.platform === "win32" ? "junction" : "dir");
   }
@@ -45,9 +85,10 @@ it("compiles every generated template and hook against the public SDK and runs g
     expect(manifest.scripts.typecheck).toBeTruthy();
     for (const name of ["core", "openai"]) {
       const sdk = JSON.parse(await readFile(resolve(`packages/${name}/package.json`), "utf8"));
-      expect(manifest.dependencies[`@tessar/${name}`]).toContain(sdk.version);
+      expect(manifest.dependencies[`@tessar/${name}`]).toBe(`^${sdk.version}`);
     }
-    await linkSdk(project);
+    await linkSdk(root);
+    for (const [name, answers] of COMPOSITIONS) await run(cli, ["new", name], root, answers);
     for (const kind of ["agent", "tool", "controller", "session"])
       await run(cli, ["generate", kind, "sample"], project);
     for (const type of ["basic", "tool", "provider", "storage", "capability"])
@@ -56,17 +97,18 @@ it("compiles every generated template and hook against the public SDK and runs g
       await run(cli, ["g", "plugin", `hook-${index}`, "--type", "hook", "--event", event], project);
     await run(cli, ["g", "plugin", "default-example"], project);
     await run(cli, ["generate", "graph", "sample"], project);
-    await run(resolve("node_modules/typescript/bin/tsc"), ["--project", "tsconfig.json"], project);
+    await writeFile(join(project, "src/probe.ts"), TYPED_FACTORIES_PROBE);
+    await run(resolve("node_modules/typescript/bin/tsc"), ["--build", "sample-app", ...COMPOSITIONS.map(([name]) => name)], root);
 
     await writeFile(join(project, "smoke.mjs"), `
 import assert from "node:assert/strict";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { createSampleAgent } from "./dist/agents/sample.js";
 import { createSampleController } from "./dist/controllers/sample.js";
 import { createSampleSession } from "./dist/sessions/sample.js";
 import { sampleGraph } from "./dist/graphs/sample.js";
 assert.equal((await sampleGraph.run({})).status, "completed");
-const agent = createSampleAgent(new ScriptedProvider([{ text: "generated answer" }]));
+const agent = createSampleAgent(new MockModel([{ text: "generated answer" }]));
 const controller = createSampleController({ agent });
 try {
   await controller.initialize();
@@ -80,11 +122,11 @@ try {
   const first = await createSampleSession(controller);
   const second = await createSampleSession(controller);
   assert.notEqual(first.id, second.id);
-  await session.close();
+  await session.dispose();
   assert.equal(session.isDisposed(), true);
   const result = await agent.generate("hello");
   assert.equal(result.status, "completed");
-  assert.equal(result.output[0]?.content[0]?.text, "generated answer");
+  assert.equal(result.messages[0]?.content[0]?.text, "generated answer");
 } finally { await controller.dispose(); }
 `);
     await run(join(project, "smoke.mjs"), [], project);

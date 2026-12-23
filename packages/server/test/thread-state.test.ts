@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, AssistantMessage, MessageCodec, createTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@tessar/core";
+import { Agent, Controller, AssistantMessage, MessageCodec, defineTool, EventEnvelope, stateChanged, stream, type RuntimeState } from "@tessar/core";
 import { z } from "zod";
-import { ScriptedProvider } from "@tessar/core/testing";
+import { MockModel } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
 import { ObserverPlugin } from "../src/runtime/observer-plugin.js";
 import { ThreadStateHub } from "../src/runtime/thread-state-hub.js";
@@ -10,7 +10,7 @@ let runtimes: RuntimeRegistry;
 afterEach(async () => { await runtimes?.dispose(); });
 
 test("Thread updates visit only Sessions indexed on that Thread", async () => {
-  const controller = new Controller({ id: "test", agent: new Agent({ id: "test", model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: "test", agent: new Agent({ id: "test", model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   await controller.initialize();
   const viewer = await controller.createSession(), unrelated = await controller.createSession(), idleViewer = await controller.createSession();
@@ -41,7 +41,7 @@ test("Thread updates visit only Sessions indexed on that Thread", async () => {
 test("public hooks share admitted Thread state while Session selections and queues remain independent", async () => {
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
-  const model = new ScriptedProvider([{ text: "shared answer", gate }, { text: "second answer" }]);
+  const model = new MockModel([{ text: "shared answer", gate }, { text: "second answer" }]);
   const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   const hub = new ThreadStateHub();
@@ -61,7 +61,9 @@ test("public hooks share admitted Thread state while Session selections and queu
   await b.followUp("competing input");
   await expect.poll(() => b.state.get().error?.code).toBe("ThreadBusy");
   expect((await hub.getSnapshot(controller.id, a)).error).toBeNull();
-  expect((await hub.getSnapshot(controller.id, b)).error?.code).toBe("ThreadBusy");
+  // B's own admission failed while A runs: B reads its own outcome, as b.state does, not A's "running" with B's error on top.
+  expect(b.state.get().status).toBe("failed");
+  expect(await hub.getSnapshot(controller.id, b)).toMatchObject({ status: "failed", error: { code: "ThreadBusy" }, streamId: b.state.get().streamId });
   await a.followUp("queued");
   expect((await hub.getSnapshot(controller.id, b)).queuedInputs).toBe(0);
   release();
@@ -76,8 +78,36 @@ test("public hooks share admitted Thread state while Session selections and queu
   off(); hub.close();
 });
 
+test("a failed follow-up admission reads as failed, like the Session's own state, over the Thread's shared messages", async () => {
+  let allow = true;
+  const gate = Promise.withResolvers<void>();
+  const model = new MockModel([{ text: "first answer", gate: gate.promise }, { text: "unused" }]);
+  // Context is parsed again at admission: this refine passes at follow-up and fails there.
+  const contextSchema = z.object({ user: z.string() }).refine(() => allow, "access revoked");
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model, contextSchema }) });
+  runtimes = new RuntimeRegistry({ controllers: [controller] });
+  const hub = new ThreadStateHub();
+  await controller.initialize();
+  await controller.plugins.attach(new ObserverPlugin(() => { }, hub));
+  const session = await controller.createSession();
+  await session.thread.create();
+  hub.attach(controller.id, session);
+  await session.followUp("first", { context: { user: "u" } });
+  await expect.poll(() => model.calls.length).toBe(1);
+  await session.followUp("second", { context: { user: "u" } });
+  allow = false;
+  gate.resolve();
+  await expect.poll(() => session.state.get().error?.code).toBe("InvalidData");
+  const own = session.state.get();
+  expect(own.status).toBe("failed");
+  const view = await hub.getSnapshot(controller.id, session);
+  expect({ status: view.status, error: view.error?.code, streamId: view.streamId }).toEqual({ status: "failed", error: "InvalidData", streamId: own.streamId });
+  expect(JSON.stringify(view.messages)).toContain("first answer");
+  hub.close();
+});
+
 test("deletion invalidates the other Session view without choosing another Thread", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] });
   const hub = new ThreadStateHub();
   await controller.initialize();
@@ -95,7 +125,7 @@ test("deletion invalidates the other Session view without choosing another Threa
 });
 
 test("old execution frames cannot overwrite the currently admitted Thread", async () => {
-  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new ScriptedProvider([]) }) });
+  const controller = new Controller({ id: crypto.randomUUID(), agent: new Agent({ id: crypto.randomUUID(), model: new MockModel([]) }) });
   runtimes = new RuntimeRegistry({ controllers: [controller] }); await controller.initialize();
   const session = await controller.createSession(); const selected = await session.thread.create();
   const hub = new ThreadStateHub(); hub.attach(controller.id, session);
@@ -112,14 +142,15 @@ test("shared Thread viewers receive reasoning and transient tool progress withou
   let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
   let effects = 0;
-  const work = createTool({
+  const work = defineTool({
+    progressSchema: z.json(),
     name: "work", description: "work", inputSchema: z.object({}),
-    async execute(_, context) { effects++; context.emit({ done: 1 }); await gate; return "tool result"; }
+    async execute(_, context) { effects++; context.progress({ done: 1 }); await gate; return "tool result"; }
   });
-  const model = new ScriptedProvider([{
+  const model = new MockModel([{
     response: {
       message: MessageCodec.encode(new AssistantMessage([
-        { type: "reasoning", text: "thinking" }, { type: "tool-call", name: "work", toolCallId: "call", arguments: {} },
+        { type: "reasoning", text: "thinking" }, { type: "tool-call", toolName: "work", toolCallId: "call", arguments: {} },
       ]))
     }
   }, { text: "finished" }]);

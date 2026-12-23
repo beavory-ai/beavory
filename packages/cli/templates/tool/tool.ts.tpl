@@ -1,7 +1,7 @@
-import { createTool } from "@tessar/core/tool";
+import { defineTool } from "@tessar/core/tool";
 import { z } from "zod";
 
-export const {{variableName}}Tool = createTool({
+export const {{variableName}}Tool = defineTool({
   name: "{{name}}",
   description: "TODO: Describe this tool.",
   inputSchema: z.object({ input: z.string() }),

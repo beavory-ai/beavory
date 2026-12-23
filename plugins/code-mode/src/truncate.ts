@@ -1,4 +1,5 @@
 import type { JsonValue } from "@tessar/core";
+import { invalidConfiguration } from "./errors.js";
 
 const DEFAULT_MAX_TOKENS = 6000;
 const CHARS_PER_TOKEN = 4;
@@ -22,6 +23,10 @@ type Container = Json[] | { [key: string]: Json };
  * The input is never mutated: shrinking works on a copy.
  */
 export function truncateResult(value: JsonValue, options: TruncateOptions = {}): JsonValue {
+  if (options === null || typeof options !== "object" || Array.isArray(options)) invalidConfiguration("truncateResult options must be an object");
+  // A NaN or fractional budget would never be met exactly, and a non-positive one would drain everything.
+  const { maxTokens } = options;
+  if (maxTokens !== undefined && !(Number.isSafeInteger(maxTokens) && maxTokens > 0)) invalidConfiguration("maxTokens must be a positive safe integer");
   const budget = (options.maxTokens ?? DEFAULT_MAX_TOKENS) * CHARS_PER_TOKEN;
   const root: { v: Json } = { v: JSON.parse(JSON.stringify(value)) as Json };
   // Items or keys dropped so far, per container; the marker is the last element or the TRUNCATED_KEY entry.
@@ -78,7 +83,10 @@ export function truncateResult(value: JsonValue, options: TruncateOptions = {}):
       for (const { holder, key } of slots) {
         const h = holder as Record<string | number, Json>;
         const text = h[key] as string;
-        h[key] = `${text.slice(0, Math.floor(text.length / 2))}${TRUNCATED_MARKER}`;
+        let cut = Math.floor(text.length / 2);
+        // Do not keep the first half of a surrogate pair: a lone surrogate is not storable text.
+        if (/[\uD800-\uDBFF]/.test(text[cut - 1]!)) cut--;
+        h[key] = `${text.slice(0, cut)}${TRUNCATED_MARKER}`;
       }
     } else if (objects.length > 0) {
       for (const object of objects) {

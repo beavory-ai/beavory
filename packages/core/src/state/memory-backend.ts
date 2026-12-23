@@ -18,6 +18,7 @@ import type {
   SessionRecord,
 } from "./schema.js";
 import {
+  compareOrdinal,
   pageRows,
   recordBinding,
   historyCursor,
@@ -264,9 +265,9 @@ export function createMemoryBackend(
       },
       list: async (query) => {
         guard();
-        return [...heads.values()].filter(
-          (h) => !h.deleted && matchesScope(h.scope, query?.scope),
-        );
+        return [...heads.values()]
+          .filter((h) => !h.deleted && matchesScope(h.scope, query?.scope))
+          .sort((a, b) => compareOrdinal(a.createdAt, b.createdAt) || compareOrdinal(a.id, b.id));
       },
     },
     checkpoints: {

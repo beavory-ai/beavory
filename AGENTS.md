@@ -24,11 +24,12 @@ Use Node.js >=24.22.1 and pnpm 11.5.3 from the repository root.
 - `pnpm test --maxWorkers 4`: run package tests with Vitest.
 - `pnpm test:integration --maxWorkers 4`: run integration tests after building.
 - `pnpm check:boundaries`: enforce core dependency boundaries and detect runtime import cycles.
+- `pnpm format`: format every tracked TypeScript file; `pnpm format --check` lists unformatted files and writes nothing.
 - `pnpm test:storage --maxWorkers 4`: exercise configured PostgreSQL and MongoDB backends.
 
 ## Coding Style & Naming Conventions
 
-Use strict TypeScript, explicit type imports and `.js` extensions in relative imports. Prefer two-space indentation, double quotes and semicolons; preserve surrounding formatting. No repository formatter or lint command is configured. Use PascalCase for classes, camelCase for functions and kebab-case filenames. Keep provider and storage implementations outside core. Fixture applications should use public package exports.
+Use strict TypeScript, explicit type imports and `.js` extensions in relative imports. Prefer two-space indentation, double quotes and semicolons; run `pnpm format` before committing. It applies VS Code's built-in TypeScript formatter (the same as Alt+Shift+F and the workspace's format-on-save), so code written by hand and by agents is formatted alike. No lint command is configured. Use PascalCase for classes, camelCase for functions and kebab-case filenames. Keep provider and storage implementations outside core. Fixture applications should use public package exports.
 
 ### Consistent Implementation Patterns
 

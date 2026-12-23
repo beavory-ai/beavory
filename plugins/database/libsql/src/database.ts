@@ -19,6 +19,8 @@ export function openDatabase({ database, namespace }: LibsqlStorageOptions): Dat
     fail("InvalidConfiguration", "database must be a libsql Database");
   if (namespace !== undefined && (typeof namespace !== "string" || !/^[a-z_][a-z0-9_]{0,62}$/.test(namespace)))
     fail("InvalidConfiguration", "libSQL namespace must be a lowercase ASCII identifier of at most 63 characters");
+  if (namespace !== undefined && /^sqlite(_|$)/.test(namespace))
+    fail("InvalidConfiguration", "libSQL namespace must not be sqlite or start with sqlite_: SQLite reserves those names");
   const prefix = namespace === undefined ? "" : namespace + "_";
   const prepare = database.prepare.bind(database);
   const exec = database.exec.bind(database);

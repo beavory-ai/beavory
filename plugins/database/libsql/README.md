@@ -300,7 +300,8 @@ If one of your own tables, views or indexes already has a name Tessar needs, ope
 state, graph or vector storage fails with `InvalidConfiguration`, names it and
 changes nothing; set `namespace` to resolve it. A table counts as Tessar's when it
 has exactly the columns Tessar creates. Namespaces must match
-`[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected.
+`[a-z_][a-z0-9_]{0,62}`; empty or invalid values are rejected, and so are `sqlite`
+and names starting with `sqlite_`, which SQLite reserves.
 
 Messages and trace records have revision intervals instead of one copy per
 checkpoint. Public checkpoints still hydrate complete logical history. A commit is

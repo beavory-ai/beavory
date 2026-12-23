@@ -31,10 +31,16 @@ it("isolates state and vectors by namespace without owning the application conne
   } finally { database.close(); }
 });
 
-it.each(["unsafe;drop", "Team"])("does not close a borrowed connection when namespace %s is invalid", async namespace => {
+it.each(["unsafe;drop", "Team", "sqlite", "sqlite_app"])("does not close a borrowed connection when namespace %s is invalid", async namespace => {
   const database = new Database(":memory:");
   try {
     await expect(createLibsqlBackend({ database, namespace })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(database.prepare("SELECT 1 AS value").get()).toMatchObject({ value: 1 });
   } finally { database.close(); }
+});
+
+it("accepts a namespace that only starts like the reserved one", async () => {
+  const database = new Database(":memory:");
+  try { await createLibsqlBackend({ database, namespace: "sqlites" }); }
+  finally { database.close(); }
 });

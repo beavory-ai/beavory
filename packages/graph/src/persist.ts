@@ -78,14 +78,17 @@ export async function* persist(
   /**
    * A write that failed without a conflict may still have committed. The stored run decides: the version this write
    * would have produced is adopted, an unchanged one rethrows `error`, and any other means another writer took the run,
-   * which fences this one. When the run cannot be read, `error` is rethrown and the lease deadline still applies.
+   * which fences this one. A recover's claim also produces the next version, but only once this writer's lease expired,
+   * so the next version is adopted only while this writer's lease is live by more than LEASE_MARGIN_MS. When the run
+   * cannot be read, `error` is rethrown and the lease deadline still applies.
    */
   const committed = async (error: unknown, status: GraphRunStatus): Promise<GraphRun> => {
     let stored: GraphRun | null;
     try { stored = await store.get(graphId, runId); }
     catch { throw error; }
     if (!stored || (stored.version === version && stored.status === GRAPH_RUN_STATUS.RUNNING)) throw error;
-    if (stored.version === version + 1 && stored.status === status) return stored;
+    const leaseLive = !!leaseExpiresAt && Date.parse(leaseExpiresAt) - LEASE_MARGIN_MS > Date.now();
+    if (stored.version === version + 1 && stored.status === status && leaseLive) return stored;
     throw stop(`Run ${runId} was changed by another writer; this writer stopped`, error);
   };
   /** Fences this writer: no more writes, its nodes' signal aborts, and the run rejects with GraphRunConflict. */

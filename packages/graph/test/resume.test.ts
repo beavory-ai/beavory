@@ -471,6 +471,56 @@ describe("recover a crashed run", () => {
     await expect(chain().run({}, { store: overtaken, runId: "r1" })).rejects.toEqual(code("GraphRunConflict"));
   });
 
+  it("a failed renew is not taken for its own write once its lease is nearly out: a recover's claim fences this writer", async () => {
+    fakeClock();
+    const started = deferred();
+    const graph = chain(undefined, (signal) => new Promise((_resolve, reject) => {
+      started.resolve();
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const store = new MemoryGraphStore();
+    // The renew fails without committing while a recover, whose clock says the lease expired, claims the run.
+    vi.spyOn(store, "renew").mockImplementationOnce(async (graphId, runId, version) => {
+      expireLease();
+      await store.claim(graphId, runId, version);
+      throw new Error("connection reset");
+    });
+    let result: unknown = "running";
+    graph.run({}, { store, runId: "r1" }).then(() => { result = "completed"; }, (error: unknown) => { result = error; });
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS / 3);
+    expect(result).toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("another writer") }));
+  });
+
+  it("a failed renew whose run cannot be read back is retried until the lease deadline, as before", async () => {
+    fakeClock();
+    const started = deferred();
+    const graph = chain(undefined, (signal) => new Promise((_resolve, reject) => {
+      started.resolve();
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    const store = new MemoryGraphStore();
+    const renew = vi.spyOn(store, "renew").mockRejectedValue(new Error("db down"));
+    const old = graph.run({}, { store, runId: "r1" });
+    const failure = expect(old).rejects.toEqual(expect.objectContaining({ code: "GraphRunConflict", message: expect.stringContaining("lease") }));
+    await started.promise;
+    const get = vi.spyOn(store, "get").mockRejectedValue(new Error("db down"));
+    await vi.advanceTimersByTimeAsync(GRAPH_RUN_LEASE_MS - 1);
+    await failure;
+    expect(renew.mock.calls.length).toBeGreaterThan(3);
+    expect(get.mock.calls.length).toBe(renew.mock.calls.length);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a failed write whose run is gone reports the write's error", async () => {
+    const store = new MemoryGraphStore();
+    vi.spyOn(store, "step").mockImplementationOnce(async (graphId, runId) => {
+      await store.delete(graphId, runId);
+      throw new Error("connection reset");
+    });
+    await expect(chain().run({}, { store, runId: "r1" })).rejects.toThrow("connection reset");
+  });
+
   it("a renew that fails after the consumer stopped reading arms no retry and renews nothing more", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
     const store = new MemoryGraphStore();

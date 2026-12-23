@@ -221,6 +221,10 @@ it("reads any thrown value without throwing, as if an unreadable property were m
   expect(errorInfo(throwing("code"))).toEqual({ source: "tessar", name: "Error", code: "Error", message: "m", retryable: false });
   expect(errorInfo(throwing("retryable")).retryable).toBe(false);
   expect(errorInfo(Object.defineProperty(new Error("m"), "constructor", { get: boom })).name).toBe("Error");
+  // A readable message that is not a string keeps its text; an object message has none.
+  expect(errorInfo(Object.assign(new Error(), { message: 42 })).message).toBe("42");
+  expect(errorInfo(Object.assign(new Error(), { message: false })).message).toBe("false");
+  expect(errorInfo(Object.assign(new Error(), { message: { text: "m" } })).message).toBe("");
   // Neither an Error nor convertible to text.
   expect(errorInfo(Object.create(null)).message).toBe("");
   // A persisted origin survives: the reads that throw do not stop errorInfo from recording it.

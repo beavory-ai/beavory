@@ -124,13 +124,18 @@ export function errorInfo(error: unknown, origin?: ErrorOrigin): ErrorInfo {
     : typeof ownName === "string" && ownName !== "Error"
       ? ownName
       : typeof constructorName === "string" ? constructorName : "Error";
-  const code = read(value, "code"), message = isError ? read(error, "message") : attempt(() => String(error), "");
+  const code = read(value, "code");
+  // A readable primitive keeps its text; an object, or a read that throws, has none.
+  const message = attempt(() => {
+    const text = isError ? (error as Error).message : error;
+    return isError && text !== null && (typeof text === "object" || typeof text === "function") ? "" : String(text);
+  }, "");
   const stored = attempt(() => (details && Object.keys(details).length ? storable(details) : undefined), undefined);
   const info: ErrorInfo = {
     ...selected,
     name: storable(name),
     code: storable(typeof code === "string" ? code : name),
-    message: storable(typeof message === "string" ? message : ""),
+    message: storable(message),
     retryable: isRetryable(error),
     ...(stored ? { details: stored } : {}),
   };

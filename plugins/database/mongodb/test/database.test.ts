@@ -45,8 +45,8 @@ function database() {
 describe("borrowed MongoDB database", () => {
   it("rejects schema setup only after every collection's DDL has settled", async () => {
     for (const [setup, failing, slow] of [
-      [(db: Db) => createMongoDBBackend({ database: db }), "tessar_commits", "tessar_threads"],
-      [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "tessar_graph_steps", "tessar_graph_runs"],
+      [(db: Db) => createMongoDBBackend({ database: db }), "commits", "threads"],
+      [(db: Db) => initializeGraphSchema(openDatabase({ database: db })), "graph_steps", "graph_runs"],
     ] as const) {
       const { db } = database();
       // database()'s collections are mocks; the Db type would hide their mock methods.
@@ -81,7 +81,7 @@ describe("borrowed MongoDB database", () => {
     const duplicate = new MongoServerError({ message: "duplicate", code: 11000 });
     session.endSession.mockRejectedValue(new Error("cleanup"));
     await expect(transaction(openDatabase({ database: db }), async () => { throw duplicate; })).rejects.toBe(duplicate);
-    collections.get("tessar_checkpoints").findOne.mockRejectedValueOnce(duplicate);
+    collections.get("checkpoints").findOne.mockRejectedValueOnce(duplicate);
     await expect(backend.checkpoints.get("missing")).rejects.toMatchObject({ code: "CommitConflict" });
     expect(session.endSession).toHaveBeenCalledTimes(2);
   });
@@ -99,17 +99,17 @@ describe("borrowed MongoDB database", () => {
     const { db, client, collections, rows } = database();
     const first = await createMongoDBBackend({ database: db });
     const second = await createMongoDBBackend({ database: db, namespace: "agent_state" });
-    rows.get("tessar_threads")!.set("thread", { body: JSON.stringify({ id: "default" }) });
-    rows.get("agent_state_tessar_threads")!.set("thread", { body: JSON.stringify({ id: "namespaced" }) });
+    rows.get("threads")!.set("thread", { body: JSON.stringify({ id: "default" }) });
+    rows.get("agent_state_threads")!.set("thread", { body: JSON.stringify({ id: "namespaced" }) });
     expect(await first.threads.get("thread")).toEqual({ id: "default" });
     expect(await second.threads.get("thread")).toEqual({ id: "namespaced" });
     const names = [...collections.keys()];
-    const defaults = names.filter((name) => name.startsWith("tessar_"));
+    const defaults = names.filter((name) => !name.startsWith("agent_state_"));
     expect(defaults).toHaveLength(11);
     expect(names.filter((name) => name.startsWith("agent_state_"))).toEqual(
       defaults.map((name) => `agent_state_${name}`),
     );
-    rows.get("tessar_schema")!.set("schema", { version: 99 });
+    rows.get("schema")!.set("schema", { version: 99 });
     await expect(createMongoDBBackend({ database: db })).rejects.toMatchObject({ code: "InvalidConfiguration" });
     await expect(createMongoDBBackend({ database: db, namespace: "agent_state" })).resolves.toBeDefined();
     await first.close();
@@ -166,7 +166,7 @@ describe("borrowed MongoDB database", () => {
     expect(client.startSession).toHaveBeenCalledOnce();
     expect(session.endSession).toHaveBeenCalledOnce();
     const error = new MongoServerError({ message: "read failed", code: 13 });
-    collections.get("tessar_checkpoints").findOne.mockRejectedValueOnce(error);
+    collections.get("checkpoints").findOne.mockRejectedValueOnce(error);
     await expect(backend.checkpoints.get("missing")).rejects.toBe(error);
     expect(session.endSession).toHaveBeenCalledTimes(2);
     await backend.close();

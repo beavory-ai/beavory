@@ -27,21 +27,21 @@ export async function initializeSchema({ database: db, prefix }: Database): Prom
       "MongoDB storage requires a replica set or sharded deployment supporting transactions",
     );
   const metadata = db.collection<{ _id: string; version: number }>(
-    `${prefix}tessar_schema`,
+    `${prefix}schema`,
   );
   const previous = await metadata.findOne({ _id: "schema" });
   if (previous && previous.version !== 1)
     fail(INVALID_CONFIGURATION, "Unsupported MongoDB schema version");
-  const threads = db.collection<Row>(`${prefix}tessar_threads`),
-    checkpoints = db.collection<Row>(`${prefix}tessar_checkpoints`),
-    versions = db.collection<Row>(`${prefix}tessar_versions`),
-    sessions = db.collection<Row>(`${prefix}tessar_sessions`),
-    owned = db.collection<Row>(`${prefix}tessar_owned_states`),
-    records = db.collection<Row>(`${prefix}tessar_records`),
-    leases = db.collection<Row>(`${prefix}tessar_leases`),
-    commits = db.collection<Row>(`${prefix}tessar_commits`),
-    staging = db.collection<Row>(`${prefix}tessar_staging`),
-    pieces = db.collection<Row>(`${prefix}tessar_staging_pieces`);
+  const threads = db.collection<Row>(`${prefix}threads`),
+    checkpoints = db.collection<Row>(`${prefix}checkpoints`),
+    versions = db.collection<Row>(`${prefix}versions`),
+    sessions = db.collection<Row>(`${prefix}sessions`),
+    owned = db.collection<Row>(`${prefix}owned_states`),
+    records = db.collection<Row>(`${prefix}records`),
+    leases = db.collection<Row>(`${prefix}leases`),
+    commits = db.collection<Row>(`${prefix}commits`),
+    staging = db.collection<Row>(`${prefix}staging`),
+    pieces = db.collection<Row>(`${prefix}staging_pieces`);
   // Create every collection before entering transactions (including otherwise unindexed ones), each with its indexes
   // in one createIndexes call, and the collections in parallel: sequential DDL made opening slow.
   await allSettled([
@@ -127,8 +127,8 @@ export async function initializeGraphSchema({ database: db, prefix }: Database):
   const hello = await db.command({ hello: 1 });
   if (!hello.setName && hello.msg !== "isdbgrid")
     fail(INVALID_CONFIGURATION, "MongoDB storage requires a replica set or sharded deployment supporting transactions");
-  const runs = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.RUNS}`),
-    steps = db.collection<Row>(`${prefix}tessar_${GRAPH_COLLECTION.STEPS}`);
+  const runs = db.collection<Row>(`${prefix}${GRAPH_COLLECTION.RUNS}`),
+    steps = db.collection<Row>(`${prefix}${GRAPH_COLLECTION.STEPS}`);
   await allSettled([
     createIndexed(db, runs, [
       { key: { graphId: 1, sortDate: -1, runId: -1 } },
@@ -151,7 +151,7 @@ export async function initializeVectorSchema<Metadata extends Document, Data ext
     try { await db.createCollection(collection.collectionName); }
     catch (error) { if (!(error instanceof MongoServerError && error.code === MONGO_ERROR_CODE.NAMESPACE_EXISTS)) throw error; }
   }
-  await collections.data.createIndex({ sequence: 1 }, { name: "tessar_sequence", unique: true });
+  await collections.data.createIndex({ sequence: 1 }, { name: "sequence", unique: true });
 }
 
 /** Starts building an Atlas Search or Vector Search index; one that already exists is left for the caller to validate. */
@@ -164,5 +164,5 @@ export async function createSearchIndex<Data extends Document>(
 
 /** The `$text` index for searchNative, which needs no Search deployment. */
 export function createNativeTextIndex<Data extends Document>(data: Collection<Data>): Promise<unknown> {
-  return data.createIndex({ text: "text" }, { name: "tessar_native", default_language: "none" });
+  return data.createIndex({ text: "text" }, { name: "native", default_language: "none" });
 }

@@ -551,7 +551,7 @@ A `GraphStore` in process memory, for tests and development. Runs are lost when 
 | `createPostgresqlGraphStore(options)` | `@tessar/postgresql/graph` | `pool` (required): a `pg` `Pool`; `schema`: PostgreSQL schema, default `tessar`. |
 | `createMongoDBGraphStore(options)` | `@tessar/mongodb/graph` | `database` (required): a MongoDB `Db`; `namespace`: collection name prefix. Needs a replica set or sharded deployment. |
 
-Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs` and `graph_steps` in libSQL and PostgreSQL, `tessar_graph_runs` and `tessar_graph_steps` in MongoDB. The options are the package's storage options. `@tessar/graph` is an optional peer dependency of each package.
+Each returns `Promise<GraphStore>` and creates its tables or collections the first time it opens: `graph_runs` and `graph_steps`. The options are the package's storage options. `@tessar/graph` is an optional peer dependency of each package.
 
 ### Store-author helpers
 

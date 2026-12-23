@@ -28,11 +28,10 @@ disposal. Backend `close()` is idempotent and leaves your connection open; later
 calls reject `Disposed`. Each transaction still ends
 its own session. Stop Tessar operations before closing the application client.
 
-The database contains `tessar_*` collections for sessions, plugin state, thread
-heads, checkpoints, version intervals, staging and commit receipts. An optional
+The database contains collections with plain names, such as `threads` and `sessions`, for sessions, plugin state,
+thread heads, checkpoints, version intervals, staging and commit receipts. An optional
 `namespace` prefixes every collection, including schema metadata: `agent_state`
-uses `agent_state_tessar_threads` and `agent_state_tessar_schema`. Omit it to keep
-existing `tessar_*` names. Namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`;
+uses `agent_state_threads` and `agent_state_schema`. Namespaces must match `[A-Za-z_][A-Za-z0-9_]{0,62}`;
 an empty or invalid value is rejected. Each namespace has independent data and
 schema metadata; changing it selects another set of collections without migrating
 data. Application collections are left alone. Messages and
@@ -60,7 +59,7 @@ collection/index creation and database deletion privileges; the rollback test
 also uses `collMod` on its generated collection. Never put credentials in tracked
 files. No external Docker setup is required when using an existing replica set.
 
-The physical schema is versioned in `tessar_schema` (version 1). Unsupported
+The physical schema is versioned in `schema` (version 1). Unsupported
 versions fail before creating application collections or indexes. Initial
 unversioned data is retained. Metadata is stamped only after initialization
 finishes, so an interrupted initial setup can be retried without a reset.
@@ -76,7 +75,7 @@ native collections and transactions implement those rules.
 Use the typed `createRecords(backend.records)` facade for independent JSON entries
 described by a `defineRecord` schema, or `tessar.storage.records` in a plugin after
 Controller initialization. One
-`tessar_records` collection stores entries separately from conversation versions
+`records` collection stores entries separately from conversation versions
 and checkpoints; initialization adds it and its indexes to existing databases.
 Each append is an atomic document insert. See
 [independent records](../../../examples/guide/integrations/storage.md)
@@ -84,7 +83,7 @@ for parameters, scope filtering, duplicate identity behavior and pagination.
 
 ## Graph runs
 
-`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `tessar_graph_runs` and `tessar_graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
+`@tessar/mongodb/graph` exports `createMongoDBGraphStore({ database, namespace? })`, a `GraphStore` for `@tessar/graph` (an optional peer dependency; install it explicitly). It creates `graph_runs` and `graph_steps` collections (prefixed by `namespace`) the first time it opens. If you create those collections yourself, keep the default simple collation: run ids are matched byte for byte, and another collation is rejected with `InvalidConfiguration`. The connection stays yours: `close()` does not close it, and later calls reject `Disposed`. See [Build workflows with graphs](../../../examples/guide/docs/graph.md#store-runs).
 
 ## Independent vector storage
 

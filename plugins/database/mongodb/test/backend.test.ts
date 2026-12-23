@@ -80,15 +80,15 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       const database = client.db(databaseName);
       await database.dropDatabase();
       // The same key as the schema's commits index, with other options: createIndexes fails with a conflict.
-      await database.collection("tessar_commits").createIndex({ threadId: 1 }, { unique: true });
+      await database.collection("commits").createIndex({ threadId: 1 }, { unique: true });
       const failure = await open().catch((error: unknown) => error);
       const names = (await database.listCollections({}, { nameOnly: true }).toArray()).map(({ name }) => name);
       expect(failure).toBeInstanceOf(MongoServerError);
       expect(names).toEqual(expect.arrayContaining([
-        "tessar_threads", "tessar_checkpoints", "tessar_versions", "tessar_sessions", "tessar_owned_states", "tessar_records",
-        "tessar_leases", "tessar_commits", "tessar_staging", "tessar_staging_pieces",
+        "threads", "checkpoints", "versions", "sessions", "owned_states", "records",
+        "leases", "commits", "staging", "staging_pieces",
       ]));
-      expect(await database.collection("tessar_staging_pieces").indexExists(["commitId_1_kind_1_position_1", "threadId_1"])).toBe(true);
+      expect(await database.collection("staging_pieces").indexExists(["commitId_1_kind_1_position_1", "threadId_1"])).toBe(true);
     } finally { await client.close(); }
   });
 
@@ -97,10 +97,10 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     const client = new MongoClient(uri!);
     try {
       const database = client.db(databaseName);
-      await database.collection("tessar_sessions").drop();
-      await database.createCollection("tessar_sessions", { collation: { locale: "en", strength: 2 } });
+      await database.collection("sessions").drop();
+      await database.createCollection("sessions", { collation: { locale: "en", strength: 2 } });
       await expect(open()).rejects.toMatchObject({
-        code: "InvalidConfiguration", message: expect.stringContaining("tessar_sessions must use the simple collation"),
+        code: "InvalidConfiguration", message: expect.stringContaining("sessions must use the simple collation"),
       });
     } finally { await client.close(); }
   });
@@ -110,7 +110,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     const client = new MongoClient(uri!);
     try {
       await client.connect();
-      await client.db(databaseName).collection("tessar_records").drop();
+      await client.db(databaseName).collection("records").drop();
     } finally { await client.close(); }
     const reopened = await open();
     const record = await reopened.records.append({ namespace: "audit", data: { answer: "allow" } });
@@ -132,7 +132,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     try {
       const db = client.db(databaseName),
         metadata = db.collection<{ _id: string; version: number }>(
-          "tessar_schema",
+          "schema",
         );
       expect(await metadata.findOne({ _id: "schema" })).toMatchObject({
         version: 1,
@@ -160,7 +160,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       });
       expect(
         JSON.parse(
-          (await db.collection("tessar_threads").findOne({ id: thread.id }))!
+          (await db.collection("threads").findOne({ id: thread.id }))!
             .body,
         ),
       ).toEqual(thread);
@@ -241,14 +241,14 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       const db = client.db(databaseName);
       expect(
         await db
-          .collection("tessar_versions")
+          .collection("versions")
           .countDocuments({ kind: "messages" }),
       ).toBe(3);
       expect(
-        await db.collection("tessar_staging_pieces").countDocuments(),
+        await db.collection("staging_pieces").countDocuments(),
       ).toBe(0);
       expect(
-        JSON.parse((await db.collection("tessar_checkpoints").findOne())!.body)
+        JSON.parse((await db.collection("checkpoints").findOne())!.body)
           .state,
       ).not.toHaveProperty("messages");
     } finally {
@@ -481,7 +481,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     try {
       // A real MongoDB validator fails after versions/checkpoint writes, exercising rollback.
       await client.db(databaseName).command({
-        collMod: "tessar_threads",
+        collMod: "threads",
         validator: { forbidden: { $exists: true } },
         validationLevel: "strict",
       });
@@ -493,7 +493,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       expect(await backend.threads.get(batch.threadId)).toBeNull();
       await client
         .db(databaseName)
-        .command({ collMod: "tessar_threads", validator: {} });
+        .command({ collMod: "threads", validator: {} });
       await new CommitCoordinator(backend).commit(batch, lease);
       const conflict = initialBatch("other");
       conflict.checkpoint.id = batch.checkpoint.id;
@@ -548,7 +548,7 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
     const slow = vi
       .spyOn(Collection.prototype, "replaceOne")
       .mockImplementation(async function (this: Collection, ...args) {
-        if (this.collectionName === "tessar_threads") {
+        if (this.collectionName === "threads") {
           reachedHeadWrite = true;
           await delay(700);
         }
@@ -585,8 +585,8 @@ suite("MongoDB (TESSAR_TEST_MONGODB_URL required)", () => {
       };
       await expect(backend.sessions.compareAndSet(value, 0)).rejects.toMatchObject({ code: "ThreadNotFound" });
       await expect(backend.threads.purge("missing-thread")).rejects.toMatchObject({ code: "ThreadNotFound" });
-      expect(await database.collection("tessar_leases").countDocuments()).toBe(0);
-      expect((await database.collection("tessar_sessions").indexes()).map((index) => index.key))
+      expect(await database.collection("leases").countDocuments()).toBe(0);
+      expect((await database.collection("sessions").indexes()).map((index) => index.key))
         .toContainEqual({ agentId: 1, sortDate: 1, id: 1 });
     } finally {
       await client.close();

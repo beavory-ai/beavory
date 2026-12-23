@@ -57,7 +57,7 @@ describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", 
   it("listing runs by status has an index", async () => {
     const name = "tessar_test_" + randomUUID().replaceAll("-", "");
     await open(name);
-    const indexes = await clients.at(-1)!.db(name).collection("tessar_graph_runs").indexes();
+    const indexes = await clients.at(-1)!.db(name).collection("graph_runs").indexes();
     expect(indexes.map((index) => Object.keys(index.key).join(","))).toContain("graphId,status,sortDate,runId");
   });
 
@@ -67,11 +67,11 @@ describe.skipIf(!uri)("MongoDB graph store (requires TESSAR_TEST_MONGODB_URL)", 
     const client = new MongoClient(uri!);
     clients.push(client);
     await client.connect();
-    for (const collection of ["tessar_graph_runs", "tessar_graph_steps"])
+    for (const collection of ["graph_runs", "graph_steps"])
       await client.db(name).createCollection(collection, { collation: { locale: "en", strength: 2 } });
     // Their unique _id index would treat run ids "R" and "r" as the same run.
     await expect(open(name)).rejects.toMatchObject({
-      code: "InvalidConfiguration", message: expect.stringContaining("tessar_graph_runs must use the simple collation"),
+      code: "InvalidConfiguration", message: expect.stringContaining("graph_runs must use the simple collation"),
     });
   });
 

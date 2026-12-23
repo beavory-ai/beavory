@@ -16,8 +16,8 @@ import {
 } from "./vector-validation.js";
 import { DISPOSED } from "./closed.js";
 
-const VECTOR_INDEX = "tessar_vector";
-const BM25_INDEX = "tessar_bm25";
+const VECTOR_INDEX = "vector";
+const BM25_INDEX = "bm25";
 /** MongoDB's `$vectorSearch` accepts at most 10000 ANN candidates. */
 const MAX_VECTOR_CANDIDATES = 10000;
 /** Candidates per requested result; MongoDB recommends 10-20x topK for recall. */
@@ -97,8 +97,8 @@ export class MongoDBVectorStore<Metadata extends JsonObject = JsonObject, Metada
     this.#metadataSchema = options.metadataSchema;
     this.#collection = options.collection ?? "default";
     const prefix = this.#database.prefix;
-    this.#metadata = options.database.collection<CollectionInfo>(prefix + "tessar_vector_collections");
-    this.#data = options.database.collection<Row>(prefix + "tessar_v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40));
+    this.#metadata = options.database.collection<CollectionInfo>(prefix + "vector_collections");
+    this.#data = options.database.collection<Row>(prefix + "v_" + createHash("sha256").update(this.#collection).digest("hex").slice(0, 40));
   }
 
   async info(): Promise<VectorCollectionInfo> {

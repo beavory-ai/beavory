@@ -58,7 +58,7 @@ function fixture(metadataSchema?: z.ZodType<any, any>) {
   const embedding = { ref: { providerId: "test", modelId: "v1" }, embedDocuments: vi.fn(async (contents: readonly unknown[]) => contents.map(() => [1, 0])), embedQuery: vi.fn(async () => [1, 0]) };
   const store = new MongoDBVectorStore({ database: db as unknown as Db, embedding, ...(metadataSchema ? { metadataSchema } : {}) });
   const content = { text: "hello world", format: "text" as const, metadata: { "a.$b": null, nested: { a: 1 } }, source: { uri: "doc", page: 1 } };
-  const data = () => [...collections.values()].find(c => c.collectionName !== "tessar_vector_collections");
+  const data = () => [...collections.values()].find(c => c.collectionName !== "vector_collections");
   return { store, db, collections, client, session, embedding, content, data };
 }
 
@@ -69,7 +69,7 @@ describe("MongoDBVectorStore", () => {
     await f.store.info();
     expect([...f.collections.keys()]).toHaveLength(2);
     expect(f.db.createCollection.mock.calls.map(call => call[0])).toEqual([...f.collections.keys()]);
-    expect([...f.collections.keys()]).not.toContain("tessar_checkpoints");
+    expect([...f.collections.keys()]).not.toContain("checkpoints");
   });
 
   it("retains originals, freezes identity and allocates ordered atomic batches without Search", async () => {
@@ -155,7 +155,7 @@ describe("MongoDBVectorStore", () => {
     await f.store.searchText("hello -world", { filter: { source: { page: 1 } } });
     expect(f.data().pipeline[0].$search.compound.filter).toEqual([{ equals: { path: "filterTokens", value: '["source","page",1]' } }]);
     await f.store.searchNative('hello -world "phrase"');
-    expect(f.data().createIndex).toHaveBeenCalledWith({ text: "text" }, { name: "tessar_native", default_language: "none" });
+    expect(f.data().createIndex).toHaveBeenCalledWith({ text: "text" }, { name: "native", default_language: "none" });
     expect(f.embedding.embedQuery).not.toHaveBeenCalled();
     expect(f.session.withTransaction).toHaveBeenCalledOnce();
   });
@@ -218,7 +218,7 @@ describe("MongoDBVectorStore", () => {
     const namespaced = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, namespace: "other" });
     const other = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: f.embedding, collection: "other" });
     expect((await namespaced.list()).items).toEqual([]); expect((await other.list()).items).toEqual([]);
-    expect([...f.collections.keys()]).toContain("other_tessar_vector_collections");
+    expect([...f.collections.keys()]).toContain("other_vector_collections");
     const mismatch = new MongoDBVectorStore({ database: f.db as unknown as Db, embedding: { ...f.embedding, ref: { providerId: "test", modelId: "v2" } } });
     await expect(mismatch.info()).rejects.toMatchObject({ code: "InvalidConfiguration" });
     expect(f.client.close).not.toHaveBeenCalled();

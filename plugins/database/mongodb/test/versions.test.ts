@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HumanMessage, MessageCodec, type CommitBatch, type RecordEntry } from "@tessar/core";
 import { initialBatch } from "@tessar/core/testing/storage-conformance";
 import { createMongoDBBackend } from "../src/index.js";
-import { testDatabase, uri } from "./database-fixture.js";
+import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newName } = testDatabase();
 const OLD_VERSIONS = 1000;
@@ -39,7 +39,7 @@ async function storedThread(count: number) {
 /** The documents each collection got inserted by the logged commands. */
 const inserted = (log: Document[]) => Object.fromEntries(log.filter(({ insert }) => insert).map(({ insert, documents }) => [insert + ":" + (documents[0].kind ?? ""), documents.length]));
 
-describe.skipIf(!uri)("MongoDB versions (requires TESSAR_TEST_MONGODB_URL)", () => {
+describe.skipIf(!uri)("MongoDB versions (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   /** One new message, one new and one unchanged record. */
   const measure = async (count: number) => {
     const { backend, log, commit, read } = await storedThread(count);

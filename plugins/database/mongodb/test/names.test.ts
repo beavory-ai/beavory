@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { createMongoDBBackend } from "../src/index.js";
 import { createMongoDBGraphStore } from "../src/graph.js";
 import { MongoDBVectorStore } from "../src/vector.js";
-import { testDatabase, uri } from "./database-fixture.js";
+import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 /** MongoDB's limit for `<database>.<collection>`. */
 const MAX_NAMESPACE_BYTES = 255;
@@ -40,4 +40,4 @@ it.skipIf(!uri)("names collections and indexes without a tessar prefix, with and
   expect(names.filter((name) => MAX_DATABASE_BYTES + 1 + Buffer.byteLength(`${longest}_${name}`) > MAX_NAMESPACE_BYTES)).toEqual([]);
   // `a_` + `b_c` equals `a_b_` + `c` only when both `b_c` and `c` are names, so two namespaces never share a collection.
   expect(names.filter((name) => names.some((other) => name.endsWith("_" + other)))).toEqual([]);
-}, 60000);
+}, TEST_TIMEOUT_MS);

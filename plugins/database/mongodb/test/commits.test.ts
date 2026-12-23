@@ -4,7 +4,7 @@ import type { CommitBatch, MessageData, StorageBackend } from "@tessar/core";
 import { initialBatch } from "@tessar/core/testing/storage-conformance";
 import { ThreadService } from "../../../../packages/core/src/state/threads.js";
 import { createMongoDBBackend } from "../src/index.js";
-import { testDatabase, uri } from "./database-fixture.js";
+import { TEST_TIMEOUT_MS, testDatabase, uri } from "./database-fixture.js";
 
 const { newClient, newName, newDatabase } = testDatabase();
 const message = (id: string): MessageData => ({ schemaVersion: 1, id, role: "user", content: [{ type: "text", text: id }] });
@@ -41,7 +41,7 @@ function hideFromTransactions(lost?: Error) {
   });
 }
 
-describe.skipIf(!uri)("MongoDB commits (requires TESSAR_TEST_MONGODB_URL)", () => {
+describe.skipIf(!uri)("MongoDB commits (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   /** Commits each batch at once, every one on a client of its own. */
   async function race(batches: CommitBatch[]) {
     const name = newName(), backends: StorageBackend[] = [];

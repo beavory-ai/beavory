@@ -5,9 +5,9 @@ import { z } from "zod";
 import type { JsonObject } from "@tessar/core";
 import { TessarRagError, type Chunk, type Content, type EmbeddingModel } from "@tessar/rag";
 import { MongoDBVectorStore } from "../src/vector.js";
+import { SERVER_SELECTION_TIMEOUT_MS, TEST_TIMEOUT_MS, uri } from "./database-fixture.js";
 import { whenSearchReady } from "./search.js";
 
-const uri = process.env.TESSAR_TEST_MONGODB_URL;
 const searchUri = process.env.TESSAR_TEST_MONGODB_SEARCH_URL;
 const resources: { client: MongoClient; databaseName: string; stores: MongoDBVectorStore[] }[] = [];
 const content = (text: string, metadata: Content["metadata"] = {}): Content => ({ text, format: "text", metadata });
@@ -19,7 +19,7 @@ function model(vectors: number[][] = [[1, 0]], modelId = "test"): EmbeddingModel
   };
 }
 async function fixture(embedding = model(), endpoint = uri!) {
-  const client = new MongoClient(endpoint, { serverSelectionTimeoutMS: 5000 });
+  const client = new MongoClient(endpoint, { serverSelectionTimeoutMS: SERVER_SELECTION_TIMEOUT_MS });
   const databaseName = "tessar_test_" + randomUUID().replaceAll("-", "");
   const stores: MongoDBVectorStore[] = [];
   resources.push({ client, databaseName, stores });
@@ -47,10 +47,10 @@ afterEach(async () => {
       await client.close();
     }
   }
-});
+}, TEST_TIMEOUT_MS);
 
 
-describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () => {
+describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("persists original content/chunks, exact vectors and insertion order while borrowing its client", async () => {
     const vectors = [[0.123456789123, 1], [1, 0]];
     const embedding = model(vectors);
@@ -175,7 +175,7 @@ describe.skipIf(!uri)("MongoDB vector (requires TESSAR_TEST_MONGODB_URL)", () =>
   });
 });
 
-describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB_SEARCH_URL with mongot)", () => {
+describe.skipIf(!searchUri)("MongoDB Search vector (requires TESSAR_TEST_MONGODB_SEARCH_URL with mongot)", { timeout: TEST_TIMEOUT_MS }, () => {
   it("ranks exact cosine and applies dynamic token-array filters before topK", async () => {
     const embedding = model([[1, 0], [0, 1], [-1, 0]]);
     const { store } = await fixture(embedding, searchUri!);

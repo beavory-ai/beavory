@@ -27,7 +27,7 @@ import {
   type MessageData,
 } from "@tessar/core";
 import { openDatabase, type PostgresqlStorageOptions } from "./database.js";
-import { initializeSchema, recordTables } from "./schema.js";
+import { initializeSchema, MESSAGES, recordTables } from "./schema.js";
 import { createRecordStore } from "./records.js";
 import { assertOwnership, createOwnership } from "./ownership.js";
 import { page, scopeFilter } from "./queries.js";
@@ -270,7 +270,7 @@ export async function createPostgresqlBackend(
               fail("ThreadReferenced", "Retained fork references this thread");
             for (const name of [
               ...recordTables,
-              "messages",
+              MESSAGES,
               "checkpoints",
               "commits",
             ])
@@ -343,7 +343,7 @@ export async function createPostgresqlBackend(
             fail("InvalidCursor", "Invalid history position");
           const begin = Math.max(0, end - limit);
           const messages = await client.query(
-            `SELECT body FROM ${table("messages")} WHERE thread_id=$1 AND position>=$2 AND position<$3 AND from_revision<=$4 AND (to_revision IS NULL OR $4<to_revision) ORDER BY position LIMIT $5`,
+            `SELECT body FROM ${table(MESSAGES)} WHERE thread_id=$1 AND position>=$2 AND position<$3 AND from_revision<=$4 AND (to_revision IS NULL OR $4<to_revision) ORDER BY position LIMIT $5`,
             [threadId, begin, end, cp.revision, limit],
           );
           return {

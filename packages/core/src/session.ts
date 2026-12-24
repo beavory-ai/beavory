@@ -66,7 +66,7 @@ import type { HistoryOptions } from "./state/queries.js";
 import type { Stream } from "./engine/delivery.js";
 import { STREAM_STATUS, TOOL_OUTCOME_UNKNOWN } from "./trace/records.js";
 import { aggregateUsage } from "./trace/usage.js";
-import { cancelReasonOf } from "./engine/abort.js";
+import { requireCancelReason } from "./engine/abort.js";
 import { admitContext } from "./engine/execution-context.js";
 import { requireSchema } from "./helpers/schema-data.js";
 import { retryPosition } from "./engine/resume.js";
@@ -147,6 +147,8 @@ interface Foreground {
   close: () => void;
   admitted: boolean;
   closed: boolean;
+  /** A resume or recover, not new input. */
+  continues: boolean;
   /** Set by session.abort(), which drops the queue; a call's own signal cancels only its execution. */
   abortedBySession?: boolean;
   /** Set once its failed admission was reported as stream.error: a later abort cannot also report it as cancelled. */
@@ -237,6 +239,8 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   private disposal?: Promise<void>;
   private sequence = 0;
   private controlPending = false;
+  /** While a resume or recover is on its way: settles once it is admitted or failed. */
+  private continuing?: Promise<void>;
   private signalAdmission?: Promise<void>;
   private pendingAdmissions = 0;
   /** @internal */ selectsSignalThread(threadId: string): boolean {
@@ -294,16 +298,20 @@ export class Session<A extends Agent<any, any, any> = Agent> {
     }
   }
 
-  private async control<T>(action: () => Promise<T>): Promise<T> {
+  private async control<T>(action: () => Promise<T>, continues = false): Promise<T> {
     this.check();
     if (this.controlPending)
       fail(ERROR_CODE.SESSION_BUSY, "Session control operation is pending");
     this.controlPending = true;
+    const { promise: settled, resolve: settle } = Promise.withResolvers<void>();
+    if (continues) this.continuing = settled;
     try {
       await this.assertCurrent();
       return await action();
     } finally {
       this.controlPending = false;
+      this.continuing = undefined;
+      settle();
     }
   }
 
@@ -863,6 +871,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
       close,
       admitted: false,
       closed: false,
+      continues: !input,
     };
     this.foreground = foreground;
     this.publishState({
@@ -993,7 +1002,7 @@ export class Session<A extends Agent<any, any, any> = Agent> {
         outputSchema: options.outputSchema,
         signal: options.signal,
       }, false);
-    });
+    }, true);
   }
   async resume<M extends ModelSelection = ModelSelection>(
     options: SessionContinuationOptions<A, M> & SessionResumeTarget<A>,
@@ -1018,20 +1027,34 @@ export class Session<A extends Agent<any, any, any> = Agent> {
   }
   async abort(options: { reason?: string } = {}): Promise<void> {
     this.check();
-    // An empty reason records the default, as a signal aborted with one does.
-    const reason = cancelReasonOf(options.reason);
+    return this.end(requireCancelReason(options.reason));
+  }
+  private async end(reason: string): Promise<void> {
     const foreground = this.foreground;
     if (foreground?.status === "running") {
       foreground.abortedBySession = true;
       // Before admit() returns, as from an observer of the running state or a stream.error hook of a synchronously failed admission, wait for its stream.
       if (!foreground.stream) await foreground.admitting;
-      if (foreground.stream) await this.agent.abortSessionStream(foreground.stream, reason);
+      const ended = !foreground.stream || await this.agent.abortSessionStream(foreground.stream, reason);
+      // A continuation that was not admitted leaves its execution waiting. Its stream.error hooks may await this abort, so do not wait for it to close.
+      const rest = async () => foreground.status === "suspended" ? this.end(reason)
+        : foreground.continues && !foreground.admitted ? this.cancelWaiting(reason) : undefined;
+      if (ended) return rest();
+      // The caller may be a hook that this execution waits for.
+      void foreground.done.then(rest).catch((error) => this.controller.report(errorInfo(error)));
       return;
     }
+    if (this.continuing) {
+      await this.continuing;
+      return this.end(reason);
+    }
+    await foreground?.done;
+    return this.cancelWaiting(reason);
+  }
+  private async cancelWaiting(reason: string): Promise<void> {
     const thread = await this.target(),
       snapshot = await thread.readSnapshot();
     if (!snapshot.activeStreamId) return;
-    await foreground?.done;
     await this.agent.cancel(
       thread.id,
       snapshot.activeStreamId,

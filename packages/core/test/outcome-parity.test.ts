@@ -927,6 +927,230 @@ describe("an abort while a resume is on its way", () => {
   });
 });
 
+describe("an abort that is accepted is not lost", () => {
+  const ASK: MockModelScript = { toolCalls: [{ name: "ask", input: {} }] };
+  const NUL = "a\u0000b";
+  const BOTH = ["standalone", "controller"] as const;
+  /** `ask` that counts how often its answer runs. */
+  function counted() {
+    const calls = { ran: 0 };
+    const tool = defineTool({
+      name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({ a: z.number() }),
+      execute: (_input, context) => context.suspend({ q: 1 }),
+      resume: () => { calls.ran++; return "ok"; },
+    });
+    return { calls, tools: { ask: tool } };
+  }
+  const answer = (interrupt: { id: string }) => ({ resume: { interrupt: interrupt as never, value: { a: 1 } } });
+  const onSuspended = (run: (payload: { streamId: string; interrupt: { id: string } | null }) => unknown): Plugin => ({
+    id: "on-suspended",
+    setup(tessar) { tessar.hook("stream.suspended", ({ payload }) => { run(payload); }); },
+  });
+
+  it("keeps the old standalone handle out of a later resume when its cancel failed", async () => {
+    const { calls, tools } = counted();
+    const { agent, dispose } = await start("standalone", [ASK, ASK, { text: "unused" }], { tools });
+    try {
+      const first = agent.stream("question");
+      let interrupt: { id: string } | null = null;
+      for await (const event of first) if (event.type === streamEvents.suspended) {
+        interrupt = event.payload.interrupt;
+        const { threads } = standaloneFor(agent, first.threadId)!.backend, get = threads.get.bind(threads);
+        // The run reads its head once more as it lets go; the cancel's own read is the one that fails.
+        let reads = 0;
+        threads.get = async (id) => { if (++reads === 2) throw new Error("lost"); return get(id); };
+        first.abort("leave");
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      const resumed = agent.generate(answer(interrupt!));
+      first.abort("stale");
+      expect(await resumed).toMatchObject({ status: "suspended" });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(standaloneFor(agent, first.threadId)).toBeDefined();
+      expect(calls.ran).toBe(1);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(BOTH)("refuses a reason that cannot be stored before anything stops (%s)", async (mode) => {
+    const { agent, dispose } = await start(mode, [ASK, { text: "done" }]);
+    const running = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    const block = defineTool({
+      name: "block", description: "Block", inputSchema: z.object({}), execute: async (_input, { signal }) => {
+        running.resolve();
+        await go.promise;
+        return signal.aborted ? "aborted" : "ran";
+      }
+    });
+    const other = await start(mode, [call("block"), { text: "done" }], { tools: { block } });
+    const refused = { code: "InvalidData", details: { target: "record", issues: ["reason: expected text without U+0000 or lone surrogates"] } };
+    try {
+      let aborting: Promise<unknown> | undefined, interrupt: { id: string } | null = null;
+      const first = agent.stream("question");
+      for await (const event of first) if (event.type === streamEvents.suspended) {
+        interrupt = event.payload.interrupt;
+        aborting = expect(agent.abort(event.payload.streamId, { reason: NUL })).rejects.toMatchObject(refused);
+      }
+      await aborting;
+      expect(await agent.generate(answer(interrupt!))).toMatchObject({ status: "completed" });
+
+      const run = other.agent.stream("question"), events = drain(run);
+      await running.promise;
+      await expect(other.agent.abort(run.id!, { reason: NUL })).rejects.toMatchObject(refused);
+      go.resolve();
+      expect(lastEnd(await events).payload).toMatchObject({ status: "completed" });
+    } finally {
+      await Promise.all([dispose(), other.dispose()]);
+    }
+  });
+
+  it.each(BOTH)("cancels a waiting run with the default reason when its handle's reason cannot be stored (%s)", async (mode) => {
+    const { agent, dispose } = await start(mode, [ASK]);
+    try {
+      const first = agent.stream("question"), interrupt = lastEnd(await drain(first)).payload.interrupt!;
+      first.abort(NUL);
+      await vi.waitFor(() => expect(agent["reservedStreamIds"].size).toBe(0));
+      await expect((async () => agent.generate(answer(interrupt)))()).rejects.toMatchObject({ code: expect.any(String) });
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(["standalone signal", "standalone handle", "controller signal", "controller handle"])("cancels with the default reason when the reason of a %s cannot be stored", async (name) => {
+    const [mode, via] = name.split(" ") as [Mode, string];
+    const { agent, dispose } = await start(mode, [{ text: "unused", gate: new Promise<void>(() => { }) }]);
+    try {
+      const control = new AbortController(), events: StreamEvent[] = [];
+      const run = agent.stream("question", { signal: control.signal });
+      for await (const event of run) {
+        events.push(event);
+        if (event.type === modelEvents.start) (via === "signal" ? control : run).abort(NUL);
+      }
+      expect(lastEnd(events).payload).toMatchObject({ status: "cancelled", reason: "Cancelled" });
+    } finally {
+      await dispose();
+    }
+  });
+
+  it("cancels the run that a stream.suspended hook resumed and aborted", async () => {
+    const { calls, tools } = counted();
+    let resumed: Promise<unknown> | undefined, aborted: Promise<void> | undefined;
+    const { agent, dispose } = await start("controller", [ASK, { text: "unused" }], { tools }, [onSuspended(({ streamId, interrupt }) => {
+      resumed = agent.generate(answer(interrupt!));
+      aborted = agent.abort(streamId, { reason: "stop" });
+    })]);
+    try {
+      await agent.generate("question");
+      await aborted;
+      expect(await resumed).toMatchObject({ status: "cancelled", reason: "stop" });
+      expect(calls.ran).toBe(0);
+    } finally {
+      await dispose();
+    }
+  });
+
+  it.each(["at once", "awaited"])("cancels the run whose stream.suspended hook aborts the Session, %s", async (how) => {
+    let session!: Awaited<ReturnType<Controller["createSession"]>>;
+    const agent = agentWithAsk();
+    const controller = new Controller({
+      id: randomUUID(), agent, plugins: [{
+        id: "aborts",
+        setup(tessar) {
+          tessar.hook("stream.suspended", async () => {
+            const aborting = session.abort({ reason: "stop" });
+            if (how === "awaited") await aborting;
+          });
+        },
+      }]
+    });
+    await controller.initialize();
+    try {
+      session = await controller.createSession();
+      const thread = await session.thread.create();
+      const { streamId } = await session.followUp("question");
+      await vi.waitFor(async () => expect(await thread.getStream(streamId)).toMatchObject({ status: "cancelled", reason: "stop" }));
+    } finally {
+      await controller.dispose();
+    }
+  });
+  const agentWithAsk = (tools = counted().tools) => new Agent({ id: randomUUID(), model: new MockModel([ASK, { text: "unused" }]), tools });
+
+  it("cancels a Session's resume at any point on its way", async () => {
+    for (let turns = 0; turns <= 40; turns++) {
+      const { calls, tools } = counted(), agent = agentWithAsk(tools);
+      const controller = new Controller({ id: randomUUID(), agent });
+      await controller.initialize();
+      try {
+        const session = await controller.createSession(), thread = await session.thread.create();
+        const { streamId } = await session.followUp("question");
+        await vi.waitFor(() => expect(session.state.get().status).toBe("suspended"));
+        const resumed = session.resume({ interrupt: session.state.get().interrupt! as never, value: { a: 1 } }).catch(() => undefined);
+        for (let turn = 0; turn < turns; turn++) await null;
+        await session.abort({ reason: "stop" });
+        await resumed;
+        expect([turns, calls.ran, await thread.getStream(streamId)]).toMatchObject([turns, 0, { status: "cancelled", reason: "stop" }]);
+        await vi.waitFor(() => expect(session.isIdle()).toBe(true));
+      } finally {
+        await controller.dispose();
+      }
+      expect(agent["reservedStreamIds"].size).toBe(0);
+    }
+  });
+
+  it("cancels a Session's execution that a resume left waiting again", async () => {
+    const { calls, tools } = counted();
+    const agent = new Agent({ id: randomUUID(), model: new MockModel([ASK, ASK]), tools }), controller = new Controller({ id: randomUUID(), agent });
+    await controller.initialize();
+    try {
+      const session = await controller.createSession(), thread = await session.thread.create();
+      const { streamId } = await session.followUp("question");
+      const waiting = () => vi.waitFor(() => { expect(session.state.get().status).toBe("suspended"); return session.state.get().interrupt!; });
+      const first = await waiting();
+      await expect(session.resume({ interrupt: first as never, value: { a: "bad" } })).rejects.toMatchObject({ code: "InvalidData" });
+      await session.resume({ interrupt: first as never, value: { a: 1 } });
+      await vi.waitFor(() => expect(session.state.get().interrupt?.id).not.toBe(first.id));
+      await waiting();
+      await session.abort({ reason: "stop" });
+      expect(await thread.getStream(streamId)).toMatchObject({ status: "cancelled", reason: "stop" });
+      expect(calls.ran).toBe(1);
+    } finally {
+      await controller.dispose();
+    }
+  });
+
+  it("refuses a Session abort whose reason cannot be stored", async () => {
+    const agent = agentWithAsk(), controller = new Controller({ id: randomUUID(), agent });
+    await controller.initialize();
+    try {
+      const session = await controller.createSession();
+      await session.thread.create();
+      await session.followUp("question");
+      await expect(session.abort({ reason: NUL })).rejects.toMatchObject({ code: "InvalidData" });
+      await vi.waitFor(() => expect(session.state.get().status).toBe("suspended"));
+    } finally {
+      await controller.dispose();
+    }
+    expect(agent["reservedStreamIds"].size).toBe(0);
+  });
+
+  it.each(BOTH)("records Cancelled when a shutdown lands as the model is asked (%s)", async (mode) => {
+    // The request is prepared here, right before the engine looks at its signal.
+    const model = new MockModel([{ text: "unused" }]);
+    let shutdown: Promise<void> | undefined;
+    const { agent, dispose } = await start(mode, [], { model, instructions: buildInstruction([]) });
+    const requests = (model as ModelAdapter).stream.bind(model);
+    (model as ModelAdapter).stream = (...args) => { shutdown = agent.shutdown(); return requests(...args); };
+    try {
+      const { status, reason, error } = await agent.generate("question");
+      expect({ status, reason, code: error?.code }).toEqual({ status: "cancelled", reason: "Cancelled", code: "Cancelled" });
+      await shutdown;
+    } finally {
+      await dispose();
+    }
+  });
+});
+
 it.each(["standalone", "controller"] as const)("names the last stored checkpoint to a consumer that is too slow (%s)", async (mode) => {
   let stored: string[] = [];
   const look = defineTool({

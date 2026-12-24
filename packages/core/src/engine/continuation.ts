@@ -127,7 +127,10 @@ export function retainStandalone(
     if (retained.disposal || retained.owner !== state) return;
     const newest = retained.current!;
     return newest.closed || state.abortedFirst
-      ? cancelWaiting(agent, threadId, retained, reason).catch((error) => runtime.report(errorInfo(error)))
+      ? cancelWaiting(agent, threadId, retained, reason).catch((error) => {
+        state.abortedFirst = false;
+        runtime.report(errorInfo(error));
+      })
       : newest.settled.then(() => cancelHeld(reason));
   };
   const close = () => {

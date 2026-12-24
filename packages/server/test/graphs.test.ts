@@ -610,6 +610,93 @@ describe("graph routes", () => {
     expect(await pending).toMatchObject({ status: 200, data: { status: "suspended" } });
   });
 
+  it("an abort that arrives while the run's suspension is stored cancels it", async () => {
+    const store = new MemoryGraphStore(), finish = store.finish.bind(store);
+    let aborting: Promise<{ status: number }> | undefined;
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    store.finish = async (graphId, runId, version, outcome) => {
+      if (outcome.status === "suspended" && !aborting) {
+        const read = Promise.withResolvers<void>(), get = store.get.bind(store);
+        store.get = async (...args) => { const run = await get(...args); read.resolve(); return run; };
+        aborting = call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "stop" });
+        await read.promise;
+        store.get = get;
+      }
+      return finish(graphId, runId, version, outcome);
+    };
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    expect((await aborting)!.status).toBe(204);
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "stop" });
+  });
+
+  it("an abort uses the run as it is when it cancels, not as it first read it", async () => {
+    const store = new MemoryGraphStore(), get = store.get.bind(store);
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data;
+    // The first read shows the run before it suspended; the second one a version that a resume has replaced.
+    let reads = 0;
+    store.get = async (...args) => {
+      const run = await get(...args);
+      reads++;
+      if (reads === 1) return { ...run!, status: "running" };
+      return reads === 2 ? { ...run!, version: run!.version - 1 } : run;
+    };
+    expect((await call(`/api/graphs/approval/runs/${runId}/abort`, "POST", { reason: "stop" })).status).toBe(204);
+    expect(await get("approval", runId)).toMatchObject({ status: "cancelled", reason: "stop" });
+  });
+
+  it("two aborts of a suspended run both answer 204, as two Agent aborts both resolve", async () => {
+    const store = new MemoryGraphStore(), claim = store.claim.bind(store);
+    const { call } = await serve([{ graph: approvalGraph(), store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data, path = `/api/graphs/approval/runs/${runId}/abort`;
+    let second: Promise<{ status: number }> | undefined;
+    store.claim = async (...args) => {
+      // Both have read the run as suspended.
+      if (!second) { second = call(path, "POST", { reason: "second" }); await new Promise((resolve) => setTimeout(resolve, 50)); }
+      return claim(...args);
+    };
+    expect([(await call(path, "POST", { reason: "first" })).status, (await second)!.status]).toEqual([204, 204]);
+    expect(await store.get("approval", runId)).toMatchObject({ status: "cancelled", reason: "first" });
+  });
+
+  it("an abort whose cancel cannot be stored does not answer 204", async () => {
+    const store = new MemoryGraphStore(), started = Promise.withResolvers<void>();
+    store.finish = async () => { throw new Error("database down"); };
+    const graph = new Graph({ id: "waits", state: { v: last(z.number().optional()) } })
+      .node("a", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason)); started.resolve(); }))
+      .edge("a", END).start("a");
+    const { call } = await serve([{ graph, store }]);
+    const running = call("/api/graphs/waits/run", "POST", { input: {}, options: { runId: "r1" } });
+    await started.promise;
+    expect((await call("/api/graphs/waits/runs/r1/abort", "POST", {})).status).toBe(500);
+    expect((await running).status).toBe(500);
+    expect(await store.get("waits", "r1")).toMatchObject({ status: "running" });
+  });
+
+  it.each(["get", "delete"] as const)("delete stops a resume that claims the suspended run meanwhile (at its %s)", async (at) => {
+    const store = new MemoryGraphStore(), started = Promise.withResolvers<void>();
+    let observed = false;
+    const graph = new Graph({ id: "approval", state: { approved: last(z.boolean().optional()) } })
+      .node("ask", (_state, ctx) => ctx.suspend(approval, { amount: 5 }))
+      .node("work", (_state, ctx) => new Promise((_resolve, reject) => { ctx.signal.addEventListener("abort", () => { observed = true; reject(ctx.signal.reason); }); started.resolve(); }))
+      .edge("ask", "work").edge("work", END).interruption(approval).start("ask");
+    const { call } = await serve([{ graph, store }]);
+    const { runId } = (await call("/api/graphs/approval/run", "POST", { input: {} })).data, get = store.get.bind(store), remove = store.delete.bind(store);
+    let resuming: Promise<unknown> | undefined;
+    const resume = async () => {
+      if (resuming) return;
+      resuming = call("/api/graphs/approval/run", "POST", { resume: { runId, answers: [{ interrupt: { id: "0:ask" }, value: { ok: true } }] } });
+      await started.promise;
+    };
+    // The delete has read the run as suspended when the resume claims it.
+    if (at === "get") store.get = async (...args) => { const run = await get(...args); await resume(); return run; };
+    else store.delete = async (...args) => { await resume(); return remove(...args); };
+    expect((await call(`/api/graphs/approval/runs/${runId}`, "DELETE")).status).toBe(204);
+    expect(observed).toBe(true);
+    expect(await get("approval", runId)).toBeNull();
+    await resuming;
+  });
+
   it("delete stops a running run before removing it", async () => {
     const store = new MemoryGraphStore();
     let observed = false, after = false;

@@ -1,6 +1,9 @@
 import { json, noContent, type EndpointRequest, type EndpointRouter } from "../endpoint.js";
 import { sessionDescriptor } from "../descriptors.js";
-import { session as sessionHooks, stream as streamHooks, type ExecutionReceipt, type Session, type SessionOptions } from "@tessar/core";
+import {
+  assertStorableJson, errorFromInfo, session as sessionHooks, stream as streamHooks,
+  type ExecutionReceipt, type PayloadOf, type Session, type SessionOptions,
+} from "@tessar/core";
 import {
   body, query, required, bad, callOptions, continuationTarget, ROUTE_PARAM, HTTP_ERROR_MESSAGE, HTTP_STATUS,
   SCOPED_PAGE_QUERY_FIELDS, SESSION_CALL_OPTION_FIELDS, wireModel,
@@ -27,6 +30,9 @@ export function controllerId(runtimes: RuntimeRegistry, c: EndpointRequest): str
   return id;
 }
 
+/** The status storage still shows when an execution's end could not be stored. */
+const RUNNING_STATUS = "running";
+const INTERRUPTED_STATUS = "interrupted";
 /** The events after which a Session call's own signal no longer reaches its execution, sent once its outcome is stored. */
 const CALL_ENDS: ReadonlySet<string> = new Set([streamHooks.end, streamHooks.suspended, streamHooks.error]);
 
@@ -56,7 +62,10 @@ function sessionCalls() {
       const call = watched.open.get(ended);
       if (!call) return;
       watched.open.delete(ended);
-      call.ended.resolve();
+      const { error, persistedStatus, status } = event.payload as Partial<PayloadOf<typeof streamHooks.error> & PayloadOf<typeof streamHooks.end>>;
+      // Its cancel could not be stored: the abort answers that error, as `session.abort()` rejects with it.
+      if (error && (persistedStatus === RUNNING_STATUS || status === INTERRUPTED_STATUS)) call.ended.reject(errorFromInfo(error));
+      else call.ended.resolve();
       release(session, watched);
     });
     calls.set(session, watched);
@@ -76,7 +85,12 @@ function sessionCalls() {
       try {
         const receipt = await call(control.signal);
         // A call whose execution already ended is not kept: its signal no longer reaches anything.
-        if (!seen.has(receipt.streamId)) watched.open.set(receipt.streamId, { control, ended: Promise.withResolvers() });
+        if (!seen.has(receipt.streamId)) {
+          const ended = Promise.withResolvers<void>();
+          // Often nobody aborts the call.
+          ended.promise.catch(() => { });
+          watched.open.set(receipt.streamId, { control, ended });
+        }
         return receipt;
       } finally {
         watched.starting.delete(seen);
@@ -147,6 +161,8 @@ export function registerSessions(app: EndpointRouter, runtimes: () => RuntimeReg
     const { reason, streamId } = await body(c, ["reason", "streamId"]);
     if (reason !== undefined && typeof reason !== "string") bad(HTTP_ERROR_MESSAGE.REASON_MUST_BE_STRING);
     if (streamId !== undefined && typeof streamId !== "string") bad("streamId must be a string");
+    // A signal cannot refuse a reason, so the route does.
+    if (reason !== undefined) assertStorableJson(reason);
     const session = await get(c);
     if (streamId === undefined) await session.abort({ reason });
     else await calls.abort(session, streamId, reason);

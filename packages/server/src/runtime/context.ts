@@ -16,6 +16,7 @@ export class RuntimeContext {
   readonly initialization: Promise<void>;
   private closing = false;
   private disposal?: Promise<void>;
+  private disposing = false;
   // Graph runs are aborted on shutdown and awaited, so each is stored as cancelled before the developer closes its store.
   private readonly graphRuns = new Set<Promise<unknown>>();
   private readonly graphShutdown = new AbortController();
@@ -53,7 +54,8 @@ export class RuntimeContext {
   track<T>(graphId: string, runId: string, run: (signal: AbortSignal, started: () => void) => Promise<T>): Promise<T> {
     if (this.closing) return Promise.reject(new TessarServerError(SERVER_ERROR_CODE.DISPOSED, SHUT_DOWN_MESSAGE));
     const key = graphRunKey(graphId, runId);
-    const started = Promise.withResolvers<boolean>(), settled = Promise.withResolvers<void>();
+    const started = Promise.withResolvers<boolean>(), settled = Promise.withResolvers<unknown>();
+    void settled.promise.catch(() => { });
     const active = { controller: new AbortController(), started: started.promise, settled: settled.promise };
     const entries = this.activeGraphRuns.get(key) ?? new Set();
     this.activeGraphRuns.set(key, entries.add(active));
@@ -64,12 +66,13 @@ export class RuntimeContext {
       started.resolve(false);
       entries.delete(active);
       if (!entries.size && this.activeGraphRuns.get(key) === entries) this.activeGraphRuns.delete(key);
-      settled.resolve();
+      settled.resolve(result);
     }).catch(() => { });
     return result;
   }
   /**
-   * Stops a graph run of this runtime and resolves once it is stored; `false` if it is not running here. A request for
+   * Stops a graph run of this runtime and resolves once it is stored; `false` if it is not running here. Rejects with the
+   * run's error when the store did not take its end. A request for
    * the run that has not started it yet (it is still creating or claiming the run) is waited for, so the abort is not
    * lost; it cancels the run once started.
    */
@@ -85,19 +88,22 @@ export class RuntimeContext {
   }
   shutdown(): Promise<void> {
     this.closing = true;
+    // Asked again, as by a hook that a cancel in progress waits for: the Agents then stop waiting for that cancel.
+    if (this.disposing) void this.registry.dispose().catch(() => { });
     return this.disposal ??= (async () => {
       // A string reason, so a cancelled run records it as its message, as an Agent does.
       this.graphShutdown.abort(SHUT_DOWN_MESSAGE);
       await Promise.allSettled(this.graphRuns);
       await this.initialization.catch(() => { });
       this.hub.close();
+      this.disposing = true;
       try { await this.registry.dispose(); }
       finally { this.sessions.clear(); }
     })();
   }
 }
 
-interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<void> }
+interface ActiveGraphRun { controller: AbortController; started: Promise<boolean>; settled: Promise<unknown> }
 function graphRunKey(graphId: string, runId: string): string { return JSON.stringify([graphId, runId]); }
 
 export function createRuntime(tessar: Tessar, options: TessarOptions<any, any, any, any>): void {

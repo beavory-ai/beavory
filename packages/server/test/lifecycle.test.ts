@@ -1,6 +1,7 @@
 import { startServer } from "./helpers.js";
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller } from "@tessar/core";
+import { Agent, Controller, defineTool } from "@tessar/core";
+import { z } from "zod";
 import { MockModel } from "@tessar/core/testing";
 import { Tessar } from "../src/index.js";
 import type { Hono, MiddlewareHandler } from "hono";
@@ -89,3 +90,28 @@ test("invalid adapter configuration during standalone startup disposes its runti
   expect(controller.isReady()).toBe(false);
   expect(disposed).toBe(1);
 });
+
+test("a shutdown awaited in a hook of a cancel that an earlier shutdown already waits for does not hang", async () => {
+  const ask = defineTool({
+    name: "ask", description: "Ask", inputSchema: z.object({}), payloadSchema: z.json(), responseSchema: z.object({}),
+    execute: (_input, context) => context.suspend({}), resume: () => "answered",
+  });
+  const agent = new Agent({ id: crypto.randomUUID(), model: new MockModel([{ toolCalls: [{ name: "ask", input: {} }] }]), tools: { ask } });
+  let inside = false;
+  const controller = new Controller({
+    id: agent.id, agent, plugins: [{
+      id: "stops", setup(context) {
+        context.hook("stream.end", async () => { inside = true; await tessar.shutdown(); });
+      },
+    }],
+  });
+  const tessar = new Tessar({ controllers: [controller] });
+  servers.push(tessar);
+  await controller.initialize();
+  const suspended = await agent.generate("question");
+  expect(suspended.status).toBe("suspended");
+  inside = false;
+  const aborting = agent.abort(suspended.streamId, { reason: "stop" });
+  await Promise.all([tessar.shutdown(), aborting]);
+  expect(inside).toBe(true);
+}, 5000);

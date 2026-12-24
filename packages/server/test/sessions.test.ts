@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { Agent, Controller, Session, stream, type ExecutionReceipt, type PluginContext } from "@tessar/core";
+import { Agent, Controller, Session, createMemoryBackend, defineTool, stream, type ExecutionReceipt, type PluginContext } from "@tessar/core";
 import { z } from "zod";
 import { MockModel } from "@tessar/core/testing";
 import { RuntimeRegistry } from "../src/runtime/runtime-registry.js";
@@ -187,4 +187,42 @@ test("a call that ends before its receipt is registered is not kept: its streamI
     const { data: receipt } = await host.request(path + "/follow-up", "POST", { input: "go" });
     expect(await abortWithin(host.url + path + "/abort", { streamId: receipt.streamId })).toBe(404);
   } finally { spy.mockRestore(); }
+});
+
+test("a Session abort refuses a reason that cannot be stored, with or without a streamId, and stops nothing", async () => {
+  const gate = Promise.withResolvers<void>(), model = new MockModel([{ text: "A", gate: gate.promise }]), agent = new Agent({ id: crypto.randomUUID(), model });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent })] }); server = host.server;
+  try {
+    const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {}), path = `/api/agents/${agent.id}/sessions/${session.id}`;
+    await host.request(path + "/threads", "POST", {});
+    const { data: { streamId } } = await host.request(path + "/follow-up", "POST", { input: "A" });
+    await expect.poll(() => model.calls.length).toBe(1);
+    for (const target of [{}, { streamId }])
+      expect(await host.request(path + "/abort", "POST", { ...target, reason: "a\u0000b" })).toMatchObject({ status: 400, data: { error: { code: "InvalidData" } } });
+    gate.resolve();
+    await expect.poll(async () => (await host.request(path + "/state")).data.status).toBe("completed");
+  } finally { gate.resolve(); }
+});
+
+test.each([["model", 0, 1], ["tool", 0, 1], ["tool", 1, 1], ["model", 0, Infinity]] as const)("a streamId abort answers the error when the cancel cannot be stored (%s running, commit %s, %s refusals)", async (running, at, refusals) => {
+  const backend = createMemoryBackend(), { commit } = backend.commits, reached = Promise.withResolvers<void>(), untilAborted = new Promise<void>(() => { });
+  const wait = defineTool({
+    name: "wait", description: "Wait", inputSchema: z.object({}),
+    execute: (_input, context) => new Promise<string>((_resolve, reject) => { context.signal.addEventListener("abort", () => reject(context.signal.reason)); reached.resolve(); }),
+  });
+  const model = new MockModel([running === "tool" ? { toolCalls: [{ name: "wait", input: {} }] } : { text: "A", gate: untilAborted }]), agent = new Agent({ id: crypto.randomUUID(), model, tools: { wait } });
+  const host = await start({ controllers: [new Controller({ id: agent.id, agent, plugins: [{ id: "storage", setup(tessar: PluginContext) { tessar.storage.register(backend); } }] })] }); server = host.server;
+  const { data: session } = await host.request(`/api/agents/${agent.id}/sessions`, "POST", {}), path = `/api/agents/${agent.id}/sessions/${session.id}`;
+  await host.request(path + "/threads", "POST", {});
+  const { data: { streamId } } = await host.request(path + "/follow-up", "POST", { input: "A" });
+  await (running === "tool" ? reached.promise : expect.poll(() => model.calls.length).toBe(1));
+  let commits = 0;
+  backend.commits.commit = async (...args) => { if (commits++ >= at && commits <= at + refusals) throw new Error("storage down"); return commit(...args); };
+  const { status } = await host.request(path + "/abort", "POST", { streamId, reason: "stop" });
+  backend.commits.commit = commit;
+  const thread = (await host.request(path + "/state")).data.threadId ?? (await host.request(path + "/threads")).data.items[0].id;
+  const stored = await backend.executions.get("streams", streamId, { threadId: thread });
+  // 204 promises that the execution ended.
+  expect([status === 204, stored!.status]).toEqual(stored!.status === "cancelled" ? [true, "cancelled"] : [false, stored!.status]);
+  if (refusals === Infinity) expect(status).toBe(503);
 });

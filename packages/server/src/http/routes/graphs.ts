@@ -1,5 +1,5 @@
-import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, type JsonObject } from "@tessar/core";
-import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus } from "@tessar/graph";
+import { assertStorableJson, DEFAULT_CANCEL_REASON, errorInfo, systemClock, TessarError, type JsonObject, type Scope } from "@tessar/core";
+import type { GraphCallOptions, GraphEvent, GraphOutcome, GraphRun, GraphRunStatus, GraphStore } from "@tessar/graph";
 import { json, noContent, type EndpointRequest, type EndpointResult, type EndpointRouter } from "../endpoint.js";
 import {
   bad, body, callOptions, continuationTarget, idHeaders, query, required, safeError, validateFields,
@@ -38,6 +38,32 @@ const DELETED_RUN_REASON = "Graph run deleted";
 function notRunningHere(run: GraphRun): never {
   throw new TessarServerError(GRAPH_ERROR_CODE.RUN_CONFLICT, run.status === RUN_STATUS.RUNNING
     ? `Run ${run.runId} is not running on this server` : `Run ${run.runId} is ${run.status}, not running`);
+}
+function isConflict(error: unknown): boolean {
+  return TessarError.isInstance(error) && error.code === GRAPH_ERROR_CODE.RUN_CONFLICT;
+}
+/**
+ * A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
+ * shortcut: claim and finish are two writes; a crash between them, or a store that stays down, leaves the run
+ * running until its lease expires, when a recover suspends it again. Upgrade if a store gains a single-write cancel.
+ */
+async function cancelSuspended(store: GraphStore, run: GraphRun, reason: string, scope: Scope | undefined): Promise<void> {
+  const { graphId, runId } = run;
+  const claimed = await store.claim(graphId, runId, run.version, { scope });
+  const cancel = () => store.finish(graphId, runId, claimed.version, { status: RUN_STATUS.CANCELLED, reason });
+  try { await cancel(); }
+  catch {
+    // This request holds the claimed run's live lease, so one retry at the same version is safe unless it committed.
+    const stored = await store.get(graphId, runId, { scope }).catch(() => null);
+    if (stored?.status !== RUN_STATUS.CANCELLED)
+      await cancel().catch(async (error: unknown) => {
+        // Give the claim back, so the run can still be answered or aborted; a cancel that did commit wins by its version.
+        await store.finish(graphId, runId, claimed.version, {
+          status: RUN_STATUS.SUSPENDED, state: run.state!, interrupts: run.interrupts, checkpoint: run.checkpoint!,
+        }).catch(() => undefined);
+        throw error;
+      });
+  }
 }
 /** Checkpoints stay on the server, and errors leave it only as safe errors. */
 function publicRun({ checkpoint: _checkpoint, ...run }: GraphRun) {
@@ -199,43 +225,46 @@ export function registerGraphs(app: EndpointRouter, runtimes: () => RuntimeRegis
     const scope = scopeOf(c, value.scope);
     const { graph, store } = registration(c);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
-    const run = required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
+    const read = async () => required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
+    // Only a run in this scope is stopped.
+    await read();
     // Nodes see the reason as an Agent's tools do: the string given, or core's default.
-    const reason = value.reason || DEFAULT_CANCEL_REASON;
+    const reason: string = value.reason || DEFAULT_CANCEL_REASON;
     // InvalidData before anything stops or is claimed, as for an Agent abort.
     assertStorableJson(reason);
-    if (await runtime.abortGraphRun(graph.id, runId, reason)) return noContent();
-    if (run.status !== RUN_STATUS.SUSPENDED) notRunningHere(run);
-    // A suspended run has no writer, so it is cancelled in the store, as an Agent abort cancels a waiting execution.
-    // shortcut: claim and finish are two writes; a crash between them, or a store that stays down, leaves the run
-    // running until its lease expires, when a recover suspends it again. Upgrade if a store gains a single-write cancel.
-    const claimed = await store.claim(graph.id, runId, run.version, { scope });
-    const cancel = () => store.finish(graph.id, runId, claimed.version, { status: RUN_STATUS.CANCELLED, reason });
-    try { await cancel(); }
-    catch {
-      // This request holds the claimed run's live lease, so one retry at the same version is safe unless it committed.
-      const stored = await store.get(graph.id, runId, { scope }).catch(() => null);
-      if (stored?.status !== RUN_STATUS.CANCELLED)
-        await cancel().catch(async (error: unknown) => {
-          // Give the claim back, so the run can still be answered or aborted; a cancel that did commit wins by its version.
-          await store.finish(graph.id, runId, claimed.version, {
-            status: RUN_STATUS.SUSPENDED, state: run.state, interrupts: run.interrupts, checkpoint: run.checkpoint!,
-          }).catch(() => undefined);
-          throw error;
-        });
+    for (let reached = false; ;) {
+      try { reached = await runtime.abortGraphRun(graph.id, runId, reason) || reached; }
+      catch (error) { if (!isConflict(error)) throw error; }
+      // Read again: the run may have suspended or ended meanwhile.
+      const run = await read();
+      if (run.status !== RUN_STATUS.SUSPENDED) {
+        if (reached && run.status !== RUN_STATUS.RUNNING) return noContent();
+        notRunningHere(run);
+      }
+      // Tracked, so another abort, a delete and a shutdown wait for it.
+      try {
+        await runtime.track(graph.id, runId, (_signal, started) => { started(); return cancelSuspended(store, run, reason, scope); });
+        return noContent();
+      } catch (error) {
+        if (!isConflict(error)) throw error;
+        // Another abort or a resume claimed it first.
+        reached = true;
+      }
     }
-    return noContent();
   });
   app.delete(RUN_PATH, async c => {
     const scope = readScope(c);
     const { graph, store } = registration(c);
     const runId = c.param(ROUTE_PARAM.RUN_ID)!;
-    // A run this server executes is stopped and stored first, so none of its nodes outlives the delete.
+    // A run this server executes is stopped and stored first, and one that a resume claims meanwhile after it, so none of
+    // its nodes outlives the delete. A run whose end cannot be stored is deleted all the same.
+    const stop = () => runtime.abortGraphRun(graph.id, runId, DELETED_RUN_REASON).catch(() => false);
     // shortcut: a run another process executes (or a crash left running) is not stopped here; its writer fails at its
     // next step because stores reject writes to a deleted run. Upgrade when graph runs get cross-process cancellation.
-    if ((required(await store.get(graph.id, runId, { scope }) as GraphRun | null)).status === RUN_STATUS.RUNNING)
-      await runtime.abortGraphRun(graph.id, runId, DELETED_RUN_REASON);
+    required(await store.get(graph.id, runId, { scope }) as GraphRun | null);
+    await stop();
     if (!await store.delete(graph.id, runId, { scope })) required(null);
+    await stop();
     return noContent();
   });
 }
